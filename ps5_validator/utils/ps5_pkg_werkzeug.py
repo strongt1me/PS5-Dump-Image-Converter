@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import file_io
+from .plattform import temp_ordner_anlegen
 
 #: Ordner im Projekt (und im Bau), darin je Plattform ein Unterordner.
 ORDNER = "PS5-PKG-Tool"
@@ -437,7 +438,7 @@ def lesen(werkzeug: str, paket: str, arbeitsordner: str | None = None, *, passco
                      content_id=str(kopf.get("content_id", "") or ""), title_id=str(kopf.get("title_id", "") or ""),
                      drm_typ=int(kopf.get("drm_type", 0) or 0))
     try:
-        ordner = tempfile.mkdtemp(prefix="ps5conv_pkgcover_", dir=arbeitsordner or None)
+        ordner = temp_ordner_anlegen("ps5conv_pkgcover_", arbeitsordner or None)
     except OSError:
         return info
     info.arbeit = ordner
@@ -661,7 +662,7 @@ def ordner_lesen(ordner: str, arbeitsordner: str | None = None, melden: _Zeile |
     icon = os.path.join(ordner, "sce_sys", "icon0.png")
     if os.path.isfile(icon):
         try:
-            info.arbeit = tempfile.mkdtemp(prefix="ps5conv_pkgcover_", dir=arbeitsordner or None)
+            info.arbeit = temp_ordner_anlegen("ps5conv_pkgcover_", arbeitsordner or None)
             kopie = os.path.join(info.arbeit, "icon0.png")
             shutil.copyfile(icon, kopie)
             info.icon = kopie

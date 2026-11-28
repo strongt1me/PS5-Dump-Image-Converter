@@ -131,7 +131,8 @@ class DumpOrdnerVerdrahtungTests(unittest.TestCase):
         for defname in ("_mode_ffpfsc_to_ffpkg", "_mode_ffpfsc_umpacken",
                         "_mode_abbild_zu_ffpfs", "_mode_exfat_to_ffpkg",
                         "_mode_ffpkg_to_ffpkg", "_mode_exfat_umpacken",
-                        "_mode_exfat_umpacken_strom"):   # Stufe 3: legt nur den kleinen Ueberlagerungsordner dort an
+                        "_mode_exfat_umpacken_strom",    # Stufe 3: legt nur den kleinen Ueberlagerungsordner dort an
+                        "_paket_ps5_ueber_ordner"):      # seit 28.11.2026: PS5-Paket entpacken, dann wie ein Dump-Ordner
             rumpf = self._rumpf(defname)
             self.assertIn("_dump_ordner_basis(dst)", rumpf,
                           "%s muss den Dump-Ordner umlenkbar anlegen" % defname)
@@ -144,8 +145,9 @@ class DumpOrdnerVerdrahtungTests(unittest.TestCase):
                          "Die reine Entpack-Aufgabe darf NICHT umgelenkt werden")
 
     def test_genau_sechs_aufrufstellen(self):
-        self.assertEqual(7, self.quelle.count("self._dump_ordner_basis(dst)"),
-                         "Es sollen genau die sechs Umpack-Wege und der Strom-Weg umlenken")
+        self.assertEqual(8, self.quelle.count("self._dump_ordner_basis(dst)"),
+                         "Es sollen genau die sechs Umpack-Wege, der Strom-Weg und der Weg eines PS5-Pakets ueber den "
+                         "Dump-Ordner umlenken (Messlauf T71: Ablage ueber Laufwerksgrenzen bestanden)")
 
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")

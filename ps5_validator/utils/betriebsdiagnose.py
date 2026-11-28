@@ -182,6 +182,9 @@ def pruefe_protokoll(lage: Protokolllage) -> list[Befund]:
 ART_ARBEIT = "arbeitsordner"
 ART_TEIL = "teildatei"
 ART_PROBE = "schreibprobe"
+#: ``~ps5neu_``/``~ps5alt_`` aus ``_paket_ordner_ablegen``: kann ein fertiges Spiel bzw. den vorigen Ordner enthalten - eigene
+#: Meldung, die zum Umbenennen raet statt zum Loeschen (Gesamtpruefung 28.11.2026, Runde 6).
+ART_ZWISCHEN = "paket_zwischenstand"
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,11 @@ def rest_art(name: str) -> str:
         return ART_ARBEIT
     if klein.endswith(".partial"):
         return ART_TEIL
+    if klein.startswith(("~ps5neu_", "~ps5alt_")):
+        # Zwischenstand beim Ablegen eines Spielordners aus einem Paket (Aufgaben 5/6, ``_paket_ordner_ablegen``). Bleibt er
+        # liegen, nennt ihn meist das Protokoll (nach einem harten Abbruch nicht) - ein fertiges Spiel darin gehoert umbenannt,
+        # nicht geloescht. Die Betriebspruefung meldet ihn nur, sie loescht nichts (Gesamtpruefung 28.11.2026, Runden 5-7).
+        return ART_ZWISCHEN
     if klein.endswith((".tmp", ".teil", ".neu", ".part")) and any(e in klein for e in _PAKET_ENDUNGEN):
         # ".teil" und ".neu": der Teilbau neben dem Ziel und der Bau neben der Quelle (Reste-Karte, 13.11.2026).
         return ART_TEIL
@@ -295,9 +303,18 @@ def pruefe_reste(lage: Restelage) -> list[Befund]:
     if lage.arbeit_laeuft:
         return []
     alt = [r for r in lage.reste if r.alter_s >= RESTE_MINDESTALTER_S]
-    echte = sorted((r for r in alt if r.art != ART_PROBE), key=lambda r: -r.bytes)
+    echte = sorted((r for r in alt if r.art not in (ART_PROBE, ART_ZWISCHEN)), key=lambda r: -r.bytes)
     proben = [r for r in alt if r.art == ART_PROBE]
+    zwischen = [r for r in alt if r.art == ART_ZWISCHEN]
     befunde: list[Befund] = []
+    if zwischen:
+        befunde.append(Befund(
+            WARNUNG, "paket_zwischenstand_liegt",
+            "%d Zwischenordner aus dem Ablegen eines Spielordners (Aufgaben 5/6) liegen im Ziel - darin kann ein fertiges Spiel "
+            "oder der vorige Ordner stecken (einer halben Kopie fehlt die eboot.bin, sie kommt zuletzt): erst ansehen und "
+            "umbenennen, nicht ungeprueft loeschen: %s" % (
+                len(zwischen), "; ".join("%s (%s%s)" % (r.pfad, "mind. " if r.unvollstaendig else "", _lesbar(r.bytes))
+                                         for r in zwischen[:RESTE_MAX_NENNUNGEN]))))
     if echte:
         gesamt = sum(r.bytes for r in echte)
         mindestens = any(r.unvollstaendig for r in echte)

@@ -2,17 +2,29 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.1):** BACKPORT only needs the firmware, four more payloads are bundled, and transfers to the console, archives as a source, “Edit image” and PS4 package builds are protected against interruptions.
+> **In short (v2.0.2):** Batch and AIO conversion now take PS4 and PS5 packages, BACKPORT gets newer Unity games running on firmware 4 to 6, and FileZilla accepts dragged-in files again.
 
 ---
 
-## Next version (not released yet)
+## v2.0.2 – 2026-11-28
 
 - **Fixed:** After a BACKPORT to firmware 4 to 6, some games crashed at start because a needed replacement library was missing; the program now also picks the libraries that other replacement libraries need themselves (measured with Valheim on FW 4.03).
 - **Fixed:** Newer Unity games stayed on a black screen without an error message after a BACKPORT to firmware 4 or 5 (measured with Valheim on FW 4.03).
 - **Fixed:** Newer Unity games did not accept a controller after a BACKPORT to firmware 4 to 6 and asked for one to be connected; controls and vibration now work (measured with Valheim on FW 4.03).
 - **Changed:** When a game wants to open the PlayStation Store after a BACKPORT to firmware 4 to 6, which that firmware does not support in this form, it is now told that this is not possible instead of waiting for a dialog that never appears.
 
+- **New:** Batch conversion and AIO conversion accept PS4 and PS5 packages (.pkg) as a source – base and updates of a PS4 game are bundled into one game – and also build a PS5 package (.pkg) from game folders and images.
+- **Fixed:** FileZilla started with the FILEZILLA button accepts files and folders dragged in from Explorer again; it now runs without the program's administrator rights.
+- **Fixed:** Packages and images built by the “PKG / FPKG” page with Dump Forge got a permission list that excluded the signed-in user; they now inherit the permissions of the target folder.
+- **Fixed:** A PS4 package with “PPSA” or “PPSS” in the label part of its content ID (such as PPSSPP) was taken for a PS5 metadata package.
+- **Fixed:** Cancelling while a zstd pack is built takes effect at once instead of after the current file, and “Updates” reports an unreadable newer release as unclear instead of up to date.
+- **Changed:** A package from Dump Forge 0.6.0 no longer carries an AMPR runtime (Kraken Mount brings its own); when converting, Forge inserts ampr-emu-ng, and the question before the build says so.
+- **Changed:** Without a chosen version, AMPR EMU follows the packs in the game: without packs the newest regular one, with LZ4 packs the newest pack-capable one, with a zstd pack the newest NG version.
+- **Changed:** Button 5 of the CONSOLE bar is now called “Cooling & System Center - Pro”.
+- **Updated:** BFpilot 0.4.4 → 0.5.0 (multilingual: German, English, French, Italian) with SMB shares and an archive service.
+- **Updated:** Kraken Mount 0.3.1 → 0.4.2 (now also mounts images), Dump Forge 0.5.7 → 0.6.0, AMPR EMU NG 0.5.0 → 0.5.1, plus AMPR EMU 0.4.2.2 for the pack build.
+- **Updated:** PS5Upload 12.6.24 → 13.0.2, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2, PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0, Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0 and PoorDS4 rc51 → 0.2.0.
+- **Removed:** The older ftpsrv-ps5 1.15-ng is no longer bundled.
 ---
 
 ## v2.0.1 – 2026-11-23

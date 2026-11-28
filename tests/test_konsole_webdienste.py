@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Die Knoepfe 4 bis 7 der Ansicht KONSOLE: Weboberflaeche von Prospero Manager, CoolSysCent-Pro, ShadowMount+ und SMPlusGui.
+"""Die Knoepfe 4 bis 7 der Ansicht KONSOLE: Weboberflaeche von Prospero Manager, Cooling & System Center - Pro, ShadowMount+
+und SMPlusGui.
 
 Nutzerwunsch vom 04.10.2026: "Knopf 6 soll ShadowMount+ heissen und die Weboberflaeche
 von Shadowmount starten (wie bei ProsperoManager, einfach ueber Port 10101). Falls der
 Payload noch nicht gestartet ist, soll dieser bitte zur PS5 gesendet werden (port 9021).
 Ist Port 9021 nicht offen, soll der Port geoeffnet werden ..." - ebenso Knopf 7 (SMPlusGui,
-Port 7777). Knopf 5 (CoolSysCent-Pro) kam am 05.10.2026 dazu: die eigene App des Projektinhabers,
+Port 7777). Knopf 5 (bis 28.11.2026 "CoolSysCent-Pro", seither "Cooling & System Center - Pro") kam am 05.10.2026 dazu:
+die eigene App des Projektinhabers,
 das PS5 Cooling & System Center (Port 8086), "wie der Prospero Manager im rechten Bereich die Web UI
 oeffnen; laeuft die App noch nicht, die ELF an Port 9021 senden; ist der Port nicht offen, den Port oeffnen".
 
@@ -88,7 +90,7 @@ class KnoepfeTests(unittest.TestCase):
                     self.assertTrue(STRINGS[schluessel][sprache].startswith("%d. " % nummer))
 
     def test_die_namen_der_neuen_knoepfe(self) -> None:
-        erwartet = {"konsole.btn_coolsyscent": "5. CoolSysCent-Pro",
+        erwartet = {"konsole.btn_coolsyscent": "5. Cooling & System Center - Pro",   # Nutzerwunsch 28.11.2026
                     "konsole.btn_shadowmount": "6. ShadowMount+",
                     "konsole.btn_smplusgui": "7. SMPlusGui",
                     "konsole.btn_bfpilot": "8. BFpilot"}

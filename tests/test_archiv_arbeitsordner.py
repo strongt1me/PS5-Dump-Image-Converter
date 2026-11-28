@@ -457,7 +457,7 @@ class ArbeitsordnerTests(unittest.TestCase):
                         mock.patch.object(self.haupt.shutil, "disk_usage", return_value=frei), \
                         mock.patch.object(self.haupt.messagebox, "showerror") as fehler, \
                         mock.patch.object(archiv_quelle, "siebenzip_suchen", return_value="7z"), \
-                        mock.patch.object(self.haupt.tempfile, "mkdtemp", side_effect=OSError("angehalten")):
+                        mock.patch.object(type(a), "_temp_ordner_anlegen", side_effect=OSError("angehalten")):
                     a._archiv_als_quelle(self._siebenzip(t))
                 platz = a._t("quelle.archiv_platz_entpackt", frei=a._fmt_bytes(frei_bytes), groesse=a._fmt_bytes(160 * GIB),
                              reserve=a._fmt_bytes(archiv_quelle.PLATZ_RESERVE))
@@ -472,7 +472,7 @@ class ArbeitsordnerTests(unittest.TestCase):
                 mock.patch.object(type(a), "_archiv_strom_gewaehlt", return_value=True), \
                 mock.patch.object(self.haupt.shutil, "disk_usage", return_value=frei), \
                 mock.patch.object(self.haupt.messagebox, "showerror") as fehler, \
-                mock.patch.object(self.haupt.tempfile, "mkdtemp", side_effect=OSError("angehalten")):
+                mock.patch.object(type(a), "_temp_ordner_anlegen", side_effect=OSError("angehalten")):
             a._archiv_als_quelle(_datei(t, "spiel.zip"))
         groesse.assert_not_called()
         self.assertEqual(a._t("quelle.archiv_fehler", grund="angehalten"), fehler.call_args.args[1])
@@ -510,7 +510,7 @@ class ArbeitsordnerTests(unittest.TestCase):
                 mock.patch.object(self.haupt.shutil, "disk_usage", return_value=frei), \
                 mock.patch.object(self.haupt.messagebox, "showerror") as fehler, \
                 mock.patch.object(archiv_quelle, "siebenzip_suchen", return_value="7z"), \
-                mock.patch.object(self.haupt.tempfile, "mkdtemp", side_effect=OSError("angehalten")):
+                mock.patch.object(type(a), "_temp_ordner_anlegen", side_effect=OSError("angehalten")):
             a._archiv_als_quelle(self._siebenzip(t))
         fehler.assert_called_once()
         self.assertEqual(a._t("quelle.archiv_fehler", grund="angehalten"), fehler.call_args.args[1],

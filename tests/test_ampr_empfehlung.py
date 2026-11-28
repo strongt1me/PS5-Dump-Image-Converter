@@ -1125,7 +1125,8 @@ class QuelltextTests(unittest.TestCase):
     def test_die_gesammelte_frage_steht_vor_der_vorpruefung_und_die_anwendung_vor_jeder_pruefung_des_wegs(self) -> None:
         text = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
         start = text.index("def _run_flexible_conversion")
-        frage = text.index("self._batch_emulatoren_klaeren(sources)", start)
+        # Seit 28.11.2026 mit einer gefilterten Liste (Ziel .pkg und PS4-Pakete ohne Einbau) - der Anker ist der Aufruf selbst.
+        frage = text.index("self._batch_emulatoren_klaeren(", start)
         vorpruefung = text.index("self._batch_vorpruefung(sources, dst, target_type)", start)
         schleife = text.index("for idx, candidate in enumerate(sources, start=1):", start)
         anwenden = text.index("self._batch_emu_anwenden(anzeige)", start)
@@ -1134,7 +1135,7 @@ class QuelltextTests(unittest.TestCase):
         self.assertLess(vorpruefung, schleife)
         self.assertLess(schleife, anwenden)
         self.assertLess(anwenden, sperre, "_conversion_block_reason liest die Kaestchen dieses Spiels")
-        self.assertEqual(1, text.count("self._batch_emulatoren_klaeren(sources)"))
+        self.assertEqual(1, text.count("self._batch_emulatoren_klaeren("))
 
     def test_die_frage_nach_dem_zwischenspeicher_je_lauf_ist_in_der_sammelkonvertierung_leer(self) -> None:
         text = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")

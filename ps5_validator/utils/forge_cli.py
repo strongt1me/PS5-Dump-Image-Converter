@@ -26,12 +26,12 @@ import os
 import platform
 import re
 import sys
-import tempfile
 from dataclasses import dataclass, field
 from typing import Callable
 
 from . import programm_sdk
 from . import ps5_pkg_werkzeug as wz
+from .plattform import temp_ordner_anlegen
 #: Die Abbildformate, die Forge als Quelle liest, nach Endung (klein) - der Wert ist Forges eigener Formatname.
 from .pkg_plattform import ENDUNGEN_ABBILD
 
@@ -503,7 +503,7 @@ def lesen(werkzeug: str, pfad: str, arbeitsordner: "str | None" = None, *, abbru
         fakten=quellfakten(daten, pfad),
     )
     try:
-        ordner = tempfile.mkdtemp(prefix="ps5conv_pkgcover_", dir=arbeitsordner or None)
+        ordner = temp_ordner_anlegen("ps5conv_pkgcover_", arbeitsordner or None)
     except OSError:
         return info
     info.arbeit = ordner

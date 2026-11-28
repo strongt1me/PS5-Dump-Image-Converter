@@ -698,7 +698,7 @@ class ForgeFensterTests(_ForgeBasis):
         text.index("faktor = ENTPACKT_FAKTOR if abbild else FORGE_PLATZ_FAKTOR_ENTPACKT if entpacken else FORGE_PLATZ_FAKTOR", start)
         platz = text.index("self._platz_reicht(ziel, int(info.groesse * faktor)", start)
         frage = text.index("self._emulatoren_fragen(info)", start)
-        temp = text.index("tempfile.mkdtemp(prefix=\"ps5conv_forge_\"", start)
+        temp = text.index("plattform.temp_ordner_anlegen(\"ps5conv_forge_\"", start)   # seit 28.11.2026 statt mkdtemp
         self.assertLess(platz, frage)
         self.assertLess(frage, temp, "bei Nein darf kein Arbeitsordner entstehen")
 
@@ -1902,7 +1902,7 @@ class EinbauSeiteTests(_ForgeBasis):
         info = self._umwandeln_vorbereiten("ffpkg")
         with self._attrappe(), mock.patch.object(wz, "extrahieren") as entpacken, \
                 mock.patch.object(self.app, "_launch_task") as aufgabe1, \
-                mock.patch.object(fz.tempfile, "mkdtemp", wraps=fz.tempfile.mkdtemp) as ordner_anlegen:
+                mock.patch.object(fz.plattform, "temp_ordner_anlegen", wraps=fz.plattform.temp_ordner_anlegen) as ordner_anlegen:
             self._starten_und_warten()
         entpacken.assert_not_called()
         aufgabe1.assert_not_called()
@@ -1913,7 +1913,7 @@ class EinbauSeiteTests(_ForgeBasis):
         name = "Sieben [PPSA00007].ffpkg"
         self.assertEqual([name], os.listdir(self.ziel))
         self.assertTrue(aufruf["temp_da"])
-        self.assertEqual(["ps5conv_forge_"], [c.kwargs["prefix"] for c in ordner_anlegen.call_args_list],
+        self.assertEqual(["ps5conv_forge_"], [c.args[0] for c in ordner_anlegen.call_args_list],
                          "nur der Arbeitsordner neben dem Ziel, nie der Temp-Ordner des Systems")
         self.assertEqual(_de("ps5pkg.job_done_convert"), self.f.auftrag_var.get())
         log = self.f.protokoll.get("1.0", "end")

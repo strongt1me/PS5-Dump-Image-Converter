@@ -120,7 +120,8 @@ def paket_lesen(pfad: str) -> dict[str, Any] | None:
         try:
             geladen = json.loads(gelesen[ID_PARAM_JSON].decode("utf-8", errors="strict").rstrip("\x00"))
             angaben_json = geladen if isinstance(geladen, dict) else None
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            # RecursionError: eine param.json aus Tausenden geschachtelter Klammern (Gesamtpruefung 28.11.2026).
             angaben_json = None
     return {"art": art, "content_id": inhalt_id, "sfo": gelesen.get(ID_PARAM_SFO),
             "json": angaben_json, "icon": gelesen.get(ID_ICON0)}

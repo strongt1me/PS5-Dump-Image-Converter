@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Manuel utilisateur v2.0.1</title>
+<title>PS5 Dump &amp; Image Converter – Manuel utilisateur v2.0.2</title>
 <style>
 :root{
   --bg:#070b14;
@@ -312,8 +312,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Manuel utilisateur</span></h1>
     <p class="unter">Un guide pas à pas, facile à suivre, pour réaliser en toute sécurité les premières conversions et vérifications – avec en plus un aperçu complet des huit tâches et de tous les outils complémentaires de la barre d'outils.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.1</span>
-      <span class="marke">Mise à jour du 23 novembre 2026</span>
+      <span class="marke">Version v2.0.2</span>
+      <span class="marke">Mise à jour du 28 novembre 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Allemand / Anglais / Espagnol / Italien / Français</span>
     </div>
@@ -441,7 +441,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   bascule vers une deuxième vue. Elle présente à gauche douze outils pour le travail
   avec la console : <em>1.&nbsp;Console et payloads</em>,
   <em>2.&nbsp;WebKit Autoloader</em>, <em>3.&nbsp;Bibliothèque</em>,
-  <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;CoolSysCent-Pro</em>,
+  <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;Cooling &amp; System Center - Pro</em>,
   <em>6.&nbsp;ShadowMount+</em>, <em>7.&nbsp;SMPlusGui</em>,
   <em>8.&nbsp;BFpilot</em>, <em>9.&nbsp;AMPR EMU Manager</em>,
   <em>10.&nbsp;Enregistrement AMPR</em>, <em>11.&nbsp;Asset Pack</em> et
@@ -457,13 +457,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   Le programme démarre toujours dans la vue CONVERTIR – même
   si CONSOLE était ouverte à la dernière fermeture.</p>
   <p><strong>Code QR.</strong> Sous le tableau de <em>1.&nbsp;Console et payloads</em>, le bouton <em>Code QR</em> affiche, pour le service sélectionné doté d'une interface web, un code QR pour le téléphone portable contenant son adresse (<code>http://&lt;adresse de la PS5&gt;:&lt;port&gt;/</code>) ; l'application appareil photo du téléphone ouvre la page. Le même bouton existe dans l'en-tête des pages dotées de leur propre interface web. Le téléphone et la console doivent se trouver sur le même réseau ; le code ne contient que l'adresse, aucun code d'accès. Il est généré dans le programme, rien ne passe par le réseau.</p>
-  <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;CoolSysCent-Pro</strong>,
+  <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;Cooling &amp; System Center - Pro</strong>,
   <strong>6.&nbsp;ShadowMount+</strong>
   et <strong>7.&nbsp;SMPlusGui</strong>, en revanche, n'affichent pas de page
   propre : un appui vérifie si le payload tourne déjà sur la console, l'envoie
   lui-même si nécessaire – avec le chargeur ELF, si le port&nbsp;9021 est encore
   fermé – puis ouvre directement son interface web
-  (Prospero Manager : port&nbsp;7070, CoolSysCent-Pro : port&nbsp;8086,
+  (Prospero Manager : port&nbsp;7070, Cooling &amp; System Center - Pro : port&nbsp;8086,
   ShadowMount+ : port&nbsp;10101, SMPlusGui :
   port&nbsp;7777), exactement
   comme <em>Ouvrir l'interface web</em> dans « Console et payloads » (voir
@@ -482,7 +482,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   (<em>AUTRES OUTILS</em>), la clé <code>api_bind_address</code> sur
   l'adresse de la PS5 ou sur <code>0.0.0.0</code> – sans authentification, donc pas sur un
   réseau qui n'est pas le vôtre.</p>
-  <p><strong>5.&nbsp;CoolSysCent-Pro</strong> est le <em>PS5 Cooling &amp; System
+  <p><strong>5.&nbsp;Cooling &amp; System Center - Pro</strong> est le <em>PS5 Cooling &amp; System
   Center</em> (ventilateur et températures, infos système, bibliothèque de jeux, installation
   de paquets – le tout dans le navigateur). Son interface web se trouve par défaut sur le
   port&nbsp;8086 et écoute sur toutes les adresses (<code>bind_address</code>
@@ -495,7 +495,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   le bouton <em>Ouvrir l'interface web</em>.</p>
   <p><strong>8.&nbsp;BFpilot</strong> est un second gestionnaire de fichiers pour la PS5 avec
   une interface web sur le port 5905. Il fonctionne comme <em>Prospero Manager</em> : un appui
-  vérifie si le payload (<code>bfpilot_v0.4.4-multilang.elf</code> du dossier
+  vérifie si le payload (<code>bfpilot_v0.5.0-multilang.elf</code> du dossier
   <code>helloworld</code>) tourne déjà sur la console, l'envoie lui-même si nécessaire –
   avec le chargeur ELF, si le port 9021 est encore fermé – puis ouvre sa page
   à droite dans le programme (sous Windows) ou dans le navigateur. D'après les textes de
@@ -504,9 +504,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>zip</code>), de modifier des fichiers texte, d'installer des paquets, de rechercher via l'index SSD et
   de charger des payloads via le chargeur ELF ; son journal se trouve sous
   <code>/data/BFpilot/log.txt</code>. La page est multilingue (allemand, anglais,
-  espagnol, français, italien) et suit la langue système de la
-  console. L'auteur de BFpilot et sa licence ne sont pas indiqués dans le
-  fichier. <strong>Sur la console, cette voie n'a pas été vérifiée :</strong>
+  français, italien) et suit la langue système de la
+  console. BFpilot est d'ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, licence MIT) ; la version
+  multilingue fournie est une traduction de sa préversion 0.5.0 qui, selon les notes de l'auteur, ajoute les
+  partages SMB, les paquets depuis SMB et un service d'archives avec ZIP AES. <strong>Sur la console, cette voie n'a pas été vérifiée :</strong>
   le déroulement (envoi du payload, ouverture de la page) correspond à celui des autres boutons et n'a été
   testé que contre des simulations. Remarque de la page elle-même : écrire directement dans un
   dossier parcouru par ShadowMount+ pendant que ShadowMount+ tourne peut
@@ -2631,6 +2632,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </table>
   </div>
   <p><strong>La recherche n'a lieu qu'une seule fois.</strong> Dès que FileZilla a été lancé, le programme mémorise durablement le chemin. Au démarrage suivant – et à chaque clic ultérieur – on passe immédiatement par l'étape 1, sans nouvelle recherche. Si le chemin mémorisé n'est un jour plus valable, parce que FileZilla a été déplacé ou réinstallé, la recherche reprend d'elle-même et mémorise le nouvel emplacement.</p>
+  <p><strong>Sans droits d'administrateur.</strong> Sous Windows, le programme s'exécute avec les droits d'administrateur, mais depuis la v2.0.2 il lance FileZilla sans eux – comme un double-clic dans l'Explorateur. Ce n'est qu'ainsi que Windows vous laisse glisser des fichiers et des dossiers de l'Explorateur dans la fenêtre de FileZilla ; auparavant, seul un cercle barré apparaissait.</p>
   <div class="kasten">
     <span class="titel">Si FileZilla n'est pas trouvé</span>
     <p>Le programme propose alors de le télécharger et de l'installer. Si vous refusez, vous pouvez sélectionner vous-même le fichier <code>filezilla.exe</code> – ce chemin est lui aussi mémorisé.</p>
@@ -3280,7 +3282,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>16.1 Que doit contenir un message d'erreur utile&nbsp;?</h3>
-  <p>Pour obtenir de l'aide, notez la version du programme (v2.0.1), la tâche choisie, le type de source et le dernier message visible du journal – le plus simple est de passer par le bouton <strong>DIAGNOSTIC</strong>. Ne transmettez pas de chemins privés ni de données personnelles si elles ne sont pas nécessaires à la recherche de l'erreur.</p>
+  <p>Pour obtenir de l'aide, notez la version du programme (v2.0.2), la tâche choisie, le type de source et le dernier message visible du journal – le plus simple est de passer par le bouton <strong>DIAGNOSTIC</strong>. Ne transmettez pas de chemins privés ni de données personnelles si elles ne sont pas nécessaires à la recherche de l'erreur.</p>
   <div class="kasten tipp">
     <span class="titel">À ne pas supprimer tout de suite</span>
     <p>Conservez le journal et la source inchangée jusqu'à ce que la cause soit comprise. Cela facilite l'analyse d'une erreur.</p>
@@ -3485,8 +3487,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
 <footer>
   <div class="zeile">
-    <span>PS5 Dump &amp; Image Converter – Manuel utilisateur <strong>v2.0.1</strong></span>
-    <span>État au 23 novembre 2026</span>
+    <span>PS5 Dump &amp; Image Converter – Manuel utilisateur <strong>v2.0.2</strong></span>
+    <span>État au 28 novembre 2026</span>
   </div>
   <p>Ce manuel décrit l'utilisation visible du programme. Des informations complémentaires sur les versions et les fonctions figurent dans le <a href="README_FR.md">README.md</a> et le <a href="CHANGELOG.md">CHANGELOG.md</a> livrés avec lui.</p>
 </footer>

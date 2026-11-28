@@ -251,6 +251,11 @@ class MerkenTests(unittest.TestCase):
         alt = self.haupt.subprocess.Popen
         self.haupt.subprocess.Popen = _Popen
         self.addCleanup(setattr, self.haupt.subprocess, "Popen", alt)
+        # Im erhoehten Volllauf ginge der Start sonst erst ueber ohne_erhoehung (an der leeren Attrappe gescheitert)
+        # und dann ueber den Rueckfall - diese Tests pruefen das Merken, die Weiche prueft OhneAdminrechteTests.
+        admin = mock.patch.object(self.haupt, "_is_admin", lambda: False)
+        admin.start()
+        self.addCleanup(admin.stop)
         return gestartet
 
     def test_gestarteter_pfad_wird_gemerkt(self):
@@ -904,6 +909,69 @@ class DateidialogTests(unittest.TestCase):
                 APP.PS5ConverterGUI._dateitypen(
                     [("SELF", "eboot.bin *.self *.elf")]),
                 [("SELF", "*.self *.elf")])
+
+
+class OhneAdminrechteTests(unittest.TestCase):
+    """FileZilla startet unter Windows ohne die Adminrechte des Programms (seit 28.11.2026).
+
+    Mit ``Popen`` erbte es die Erhoehung, und Windows liess aus dem Explorer nichts in sein Fenster ziehen
+    (durchgestrichener Kreis). Die Weiche selbst wird hier unabhaengig davon geprueft, ob die Testreihe erhoeht laeuft;
+    dass der Weg wirklich eine niedrigere Stufe ergibt, misst ``test_ohne_erhoehung.py`` im erhoehten Volllauf.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.haupt = _lade_hauptprogramm()
+        cls.G = cls.haupt.PS5ConverterGUI
+
+    def _popen(self):
+        gestartet = []
+
+        def _attrappe(befehl, *a, **k):
+            gestartet.append(list(befehl))
+            return "popen"
+
+        return gestartet, mock.patch.object(self.haupt.subprocess, "Popen", _attrappe)
+
+    def test_erhoeht_unter_windows_ueber_die_shell(self):
+        gestartet, popen = self._popen()
+        exe = os.path.join(os.sep + "FZ", "filezilla.exe")   # plattformneutral: dirname gibt ueberall einen Ordner
+        with popen, mock.patch.object(self.haupt, "IST_WINDOWS", True), \
+                mock.patch.object(self.haupt, "_is_admin", lambda: True), \
+                mock.patch.object(self.haupt.ohne_erhoehung, "starten", return_value="shell") as starten:
+            self.assertEqual("shell", self.G._filezilla_prozess_starten([exe]))
+        starten.assert_called_once_with([exe], arbeitsordner=os.path.dirname(exe))
+        self.assertEqual([], gestartet, "kein zweiter Start ueber Popen")
+
+    def test_geht_es_nicht_startet_es_wie_bisher_und_sagt_es_im_protokoll(self):
+        gestartet, popen = self._popen()
+        with popen, mock.patch.object(self.haupt, "IST_WINDOWS", True), \
+                mock.patch.object(self.haupt, "_is_admin", lambda: True), \
+                mock.patch.object(self.haupt.ohne_erhoehung, "starten", side_effect=OSError(1058, "seclogon aus")), \
+                self.assertLogs("PS5Converter", level="WARNING") as protokoll:
+            self.assertEqual("popen", self.G._filezilla_prozess_starten([r"C:\FZ\filezilla.exe"]))
+        self.assertEqual([[r"C:\FZ\filezilla.exe"]], gestartet)
+        self.assertIn("ohne Adminrechte nicht startbar", "\n".join(protokoll.output))
+
+    def test_ohne_erhoehung_oder_ausserhalb_von_windows_direkt(self):
+        for windows, admin in ((True, False), (False, True)):
+            with self.subTest(windows=windows, admin=admin):
+                gestartet, popen = self._popen()
+                with popen, mock.patch.object(self.haupt, "IST_WINDOWS", windows), \
+                        mock.patch.object(self.haupt, "_is_admin", lambda: admin), \
+                        mock.patch.object(self.haupt.ohne_erhoehung, "starten") as starten:
+                    self.assertEqual("popen", self.G._filezilla_prozess_starten(["filezilla"]))
+                starten.assert_not_called()
+                self.assertEqual([["filezilla"]], gestartet)
+
+    def test_filezilla_starten_nimmt_die_weiche(self):
+        """Der eigentliche Start laeuft ueber die Weiche, nicht mehr direkt ueber Popen."""
+        with open(HAUPTDATEI, encoding="utf-8") as datei:
+            quelle = datei.read()
+        anfang = quelle.index("    def _filezilla_starten(self, exe: str)")
+        block = quelle[anfang:quelle.index("    def _install_osfmount(self)", anfang)]
+        self.assertIn("self._filezilla_prozess_starten(befehl)", block)
+        self.assertNotIn("subprocess.Popen(", block)
 
 
 if __name__ == "__main__":

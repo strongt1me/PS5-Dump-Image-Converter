@@ -183,6 +183,8 @@ from ps5_validator.utils import konsole_dienste
 from ps5_validator.utils import werkzeugstaende
 from ps5_validator.utils import archiv_quelle
 from ps5_validator.utils import pkg_quelle
+from ps5_validator.utils import ohne_erhoehung
+from ps5_validator.utils import prozess_beenden
 from ps5_validator.utils import ps4_abbild
 from ps5_validator.utils import ps4pkg_aufgaben
 from ps5_validator.utils import ps5_pkg_optionen
@@ -823,7 +825,7 @@ def _konfigurationsdatei() -> str:
 # Titel/Fenstermaße werden an mehreren Stellen verwendet (Root-Fenster,
 # Splash/About, Restore-Logik). Sie sind hier zentral definiert, damit
 # Import-Szenarien und direkter Start identisches Verhalten haben.
-APP_VERSION = "v2.0.1"
+APP_VERSION = "v2.0.2"
 APP_TITLE = programmname.titel_gross(APP_VERSION)
 
 #: Obergrenzen fuer das, was aus dem Netz im Speicher landet (Webseiten, JSON, Titelbilder). Die Quellen sind
@@ -5054,7 +5056,7 @@ class PS5ConverterGUI:
     #:
     #: Seit dem 04.10.2026 sieben: Knopf 2 ist der WebKit Autoloader (er loest
     #: die Spielstaende-Seite ab; Garlic startet weiter ueber "Konsole &
-    #: Payloads"), dazu "5. CoolSysCent-Pro", "6. ShadowMount+" und "7. SMPlusGui" -
+    #: Payloads"), dazu "5. Cooling & System Center - Pro", "6. ShadowMount+" und "7. SMPlusGui" -
     #: alle drei oeffnen wie "4. Prospero Manager" die Weboberflaeche und schicken ihr
     #: Payload vorher, falls noetig (_KONSOLE_WEBDIENSTE). Knopf 5 ist seit dem
     #: 05.10.2026 das PS5 Cooling & System Center des Projektinhabers (Port 8086).
@@ -8412,12 +8414,23 @@ class PS5ConverterGUI:
         (Dump Forge im Strom) braucht nur das Abbild im Ziel; ueber den entpackten Spielordner kommt der als ``dump`` dazu.
         """
         paket = self._pkg_quelle_lesen(src)
+        if not paket.brauchbar and paket.grund != pkg_quelle.GRUND_UPDATE_OHNE_BASIS:
+            # DLC, PS5-Updates, Verkaufs- und unlesbare Pakete werden uebersprungen oder abgewiesen - sie brauchen keinen Platz
+            # (Gesamtpruefung 28.11.2026: sie zaehlten als ganze Spiele, die Platzfrage kam unnoetig). Ein PS4-Update zaehlt: In
+            # der Sammelkonvertierung geht es in das Spiel seiner Basis ein.
+            return 0, 0, 0
         entpackt = int(quelle * self._PAKET_ENTPACKT_FAKTOR)
         abbild = int(quelle * (1.3 if target_type == "ffpfsc" else self._PAKET_ENTPACKT_FAKTOR))
         if paket.plattform == pkg_quelle.PS4:
             if target_type == "folder":
                 return 0, int(quelle * ps4_abbild.FAKTOR_DUMP), 0
-            return int(quelle * ps4_abbild.FAKTOR_DUMP), int(quelle * ps4_abbild.FAKTOR_ABBILD), 0
+            dump, abbild_ps4 = int(quelle * ps4_abbild.FAKTOR_DUMP), int(quelle * ps4_abbild.FAKTOR_ABBILD)
+            if (sys.platform == "win32"
+                    and len(os.path.join(self._get_runtime_temp_dir(), "ps4dib_arbeit")) > _PS4FFPSC_MAX_ARBEITSPFAD):
+                # Zu langer Arbeitspfad: PS4 FFPFSC arbeitet dann in einem kurzen Ordner auf dem Ziellaufwerk
+                # (_paket_ps4_umwandeln) - der entpackte Stand faellt dort an, nicht im Arbeitsordner.
+                return 0, dump + abbild_ps4, 0
+            return dump, abbild_ps4, 0
         if target_type == "folder":
             return 0, entpackt, (entpackt if self._dump_im_arbeitsordner() else 0)
         pfs_bauform = (target_type in self._BAUFORM_WIRKT_BEI
@@ -13502,7 +13515,7 @@ class PS5ConverterGUI:
     #: die Ansicht, ohne dass ein Knopf ins Leere greift. Seit dem 26.09.2026
     #: leer: "Konsole & Payloads" und der WebKit Autoloader (damals noch die
     #: Spielstaende) sind Seiten rechts geworden. Die Karte bleibt fuer ein
-    #: kuenftiges Fenster; "5. CoolSysCent-Pro" ist seit dem 05.10.2026 eine
+    #: kuenftiges Fenster; Knopf 5 (seit 28.11.2026 "Cooling & System Center - Pro") ist seit dem 05.10.2026 eine
     #: Direktaktion (_KONSOLE_AKTIONEN). Seit dem 18.10.2026: Asset-Pack
     #: pruefen/entpacken - dasselbe Fenster, das bis dahin ueber WEITERE TOOLS lief.
     _KONSOLE_FENSTER: dict[str, str] = {
@@ -13838,7 +13851,7 @@ class PS5ConverterGUI:
         self._konsole_webdienst_oeffnen("prosperomgr")
 
     def _konsole_coolsyscent_oeffnen(self) -> None:
-        """Knopf "5. CoolSysCent-Pro" - das PS5 Cooling & System Center (Weboberflaeche auf Port 8086).
+        """Knopf "5. Cooling & System Center - Pro" (bis 28.11.2026 "5. CoolSysCent-Pro") - Weboberflaeche auf Port 8086.
 
         Laeuft die App noch nicht auf der Konsole, wird ihre ELF an Port 9021 gesendet; ist der zu, wird er
         vorher geoeffnet - derselbe Ablauf wie bei Prospero Manager (``_konsole_webdienst_oeffnen``).
@@ -15531,7 +15544,9 @@ class PS5ConverterGUI:
         if einstufung:
             teile.append(self._t(einstufung))
         if gewaehlt == pkg_quelle.ZIEL_PAKET:
-            # Das PS5-Paket (seit 28.11.2026): wer es baut, und dass die Kaestchen des Einbaus dort nichts bewirken.
+            # Das PS5-Paket (seit 28.11.2026): wer es baut, und dass die Kaestchen des Einbaus dort nichts bewirken - so kurz wie
+            # die Einstufung der anderen Formate, damit der Hinweis zweizeilig bleibt und ZIELORDNER nicht springt
+            # (test_kartenzeilen; die Einzelheiten nennt das Protokoll des Laufs).
             teile.append(self._t("pkgquelle.ziel_hint"))
         return "\n".join(teile)
 
@@ -21338,7 +21353,7 @@ class PS5ConverterGUI:
         if alt and os.path.isdir(alt):
             _rmtree_force(alt, ignore_errors=True)
         try:
-            ziel = tempfile.mkdtemp(prefix="ps5conv_archiv_", dir=basis)
+            ziel = self._temp_ordner_anlegen("ps5conv_archiv_", basis)
         except OSError as exc:
             messagebox.showerror(self._t("dialog.title.invalid_source"),
                                  self._t("quelle.archiv_fehler", grund=str(exc)), parent=self.root)
@@ -21644,7 +21659,7 @@ class PS5ConverterGUI:
             return "", "", self._t("quelle.archiv_platz", frei=self._fmt_bytes(int(frei)),
                                    groesse=self._fmt_bytes(int(groesse)))
         try:
-            ziel = tempfile.mkdtemp(prefix="ps5conv_archiv_", dir=basis)
+            ziel = self._temp_ordner_anlegen("ps5conv_archiv_", basis)
         except OSError as exc:
             return "", "", self._t("quelle.archiv_fehler", grund=str(exc))
         self._append_to_log(self._t("quelle.archiv_start", name=name, ziel=ziel))
@@ -32044,6 +32059,8 @@ class PS5ConverterGUI:
         lokalen Benutzer ausgetauscht werden. Der Temp-Ordner des Benutzers gehoert nur ihm, System und
         Administratoren; darin entsteht ein frischer Ordner mit zufaelligem Namen.
         """
+        # Bewusst tempfile.mkdtemp (die einzige Ausnahme im Waechter test_temp_rechte): Hier soll niemand ausser dem Programm
+        # hinein - die enge Rechteliste ist der Schutz (SEC3), und nichts daraus kommt zum Nutzer.
         return tempfile.mkdtemp(prefix="ps5conv_setup_")
 
     def _install_filezilla(self) -> bool:
@@ -32321,6 +32338,23 @@ class PS5ConverterGUI:
             return False
         return self._filezilla_starten(exe)
 
+    @staticmethod
+    def _filezilla_prozess_starten(befehl: list[str]) -> object:
+        """Startet FileZilla - unter Windows ohne die Adminrechte dieses Programms.
+
+        Seit 28.11.2026: Mit ``Popen`` erbte FileZilla die Erhoehung des Programms (Integritaetsstufe "high"), und
+        Windows liess aus dem Explorer nichts in sein Fenster ziehen - nur der durchgestrichene Kreis (UIPI). Mit dem
+        Token der Shell laeuft es wie ein im Explorer gestartetes FileZilla ("medium"). Geht das nicht, startet es wie
+        bisher; das steht dann im Protokoll, ohne Dialog.
+        """
+        if IST_WINDOWS and _is_admin():
+            try:
+                return ohne_erhoehung.starten(befehl, arbeitsordner=os.path.dirname(befehl[0]) or None)
+            except OSError as exc:
+                logger.warning("FileZilla ohne Adminrechte nicht startbar (%s) - Start mit den Rechten des "
+                               "Programms, Ziehen aus dem Explorer bleibt dann gesperrt", exc)
+        return subprocess.Popen(befehl, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _filezilla_starten(self, exe: str) -> bool:
         """Startet die gefundene Kopie und merkt sich ihren Pfad."""
         try:
@@ -32332,7 +32366,7 @@ class PS5ConverterGUI:
                 befehl = ["open", "-a", exe]
             else:
                 befehl = [exe]
-            prozess = subprocess.Popen(befehl, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            prozess = self._filezilla_prozess_starten(befehl)
             # Erst jetzt merken - gestartet ist der belastbare Nachweis, dass
             # dieser Pfad taugt. Beim naechsten Programmstart greift Schritt 1
             # von _find_filezilla darauf zu und startet ohne jede Suche.
@@ -34480,9 +34514,13 @@ class PS5ConverterGUI:
                 # exFAT-Extraktion leerte den Ordner samt Quelle (H8-1).
                 if target_type == "folder":
                     ordner_ziel = os.path.join(dst, self._batch_zielname(candidate, "folder"))
-                    if self._pfad_liegt_in(candidate, ordner_ziel):
+                    # Auch die einem PS4-Paket zugeordneten Updates: Laege eins im Zielordner, ginge es beim Leeren mit
+                    # (Gesamtpruefung 28.11.2026).
+                    im_ziel = [q for q in [candidate] + self._paket_updates_zu(candidate)
+                               + self._paket_weitere_basen_zu(candidate) if self._pfad_liegt_in(q, ordner_ziel)]
+                    if im_ziel:
                         meldung = self._t("batch.ziel_enthaelt_quelle",
-                                          name=os.path.basename(candidate),
+                                          name=os.path.basename(im_ziel[0]),
                                           ziel=ordner_ziel)
                         self._append_to_log(meldung)
                         self.task_batch_results.append({
@@ -34761,12 +34799,18 @@ class PS5ConverterGUI:
         Mit einer eigenen Vorlage fuer den Ausgabenamen gilt sie, mit den Angaben aus dem Paketkopf (``pkg_quelle.vorschau``):
         ``_ausgabe_stamm`` liest eine ``param.json`` aus einem Ordner. Gekuerzt auf die Grenze des Zielformats (63 Bytes, ``.ffpfsc`` 58).
         """
-        name = self._pkg_quelle_lesen(src).anzeigename
+        paket = self._pkg_quelle_lesen(src)
+        name = paket.anzeigename
         vorlage = self._ausgabe_vorlage()
         if vorlage != ausgabename.STANDARD:
             try:
                 angaben, _bild = pkg_quelle.vorschau(src)
-                ergebnis = ausgabename.ausgabename(vorlage, angaben, name=name, pack="", zielformat=zielformat)
+                # {pack} wie in _ausgabe_stamm: Mit Asset-Pack laeuft ein PS5-Paket ueber den Dump-Ordner, und dort setzt der Weg
+                # das Packverfahren ein - der erwartete Name muss derselbe sein (Ueberschreibfrage). Ein PS4-Paket wird nie
+                # gepackt (_paket_ps4_umwandeln baut nichts ein), sein Name bekommt kein Verfahren.
+                pack = (self._ampr_pack_verfahren()
+                        if paket.plattform == pkg_quelle.PS5 and self._assetpack_gewaehlt() else "")
+                ergebnis = ausgabename.ausgabename(vorlage, angaben, name=name, pack=pack, zielformat=zielformat)
                 name = ergebnis.name or name
             except Exception as exc:  # noqa: BLE001 - es bleibt der Name aus dem Kopf
                 logger.debug("Ausgabename eines Pakets nach Vorlage nicht bestimmbar: %s", exc)
@@ -34797,8 +34841,12 @@ class PS5ConverterGUI:
                 self._append_to_log(self._t("pkgquelle.log_buendel", basis=os.path.basename(basis),
                                             updates=", ".join(os.path.basename(u) for u in updates)))
             for weitere in buendel.weitere_basen.get(schluessel) or []:
-                self._append_to_log(self._t("pkgquelle.log_weitere_basis", datei=os.path.basename(weitere),
-                                            basis=os.path.basename(basis)))
+                # Ein vermutliches Verkaufspaket kommt nur zum Zug, wenn es keine andere Basis gibt (pkg_quelle.buendeln) - es
+                # kann also neuer sein; "aeltere Fassung" waere dann falsch.
+                retail = (self._pkg_quelle_lesen(weitere).vermutlich_retail
+                          and not self._pkg_quelle_lesen(basis).vermutlich_retail)   # sonst entschied die Fassung
+                self._append_to_log(self._t("pkgquelle.log_weitere_basis_retail" if retail else "pkgquelle.log_weitere_basis",
+                                            datei=os.path.basename(weitere), basis=os.path.basename(basis)))
         return list(buendel.quellen)
 
     def _paket_updates_zu(self, basis: str) -> "list[str]":
@@ -34807,6 +34855,13 @@ class PS5ConverterGUI:
         if buendel is None:
             return []
         return list(buendel.updates.get(os.path.normcase(os.path.abspath(basis)), []))
+
+    def _paket_weitere_basen_zu(self, basis: str) -> "list[str]":
+        """Die weiteren Basispakete desselben Titels, die neben ``basis`` nicht gebaut werden (``pkg_quelle.buendeln``)."""
+        buendel = getattr(self, "_pkg_buendel", None)
+        if buendel is None:
+            return []
+        return list(buendel.weitere_basen.get(os.path.normcase(os.path.abspath(basis)), []))
 
     @staticmethod
     def _werkzeug_popen_extra() -> dict:
@@ -34878,7 +34933,10 @@ class PS5ConverterGUI:
         except OSError as exc:
             self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
             return False
-        ordner = os.path.join(arbeit, stamm)
+        # Der Arbeitsordner heisst wie das Paket (Titel [Kennung]), nicht nach der Namensvorlage: Der Weg ueber den Dump-Ordner
+        # wendet sie selbst an (_ausgabe_stamm), mit ``stamm`` hier stand sie sonst doppelt im Namen ("… v1.0 v1.0.ffpfsc") und
+        # die Ueberschreibfrage pruefte einen anderen Namen (Gesamtpruefung 28.11.2026). Ein Dump-Ordner als Ziel bekommt ``stamm``.
+        ordner = os.path.join(arbeit, pkg_quelle.stamm_kuerzen(paket.anzeigename, ziel))
         aussen = self._balkenbereich()
         try:
             self._balkenabschnitt_beginnen(aussen, 1, 1 if ziel == "folder" else 2)
@@ -34939,26 +34997,148 @@ class PS5ConverterGUI:
         return True
 
     def _paket_ordner_ablegen(self, ordner: str, dst: str, stamm: str) -> bool:
-        """Legt einen fertigen Spielordner als ``<Ziel>/<stamm>`` ab (verschieben, auf einem anderen Laufwerk kopieren).
+        """Legt einen fertigen Spielordner als ``<Ziel>/<stamm>`` ab.
 
-        Ein vorhandener Ordner gleichen Namens ist an dieser Stelle schon geklaert (Rueckfrage beim Start bzw. in der
-        Sammelkonvertierung) und wird erst ersetzt, wenn der neue vollstaendig ist.
+        Der neue Ordner entsteht erst vollstaendig im Ziel unter einem eindeutigen, kurzen Namen (``~ps5neu_<x>``, 16 Zeichen - so
+        wird nie ein vorhandener Ordner geloescht; laenger als der Ergebnisname ist er nur bei sehr kurzen Namen): auf demselben Laufwerk
+        umbenannt, sonst - oder wenn das Umbenennen scheitert, etwa an einem Bereitstellungspunkt auf ein anderes Laufwerk -
+        kopiert, Datei fuer Datei mit Anzeige und Abbruch (``_move_tree_into``, ``_verschiebemelder``). Dann bekommt er den
+        Ergebnisnamen (:meth:`_ordner_ersetzen`: ein noch vorhandener alter Ordner geht erst danach weg und kommt zurueck, wenn das
+        Umbenennen scheitert). Ein Abbruch oder Fehler beim Kopieren raeumt die halbe Kopie weg; ein fertiges Ergebnis wird nie
+        geloescht - scheitert nur das Umbenennen, bleibt es liegen, und das Protokoll nennt den Ort. Bis zur Gesamtpruefung vom
+        28.11.2026 kopierte ``shutil.move`` stumm und ohne Abbruch und liess eine halbe Kopie unter dem Ergebnisnamen zurueck.
         """
         ziel = os.path.join(dst, stamm)
         if os.path.normcase(os.path.abspath(ordner)) == os.path.normcase(os.path.abspath(ziel)):
             self.task_final_output_path = ziel
             return True
+
+        class _Abgebrochen(Exception):
+            pass
+
+        def _halbe_kopie_raeumen(pfad: str) -> None:
+            if not _rmtree_force(pfad, ignore_errors=True):
+                self._append_to_log(self._t("pkgquelle.rest_liegt", ordner=pfad))
+
+        def _verweis(pfad: str) -> bool:
+            return os.path.islink(pfad) or bool(getattr(os.path, "isjunction", lambda _p: False)(pfad))
+
+        # Nicht "ps5conv_": Das Aufraeumen am Ende jeder Aufgabe (_sweep_stale_temp_dirs) loescht solche Ordner nach 12 h - ein
+        # liegen gebliebenes fertiges Spiel darf es nicht treffen (Gesamtpruefung 28.11.2026, Runde 4).
+        neu = os.path.join(dst, "~ps5neu_" + uuid.uuid4().hex[:8])
+        fertig = False
         try:
-            if os.path.exists(ziel) and not _rmtree_force(ziel, ignore_errors=False):
-                raise OSError(ziel)
-            shutil.move(ordner, ziel)
+            umbenannt = False
+            gleich = self._gleicher_datentraeger(ordner, dst)
+            if gleich:
+                try:
+                    os.rename(ordner, neu)
+                    umbenannt = True
+                except OSError as exc:
+                    # Gleicher Laufwerksbuchstabe heisst nicht gleicher Datentraeger (Bereitstellungspunkt, Junction: WinError 17,
+                    # unter Linux EXDEV) - dann kopieren wie shutil.move; sonst ginge das fertige Spiel mit dem Arbeitsordner weg.
+                    logger.debug("Umbenennen nach %s nicht moeglich (%s) - es wird kopiert", neu, exc)
+            if not umbenannt:
+                # Die Ordner zuerst anlegen: _move_tree_into steigt nur in vorhandene Zielordner ab - so geht es Datei fuer Datei
+                # statt einen ganzen Unterordner am Stueck ohne Anzeige und Abbruch zu kopieren. Verweise (Symlink, Junction) nicht
+                # betreten: _move_tree_into verschoebe sonst den Inhalt ihres Ziels.
+                anzahl = groesse_gesamt = 0
+                for wurzel, unterordner, dateien in os.walk(ordner):
+                    unterordner[:] = [u for u in unterordner if not _verweis(os.path.join(wurzel, u))]
+                    os.makedirs(os.path.join(neu, os.path.relpath(wurzel, ordner)), exist_ok=True)
+                    for datei in dateien:
+                        try:
+                            groesse_gesamt += os.path.getsize(os.path.join(wurzel, datei))
+                            anzahl += 1
+                        except OSError:
+                            pass
+                # Die Gesamtgroesse fuer die Anzeige (_verschiebemelder liest sie hier) - ohne sie stand dort "1 B".
+                self._dump_inhalt_gemessen = (os.path.normcase(os.path.abspath(ordner)), anzahl, groesse_gesamt)
+                # Nach einem gescheiterten Umbenennen ist es trotz gleichem Laufwerksbuchstaben eine echte Kopie: mit Anzeige.
+                melder = self._verschiebemelder(ordner, neu, immer=gleich)
+
+                def _melden(groesse: int) -> None:
+                    # Erst melden, dann fragen: So endet ein Abbruch gleich nach der Datei, in der er kam.
+                    if melder is not None:
+                        melder(groesse)
+                    if not self.is_running:
+                        raise _Abgebrochen()
+
+                try:
+                    fehler = self._move_tree_into(ordner, neu, _melden)
+                finally:
+                    # Die Zaehler gehoeren diesem Schritt (wie beim Verschieben des Dump-Ordners): sonst zeigte das Groessenfeld
+                    # beim Abschluss noch die Kopierzahlen.
+                    self._copy_total_bytes = 0
+                    self._copy_done_bytes = 0
+                    self._copy_total_exact = False
+                    self._copy_rate_bps = 0.0
+                if fehler:
+                    raise OSError("; ".join(fehler[:3]))
+            if not self.is_running:
+                raise _Abgebrochen()
+            fertig = True
+            self._ordner_ersetzen(neu, ziel)
+        except _Abgebrochen:
+            _halbe_kopie_raeumen(neu)
+            return False
         except OSError as exc:
-            self._append_to_log(self._t('log.auto.0078', v0=exc))
+            if fertig:
+                # Das Spiel ist vollstaendig da - nur das Umbenennen scheiterte (gesperrte Datei). Nicht loeschen, sondern nennen.
+                self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.ordner_liegt_unter", name=stamm, ordner=neu,
+                                                                        grund=str(exc))))
+            else:
+                _halbe_kopie_raeumen(neu)
+                self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
             return False
         self.task_final_output_path = ziel
         self.task_progress = max(self.task_progress, 98.0)
         self._append_to_log(self._t("pkgquelle.log_ordner_fertig", ordner=ziel))
         return True
+
+    def _ordner_ersetzen(self, neu: str, ziel: str, versuche: int = 5) -> None:
+        """Gibt dem Ordner ``neu`` den Namen ``ziel``; ein vorhandenes ``ziel`` geht erst danach weg.
+
+        Das alte wird zuerst beiseite benannt (``~ps5alt_<x>`` - nicht ``ps5conv_``, das raeumt ``_sweep_stale_temp_dirs``) und
+        kommt zurueck, wenn das Umbenennen scheitert - so bleibt immer eins von beiden. Virenscanner und Indexer halten frisch
+        geschriebene Dateien kurz offen (WinError 5/32), deshalb mehrere Versuche mit wachsender Pause. ``OSError``, wenn es am
+        Ende nicht geht (Gesamtpruefung 28.11.2026).
+        """
+        beiseite = ""
+        if os.path.lexists(ziel):
+            beiseite = os.path.join(os.path.dirname(ziel), "~ps5alt_" + uuid.uuid4().hex[:8])
+            os.rename(ziel, beiseite)
+        for versuch in range(max(1, versuche)):
+            try:
+                os.rename(neu, ziel)
+                break
+            except OSError as exc:
+                if versuch + 1 < max(1, versuche):
+                    time.sleep(0.5 * (versuch + 1))
+                    continue
+                if beiseite:
+                    try:
+                        os.rename(beiseite, ziel)
+                    except OSError as zurueck:
+                        self._append_to_log(self._t('log.auto.0088', v0=self._t(
+                            "pkgquelle.alter_ordner_liegt_unter", name=os.path.basename(ziel), ordner=beiseite,
+                            grund=str(zurueck))))
+                raise exc
+        if beiseite:
+            # Ein Verweis (Symlink oder Junction, auch ein toter) wird nur selbst entfernt: _rmtree_force haelt einen toten fuer
+            # "schon weg" und laesst eine Junction stehen (Gesamtpruefung 28.11.2026, Runde 5).
+            if os.path.islink(beiseite) or bool(getattr(os.path, "isjunction", lambda _p: False)(beiseite)):
+                try:
+                    os.unlink(beiseite)
+                except OSError:
+                    try:
+                        os.rmdir(beiseite)                 # eine Junction laesst sich auch so entfernen
+                    except OSError as exc:
+                        logger.debug("Verweis %s nicht entfernbar: %s", beiseite, exc)
+            else:
+                _rmtree_force(beiseite, ignore_errors=True)
+            if os.path.lexists(beiseite):
+                self._append_to_log(self._t("pkgquelle.rest_liegt", ordner=beiseite))
 
     def _forge_umwandeln(self, quelle: str, dst: str, stamm: str, format_: str, *, entpacken: str = "") -> bool:
         """Dump Forge ``convert <quelle> --to <format>``: im Strom, ohne Zwischenordner (wie die Seite "7. PKG / FPKG").
@@ -34974,7 +35154,9 @@ class PS5ConverterGUI:
             return False
         endgueltig = os.path.join(dst, stamm + "." + format_)
         try:
-            temp = tempfile.mkdtemp(prefix="ps5conv_forge_", dir=dst)
+            # Nicht tempfile.mkdtemp: dessen Rechteliste (ohne Vererbung) traegt das Umbenennen mit in die fertige Datei, und der
+            # angemeldete Nutzer kaeme nicht hinein (_temp_ordner_anlegen; Gesamtpruefung 28.11.2026).
+            temp = self._temp_ordner_anlegen("ps5conv_forge_", dst)
         except OSError as exc:
             self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
             return False
@@ -35041,7 +35223,7 @@ class PS5ConverterGUI:
             return False
         except OSError as exc:
             if self.is_running:
-                self._append_to_log(self._t('log.auto.0078', v0=exc))
+                self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
             return False
         finally:
             self.progress_engine.teilschritt_ende()
@@ -35093,7 +35275,14 @@ class PS5ConverterGUI:
         if self._integration_gewaehlt():
             self._append_to_log(self._t("pkgquelle.log_ps4_ohne_einbau"))
         updates = [self._pkg_quelle_lesen(p) for p in self._paket_updates_zu(paket.pfad)]
-        updates = [u for u in updates if u.eintrag is not None and u.title_id == paket.title_id]
+        verloren = [u for u in updates if u.eintrag is None or u.title_id != paket.title_id]
+        if verloren:
+            # Beim Buendeln war es lesbar und gehoerte dazu - jetzt nicht mehr (geloescht, verschoben, gesperrt). Still ohne das
+            # Update zu bauen und Erfolg zu melden, hiesse ein anderes Spiel als gewaehlt (Gesamtpruefung 28.11.2026).
+            for update in verloren:
+                self._append_to_log(self._t('log.auto.0088', v0=self._pkg_grund_text(
+                    pkg_quelle.Paket(pfad=update.pfad, grund=pkg_quelle.GRUND_UNLESBAR, fehler=update.fehler))))
+            return False
         spiel = pkg_quelle.ps4_spiel(paket, updates)
         if spiel is None:
             self._append_to_log(self._t('log.auto.0088', v0=self._pkg_grund_text(
@@ -35115,10 +35304,18 @@ class PS5ConverterGUI:
         ende = threading.Event()
 
         def _waechter() -> None:
-            # ABBRECHEN des Hauptfensters an die Aufgabe weiterreichen: Sie beendet ihre Werkzeuge samt Kindern selbst.
+            # ABBRECHEN des Hauptfensters an die Aufgabe weiterreichen. OrbisPkgTool beendet sich daran selbst, PS4 FFPFSC prueft
+            # das Zeichen aber nur vor dem Start - laufend beendet es erst das Ende des Prozessbaums, wie Warteschlange.abbrechen
+            # auf der Seite "PKG / FPKG" (Gesamtpruefung 28.11.2026: der Bau lief nach Abbrechen Minuten weiter).
             while not ende.wait(0.3):
                 if not self.is_running:
                     a.abbruch.set()
+                    prozess = a.prozess_ablage.get("prozess")
+                    if prozess is not None:
+                        try:
+                            prozess_beenden.baum_beenden(prozess)
+                        except Exception:  # noqa: BLE001 - der Abbruch darf hier nicht haengen bleiben
+                            logger.exception("PS4-Werkzeug liess sich beim Abbrechen nicht beenden")
                     return
 
         threading.Thread(target=_waechter, daemon=True, name="ps4-paket-abbruch").start()
@@ -35131,7 +35328,7 @@ class PS5ConverterGUI:
                 ausgabe = os.path.join(dst, stamm)
                 ps4_abbild.arbeit_dump(a, spiel, ausgabe, self._t)
             else:
-                arbeit = tempfile.mkdtemp(prefix="ps5conv_ps4_", dir=dst)
+                arbeit = self._temp_ordner_anlegen("ps5conv_ps4_", dst)   # erbt die Rechte des Ziels (s. _forge_umwandeln)
                 basis = os.path.join(self._get_runtime_temp_dir(), "ps4dib_arbeit")
                 if sys.platform == "win32" and len(basis) > _PS4FFPSC_MAX_ARBEITSPFAD:
                     ausweich = _ps4ffpsc_kurzer_arbeitsordner(dst)
@@ -35168,7 +35365,7 @@ class PS5ConverterGUI:
             return False
         except OSError as exc:
             if self.is_running:
-                self._append_to_log(self._t('log.auto.0078', v0=exc))
+                self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
             return False
         finally:
             ende.set()
@@ -35812,7 +36009,7 @@ class PS5ConverterGUI:
         _rmtree_force(buehne, ignore_errors=True)
         if frei_ziel >= noetig and geeignet:
             try:
-                neu = tempfile.mkdtemp(prefix="ps5conv_ffpkg_stage_", dir=ziel_ordner)
+                neu = PS5ConverterGUI._temp_ordner_anlegen("ps5conv_ffpkg_stage_", ziel_ordner)
             except OSError as exc:
                 logger.debug("Buehne auf dem Ziellaufwerk nicht anlegbar: %s", exc)
             else:
@@ -46497,8 +46694,11 @@ class PS5ConverterGUI:
                 self._append_to_log(self._t('log.auto.0246', v0=eintrag, v1=exc))
         return fehler
 
-    def _verschiebemelder(self, quelle: str, ziel: str):
+    def _verschiebemelder(self, quelle: str, ziel: str, *, immer: bool = False):
         """Baut den Melder fuer :meth:`_move_tree_into` - oder gibt None.
+
+        ``immer=True``: auch bei gleichem Laufwerksbuchstaben - der Aufrufer weiss schon, dass kopiert wird (ein Umbenennen
+        scheiterte, etwa an einem Bereitstellungspunkt; :meth:`_paket_ordner_ablegen`).
 
         ``None`` heisst: Quelle und Ziel liegen auf demselben Datentraeger,
         ``shutil.move`` benennt also nur um. Dafuer eine Anzeige aufzubauen
@@ -46517,7 +46717,7 @@ class PS5ConverterGUI:
         ohne Gesamtwert gemeldet - laufende Bytes statt einer erfundenen
         Prozentzahl.
         """
-        if self._gleicher_datentraeger(quelle, ziel):
+        if not immer and self._gleicher_datentraeger(quelle, ziel):
             return None
 
         gemessen = getattr(self, "_dump_inhalt_gemessen", None)

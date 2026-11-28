@@ -7,8 +7,8 @@
 **Convertir, extraire et vérifier des dumps et des images PS5, créer des paquets PS4 et PS5
 et piloter la console en même temps – sous Windows, Linux et macOS.**
 
-![Version](https://img.shields.io/badge/Version-v2.0.1-blue)
-![Tests](https://img.shields.io/badge/Tests-10355%20r%C3%A9ussis-brightgreen)
+![Version](https://img.shields.io/badge/Version-v2.0.2-blue)
+![Tests](https://img.shields.io/badge/Tests-10492%20r%C3%A9ussis-brightgreen)
 ![Licence](https://img.shields.io/badge/Licence-GPL--3.0--or--later-blue)
 ![Plateforme](https://img.shields.io/badge/Plateforme-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
@@ -116,7 +116,7 @@ Bibliothèque de jeux de l'ordinateur et de la PS5 avec jaquette ; infos de jeu 
 <td valign="top">
 
 🛠 **Outils**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, CoolSysCent-Pro, BFpilot, Asset Pack (vérifier et extraire)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (vérifier et extraire)
 et le Y2JB Updater sont accessibles depuis la
 barre latérale. Sous AUTRES OUTILS, MODIFIER L'IMAGE modifie des fichiers individuels d'une image
 (extraire, remplacer, renommer, supprimer, reconditionner) ; « Modifier directement » écrit dans `.exfat`,
@@ -219,7 +219,7 @@ La barre latérale comporte deux zones, entre lesquelles le bouton **CHANGER DE 
 | 2 | WebKit Autoloader |
 | 3 | Bibliothèque |
 | 4 | Prospero Manager |
-| 5 | CoolSysCent-Pro |
+| 5 | Cooling & System Center - Pro |
 | 6 | ShadowMount+ |
 | 7 | SMPlusGui |
 | 8 | BFpilot |

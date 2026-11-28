@@ -22,7 +22,6 @@ from __future__ import annotations
 import logging
 import os
 import shutil
-import tempfile
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog
@@ -30,6 +29,7 @@ from typing import Any, Callable
 
 from ps5_validator.utils import abbild_bearbeiten as ab
 from ps5_validator.utils import abbild_direkt
+from ps5_validator.utils.plattform import temp_ordner_anlegen
 
 logger = logging.getLogger("PS5Converter.abbild_bearbeiten_fenster")
 
@@ -442,7 +442,7 @@ class BearbeitenFenster:
         self.gespeichert_bei = 0
         self._baum_fuellen()
         try:
-            self.arbeit = tempfile.mkdtemp(prefix="ps5conv_bearbeiten_", dir=self.g._get_runtime_temp_dir())
+            self.arbeit = temp_ordner_anlegen("ps5conv_bearbeiten_", self.g._get_runtime_temp_dir())
         except OSError as exc:
             messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), str(exc), parent=self.win)
             return

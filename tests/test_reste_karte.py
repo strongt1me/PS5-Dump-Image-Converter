@@ -194,6 +194,22 @@ class DiagnoseTests(unittest.TestCase):
         for name in ("Spiel.teil", "notiz.neu", "Spiel.exfat", "neu.txt"):
             self.assertEqual("", bd.rest_art(name), name)
 
+    def test_zwischenstaende_der_paketwege_werden_gemeldet(self):
+        """Gesamtpruefung 28.11.2026, Runden 5/6: ``~ps5neu_``/``~ps5alt_`` aus ``_paket_ordner_ablegen`` kannte die Pruefung
+        nicht - und als "Arbeitsordner/Teildateien" gemeldet luden sie zum Loeschen eines fertigen Spiels ein."""
+        for name in ("~ps5neu_1a2b3c4d", "~ps5alt_1a2b3c4d"):
+            self.assertEqual(bd.ART_ZWISCHEN, bd.rest_art(name), name)
+        self.assertEqual("", bd.rest_art("~ps5_notiz"), "nur die beiden Vorsilben")
+        befunde = bd.pruefe_reste(bd.Restelage((bd.Rest("E:\\Spiele\\~ps5neu_1a2b3c4d", bd.ART_ZWISCHEN, 5 << 30, 9999.0),),
+                                               arbeit_laeuft=False))
+        self.assertEqual(["paket_zwischenstand_liegt"], [b.kennung for b in befunde], "eigene Meldung, nicht die der Reste")
+        self.assertIn("umbenennen", befunde[0].text)
+        self.assertNotIn("Arbeitsordner/Teildateien", befunde[0].text)
+        # Runde 7: Reichte das Zeitbudget nicht, steht "mind." da - ein ganzes Spiel stand sonst als "(0 B)" in der Meldung.
+        halb = bd.pruefe_reste(bd.Restelage((bd.Rest("E:\\~ps5neu_x", bd.ART_ZWISCHEN, 0, 9999.0, unvollstaendig=True),),
+                                            arbeit_laeuft=False))
+        self.assertIn("(mind. 0 B)", halb[0].text)
+
 
 class StartdateienZuletztTests(unittest.TestCase):
     def setUp(self) -> None:

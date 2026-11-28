@@ -13,6 +13,7 @@ import os
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -84,15 +85,19 @@ def ps4_paket(pfad: Path, *, title_id="CUSA00001", titel="Mini Spiel", kategorie
 
 
 def ps5_paket(pfad: Path, *, title_id="PPSA01234", titel="Kleines Spiel", spiel=True, signiert=0x00,
-              magie=b"\x7fFIH") -> Path:
-    """Ein PS5-Paket: FIH-Kopf, bei 0x10000 ein CNT mit ``param.json`` (ein Spiel traegt ``applicationCategoryType``)."""
+              magie=b"\x7fFIH", param_roh: bytes | None = None) -> Path:
+    """Ein PS5-Paket: FIH-Kopf, bei 0x10000 ein CNT mit ``param.json`` (ein Spiel traegt ``applicationCategoryType``).
+
+    ``param_roh`` ersetzt die ``param.json`` durch genau diese Bytes (kaputte Dateien).
+    """
     param = {"titleId": title_id, "contentVersion": "01.000.000", "contentId": "UP0000-%s_00-0000000000000000" % title_id,
              "localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": titel}},
              "requiredSystemSoftwareVersion": "0x0700000000000000"}
     if spiel:
         param["applicationCategoryType"] = 0
         param["applicationDrmType"] = "standard"
-    cnt = _cnt([(0x2000, json.dumps(param).encode("utf-8"))], "UP0000-%s_00-0000000000000000" % title_id)
+    roh = json.dumps(param).encode("utf-8") if param_roh is None else param_roh
+    cnt = _cnt([(0x2000, roh)], "UP0000-%s_00-0000000000000000" % title_id)
     kopf = bytearray(0x100)
     kopf[0:4] = magie
     kopf[5] = signiert
@@ -171,6 +176,30 @@ class LesenTests(_Tmp):
         self.assertEqual("Paket", pkg_quelle.anzeigename("", "", ""))
         self.assertEqual("datei [PPSA00001]", pkg_quelle.anzeigename("", "PPSA00001", r"C:\x\datei.pkg"))
 
+    def test_einzelne_surrogate_im_namen(self) -> None:
+        """Gesamtpruefung 28.11.2026: ``"\\udc80"`` aus einer kaputten param.json warf UnicodeEncodeError."""
+        self.assertEqual("Spiel [PPSA01234]", pkg_quelle.anzeigename("Spiel \udc80", "PPSA01234"))
+        for stamm in ("Spiel \udc80 [PPSA01234]", "Spiel \udc80" * 30 + " [PPSA01234]"):
+            with self.subTest(laenge=len(stamm)):
+                name = pkg_quelle.stamm_kuerzen(stamm, "ffpfsc")
+                self.assertLessEqual(len(name.encode("utf-8")), 58)
+                self.assertTrue(name.endswith("[PPSA01234]"))
+
+    def test_eine_verschachtelte_param_json_wirft_nicht(self) -> None:
+        """Gesamtpruefung 28.11.2026: Tausende geschachtelte Klammern gaben RecursionError bis in die Infobox."""
+        pfad = str(ps5_paket(self.t / "tief.pkg", param_roh=b"[" * 200000 + b"]" * 200000))
+        p = pkg_quelle.lesen(pfad)
+        self.assertEqual((pkg_quelle.PS5, pkg_quelle.ART_SPIEL), (p.plattform, p.art))
+        angaben, _bild = pkg_quelle.vorschau(pfad)
+        self.assertEqual("", angaben["title"])
+
+    def test_eine_kennung_mit_pfadzeichen_kommt_nicht_in_den_namen(self) -> None:
+        """Gesamtpruefung 28.11.2026: ``"titleId": "PPSA0123/4:x"`` ergab einen Unterordner im Ziel."""
+        p = pkg_quelle.lesen(str(ps5_paket(self.t / "k.pkg", title_id="PPSA0123/4:x", titel="Spiel")))
+        self.assertEqual("", p.title_id)
+        self.assertEqual("Spiel", p.anzeigename)
+        self.assertEqual("Spiel [PPSA0123 4 x]", pkg_quelle.anzeigename("Spiel", "PPSA0123/4:x"))
+
 
 class BuendelnTests(_Tmp):
 
@@ -198,6 +227,23 @@ class BuendelnTests(_Tmp):
         b = pkg_quelle.buendeln([str(alt), str(neu)])
         self.assertEqual([str(neu)], b.quellen)
         self.assertEqual([str(alt)], b.weitere_basen[os.path.normcase(os.path.abspath(str(neu)))])
+
+    def test_ein_verkaufspaket_ist_nur_die_letzte_wahl(self) -> None:
+        """Gesamtpruefung 28.11.2026: die neuere Retail-Basis verdraengte die baubare Fake-Basis samt Update."""
+        retail = ps4_paket(self.t / "retail.pkg", app_ver="01.02")
+        fake = ps4_paket(self.t / "fake.pkg", app_ver="01.00")
+        upd = ps4_paket(self.t / "upd.pkg", kategorie="gp", app_ver="01.10")
+
+        def _lesen(pfad):
+            paket = pkg_quelle.lesen(pfad)
+            paket.vermutlich_retail = os.path.basename(pfad) == "retail.pkg"
+            return paket
+
+        b = pkg_quelle.buendeln([str(retail), str(fake), str(upd)], lesen_fn=_lesen)
+        schl = os.path.normcase(os.path.abspath(str(fake)))
+        self.assertEqual([str(fake)], b.quellen)
+        self.assertEqual([str(upd)], b.updates[schl])
+        self.assertEqual([str(retail)], b.weitere_basen[schl])
 
     def test_andere_quellen_bleiben_unberuehrt(self) -> None:
         ordner = self.t / "Spiel"
@@ -406,6 +452,296 @@ class EinbindungTests(_Tmp):
         self.assertEqual((0, 0), (temp, dump), "Dump Forge braucht keinen Zwischenordner")
         self.assertGreaterEqual(ziel, groesse * 2, "entpackt ist ein Paket rund doppelt so gross")
 
+    def test_platz_nur_fuer_was_gebaut_wird(self) -> None:
+        """Gesamtpruefung 28.11.2026: DLC, PS5-Updates und Verkaufspakete zaehlten als ganze Spiele (unnoetige Platzfrage)."""
+        for name, pfad in (("dlc5", ps5_paket(self.t / "dlc5.pkg", spiel=False)),
+                           ("lih", ps5_paket(self.t / "lih.pkg", magie=b"\x7fLIH")),
+                           ("retail", ps5_paket(self.t / "retail.pkg", signiert=0x80)),
+                           ("dlc4", ps4_paket(self.t / "dlc4.pkg", kategorie="ac"))):
+            with self.subTest(name=name):
+                self.assertEqual((0, 0, 0), self.app._platzbedarf_je_quelle(str(pfad), "ffpfsc"))
+        upd = str(ps4_paket(self.t / "upd.pkg", kategorie="gp"))
+        self.assertGreater(self.app._platzbedarf_je_quelle(upd, "ffpfsc")[1], 0, "ein PS4-Update geht in sein Spiel ein")
+
+    @unittest.skipUnless(sys.platform == "win32", "Pfadgrenze von PS4 FFPFSC gilt unter Windows")
+    def test_ps4_entpackt_auf_dem_ziel_wenn_der_arbeitspfad_zu_lang_ist(self) -> None:
+        ps4 = str(ps4_paket(self.t / "ps4.pkg"))
+        kurz, _z, _d = self.app._platzbedarf_je_quelle(ps4, "ffpfsc")
+        with mock.patch.object(self.app, "_get_runtime_temp_dir", return_value="C:\\" + "x" * 60):
+            temp, ziel, _dump = self.app._platzbedarf_je_quelle(ps4, "ffpfsc")
+        self.assertEqual(0, temp, "der entpackte Stand liegt dann im kurzen Ordner auf dem Ziellaufwerk")
+        self.assertGreater(ziel, kurz)
+
+    def test_das_packverfahren_steht_im_erwarteten_namen_wie_im_gebauten(self) -> None:
+        """Mit Asset-Pack laeuft ein PS5-Paket ueber den Dump-Ordner, der {pack} einsetzt - der erwartete Name muss es auch."""
+        ps5 = str(ps5_paket(self.t / "Spiel.pkg", titel="Crazy Chicken"))
+        with mock.patch.object(self.app, "_ausgabe_vorlage", return_value="{name} {pack}"), \
+                mock.patch.object(self.app, "_assetpack_gewaehlt", return_value=True), \
+                mock.patch.object(self.app, "_ampr_pack_verfahren", return_value="LZ4"):
+            self.assertIn("LZ4", self.app._paket_quelle_stamm(ps5, "ffpfsc"))
+
+    def test_der_umweg_ueber_den_ordner_nimmt_die_vorlage_nur_einmal(self) -> None:
+        """Gesamtpruefung 28.11.2026: Mit {version} in der Vorlage entstand "… v1.0 v1.0.ffpfsc"."""
+        paket = pkg_quelle.lesen(str(ps5_paket(self.t / "Spiel.pkg", titel="Crazy Chicken")))
+        gesehen: list[str] = []
+        with mock.patch.object(self.haupt.ps5_pkg_werkzeug, "werkzeug_suchen", return_value="werkzeug"), \
+                mock.patch.object(self.haupt.ps5_pkg_werkzeug, "dotnet_ordner", return_value="dotnet"), \
+                mock.patch.object(self.app, "_dump_ordner_basis", return_value=str(self.t)), \
+                mock.patch.object(self.app, "_paket_entpacken", side_effect=lambda _w, _p, ordner: gesehen.append(ordner) and False):
+            self.assertFalse(self.app._paket_ps5_ueber_ordner(paket, str(self.t), "Crazy Chicken [PPSA01234] v1.0", "ffpfsc"))
+        self.assertEqual("Crazy Chicken [PPSA01234]", os.path.basename(gesehen[0]))
+
+    def test_ein_fertiger_ordner_ersetzt_den_alten_erst_vollstaendig(self) -> None:
+        """Gesamtpruefung 28.11.2026: Der alte Ordner wurde zuerst geloescht, die Kopie lief stumm und ohne Abbruch."""
+        app = self.app
+        ziel = self.t / "ziel"
+        alt = ziel / "Spiel [PPSA01234]"
+        alt.mkdir(parents=True)
+        (alt / "alt.txt").write_text("alt")
+
+        def _neu() -> Path:
+            quelle = self.t / "arbeit" / "Spiel"
+            quelle.mkdir(parents=True, exist_ok=True)
+            for name in ("a.txt", "b.txt"):
+                (quelle / name).write_text(name)
+            return quelle
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=False), \
+                mock.patch.object(app, "_verschiebemelder", return_value=None), \
+                mock.patch.object(app, "_append_to_log"):
+            app.is_running = False                       # Abbrechen waehrend der Kopie auf ein anderes Laufwerk
+            self.assertFalse(app._paket_ordner_ablegen(str(_neu()), str(ziel), alt.name))
+            self.assertEqual(["alt.txt"], os.listdir(alt), "der vorhandene Ordner bleibt unberuehrt")
+            self.assertEqual([alt.name], os.listdir(ziel), "keine halbe Kopie neben dem Ziel")
+            app.is_running = True
+            self.assertTrue(app._paket_ordner_ablegen(str(_neu()), str(ziel), alt.name))
+        self.assertEqual(["a.txt", "b.txt"], sorted(os.listdir(alt)))
+
+    def test_scheitert_das_umbenennen_wird_kopiert(self) -> None:
+        """Runde 2: Gleicher Laufwerksbuchstabe, aber ein Bereitstellungspunkt dazwischen - os.rename scheitert (WinError 17)."""
+        app = self.app
+        quelle = self.t / "arbeit" / "Spiel"
+        (quelle / "sce_sys").mkdir(parents=True)
+        (quelle / "sce_sys" / "param.json").write_text("{}")
+        (quelle / "eboot.bin").write_text("x")
+        echt = os.rename
+
+        def _rename(von, nach):
+            if os.path.normcase(str(von)) == os.path.normcase(str(quelle)):
+                raise OSError(17, "Das System kann die Datei nicht auf ein anderes Laufwerk verschieben")
+            return echt(von, nach)
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = True
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=True), \
+                mock.patch.object(app, "_verschiebemelder", return_value=None) as melder, \
+                mock.patch.object(self.haupt.os, "rename", side_effect=_rename), \
+                mock.patch.object(app, "_append_to_log"):
+            self.assertTrue(app._paket_ordner_ablegen(str(quelle), str(self.t / "ziel"), "Spiel [PPSA01234]"))
+        self.assertTrue(melder.call_args.kwargs.get("immer"), "trotz gleichem Laufwerksbuchstaben ist es eine Kopie: Anzeige")
+        ergebnis = self.t / "ziel" / "Spiel [PPSA01234]"
+        self.assertTrue((ergebnis / "eboot.bin").is_file())
+        self.assertTrue((ergebnis / "sce_sys" / "param.json").is_file())
+
+    def test_scheitert_das_letzte_umbenennen_bleibt_alles_erhalten(self) -> None:
+        """Runde 3: Ein Virenscanner haelt eine frische Datei offen - vorher ging dabei das fertige Ergebnis verloren."""
+        app = self.app
+        ziel = self.t / "ziel"
+        alt = ziel / "Spiel [PPSA01234]"
+        alt.mkdir(parents=True)
+        (alt / "alt.txt").write_text("alt")
+        quelle = self.t / "arbeit" / "Spiel"
+        quelle.mkdir(parents=True)
+        (quelle / "eboot.bin").write_text("neu")
+        echt = os.rename
+        zeilen: list[str] = []
+
+        def _rename(von, nach):
+            if os.path.basename(str(von)).startswith("~ps5neu_"):
+                raise PermissionError(32, "Die Datei wird von einem anderen Prozess verwendet")
+            return echt(von, nach)
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = True
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=True), \
+                mock.patch.object(self.haupt.os, "rename", side_effect=_rename), \
+                mock.patch.object(self.haupt.time, "sleep"), \
+                mock.patch.object(app, "_append_to_log", side_effect=zeilen.append):
+            self.assertFalse(app._paket_ordner_ablegen(str(quelle), str(ziel), alt.name))
+        self.assertEqual(["alt.txt"], os.listdir(alt), "der alte Ordner ist zurueck")
+        liegen = [n for n in os.listdir(ziel) if n.startswith("~ps5neu_")]
+        self.assertEqual(1, len(liegen), "das fertige Ergebnis bleibt liegen - nicht unter ps5conv_, das raeumt das Programm")
+        self.assertTrue((ziel / liegen[0] / "eboot.bin").is_file())
+        self.assertIn(liegen[0], "".join(zeilen), "das Protokoll nennt den Ort")
+
+    def test_ein_rest_der_nicht_weggeht_wird_genannt(self) -> None:
+        app = self.app
+        quelle = self.t / "arbeit" / "Spiel"
+        quelle.mkdir(parents=True)
+        (quelle / "a.bin").write_text("x")
+        zeilen: list[str] = []
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = False
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=False), \
+                mock.patch.object(app, "_verschiebemelder", return_value=None), \
+                mock.patch.object(self.haupt, "_rmtree_force", return_value=False), \
+                mock.patch.object(app, "_append_to_log", side_effect=zeilen.append):
+            self.assertFalse(app._paket_ordner_ablegen(str(quelle), str(self.t / "ziel"), "Spiel"))
+        self.assertIn("~ps5neu_", "".join(zeilen))
+
+    def test_scheitert_auch_das_zurueckbenennen_heisst_der_alte_anders(self) -> None:
+        """Runde 4: Beide Ordner bekamen dieselbe Meldung - man sah nicht, welcher das neue Ergebnis ist."""
+        app = self.app
+        ziel = self.t / "ziel"
+        alt = ziel / "Spiel"
+        alt.mkdir(parents=True)
+        neu = ziel / "~ps5neu_test"
+        neu.mkdir()
+        echt = os.rename
+        zeilen: list[str] = []
+
+        def _rename(von, nach):
+            if os.path.basename(str(von)).startswith(("~ps5neu_", "~ps5alt_")):
+                raise PermissionError(32, "gesperrt")
+            return echt(von, nach)
+
+        with mock.patch.object(self.haupt.os, "rename", side_effect=_rename), mock.patch.object(self.haupt.time, "sleep"), \
+                mock.patch.object(app, "_append_to_log", side_effect=zeilen.append):
+            with self.assertRaises(OSError):
+                app._ordner_ersetzen(str(neu), str(alt))
+        beiseite = [n for n in os.listdir(ziel) if n.startswith("~ps5alt_")]
+        self.assertEqual(1, len(beiseite))
+        self.assertIn(app._t("pkgquelle.alter_ordner_liegt_unter", name="Spiel", ordner=str(ziel / beiseite[0]),
+                             grund="[Errno 32] gesperrt"), "".join(zeilen))
+
+    @unittest.skipUnless(sys.platform == "win32", "Junctions gibt es nur unter Windows")
+    def test_eine_junction_als_altes_ziel_geht_weg_und_ihr_inhalt_bleibt(self) -> None:
+        """Runde 5: ``_rmtree_force`` liess eine Junction stehen - und ihr Ziel (das ausgelagerte Spiel) darf nie mit weg."""
+        import subprocess as sp
+
+        ziel = self.t / "ziel"
+        ziel.mkdir()
+        ausgelagert = self.t / "anderswo"
+        ausgelagert.mkdir()
+        (ausgelagert / "spiel.bin").write_text("bleibt")
+        alt = ziel / "Spiel"
+        sp.run(["cmd", "/c", "mklink", "/J", str(alt), str(ausgelagert)], capture_output=True, check=True)
+        neu = ziel / "~ps5neu_test"
+        neu.mkdir()
+        (neu / "eboot.bin").write_text("neu")
+        with mock.patch.object(self.app, "_append_to_log") as protokoll:
+            self.app._ordner_ersetzen(str(neu), str(alt))
+        self.assertTrue((alt / "eboot.bin").is_file(), "das neue Ergebnis steht unter dem Namen")
+        self.assertEqual([], [n for n in os.listdir(ziel) if n.startswith("~ps5alt_")], "die Junction ist weg")
+        self.assertEqual(["spiel.bin"], os.listdir(ausgelagert), "ihr Ziel ist unberuehrt")
+        protokoll.assert_not_called()
+
+    def test_die_anzeige_kennt_die_groesse_und_raeumt_danach_auf(self) -> None:
+        """Runde 4: Ohne Messung stand "1 B" im Groessenfeld, und die Kopierzahlen blieben nach dem Kopieren stehen."""
+        app = self.app
+        quelle = self.t / "arbeit" / "Spiel"
+        (quelle / "sce_sys").mkdir(parents=True)
+        (quelle / "sce_sys" / "param.json").write_text("x" * 100)
+        (quelle / "eboot.bin").write_text("y" * 50)
+        gesehen: list[tuple] = []
+        echt = app._verschiebemelder
+
+        def _mitschreiben(*args, **kwargs):
+            gesehen.append(app._dump_inhalt_gemessen)
+            return echt(*args, **kwargs)                 # der echte Melder setzt die Kopierzaehler
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = True
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=False), \
+                mock.patch.object(app, "_verschiebemelder", side_effect=_mitschreiben), \
+                mock.patch.object(app, "_set_status"), \
+                mock.patch.object(app, "_append_to_log"):
+            self.assertTrue(app._paket_ordner_ablegen(str(quelle), str(self.t / "ziel"), "Spiel"))
+        self.assertEqual((2, 150), gesehen[0][1:], "Dateien und Bytes fuer die Anzeige")
+        self.assertEqual((0, 0), (app._copy_total_bytes, app._copy_done_bytes), "die Kopierzahlen sind wieder weg")
+
+    def test_abbrechen_greift_auch_in_einem_unterordner(self) -> None:
+        """Runde 2: _move_tree_into steigt nur in vorhandene Zielordner ab - ohne angelegte Ordner ging ein ganzer Unterordner
+        am Stueck ueber das Laufwerk, ohne Abbruch."""
+        app = self.app
+        quelle = self.t / "arbeit" / "Spiel"
+        (quelle / "gross").mkdir(parents=True)
+        for n in range(4):
+            (quelle / "gross" / ("teil%d.bin" % n)).write_text("x" * 10)
+        gemeldet: list[int] = []
+
+        def _melder(groesse: int) -> None:
+            gemeldet.append(groesse)
+            app.is_running = False                         # nach der ersten Datei abbrechen
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = True
+        with mock.patch.object(app, "_gleicher_datentraeger", return_value=False), \
+                mock.patch.object(app, "_verschiebemelder", return_value=_melder), \
+                mock.patch.object(app, "_append_to_log"):
+            self.assertFalse(app._paket_ordner_ablegen(str(quelle), str(self.t / "ziel"), "Spiel"))
+        self.assertEqual(1, len(gemeldet), "eine Datei, dann Schluss")
+        self.assertEqual(3, len(os.listdir(quelle / "gross")), "der Rest des Unterordners wurde nicht mehr kopiert")
+        self.assertEqual([], os.listdir(self.t / "ziel"), "die halbe Kopie ist weg")
+
+    def test_ein_ps4_paket_bekommt_kein_packverfahren_im_namen(self) -> None:
+        ps4 = str(ps4_paket(self.t / "ps4.pkg", titel="Tetris"))
+        with mock.patch.object(self.app, "_ausgabe_vorlage", return_value="{name} {pack}"), \
+                mock.patch.object(self.app, "_assetpack_gewaehlt", return_value=True), \
+                mock.patch.object(self.app, "_ampr_pack_verfahren", return_value="LZ4"):
+            self.assertNotIn("LZ4", self.app._paket_quelle_stamm(ps4, "ffpfsc"))
+
+    def test_abbrechen_beendet_das_laufende_ps4_werkzeug(self) -> None:
+        """Gesamtpruefung 28.11.2026: PS4 FFPFSC prueft das Abbruchzeichen nur vor dem Start - der Bau lief weiter."""
+        app = self.app
+        paket = pkg_quelle.lesen(str(ps4_paket(self.t / "ps4.pkg")))
+        (self.t / "ziel").mkdir()
+        beendet = threading.Event()
+
+        def _abbild(a, *_args, **_kwargs):
+            a.prozess_ablage["prozess"] = "prozess-attrappe"
+            app.is_running = False
+            if not beendet.wait(10):
+                raise AssertionError("das Werkzeug wurde nicht beendet")
+            raise self.haupt.ps4pkg_aufgaben.AufgabeAbgebrochen()
+
+        vorher = app.is_running
+        self.addCleanup(setattr, app, "is_running", vorher)
+        app.is_running = True
+        with mock.patch.object(self.haupt, "_ps4ffpsc_wurzel", return_value="ps4ffpsc"), \
+                mock.patch.object(self.haupt.ps4_abbild, "arbeit_abbild", side_effect=_abbild), \
+                mock.patch.object(self.haupt.prozess_beenden, "baum_beenden",
+                                  side_effect=lambda *_a, **_k: beendet.set()) as baum, \
+                mock.patch.object(app, "_append_to_log"):
+            self.assertFalse(app._paket_ps4_umwandeln(paket, str(self.t / "ziel"), "ffpfsc"))
+        baum.assert_called_once_with("prozess-attrappe")
+        self.assertEqual([], os.listdir(self.t / "ziel"), "der Arbeitsordner ist wieder weg")
+
+    def test_ein_verlorenes_update_baut_nicht_still_ohne(self) -> None:
+        """Gesamtpruefung 28.11.2026: Ein beim Buendeln zugeordnetes, jetzt unlesbares Update fiel still heraus."""
+        paket = pkg_quelle.lesen(str(ps4_paket(self.t / "ps4.pkg")))
+        zeilen: list[str] = []
+        with mock.patch.object(self.app, "_paket_updates_zu", return_value=[str(self.t / "weg.pkg")]), \
+                mock.patch.object(self.app, "_append_to_log", side_effect=zeilen.append), \
+                mock.patch.object(self.haupt, "_ps4ffpsc_wurzel", return_value="ps4ffpsc"):
+            self.assertFalse(self.app._paket_ps4_umwandeln(paket, str(self.t), "ffpfsc"))
+        self.assertIn("weg.pkg", "".join(zeilen))
+
+    def test_fehler_der_paketwege_nennen_nicht_das_loeschen(self) -> None:
+        """``log.auto.0078`` sagt "Ausgabe konnte nicht geloescht werden" - die Paketwege meldeten damit jeden Dateifehler."""
+        import inspect
+
+        for methode in ("_forge_umwandeln", "_paket_ps4_umwandeln", "_paket_ordner_ablegen"):
+            with self.subTest(methode=methode):
+                self.assertNotIn("log.auto.0078", inspect.getsource(getattr(self.haupt.PS5ConverterGUI, methode)))
+
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")
 class SchleifenTests(_Tmp):
@@ -477,6 +813,61 @@ class SchleifenTests(_Tmp):
         with mock.patch.object(self.app, "_get_selected_target_type", return_value="ffpfsc"):
             self.app._run_flexible_conversion("universal_convert", str(basis), str(self.t / "ziel"))
         self.assertEqual([], self.gesehen[-1][2], "Aufgabe 6 nimmt genau das gewaehlte Paket")
+
+    def test_ein_update_im_zielordner_wird_nicht_mitgeloescht(self) -> None:
+        """Gesamtpruefung 28.11.2026: Lag ein gebuendeltes Update im Ordner, der Ziel wird, ging es beim Leeren mit."""
+        basis = ps4_paket(self.t / "b.pkg")
+        zielordner = self.t / "ziel" / self.app._batch_zielname(str(basis), "folder")
+        upd = ps4_paket(zielordner / "u.pkg", kategorie="gp", app_ver="01.02")
+        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"):
+            ok, ergebnisse = self._lauf([basis, upd])
+        self.assertFalse(ok)
+        self.assertEqual([], self.gesehen, "nichts gebaut")
+        self.assertTrue(upd.is_file(), "das Update bleibt")
+        self.assertIn("u.pkg", ergebnisse[0]["detail"])
+
+    def test_eine_weitere_basis_im_zielordner_wird_nicht_mitgeloescht(self) -> None:
+        """Runde 2: geschuetzt waren nur Basis und Updates, nicht die zweite, nicht gebaute Basis."""
+        neu = ps4_paket(self.t / "neu.pkg", app_ver="01.01")
+        zielordner = self.t / "ziel" / self.app._batch_zielname(str(neu), "folder")
+        alt = ps4_paket(zielordner / "alt.pkg", app_ver="01.00")
+        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"):
+            ok, _ergebnisse = self._lauf([neu, alt])
+        self.assertFalse(ok)
+        self.assertEqual([], self.gesehen)
+        self.assertTrue(alt.is_file())
+
+    def test_eine_beiseite_gelegte_retail_basis_heisst_nicht_aeltere_fassung(self) -> None:
+        retail = ps4_paket(self.t / "retail.pkg", app_ver="01.02")
+        fake = ps4_paket(self.t / "fake.pkg", app_ver="01.00")
+        echt = self.app._pkg_quelle_lesen
+
+        def _lesen(pfad):
+            paket = echt(pfad)
+            paket.vermutlich_retail = os.path.basename(str(pfad)) == "retail.pkg"
+            return paket
+
+        with mock.patch.object(self.app, "_pkg_quelle_lesen", side_effect=_lesen):
+            self.app._pkg_buendeln_und_melden([str(retail), str(fake)])
+        protokoll = "".join(str(c.args[0]) for c in self.app._append_to_log.call_args_list)
+        self.assertIn(self.app._t("pkgquelle.log_weitere_basis_retail", datei="retail.pkg", basis="fake.pkg"), protokoll)
+        self.assertNotIn(self.app._t("pkgquelle.log_weitere_basis", datei="retail.pkg", basis="fake.pkg"), protokoll)
+
+    def test_sind_alle_basen_retail_entscheidet_die_fassung(self) -> None:
+        """Runde 3: Dann ist auch die gewaehlte Basis Retail - die Retail-Meldung waere irrefuehrend."""
+        neu = ps4_paket(self.t / "neu.pkg", app_ver="01.02")
+        alt = ps4_paket(self.t / "alt.pkg", app_ver="01.00")
+        echt = self.app._pkg_quelle_lesen
+
+        def _lesen(pfad):
+            paket = echt(pfad)
+            paket.vermutlich_retail = True
+            return paket
+
+        with mock.patch.object(self.app, "_pkg_quelle_lesen", side_effect=_lesen):
+            self.app._pkg_buendeln_und_melden([str(neu), str(alt)])
+        protokoll = "".join(str(c.args[0]) for c in self.app._append_to_log.call_args_list)
+        self.assertIn(self.app._t("pkgquelle.log_weitere_basis", datei="alt.pkg", basis="neu.pkg"), protokoll)
 
     def test_nur_dlc_ist_nichts_zu_tun(self) -> None:
         dlc = ps4_paket(self.t / "dlc.pkg", kategorie="ac")

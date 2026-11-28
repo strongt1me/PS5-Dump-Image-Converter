@@ -88,6 +88,9 @@ STAMM_GRENZE_FFPFSC = 58
 
 _UNZULAESSIG = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _TITEL_ID = re.compile(r"^[A-Z]{4}\d{5}$")
+#: Einzelne Surrogate (``"\udc80"`` aus einer kaputten param.json oder einem Dateinamen) lassen sich nicht als UTF-8
+#: schreiben - ``stamm_kuerzen`` warf sonst ``UnicodeEncodeError`` (Gesamtpruefung 28.11.2026).
+_EINZELNE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 @dataclass
@@ -136,7 +139,7 @@ def ist_paket(pfad: str) -> bool:
 
 def sauberer_name(text: str) -> str:
     """Ein Dateiname fuer Windows, Linux und macOS (wie ``ps5_pkg_fenster.sauberer_name``)."""
-    name = _UNZULAESSIG.sub(" ", str(text or "")).strip(" .")
+    name = _UNZULAESSIG.sub(" ", _EINZELNE_SURROGATE.sub("", str(text or ""))).strip(" .")
     return re.sub(r"\s+", " ", name)
 
 
@@ -146,7 +149,7 @@ def anzeigename(titel: str, title_id: str, pfad: str = "") -> str:
     Ohne Titel der Dateiname des Pakets ohne Endung, ohne beides ``Paket``.
     """
     name = sauberer_name(titel) or sauberer_name(os.path.splitext(os.path.basename(str(pfad or "")))[0]) or "Paket"
-    kennung = str(title_id or "").strip()
+    kennung = sauberer_name(title_id)
     return "%s [%s]" % (name, kennung) if kennung and kennung not in name else name
 
 
@@ -156,7 +159,7 @@ def stamm_kuerzen(stamm: str, zielformat: str) -> str:
     Eine Kennung in eckigen Klammern am Ende bleibt ganz stehen; gekuerzt wird der Teil davor.
     """
     grenze = STAMM_GRENZE_FFPFSC if zielformat == "ffpfsc" else STAMM_GRENZE
-    stamm = str(stamm or "").strip()
+    stamm = _EINZELNE_SURROGATE.sub("", str(stamm or "")).strip()
     if len(stamm.encode("utf-8")) <= grenze:
         return stamm or "Spiel"
     treffer = re.match(r"^(.*?)(\s*\[[A-Z]{4}\d{5}\])$", stamm)
@@ -239,7 +242,10 @@ def _ps5_angaben(paket: Paket) -> dict:
         return {}
     paket.content_id = str(roh.get("content_id") or "")
     daten = roh.get("json") if isinstance(roh.get("json"), dict) else {}
-    paket.title_id = str(daten.get("titleId") or "").strip() or _kennung_aus_content_id(paket.content_id)
+    # Die Kennung geht in Datei- und Ordnernamen ein: nur in der Form PPSA01234, sonst aus der Content-ID
+    # (``"titleId": "PPSA0123/4:x"`` ergab sonst einen Unterordner im Ziel - Gesamtpruefung 28.11.2026).
+    kennung = str(daten.get("titleId") or "").strip()
+    paket.title_id = kennung if _TITEL_ID.match(kennung) else _kennung_aus_content_id(paket.content_id)
     paket.titel = titel_aus_param(daten)
     paket.fassung = str(daten.get("contentVersion") or "").strip()
     return daten
@@ -293,7 +299,7 @@ def vorschau(pfad: str) -> "tuple[dict[str, str], bytes | None]":
         angaben["required_firmware"] = firmware
         angaben["region"] = bib.region_aus_content_id(paket.content_id) if paket.content_id else ""
         return angaben, roh.get("icon")
-    except (OSError, ValueError, struct.error):
+    except (OSError, ValueError, struct.error, RecursionError):
         return angaben, None
 
 
@@ -322,7 +328,8 @@ def _schluessel(pfad: str) -> str:
 def buendeln(pfade, lesen_fn=None) -> Buendel:
     """Fasst PS4-Basis und -Updates desselben Titels zu einem Spiel zusammen (Sammelkonvertierung).
 
-    Je Titel bleibt **ein** Basispaket in der Liste - das mit der hoechsten Fassung (wie ``ps4_abbild.spiele_gruppieren``) -,
+    Je Titel bleibt **ein** Basispaket in der Liste - das mit der hoechsten Fassung (wie ``ps4_abbild.spiele_gruppieren``), ein
+    vermutliches Verkaufspaket aber nur, wenn es keine andere Basis gibt (OrbisPkgTool scheitert daran) -,
     an der Stelle des ersten Pakets dieses Titels. Seine Updates und die uebrigen Basispakete fallen aus der Liste und
     stehen in :attr:`Buendel.updates` bzw. :attr:`Buendel.weitere_basen`. Ein Update ohne Basis in der Auswahl, DLC und alle
     anderen Quellen bleiben, wie sie sind (sie melden ihren Grund, wenn sie drankommen).
@@ -344,7 +351,9 @@ def buendeln(pfade, lesen_fn=None) -> Buendel:
         basen = [p for p in gruppe if p.art == ART_SPIEL]
         if not basen:
             continue
-        basis = max(basen, key=lambda p: (bib.fassung_zahlen(p.eintrag.app_ver), p.groesse))
+        # Ein vermutliches Verkaufspaket nur, wenn es keine andere Basis gibt: OrbisPkgTool scheitert daran, und die
+        # baubare Fake-Basis samt Updates fiel sonst still heraus (Gesamtpruefung 28.11.2026).
+        basis = max(basen, key=lambda p: (not p.vermutlich_retail, bib.fassung_zahlen(p.eintrag.app_ver), p.groesse))
         vertreter[kennung] = basis.pfad
         updates = sorted((p for p in gruppe if p.art == ART_UPDATE), key=lambda p: bib.fassung_zahlen(p.eintrag.app_ver))
         erg.updates[_schluessel(basis.pfad)] = [p.pfad for p in updates]

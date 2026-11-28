@@ -7,8 +7,8 @@
 **PS5-Dumps und Abbilder umwandeln, entpacken und prüfen, PS4- und PS5-Pakete bauen
 und die Konsole gleich mit bedienen – unter Windows, Linux und macOS.**
 
-![Version](https://img.shields.io/badge/Version-v2.0.1-blue)
-![Tests](https://img.shields.io/badge/Tests-10355%20gr%C3%BCn-brightgreen)
+![Version](https://img.shields.io/badge/Version-v2.0.2-blue)
+![Tests](https://img.shields.io/badge/Tests-10492%20gr%C3%BCn-brightgreen)
 ![Lizenz](https://img.shields.io/badge/Lizenz-GPL--3.0--or--later-blue)
 ![Plattform](https://img.shields.io/badge/Plattform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
@@ -112,7 +112,7 @@ Spielbibliothek von Rechner und PS5 mit Cover; Spiel-Info mit Updates & Patches 
 <td valign="top">
 
 🛠 **Werkzeuge**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, CoolSysCent-Pro, BFpilot, Asset-Pack (prüfen und entpacken)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset-Pack (prüfen und entpacken)
 und der Y2JB Updater erreichen Sie aus der
 Seitenleiste. Unter WEITERE TOOLS ändert ABBILD BEARBEITEN einzelne Dateien eines Abbilds
 (entpacken, ersetzen, umbenennen, löschen, neu packen); „Direkt ändern“ schreibt in `.exfat`, `.ffpkg` und
@@ -215,7 +215,7 @@ Die Seitenleiste hat zwei Bereiche, zwischen denen der Knopf **BEREICH WECHSELN*
 | 2 | WebKit Autoloader |
 | 3 | Bibliothek |
 | 4 | Prospero Manager |
-| 5 | CoolSysCent-Pro |
+| 5 | Cooling & System Center - Pro |
 | 6 | ShadowMount+ |
 | 7 | SMPlusGui |
 | 8 | BFpilot |

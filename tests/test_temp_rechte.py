@@ -110,6 +110,16 @@ class VererbungTests(_NurWindows):
             set(), fehlend,
             "Im Unterordner fehlen: %s" % sorted(fehlend))
 
+    def test_die_gemeinsame_hilfe_vererbt_ebenso(self) -> None:
+        """``plattform.temp_ordner_anlegen`` (Fenster und Werkzeugmodule, seit 28.11.2026) misst sich genauso."""
+        from ps5_validator.utils import plattform
+
+        temp = plattform.temp_ordner_anlegen("probe_", self.ziel)
+        unter = os.path.join(temp, "ac2")
+        os.mkdir(unter)
+        fehlend = _kennungen(self.ziel) - _kennungen(unter)
+        self.assertEqual(set(), fehlend, "Im Unterordner fehlen: %s" % sorted(fehlend))
+
     def test_die_gegenprobe_mit_mkdtemp_faellt(self) -> None:
         """Ohne sie waere nicht belegt, dass die Pruefung oben etwas misst.
 
@@ -178,6 +188,66 @@ class AnlageTests(unittest.TestCase):
         self.assertIn("_temp_ordner_anlegen", text)
         self.assertNotIn("tempfile.mkdtemp", text,
                          "_mkdtemp legt wieder mit tempfile.mkdtemp an.")
+
+    def test_kein_programmteil_legt_mit_mkdtemp_an(self) -> None:
+        """Gesamtpruefung 28.11.2026: Der Waechter oben sah nur ``_mkdtemp``.
+
+        Die neuen Paketwege der Aufgaben 5/6 (``_forge_umwandeln``, ``_paket_ps4_umwandeln``) und die Seite "PKG / FPKG" legten
+        ihren Arbeitsordner direkt mit ``tempfile.mkdtemp`` **im Ziel** an und benannten das Ergebnis heraus - mit der engen
+        Rechteliste. Seitdem gilt fuer das ganze Programm: angelegt wird ueber ``_temp_ordner_anlegen`` bzw.
+        ``plattform.temp_ordner_anlegen``. Gezaehlt werden Aufrufe im Syntaxbaum, Kommentare und Docstrings nicht.
+
+        Ausnahmen, je an Datei und Funktion gebunden (Runde 3: eine Ausnahme nur am Praefix liesse jeden Aufruf mit diesem
+        Praefix durch):
+
+        - ``_installer_ordner`` (Hauptmodul), ohne ``dir=``: Dort ist die enge Rechteliste der Schutz (SEC3: ein Installer unter
+          festem Namen, gleich darauf mit Adminrechten gestartet, darf von niemandem sonst ausgetauscht werden), und nichts daraus
+          kommt zum Nutzer.
+        - ``TemporaryDirectory`` in ``ps5_appdb._app_db_laden``: die Arbeitskopie der App-Datenbank, nur vom Programm gelesen.
+
+        Beide nur ohne eigenen Ort (``dir`` weder als Schluesselwort noch als drittes Argument, kein ``**``). Gezaehlt wird auch
+        ueber Aliase (``import tempfile as _tf``, ``from tempfile import mkdtemp as x``), jeder Bezug - nicht nur Aufrufe, auch
+        ``partial(tempfile.mkdtemp, ...)`` - und ``from tempfile import *`` (Runde 4).
+        """
+        ausnahmen = {("PS5ImageConverter_Pro_FINAL_revised.py", "_installer_ordner", "mkdtemp"),
+                     ("ps5_validator/utils/ps5_appdb.py", "_app_db_laden", "TemporaryDirectory")}
+        anlegen = ("mkdtemp", "TemporaryDirectory")
+        dateien = [PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"] + sorted((PROJEKT / "ps5_validator").rglob("*.py"))
+        funde = []
+        for datei in dateien:
+            rel = datei.relative_to(PROJEKT).as_posix()
+            baum = ast.parse(datei.read_text(encoding="utf-8", errors="replace"))
+            module = {"tempfile"} | {a.asname for k in ast.walk(baum) if isinstance(k, ast.Import)
+                                     for a in k.names if a.name == "tempfile" and a.asname}
+            direkt = {(a.asname or a.name): a.name for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)
+                      and k.module == "tempfile" for a in k.names if a.name in anlegen}
+            funde += ["%s:%d from tempfile import *" % (rel, k.lineno) for k in ast.walk(baum)
+                      if isinstance(k, ast.ImportFrom) and k.module == "tempfile" and any(a.name == "*" for a in k.names)]
+            # Knoten -> innerste umgebende Funktion (ast.walk geht in die Breite: innere Funktionen kommen spaeter)
+            umgebung: dict[int, str] = {}
+            aufrufe: dict[int, ast.Call] = {}
+            for f in ast.walk(baum):
+                if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    for k in ast.walk(f):
+                        umgebung[id(k)] = f.name
+                if isinstance(f, ast.Call):
+                    aufrufe[id(f.func)] = f
+            for knoten in ast.walk(baum):
+                if isinstance(knoten, ast.Attribute) and knoten.attr in anlegen and isinstance(knoten.value, ast.Name) \
+                        and knoten.value.id in module:
+                    art = knoten.attr
+                elif isinstance(knoten, ast.Name) and knoten.id in direkt and isinstance(knoten.ctx, ast.Load):
+                    art = direkt[knoten.id]
+                else:
+                    continue
+                funktion = umgebung.get(id(knoten), "")
+                aufruf = aufrufe.get(id(knoten))           # nur ein unmittelbarer Aufruf kann eine Ausnahme sein
+                ohne_ort = (aufruf is not None and len(aufruf.args) < 3
+                            and not any(isinstance(a, ast.Starred) for a in aufruf.args)      # *werte kann dir enthalten
+                            and not any(kw.arg in ("dir", None) for kw in aufruf.keywords))
+                if not ((rel, funktion, art) in ausnahmen and ohne_ort):
+                    funde.append("%s:%d %s in %s" % (rel, knoten.lineno, ast.unparse(knoten), funktion or "-"))
+        self.assertEqual([], funde, "Anlage mit tempfile.mkdtemp/TemporaryDirectory (Rechteliste ohne Vererbung)")
 
 
 if __name__ == "__main__":

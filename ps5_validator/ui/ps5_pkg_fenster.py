@@ -41,6 +41,7 @@ from ps5_validator.utils import bibliothek_raster as raster
 from ps5_validator.utils import forge_cli as forge
 from ps5_validator.utils import konsole_ftp as ftp
 from ps5_validator.utils import pkg_direkt
+from ps5_validator.utils import plattform
 from ps5_validator.utils import ps5_pkg_optionen as opt
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
 from ps5_validator.utils import quelle_loeschen
@@ -2268,7 +2269,7 @@ class Ps5PkgFenster:
         arbeit = self._arbeitsordner()
         if not self._platz_reicht(arbeit, int(info.groesse * ENTPACKT_FAKTOR)):
             return
-        staging = os.path.join(tempfile.mkdtemp(prefix="ps5conv_ps5pkg_", dir=arbeit), anzeigename(info))
+        staging = os.path.join(plattform.temp_ordner_anlegen("ps5conv_ps5pkg_", arbeit), anzeigename(info))
         self._staging.append(os.path.dirname(staging))
         self._job_starten("umwandeln", self._lauf_extrahieren, info, staging)
 
@@ -2359,11 +2360,12 @@ class Ps5PkgFenster:
         if entpacken:
             self._protokoll(self.t("ps5pkg.packs_entpacken_log", verfahren="LZ4" if entpacken == "lz4" else "zstd"))
         # Der Bau entsteht im Zielordner (gleiches Laufwerk: das Umbenennen am Ende kostet nichts), unter einem
-        # Arbeitsordner, den das Fenster bei Abbruch oder Fehler wieder entfernt.
+        # Arbeitsordner, den das Fenster bei Abbruch oder Fehler wieder entfernt. Nicht mit tempfile.mkdtemp: Das fertige Paket
+        # nahm dessen Rechteliste ins Ziel mit, und der angemeldete Nutzer kam nicht hinein (Gesamtpruefung 28.11.2026).
         try:
-            temp = tempfile.mkdtemp(prefix="ps5conv_forge_", dir=ziel)
+            temp = plattform.temp_ordner_anlegen("ps5conv_forge_", ziel)
         except OSError:
-            temp = tempfile.mkdtemp(prefix="ps5conv_forge_", dir=self._arbeitsordner())
+            temp = plattform.temp_ordner_anlegen("ps5conv_forge_", self._arbeitsordner())
         self._staging.append(temp)
         self._bau = {"temp": temp, "vorher": set(os.listdir(ziel)), "forge": True, "format": abbild or "pkg", "name": name,
                      "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get())}

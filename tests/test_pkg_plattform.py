@@ -75,6 +75,12 @@ class PaketTests(unittest.TestCase):
         plattform, _grund = pp.paket_plattform(cnt_paket(self.p("m.pkg"), "UP9000-PPSA01234_00-METAONLY00000000"))
         self.assertEqual(pp.PS5, plattform)
 
+    def test_ppss_im_label_macht_kein_ps5_paket(self) -> None:
+        """Nur die Titelkennung zaehlt: ein PS4-Paket mit dem Label "PPSSPP..." blieb sonst als PS5-Metapaket liegen."""
+        for cid in ("UP0000-CUSA12345_00-PPSSPP0000000000", "UP0000-CUSA12345_00-PPSA000000000000"):
+            with self.subTest(cid=cid):
+                self.assertEqual(pp.PS4, pp.paket_plattform(cnt_paket(self.p("l.pkg"), cid))[0])
+
     def test_cnt_mit_json_ohne_sfo_ist_ps5_meta_und_mit_beiden_ps4(self) -> None:
         self.assertEqual(pp.PS5, pp.paket_plattform(cnt_paket(self.p("j.pkg"), eintraege=(0x2000, 0x1200)))[0])
         # Gegenprobe: mit param.sfo daneben bleibt es PS4 (so sahen alle gemessenen CNT-Pakete aus).

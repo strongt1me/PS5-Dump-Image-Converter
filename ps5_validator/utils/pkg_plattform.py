@@ -101,7 +101,10 @@ def paket_plattform(pfad: str) -> "tuple[str | None, str]":
         return None, "keine bekannte Paket-Magic"
     # CNT: meist PS4; PS5-Meta-Pakete tragen param.json statt param.sfo oder eine PS5-Titelkennung.
     inhalt_id = kopf[0x40:0x64].split(b"\x00", 1)[0].decode("ascii", errors="replace").upper()
-    if any(("-" + kennung) in inhalt_id for kennung in _PS5_TITEL):
+    # Nur die Titelkennung zaehlt (``UP9000-PPSA01234_00-LABEL``), nicht das Label: Ein PS4-Paket
+    # ``UP0000-CUSA12345_00-PPSSPP0000000000`` galt sonst als PS5 (Gesamtpruefung 28.11.2026).
+    teile = inhalt_id.split("-")
+    if len(teile) > 1 and teile[1][:4] in _PS5_TITEL:
         return PS5, "Magic CNT, Titelkennung PPSA/PPSS in der Content-ID"
     kennungen = _eintrag_kennungen(pfad, kopf)
     if _ID_PARAM_JSON in kennungen and _ID_PARAM_SFO not in kennungen:

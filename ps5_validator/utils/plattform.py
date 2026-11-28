@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from collections.abc import Callable, MutableMapping
 from typing import Any
 
@@ -594,6 +595,33 @@ def im_dateimanager_zeigen(pfad: str) -> bool:
         logger.debug("Anzeige im Dateimanager fehlgeschlagen (%s): %s", ziel, exc)
     ordner = ziel if os.path.isdir(ziel) else os.path.dirname(ziel)
     return datei_oeffnen(ordner)
+
+
+# ---------------------------------------------------------------------------
+# Arbeitsordner
+# ---------------------------------------------------------------------------
+def temp_ordner_anlegen(prefix: str, ordner: str | None = None, *, versuche: int = 24) -> str:
+    """Wie ``tempfile.mkdtemp``, aber **ohne** Rechtemodus: Der neue Ordner erbt die Rechte seines Elternordners.
+
+    ``mkdtemp`` legt mit Modus ``0o700`` an, und Python schaltet damit unter Windows die Vererbung ab (es bleiben SYSTEM,
+    Administratoren und der Eigentuemer). Das Programm laeuft erhoeht, der Eigentuemer ist dann die Gruppe Administratoren -
+    und was aus so einem Ordner per Umbenennen beim Nutzer landet, nimmt die Liste mit: Der angemeldete Nutzer kam nicht an
+    seine eigenen Ergebnisse (gemessen 04.09.2026, ``PS5ConverterGUI._temp_ordner_anlegen``; am 28.11.2026 wieder bei den
+    Paketwegen der Aufgaben 5/6 und der Seite "PKG / FPKG" gefunden). Seitdem legt kein Programmteil mehr mit ``mkdtemp`` an
+    (Waechter ``test_temp_rechte``).
+
+    Raises:
+        OSError: Kein freier Name gefunden oder das Anlegen scheiterte.
+    """
+    ordner = ordner or tempfile.gettempdir()
+    for _ in range(max(1, versuche)):
+        pfad = os.path.join(ordner, prefix + uuid.uuid4().hex[:8])
+        try:
+            os.mkdir(pfad)
+            return pfad
+        except FileExistsError:
+            continue
+    raise FileExistsError("Kein freier Name fuer einen Arbeitsordner in %s" % ordner)
 
 
 # ---------------------------------------------------------------------------

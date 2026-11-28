@@ -7,7 +7,7 @@
 **Convertire, estrarre e verificare dump e immagini PS5, creare pacchetti PS4 e PS5
 e usare la console direttamente dal programma – su Windows, Linux e macOS.**
 
-![Versione](https://img.shields.io/badge/Versione-v2.0.1-blue)
+![Versione](https://img.shields.io/badge/Versione-v2.0.2-blue)
 ![Test](https://img.shields.io/badge/Test-10355%20verdi-brightgreen)
 ![Licenza](https://img.shields.io/badge/Licenza-GPL--3.0--or--later-blue)
 ![Piattaforma](https://img.shields.io/badge/Piattaforma-Windows%20%7C%20Linux%20%7C%20macOS-0078D6)
@@ -114,7 +114,7 @@ Libreria giochi del computer e della PS5 con copertina; Info gioco con aggiornam
 <td valign="top">
 
 🛠 **Strumenti**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, CoolSysCent-Pro, BFpilot, Asset Pack (verificare ed estrarre)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (verificare ed estrarre)
 e lo Y2JB Updater sono raggiungibili dalla
 barra laterale. Sotto ALTRI STRUMENTI, MODIFICA IMMAGINE modifica singoli file di un'immagine
 (estrarre, sostituire, rinominare, eliminare, ricreare il pacchetto); “Modifica diretta” scrive in `.exfat`,
@@ -217,7 +217,7 @@ La barra laterale ha due aree, tra le quali si passa con il pulsante **CAMBIA AR
 | 2 | WebKit Autoloader |
 | 3 | Libreria |
 | 4 | Prospero Manager |
-| 5 | CoolSysCent-Pro |
+| 5 | Cooling & System Center - Pro |
 | 6 | ShadowMount+ |
 | 7 | SMPlusGui |
 | 8 | BFpilot |

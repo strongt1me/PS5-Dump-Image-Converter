@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – User Manual v2.0.1</title>
+<title>PS5 Dump &amp; Image Converter – User Manual v2.0.2</title>
 <style>
 :root{
   --bg:#070b14;
@@ -312,8 +312,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">User Manual</span></h1>
     <p class="unter">An easy-to-follow step-by-step guide for your first safe conversions and checks – plus a complete overview of all eight tasks and every additional tool in the toolbar.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.1</span>
-      <span class="marke">As of November 23, 2026</span>
+      <span class="marke">Version v2.0.2</span>
+      <span class="marke">As of November 28, 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Deutsch / English / Español / Italiano / Français</span>
     </div>
@@ -441,7 +441,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   switches to a second view. On the left it lists twelve tools for working
   with the console: <em>1.&nbsp;Console &amp; payloads</em>,
   <em>2.&nbsp;WebKit Autoloader</em>, <em>3.&nbsp;Library</em>,
-  <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;CoolSysCent-Pro</em>,
+  <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;Cooling &amp; System Center - Pro</em>,
   <em>6.&nbsp;ShadowMount+</em>, <em>7.&nbsp;SMPlusGui</em>,
   <em>8.&nbsp;BFpilot</em>, <em>9.&nbsp;AMPR EMU Manager</em>,
   <em>10.&nbsp;AMPR trace</em>, <em>11.&nbsp;Asset Pack</em> and
@@ -456,13 +456,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the selected source, the settings and a running job are kept. The program always starts in the CONVERT view &ndash; even
   if CONSOLE was open when it was last closed.</p>
   <p><strong>QR code.</strong> Below the table of <em>1.&nbsp;Console &amp; payloads</em>, the <em>QR code</em> button shows, for the selected service with a web interface, a QR code for your phone containing its address (<code>http://&lt;PS5 address&gt;:&lt;port&gt;/</code>); the phone's camera app opens the page. The same button is in the header of the pages with their own web interface. Phone and console must be on the same network; the code contains only the address, no access codes. It is generated in the program; nothing goes onto the network.</p>
-  <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;CoolSysCent-Pro</strong>,
+  <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;Cooling &amp; System Center - Pro</strong>,
   <strong>6.&nbsp;ShadowMount+</strong>
   and <strong>7.&nbsp;SMPlusGui</strong>, by contrast, do not show a page
   of their own: One press checks whether the payload is already running on the console, sends
   it itself if needed &ndash; together with the ELF loader if port&nbsp;9021 is still
   closed &ndash; and then opens its web interface directly
-  (Prospero Manager: port&nbsp;7070, CoolSysCent-Pro: port&nbsp;8086,
+  (Prospero Manager: port&nbsp;7070, Cooling &amp; System Center - Pro: port&nbsp;8086,
   ShadowMount+: port&nbsp;10101, SMPlusGui:
   port&nbsp;7777), exactly
   like <em>Open web interface</em> on “Console &amp; payloads” (see
@@ -481,7 +481,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   (<em>MORE TOOLS</em>) to the
   PS5 address or <code>0.0.0.0</code> &ndash; there is no login, so not on a
   network you do not control.</p>
-  <p><strong>5.&nbsp;CoolSysCent-Pro</strong> is the <em>PS5 Cooling &amp; System
+  <p><strong>5.&nbsp;Cooling &amp; System Center - Pro</strong> is the <em>PS5 Cooling &amp; System
   Center</em> (fan and temperatures, system info, game library, installing
   packages &ndash; all in the browser). Its web interface is on
   port&nbsp;8086 out of the box and listens on all addresses (<code>bind_address</code>
@@ -494,7 +494,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the <em>Open web interface</em> button.</p>
   <p><strong>8.&nbsp;BFpilot</strong> is a second file manager for the PS5 with a
   web interface on port 5905. It works like <em>Prospero Manager</em>: One press
-  checks whether the payload (<code>bfpilot_v0.4.4-multilang.elf</code> from the folder
+  checks whether the payload (<code>bfpilot_v0.5.0-multilang.elf</code> from the folder
   <code>helloworld</code>) is already running on the console, sends it itself if needed &ndash;
   together with the ELF loader if port 9021 is still closed &ndash; and then opens its page
   on the right in the program (on Windows) or in the browser. According to the texts in the
@@ -503,9 +503,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>zip</code>), edit text files, install packages, search via an SSD index and
   load payloads through the ELF loader; its log is at
   <code>/data/BFpilot/log.txt</code>. The page is multilingual (German, English,
-  Spanish, French, Italian) and follows the system language of the
-  console. Who wrote BFpilot and under which license it is released is not stated in the
-  file. <strong>This path is untested on the console:</strong>
+  French, Italian) and follows the system language of the
+  console. BFpilot is by ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, MIT license); the bundled
+  multilingual version is a translation of its pre-release 0.5.0, which according to the author's notes adds
+  SMB shares, packages from SMB and an archive service with AES ZIP. <strong>This path is untested on the console:</strong>
   The procedure (send payload, open page) matches that of the other buttons and has
   only been tested against simulations. Note from the page itself: Anyone who writes directly into a
   folder scanned by ShadowMount+ while ShadowMount+ is running can
@@ -2630,6 +2631,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </table>
   </div>
   <p><strong>The search happens only once.</strong> As soon as FileZilla has been launched, the program remembers the path permanently. On the next launch – and on every further click – it goes straight through step 1, without searching again. If the remembered path is no longer valid one day because FileZilla was moved or reinstalled, the search starts again on its own and remembers the new location.</p>
+  <p><strong>Without administrator rights.</strong> The program runs with administrator rights on Windows, but since v2.0.2 it starts FileZilla without them – like a double-click in Explorer. Only then does Windows let you drag files and folders from Explorer into the FileZilla window; before, only a crossed-out circle appeared.</p>
   <div class="kasten">
     <span class="titel">If FileZilla is not found</span>
     <p>The program then offers to download and install it. If you decline, you can select the file <code>filezilla.exe</code> yourself – this path is remembered as well.</p>
@@ -3275,7 +3277,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>16.1 What belongs in a helpful error report?</h3>
-  <p>If you need support, note the program version (v2.0.1), the selected task, the source type, and the last visible log message – the easiest way is the <strong>DIAGNOSTICS</strong> button. Do not pass on private paths or personal data if they are not needed for troubleshooting.</p>
+  <p>If you need support, note the program version (v2.0.2), the selected task, the source type, and the last visible log message – the easiest way is the <strong>DIAGNOSTICS</strong> button. Do not pass on private paths or personal data if they are not needed for troubleshooting.</p>
   <div class="kasten tipp">
     <span class="titel">Please do not delete right away</span>
     <p>Keep the log and the unchanged source until you have understood the cause. This makes an error easier to trace.</p>
@@ -3480,8 +3482,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
 <footer>
   <div class="zeile">
-    <span>PS5 Dump &amp; Image Converter – User Manual <strong>v2.0.1</strong></span>
-    <span>As of November 23, 2026</span>
+    <span>PS5 Dump &amp; Image Converter – User Manual <strong>v2.0.2</strong></span>
+    <span>As of November 28, 2026</span>
   </div>
   <p>This manual describes the visible operation of the program. Additional version and feature information is in the <a href="README.md">README.md</a> and <a href="CHANGELOG.md">CHANGELOG.md</a> shipped together with it.</p>
 </footer>
