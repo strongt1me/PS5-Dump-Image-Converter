@@ -1201,7 +1201,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">What is this good for?</span>
     <p>When <strong>several</strong> sources are to get the same target &ndash; dump folders as well as image files. Instead of clicking the same thing five times, you choose all sources at once, specify a target format and let it run.</p><p>Each source is processed individually and checked individually; if one fails, the others still run to the end. The progress bar shows the overall status, the log the status per source. When the next game begins, the sidebar shows its cover and name, and the log contains a line “Next game 3/7: Name · Size · dump folder → .ffpkg”. If a game needs a working copy, it is removed right after that game &ndash; the space is ready for the next one.</p>
   </div>
-  <p>Use Task 5 if several dump folders or supported container files (<code>.ffpfsc</code>, <code>.exFAT</code> or <code>.ffpkg</code>) are to receive the same target format. This saves repeated individual steps.</p>
+  <p>Use Task 5 if several dump folders or supported container files (<code>.ffpfsc</code>, <code>.exFAT</code> or <code>.ffpkg</code>) or PS4/PS5 packages (<code>.pkg</code>) are to receive the same target format. This saves repeated individual steps.</p>
   <ol class="schritte">
     <li>Click <strong>Choose sources</strong>. The program asks whether you want to choose <strong>dump folders</strong> or <strong>image files</strong>; the kind chosen last is preselected.</li>
     <li>For <strong>dump folders</strong>, the Windows folder dialog opens: Select <em>several</em> folders with Ctrl or Shift and click <strong>Select Folder</strong>. For <strong>image files</strong>, select all the files you want as usual.</li>
@@ -1213,6 +1213,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">A folder full of dumps</span>
     <p>You do not have to mark the dumps individually. If you choose a folder that is not itself a dump &ndash; for example <em>Game Dumps</em> &ndash;, the program takes all the dump folders and image files in it (one level deep). If you mark nothing in the dialog, the folder the dialog is currently in applies. What you have chosen is named by the status line (count) and the log (names); the display below shows the total size. Duplicates are dropped.</p>
     <p>Under Linux and macOS, the system dialog with multiple selection does not exist: There you choose the folders one by one and are asked each time whether another is to be added.</p>
+  </div>
+  <div class="kasten">
+    <span class="titel">PS4 and PS5 packages (.pkg)</span>
+    <p>Under <strong>image files</strong> you can also choose packages, and a folder full of packages stands for the packages in it, just like a folder full of dumps. What they become depends on the package itself:</p>
+    <ul>
+      <li><strong>PS5 package (FPKG):</strong> any target format. Without integration, <strong>Dump Forge</strong> writes the package directly into the image, without an intermediate folder. For a dump folder, an integration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) or the layout <em>PFS inside the container</em> it is unpacked first; this needs the .NET 10 runtime.</li>
+      <li><strong>PS4 package:</strong> dump folder, <code>.ffpfsc</code> or <code>.exFAT</code> – with the same tools as the PKG page of Task 7 (OrbisPkgTool and PS4 FFPFSC). Choose <strong>base and updates of the same game</strong> together: they become one game, and the updates are applied on top in the order of their version; the log names the assignment. A PS4 game gets no integration.</li>
+      <li><strong>Not a game</strong> are DLC, PS5 updates and a PS4 update without its base game. They are skipped with a reason and the run continues; the final line counts them separately.</li>
+    </ul>
+    <p>Retail packages cannot be converted – they are bound to the console; it only works with FPKG or fake PKG. The result is named after title and ID, for example <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. The target format <code>.pkg</code> is available too (Section 10).</p>
   </div>
   <div class="kasten tipp">
     <span class="titel">Before a large batch</span>
@@ -1226,16 +1236,23 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">What is this good for?</span>
     <p>The task for all cases – and the difference from 1 to 4 is exactly one: <strong>You do not have to know what you have in front of you.</strong> Task 1 expects a folder, Task 2 a <code>.ffpfsc</code>, Task 3 an <code>.exFAT</code>. Task 6 takes any of these and detects the source by itself.</p><p>This changes nothing about the result: Behind it are the same paths as in the individual tasks. If you regularly do the same conversion, the matching individual task gets you to the goal a little faster, because the target format is already preselected there.</p>
   </div>
-  <p>Task 6 (universal export) is handy if you want to select a supported source and export it directly to a desired format. Possible sources are dump folders as well as <code>.ffpfsc</code>, <code>.exFAT</code> and <code>.ffpkg</code>.</p>
+  <p>Task 6 (universal export) is handy if you want to select a supported source and export it directly to a desired format. Possible sources are dump folders as well as <code>.ffpfsc</code>, <code>.exFAT</code>, <code>.ffpkg</code> and PS4/PS5 packages (<code>.pkg</code>).</p>
   <ol class="schritte">
     <li>Choose the input via <strong>Choose source</strong>.</li>
-    <li>Choose dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> as the target.</li>
+    <li>Choose dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> or <code>.pkg</code> as the target.</li>
     <li>Set the target folder. You need a temp folder only if the TEMP FOLDER field appears (Section 3.3).</li>
     <li>Start and check the detected source in the log.</li>
   </ol>
   <div class="kasten">
     <span class="titel">When Task 6 makes sense</span>
     <p>Use the universal export if you want to process various supported sources with the same clear workflow. If you already know exactly which source file you have, Tasks 1 to 4 are just as suitable.</p>
+  </div>
+
+  <div class="kasten">
+    <span class="titel">Packages as source and as target</span>
+    <p><strong>A package as source:</strong> Task 6 takes exactly the chosen package. A PS5 package (FPKG) becomes any format, a PS4 package a dump folder, <code>.ffpfsc</code> or <code>.exFAT</code> – the TARGET FORMAT list only shows what works. For a PS4 game with updates, choose base and updates together in Task 5 (or on the PKG page of Task 7). The info box and the sidebar show title, ID and cover from the package header. For an image from a package, COMPRESSION (PFS), WORKERS and VERIFY apply as for any other source. How Task 5 converts a package and what does not work (retail packages, DLC, updates alone) is described in Section 9.</p>
+    <p><strong>A package as target (<code>.pkg</code>):</strong> From a PS5 game folder or an image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> builds a PS5 debug package (FPKG) – the same build as on the FPKG page of Task 7, with its settings in the <em>Build</em> tab of <strong>Options</strong> (compression level, full verification, leaving out the backport libraries, cores). A packed game (LZ4 or zstd) is unpacked by Dump Forge in the process. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes have no effect here, and Dump Forge puts no AMPR runtime into the package – on the console, Kraken Mount provides it; both are noted in the log. If you want an integration in the package, first create a dump folder with the integration (Task 1) and build the package from it.</p>
+    <p>A PS4 game does not become a PS5 package. In Task 5 all sources become packages one after another; two sources with the same name result in only one package, the second is skipped.</p>
   </div>
 
   <div class="kasten">
@@ -1885,6 +1902,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<em>PS4 PKG Dump &amp; Image Converter</em> and <em>PS5 PKG Dump &amp; Image Converter</em>) – the same
     interfaces, only now embedded instead of in a window of their own. The Library still opens a PS4 package
     for conversion via the same route (<em>Convert</em>) and automatically shows the <strong>PS4 PKG</strong> area.</p>
+    <p>Merely converting a package also works in Task 6, several at once in Task 5 (Sections 9 and 10) – including the target
+    <code>.pkg</code>. Beyond that, Task 7 offers checking, unpacking to the console, online updates, DLC and merging.</p>
   </div>
 
   <h3 id="k7pkg">12.1 PKG – unpack, convert and build PS4 packages</h3>

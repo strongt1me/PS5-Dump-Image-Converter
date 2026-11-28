@@ -516,7 +516,7 @@ footer{
 
   <div class="frage">
     <h3>Can I use PS4 games too?</h3>
-    <p>Yes. <strong>PS4 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG, page PKG) reads your PS4 packages and turns base, update and optionally DLC into a normal game folder (format <strong>Dump folder</strong>), an image for ShadowMount+ (<strong>ffpfsc</strong> or <strong>exFAT</strong>) or a merged package. <strong>ONLINE UPDATES</strong> downloads missing updates for PS4 games from Sony. PS5 packages (debug packages, FPKG) are unpacked and converted by <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG, page FPKG).</p>
+    <p>Yes. <strong>PS4 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG, page PKG) reads your PS4 packages and turns base, update and optionally DLC into a normal game folder (format <strong>Dump folder</strong>), an image for ShadowMount+ (<strong>ffpfsc</strong> or <strong>exFAT</strong>) or a merged package. <strong>ONLINE UPDATES</strong> downloads missing updates for PS4 games from Sony. PS5 packages (debug packages, FPKG) are unpacked and converted by <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG, page FPKG). Merely converting also works in <strong>task 6</strong> (one package) and <strong>task 5</strong> (several at once): there a PS4 package becomes a dump folder, ffpfsc or exFAT, a PS5 package any format. If you choose base and updates of a PS4 game together in task 5, they become one game; DLC and updates without their base game are skipped.</p>
     <p class="hinweis"><strong>Trophies:</strong> a PS4 game that starts from an image does not register its trophies (<em>Trophy registration failed, 0x80551618</em>). This is by design and not caused by the image. If you need the trophies, install the game with the Package Installer. PS5 titles are not affected.</p>
   </div>
 
@@ -535,6 +535,7 @@ footer{
   <div class="frage">
     <h3>Can I build a PKG myself from a game folder, and what does the "builder" do?</h3>
     <p>Yes, in <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG, page FPKG): choose the game folder or an image, the target folder, the entry <strong>.pkg</strong> in the <em>TARGET FORMAT</em> field, then <em>START</em>. Since 17 Nov 2026 packages are built only with <strong>Dump Forge</strong>; there is no choice of builder any more. In the <em>Build</em> tab of <strong>Options</strong> you set the compression level, full verification, leaving out the backport libraries and the number of worker cores. <strong>LibProsperoPkg</strong> now only reads, checks and unpacks packages; minimum firmware, patch mode (update PKG) and BACKPORT right before the build are gone.</p>
+    <p>The same target format <strong>.pkg</strong> is also available in <strong>task 6</strong> and – for many game folders and images at once – in <strong>task 5</strong>; it is built with Dump Forge as well and with the same options. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes have no effect on the package: if you want an integration in the package, first create a dump folder with the integration (task 1) and build the package from it.</p>
   </div>
 
   <div class="frage">

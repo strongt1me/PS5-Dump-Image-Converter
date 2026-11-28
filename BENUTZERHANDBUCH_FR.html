@@ -1201,7 +1201,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">À quoi cela sert-il ?</span>
     <p>Lorsque <strong>plusieurs</strong> sources doivent obtenir la même destination – dossiers de dump comme fichiers d'image. Au lieu de refaire cinq fois les mêmes clics, vous choisissez toutes les sources d'un coup, indiquez un format de destination et laissez tourner.</p><p>Chaque source est traitée et vérifiée individuellement ; si l'une échoue, les autres vont quand même jusqu'au bout. La barre de progression indique l'état global, le journal l'état de chaque source. Lorsque le jeu suivant commence, la barre latérale affiche sa jaquette et son nom, et le journal contient une ligne « Jeu suivant 3/7 : nom · taille · Dossier dump → .ffpkg ». Si un jeu nécessite une copie de travail, elle est supprimée juste après ce jeu – l'espace est ainsi disponible pour le suivant.</p>
   </div>
-  <p>Utilisez la tâche 5 lorsque plusieurs dossiers de dump ou fichiers conteneurs pris en charge (<code>.ffpfsc</code>, <code>.exFAT</code> ou <code>.ffpkg</code>) doivent obtenir le même format de destination. Cela évite de répéter des étapes individuelles.</p>
+  <p>Utilisez la tâche 5 lorsque plusieurs dossiers de dump ou fichiers conteneurs pris en charge (<code>.ffpfsc</code>, <code>.exFAT</code> ou <code>.ffpkg</code>) ou des paquets PS4/PS5 (<code>.pkg</code>) doivent obtenir le même format de destination. Cela évite de répéter des étapes individuelles.</p>
   <ol class="schritte">
     <li>Cliquez sur <strong>Choisir les sources</strong>. Le programme demande si vous souhaitez choisir des <strong>dossiers de dump</strong> ou des <strong>fichiers image</strong> ; le dernier type choisi est présélectionné.</li>
     <li>Pour les <strong>dossiers de dump</strong>, la boîte de dialogue de dossiers de Windows s'ouvre : sélectionnez <em>plusieurs</em> dossiers avec Ctrl ou Maj, puis cliquez sur <strong>Sélectionner un dossier</strong>. Pour les <strong>fichiers image</strong>, sélectionnez comme d'habitude tous les fichiers souhaités.</li>
@@ -1213,6 +1213,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Un dossier plein de dumps</span>
     <p>Vous n'avez pas besoin de sélectionner les dumps un par un. Si vous choisissez un dossier qui n'est pas lui-même un dump – par exemple <em>Game Dumps</em> –, le programme prend tous les dossiers de dump et fichiers image qu'il contient (sur un niveau de profondeur). Si vous ne sélectionnez rien dans la boîte de dialogue, c'est le dossier dans lequel se trouve la boîte de dialogue qui est retenu. Ce que vous avez choisi est indiqué par la ligne d'état (nombre) et le journal (noms) ; l'affichage situé en dessous indique la taille totale. Les doublons sont éliminés.</p>
     <p>Sous Linux et macOS, la boîte de dialogue système à sélection multiple n'existe pas : vous y choisissez les dossiers un par un, et on vous demande à chaque fois si un autre doit s'y ajouter.</p>
+  </div>
+  <div class="kasten">
+    <span class="titel">Paquets PS4 et PS5 (.pkg)</span>
+    <p>Sous <strong>Fichiers image</strong>, vous pouvez aussi choisir des paquets, et un dossier rempli de paquets vaut pour les paquets qu'il contient, tout comme un dossier rempli de dumps. Ce qu'ils deviennent dépend du paquet lui-même :</p>
+    <ul>
+      <li><strong>Paquet PS5 (FPKG) :</strong> n'importe quel format de destination. Sans intégration, <strong>Dump Forge</strong> écrit le paquet directement dans l'image, sans dossier intermédiaire. Pour un dossier de dump, une intégration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) ou la structure <em>PFS dans le conteneur</em>, il est d'abord extrait ; il faut pour cela le runtime .NET 10.</li>
+      <li><strong>Paquet PS4 :</strong> dossier de dump, <code>.ffpfsc</code> ou <code>.exFAT</code> – avec les mêmes outils que la page PKG de la tâche 7 (OrbisPkgTool et PS4 FFPFSC). Choisissez ensemble <strong>la base et les mises à jour du même jeu</strong> : elles deviennent un seul jeu, et les mises à jour sont appliquées par-dessus dans l'ordre de leur version ; le journal indique l'association. Un jeu PS4 ne reçoit aucune intégration.</li>
+      <li><strong>Ne sont pas des jeux</strong> les DLC, les mises à jour PS5 et une mise à jour PS4 sans son jeu de base. Ils sont ignorés avec leur motif et l'exécution continue ; la ligne finale les compte à part.</li>
+    </ul>
+    <p>Les paquets retail ne peuvent pas être convertis – ils sont liés à la console ; cela ne fonctionne qu'avec des FPKG ou des PKG fake. Le résultat porte le titre et l'ID, par exemple <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. Le format de destination <code>.pkg</code> est également disponible (section 10).</p>
   </div>
   <div class="kasten tipp">
     <span class="titel">Avant un gros lot</span>
@@ -1226,16 +1236,23 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">À quoi cela sert-il ?</span>
     <p>La tâche pour tous les cas – et la différence avec les tâches 1 à 4 tient en un point : <strong>vous n'avez pas besoin de savoir ce que vous avez devant vous.</strong> La tâche 1 attend un dossier, la tâche 2 un <code>.ffpfsc</code>, la tâche 3 un <code>.exFAT</code>. La tâche 6 accepte tout cela et reconnaît elle-même la source.</p><p>Cela ne change rien au résultat : derrière, on retrouve les mêmes chemins que dans les tâches individuelles. Qui effectue régulièrement la même conversion atteint son but un peu plus vite avec la tâche individuelle correspondante, car le format de destination y est déjà présélectionné.</p>
   </div>
-  <p>La tâche 6 (export universel) est pratique lorsque vous choisissez une source prise en charge et souhaitez l'exporter directement dans un format voulu. Comme source, les dossiers de dump ainsi que <code>.ffpfsc</code>, <code>.exFAT</code> et <code>.ffpkg</code> sont possibles.</p>
+  <p>La tâche 6 (export universel) est pratique lorsque vous choisissez une source prise en charge et souhaitez l'exporter directement dans un format voulu. Comme source, les dossiers de dump ainsi que <code>.ffpfsc</code>, <code>.exFAT</code>, <code>.ffpkg</code> et les paquets PS4/PS5 (<code>.pkg</code>) sont possibles.</p>
   <ol class="schritte">
     <li>Choisissez l'entrée avec <strong>Choisir la source</strong>.</li>
-    <li>Choisissez comme destination un dossier de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> ou <code>.ffpkg</code>.</li>
+    <li>Choisissez comme destination un dossier de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> ou <code>.pkg</code>.</li>
     <li>Définissez le dossier de destination. Un dossier temporaire n'est nécessaire que si le champ DOSSIER TEMPORAIRE apparaît (section 3.3).</li>
     <li>Démarrez et contrôlez la source détectée dans le journal.</li>
   </ol>
   <div class="kasten">
     <span class="titel">Quand la tâche 6 est pertinente</span>
     <p>Utilisez l'export universel lorsque vous souhaitez traiter différentes sources prises en charge avec le même déroulement clair. Si vous savez déjà exactement quel fichier source vous avez, les tâches 1 à 4 conviennent tout aussi bien.</p>
+  </div>
+
+  <div class="kasten">
+    <span class="titel">Les paquets comme source et comme destination</span>
+    <p><strong>Un paquet comme source :</strong> la tâche 6 prend exactement le paquet choisi. Un paquet PS5 (FPKG) devient n'importe quel format, un paquet PS4 un dossier de dump, un <code>.ffpfsc</code> ou un <code>.exFAT</code> – la liste FORMAT DE DESTINATION ne montre que ce qui est possible. Pour un jeu PS4 avec mises à jour, choisissez ensemble la base et les mises à jour dans la tâche 5 (ou sur la page PKG de la tâche 7). L'encadré d'informations et la barre latérale affichent le titre, l'ID et la jaquette depuis l'en-tête du paquet. Pour une image issue d'un paquet, COMPRESSION (PFS), WORKERS et VÉRIFICATION s'appliquent comme pour toute autre source. La façon dont la tâche 5 convertit un paquet et ce qui ne fonctionne pas (paquets retail, DLC, mises à jour seules) est décrite à la section 9.</p>
+    <p><strong>Un paquet comme destination (<code>.pkg</code>) :</strong> à partir d'un dossier de jeu PS5 ou d'une image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crée un paquet debug PS5 (FPKG) – la même création que sur la page FPKG de la tâche 7, avec ses réglages dans l'onglet <em>Construction</em> des <strong>Options</strong> (niveau de compression, vérification complète, omission des bibliothèques de backport, cœurs). Un jeu empaqueté (LZ4 ou zstd) est décompressé par Dump Forge au passage. Les cases AMPR EMU, PlayGo, DLC EMU et BACKPORT n'ont pas d'effet ici, et Dump Forge ne met aucun runtime AMPR dans le paquet – sur la console, Kraken Mount le fournit ; les deux points figurent dans le journal. Si vous voulez une intégration dans le paquet, créez d'abord un dossier de dump avec l'intégration (tâche 1), puis le paquet à partir de celui-ci.</p>
+    <p>Un jeu PS4 ne devient pas un paquet PS5. Dans la tâche 5, toutes les sources deviennent des paquets l'une après l'autre ; deux sources portant le même nom ne donnent qu'un seul paquet, la seconde est ignorée.</p>
   </div>
 
   <div class="kasten">
@@ -1888,6 +1905,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<em>PS4 PKG Dump &amp; Image Converter</em> et <em>PS5 PKG Dump &amp; Image Converter</em>) – les mêmes
     interfaces, simplement intégrées désormais au lieu d'être des fenêtres séparées. La bibliothèque ouvre toujours un paquet PS4
     à convertir par le même chemin (<em>Convertir</em>) et affiche alors de lui-même la zone <strong>PS4 PKG</strong>.</p>
+    <p>Simplement convertir un paquet est aussi possible dans la tâche 6, plusieurs à la fois dans la tâche 5 (sections 9 et 10) – y compris la destination
+    <code>.pkg</code>. En plus, la tâche 7 propose la vérification, l'extraction sur la console, les mises à jour en ligne, les DLC et la fusion.</p>
   </div>
 
   <h3 id="k7pkg">12.1 PKG – Extraire, convertir et créer des paquets PS4</h3>

@@ -182,6 +182,11 @@ from ps5_validator.utils import pkg_reader
 from ps5_validator.utils import konsole_dienste
 from ps5_validator.utils import werkzeugstaende
 from ps5_validator.utils import archiv_quelle
+from ps5_validator.utils import pkg_quelle
+from ps5_validator.utils import ps4_abbild
+from ps5_validator.utils import ps4pkg_aufgaben
+from ps5_validator.utils import ps5_pkg_optionen
+from ps5_validator.utils import ps5_pkg_werkzeug
 from ps5_validator.utils import quelle_loeschen
 from ps5_validator.utils import pfadvergleich
 from ps5_validator.utils import archiv_baum
@@ -5087,6 +5092,8 @@ class PS5ConverterGUI:
         "ffpfs": ".ffpfs (unkomprimiert)",
         "exfat": ".exFAT",
         "ffpkg": ".ffpkg",
+        # PS4-/PS5-Paket: Quelle der Aufgaben 5 und 6, und als Zielformat das PS5-Paket von Dump Forge (seit 28.11.2026).
+        "pkg": ".pkg",
     }
 
     _MODE_SOURCE_TYPES: dict[str, tuple[str, ...]] = {
@@ -5099,8 +5106,9 @@ class PS5ConverterGUI:
         # _execute_conversion_by_type), nur Auswahl und Hinweistext ("Quelle: ...")
         # nannten sie nicht - Wunsch des Nutzers: "Bei der Sammelkonvertierung fehlt
         # die Auswahl Dump-Ordner als Quelle."
-        "batch_convert": ("folder", "ffpfsc", "exfat", "ffpkg"),
-        "universal_convert": ("folder", "ffpfsc", "exfat", "ffpkg"),
+        # PS4- und PS5-Pakete (.pkg) seit dem 28.11.2026 (Nutzerwunsch): siehe utils/pkg_quelle.py und _mode_paket_quelle.
+        "batch_convert": ("folder", "ffpfsc", "exfat", "ffpkg", "pkg"),
+        "universal_convert": ("folder", "ffpfsc", "exfat", "ffpkg", "pkg"),
         "ampr_manager": ("folder", "ffpfsc", "exfat", "ffpkg"),
         "dump_validator": ("folder", "ffpfsc", "exfat", "ffpkg"),
         # Platzhalter (Nutzerwunsch 12.10.2026, Funktionen folgen): die Aufgabe zeigt nur eine Seite ohne
@@ -5120,8 +5128,10 @@ class PS5ConverterGUI:
         # eine Kopie derselben Datei (_get_target_options).
         "pack_file": ("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
         "ffpkg_to_ffpfsc": ("folder", "ffpfsc", "exfat", "ffpkg"),
-        "batch_convert": ("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
-        "universal_convert": ("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
+        # "pkg" seit dem 28.11.2026 (Nutzerwunsch "auch ffpkg, ffpfsc, ffpfs, exFAT, Dump Ordner zu einem .pkg"): das PS5-Paket
+        # (Debug, FPKG), gebaut von Dump Forge wie auf der Seite "7. PKG / FPKG" - bewusst hinten, die Reihenfolge davor bleibt.
+        "batch_convert": ("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg", "pkg"),
+        "universal_convert": ("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg", "pkg"),
 
     }
 
@@ -5797,6 +5807,8 @@ class PS5ConverterGUI:
         # Tk-Variablen lesen darf. None/"" = noch kein Lauf.
         self._lauf_zielformat: str | None = None
         self._lauf_ziel = ""
+        # Sammelkonvertierung mit PS4-Paketen: welche Updates zu welchem Basispaket gehoeren (``pkg_quelle.buendeln``, seit 28.11.2026).
+        self._pkg_buendel: "pkg_quelle.Buendel | None" = None
         self._lauf_variablen: dict[str, Any] | None = None
         # Die Quelldatei des laufenden Weges und was daneben gebaut wird
         # (Selbst-Ziel, siehe _bauziel_neben_quelle).
@@ -8097,6 +8109,9 @@ class PS5ConverterGUI:
         "exfat": 1.10,
         "ffpkg": 1.30,
         "folder": 1.10,
+        # Das PS5-Paket von Dump Forge (seit 28.11.2026): so gross wie das Spiel (gemessen 16.11.2026: 262 MB Spielordner -> 164 MB
+        # Paket); das Vielfache gilt der Quelle, und ein .ffpfsc kann kleiner sein als das Spiel - derselbe Rand wie auf Seite 7.
+        "pkg": 1.20,
         "": 1.10,
     }
 
@@ -8316,6 +8331,8 @@ class PS5ConverterGUI:
         quelle = self._quellgroesse_ermitteln(src)
         if quelle <= 0:
             return 0, 0, 0
+        if str(src).lower().endswith(pkg_quelle.ENDUNG) and os.path.isfile(src):
+            return self._platzbedarf_paket(src, quelle, target_type)
         # DLC-Ordner neben dem Spiel kopiert DLC EMU in den Arbeitsstand (Arbeitskopie oder Ueberlagerungsordner des Stroms), und sie
         # kommen ins Ergebnis: Das ist mehr als das Spiel allein (Befund 14.11.2026: Der Strom rechnete nur 5 % der Quelle).
         dlc_extra = self._dlc_nachbarn_bytes(src)
@@ -8386,6 +8403,28 @@ class PS5ConverterGUI:
         dump = (int(quelle * self._PLATZFAKTOR_ZIEL["folder"])
                 if getattr(self, "_umhuellt_neu_packen", False) else 0)
         return temp, ziel + dlc_extra, dump
+
+    def _platzbedarf_paket(self, src: str, quelle: int, target_type: str) -> "tuple[int, int, int]":
+        """``(temp, ziel, dump)`` fuer ein PS4-/PS5-Paket als Quelle (seit 28.11.2026), alles in Bytes.
+
+        Ein Paket ist verdichtet: Entpackt ist das Spiel rund doppelt so gross (``_PAKET_ENTPACKT_FAKTOR``). PS4 rechnet wie die Seite
+        "PKG / FPKG" (``ps4_abbild.platz_noetig``: der entpackte Stand im Arbeitsordner, das Abbild im Ziel). PS5 ohne Zwischenordner
+        (Dump Forge im Strom) braucht nur das Abbild im Ziel; ueber den entpackten Spielordner kommt der als ``dump`` dazu.
+        """
+        paket = self._pkg_quelle_lesen(src)
+        entpackt = int(quelle * self._PAKET_ENTPACKT_FAKTOR)
+        abbild = int(quelle * (1.3 if target_type == "ffpfsc" else self._PAKET_ENTPACKT_FAKTOR))
+        if paket.plattform == pkg_quelle.PS4:
+            if target_type == "folder":
+                return 0, int(quelle * ps4_abbild.FAKTOR_DUMP), 0
+            return int(quelle * ps4_abbild.FAKTOR_DUMP), int(quelle * ps4_abbild.FAKTOR_ABBILD), 0
+        if target_type == "folder":
+            return 0, entpackt, (entpackt if self._dump_im_arbeitsordner() else 0)
+        pfs_bauform = (target_type in self._BAUFORM_WIRKT_BEI
+                       and str(getattr(self, "bauform", BAUFORM_EXFAT) or BAUFORM_EXFAT) != BAUFORM_EXFAT)
+        if target_type in forge_cli.ABBILD_ZIELE and not self._integration_gewaehlt() and not pfs_bauform:
+            return 0, abbild, 0
+        return 0, abbild, entpackt
 
     def _dlc_nachbarn_bytes(self, src: str) -> int:
         """Bytes der DLC-Ordner neben dem Spielordner ``src``, wenn DLC EMU angehakt ist (sonst 0).
@@ -9765,6 +9804,11 @@ class PS5ConverterGUI:
     ) -> str:
         if not source_type:
             return self._t("conversion.source_type_unknown")
+        # Ein Paket (seit 28.11.2026): Verkaufspaket, PS5-Update, DLC, falsches Ziel fuer ein PS4-Spiel - mit Grund, vor dem Start.
+        if source_type == "pkg" and source_path:
+            grund = self._pkg_quelle_grund(source_path, target_type)
+            if grund:
+                return grund
         # Fuer den Identitaetsvergleich die genaue Endung heranziehen, sofern der
         # Pfad bekannt ist (.ffpfs vs. .ffpfsc, siehe _detect_source_format).
         genau = self._detect_source_format(source_path) if source_path else source_type
@@ -15152,6 +15196,9 @@ class PS5ConverterGUI:
             return "exfat"
         if lower.endswith(".ffpkg"):
             return "ffpkg"
+        # Ein PS4- oder PS5-Paket (seit 28.11.2026, nur Aufgaben 5 und 6 - ``_validate_source_path`` lehnt es anderswo ab).
+        if lower.endswith(pkg_quelle.ENDUNG):
+            return "pkg"
         # Ein Archiv (.zip, .7z, .rar) steht fuer den Spielordner darin - die Sammelkonvertierung entpackt es, wenn es
         # drankommt. Andere Aufgaben nehmen keine Archive an (``_validate_source_path`` lehnt sie vorher ab).
         if archiv_quelle.ist_archiv(norm):
@@ -15178,6 +15225,11 @@ class PS5ConverterGUI:
         # und Zielformat sind identisch"), und in der Umwandlung fehlte das
         # erlaubte ".ffpfsc".
         genau = self._detect_source_format(source_path) if source_path else ""
+        # Ein Paket als Quelle (seit 28.11.2026): Was daraus werden kann, entscheidet seine Plattform - PS4 FFPFSC baut kein .ffpkg und
+        # kein .ffpfs -, und ein Paket wird nicht wieder zu einem Paket (``_pkg_quelle_grund``).
+        if genau == "pkg" and mode != "batch_convert":
+            moeglich = self._pkg_quelle_lesen(source_path).ziele or pkg_quelle.ZIELE_PS5
+            return tuple(t for t in options if t in moeglich)
         if mode == "unpack_to_exfat" and genau != "ffpfs" and not self._selbstziel_erlaubt():
             options = tuple(t for t in options if t != "ffpfsc")
         # Dump-Ordner -> Dump-Ordner nur mit Einbau (Wunsch vom 01.10.2026):
@@ -15478,6 +15530,9 @@ class PS5ConverterGUI:
         einstufung = self._SMP_EINSTUFUNG.get(gewaehlt)
         if einstufung:
             teile.append(self._t(einstufung))
+        if gewaehlt == pkg_quelle.ZIEL_PAKET:
+            # Das PS5-Paket (seit 28.11.2026): wer es baut, und dass die Kaestchen des Einbaus dort nichts bewirken.
+            teile.append(self._t("pkgquelle.ziel_hint"))
         return "\n".join(teile)
 
     def _format_hinweis_setzen(self, selected_mode: str | None = None) -> None:
@@ -17910,7 +17965,9 @@ class PS5ConverterGUI:
     #: ``_sammel_ordner_inhalt`` diesen Namen, ohne dass er irgendwo definiert
     #: war: Jeder Ordner mit mindestens einer Datei darin endete in einem
     #: AttributeError - im Fenster still, im CLI als Absturz.
-    _SAMMEL_ENDUNGEN: tuple[str, ...] = (".ffpfsc", ".ffpfs", ".exfat", ".ffpkg")
+    #: Seit dem 28.11.2026 auch ``.pkg``: Ein Ordner voller PS4-/PS5-Pakete steht fuer die Spiele darin (DLC und Updates ohne
+    #: Basis ueberspringt der Lauf mit Grund, ``pkg_quelle.GRUENDE_UEBERSPRINGEN``).
+    _SAMMEL_ENDUNGEN: tuple[str, ...] = (".ffpfsc", ".ffpfs", ".exfat", ".ffpkg", ".pkg")
 
     @classmethod
     def _sammel_ordner_inhalt(cls, ordner: str) -> list:
@@ -20764,11 +20821,14 @@ class PS5ConverterGUI:
             title=self._t("filedialog.choose_multiple_sources"),
             initialdir=initial_dir,
             filetypes=[
+                # Seit dem 28.11.2026 auch PS4-/PS5-Pakete - die erste Zeile zeigt alle Quellen auf einmal.
+                (self._t("filetype.alle_quellen"), "*.ffpfsc *.ffpfs *.exfat *.ffpkg *.pkg *.zip *.7z *.rar"),
                 (self._t("filetype.ps5_image"), "*.ffpfsc *.ffpfs *.exfat *.ffpkg"),
                 (self._t("filetype.ffpfsc_image"), "*.ffpfsc"),
                 (self._t("filetype.ffpfs_image"), "*.ffpfs"),
                 (self._t("filetype.exfat_image"), "*.exfat"),
                 (self._t("filetype.ffpkg_package"), "*.ffpkg"),
+                (self._t("filetype.pkg_paket"), "*.pkg"),
                 (self._t("filetype.archive"), "*.zip *.7z *.rar"),
                 (self._t("filetype.all_files"), "*.*"),
             ],
@@ -20940,9 +21000,10 @@ class PS5ConverterGUI:
             self._sammelquellen_protokollieren(aufgeloest)
             return
         elif mode == "universal_convert":
+            # Eigener Text seit dem 28.11.2026: Aufgabe 6 nimmt auch PS4-/PS5-Pakete (.pkg), der Validator (Aufgabe 8) nicht.
             choice = messagebox.askquestion(
                 self._t("dialog.title.choose_source_type"),
-                self._t("dialog.msg.choose_source_type_select"),
+                self._t("dialog.msg.choose_source_type_task6"),
                 parent=self.root,
             )
             if choice == "yes":
@@ -20955,11 +21016,14 @@ class PS5ConverterGUI:
                     title=self._t("dialog.title.choose_pfs_file_task6"),
                     initialdir=initial_dir,
                     filetypes=[
+                        # Seit dem 28.11.2026 auch PS4-/PS5-Pakete - die erste Zeile zeigt Abbilder und Pakete zusammen.
+                        (self._t("filetype.alle_quellen"), "*.ffpfsc *.ffpfs *.exfat *.ffpkg *.pkg"),
                         (self._t("filetype.ps5_image"), "*.ffpfsc *.ffpfs *.exfat *.ffpkg"),
                         (self._t("filetype.ffpfsc_image"), "*.ffpfsc"),
                         (self._t("filetype.ffpfs_image"), "*.ffpfs"),
                         (self._t("filetype.exfat_image"), "*.exfat"),
                         (self._t("filetype.ffpkg_package"), "*.ffpkg"),
+                        (self._t("filetype.pkg_paket"), "*.pkg"),
                         (self._t("filetype.all_files"), "*.*"),
                     ],
                 )
@@ -24776,6 +24840,29 @@ class PS5ConverterGUI:
                 return self._preview_cache[_cache_key]
         except OSError:
             _cache_key = None
+        # Ein PS4-/PS5-Paket (Aufgaben 5 und 6, seit 28.11.2026): Angaben und Titelbild aus dem Paketkopf - nichts wird entpackt,
+        # und kein Weg weiter unten darf ein Paket fuer ein Abbild halten (der Rueckfall packte es sonst mit mkpfs aus).
+        if src.lower().endswith(pkg_quelle.ENDUNG):
+            meta = dict(empty_meta)
+            angaben, bild = pkg_quelle.vorschau(src)
+            for _k, _v in angaben.items():
+                if str(_v or "").strip():
+                    meta[_k] = str(_v).strip()
+            _paket = self._pkg_quelle_lesen(src)
+            if _paket.plattform:
+                meta["category"] = self._t("pkgquelle.plattform_" + _paket.plattform)
+            meta["_metadata_method"] = "PKG-Kopf"
+            cover_img = None
+            if bild:
+                try:
+                    cover_img = Image.open(io.BytesIO(bild))
+                    cover_img.load()
+                except Exception as exc:  # noqa: BLE001 - ein kaputtes Titelbild ist nur kein Titelbild
+                    logger.debug("Titelbild im Paket nicht lesbar: %s", exc)
+                    cover_img = None
+            if _cache_key is not None:
+                self._preview_cache_eintragen(_cache_key, (meta, cover_img))
+            return meta, cover_img
         if _candidate_dirs is None:
             _candidate_dirs = self._preview_candidate_dirs(src, mode)
         # --- .exfat-Modus (Aufgaben 3+5) und .ffpkg-Modus (Aufgabe 6): Metadaten aus Elternordner lesen ---
@@ -33723,17 +33810,20 @@ class PS5ConverterGUI:
                 # Vor dem ersten Byte Arbeit fragen, ob PlayGo mit hinein
                 # soll - nicht erst, nachdem stundenlang kopiert oder
                 # entpackt wurde.
-                # Die Frage nach AMPR EMU noch vor dem NG-Hinweis: Er gilt nur, wenn AMPR EMU angehakt ist - auch
-                # durch ein "Ja" hier (16.11.2026).
-                self._ampr_vor_dem_lauf_klaeren(mode, src)
-                # BACKPORT, wenn das Spiel eine neuere Firmware verlangt, als die Konsole hat (einmal gemerkt).
-                self._backport_vor_dem_lauf_klaeren(mode, src)
-                # Der NG-Hinweis zu ShadowMount+ (update_emulators=0) als Erstes: ein Fenster mitten im Lauf haelt
-                # ihn auf, und "danach herunterfahren" kommt nie (gemeldet 09.11.2026).
-                self._ampr_ng_vor_dem_lauf_hinweisen()
-                self._playgo_vor_dem_lauf_klaeren(mode, src)
-                self._dlc_vor_dem_lauf_klaeren(mode, src)
-                self._fake_vor_dem_lauf_klaeren(mode, src)
+                # Beim Zielformat .pkg baut Dump Forge die Quelle, wie sie ist, und ein PS4-Paket bekommt keinen Einbau (seit
+                # 28.11.2026): Fragen nach AMPR EMU, BACKPORT, PlayGo, DLC EMU und Fake-Signatur bewirkten dort nichts.
+                if not self._einbau_wirkungslos(mode, src):
+                    # Die Frage nach AMPR EMU noch vor dem NG-Hinweis: Er gilt nur, wenn AMPR EMU angehakt ist - auch
+                    # durch ein "Ja" hier (16.11.2026).
+                    self._ampr_vor_dem_lauf_klaeren(mode, src)
+                    # BACKPORT, wenn das Spiel eine neuere Firmware verlangt, als die Konsole hat (einmal gemerkt).
+                    self._backport_vor_dem_lauf_klaeren(mode, src)
+                    # Der NG-Hinweis zu ShadowMount+ (update_emulators=0) als Erstes: ein Fenster mitten im Lauf haelt
+                    # ihn auf, und "danach herunterfahren" kommt nie (gemeldet 09.11.2026).
+                    self._ampr_ng_vor_dem_lauf_hinweisen()
+                    self._playgo_vor_dem_lauf_klaeren(mode, src)
+                    self._dlc_vor_dem_lauf_klaeren(mode, src)
+                    self._fake_vor_dem_lauf_klaeren(mode, src)
                 # Was Dump Forge im Spiel gefunden hat und was dieser Lauf einbaut: nach den Rueckfragen, vor der Arbeit.
                 self._quellbericht_ins_protokoll(mode, src)
                 success = self._run_flexible_conversion(mode, src, dst)
@@ -34209,6 +34299,9 @@ class PS5ConverterGUI:
             if not sources:
                 self._append_to_log(self._t('log.auto.0085'))
                 return False
+            # PS4-Pakete (seit 28.11.2026): Basis und Updates desselben Titels werden EIN Spiel - die Updates kommen in der Reihenfolge
+            # ihrer Fassung darueber, wie auf der Seite "PKG / FPKG" (``pkg_quelle.buendeln``).
+            sources = self._pkg_buendeln_und_melden(sources)
             self.task_final_output_path = dst
             self.task_batch_results = []
             self.task_total_source_bytes = sum(
@@ -34235,7 +34328,12 @@ class PS5ConverterGUI:
             # Welche Spiele AMPR EMU, DLC EMU oder PlayGo brauchen und nicht haben: einmal vorab fragen (auch bei einer
             # einzigen Quelle - die Rueckfragen vor dem Lauf gelten fuer die Sammelkonvertierung sonst nie). Vor der
             # Vorpruefung: Deren Frage nach der Arbeitskopie haengt davon ab.
-            self._batch_emulatoren_klaeren(sources)
+            # Beim Zielformat .pkg wirkt kein Einbau, ein PS4-Paket bekommt keinen (seit 28.11.2026): Diese Quellen fragt der
+            # Lauf nicht. Gerufen wird trotzdem - auch mit leerer Liste setzt es die Auswahl des vorigen Laufs zurueck.
+            self._batch_emulatoren_klaeren(
+                [] if target_type == pkg_quelle.ZIEL_PAKET else
+                [q for q in sources if not (str(q).lower().endswith(pkg_quelle.ENDUNG)
+                                            and self._pkg_quelle_lesen(q).plattform == pkg_quelle.PS4)])
             # Vorpruefung: alle Rueckfragen vor dem ersten Byte Arbeit klaeren.
             if len(sources) > 1 and not self._batch_vorpruefung(sources, dst, target_type):
                 self._param_batch_aktiv = False
@@ -34355,9 +34453,14 @@ class PS5ConverterGUI:
                     # tun - das ist kein Fehlschlag, sondern ein Ueberspringer.
                     # Andernfalls (unbekannter Typ o. ae.) bleibt es ein Fehler.
                     bereits_im_zielformat = self._detect_source_format(candidate) == target_type
+                    # Ein Paket, das kein Spiel ist (DLC, Update ohne sein Basisspiel, PS5-Update), liegt in einem Ordner voller
+                    # Pakete ganz normal neben den Spielen: ein Ueberspringer mit Grund, kein Fehlschlag (seit 28.11.2026).
+                    paket_ohne_spiel = not bereits_im_zielformat and self._pkg_ueberspringen(candidate)
                     if bereits_im_zielformat:
                         self._append_to_log(self._t(
                             'batch.skipped_same_format', name=os.path.basename(candidate)))
+                    elif paket_ohne_spiel:
+                        self._append_to_log(self._t('pkgquelle.log_uebersprungen', grund=reason))
                     else:
                         self._append_to_log(self._t('log.auto.0088', v0=reason))
                         all_ok = False
@@ -34365,7 +34468,8 @@ class PS5ConverterGUI:
                         "source": anzeige,
                         "output": "",
                         "ok": False,
-                        "skipped": bereits_im_zielformat,
+                        "skipped": bereits_im_zielformat or paket_ohne_spiel,
+                        "skipped_paket": paket_ohne_spiel,
                         "detail": reason,
                     })
                     continue
@@ -34452,16 +34556,22 @@ class PS5ConverterGUI:
             # Zielformat vor". Matrixlauf 03.11.2026: Die Schlusszeile nannte bei zwei Abbildern
             # gleichen Namens trotzdem diesen Grund.
             vorhanden = sum(1 for item in self.task_batch_results if item.get("skipped_vorhanden"))
-            im_zielformat = uebersprungen - vorhanden
+            # Pakete, die kein Spiel sind (DLC, Update ohne Basis), haben einen dritten Grund (seit 28.11.2026; Messlauf T70: die
+            # Schlusszeile nannte fuer zwei DLC und ein Update "bereits im Zielformat").
+            paket_ohne = sum(1 for item in self.task_batch_results if item.get("skipped_paket"))
+            im_zielformat = uebersprungen - vorhanden - paket_ohne
             self._append_to_log(self._t('log.auto.0091', v0=succeeded, v1=len(sources)))
             if im_zielformat:
                 self._append_to_log(self._t('batch.skipped_summary', count=im_zielformat))
             if vorhanden:
                 self._append_to_log(self._t('batch.skipped_summary_vorhanden', count=vorhanden))
+            if paket_ohne:
+                self._append_to_log(self._t('pkgquelle.uebersprungen_summe', count=paket_ohne))
             # Ein Lauf, in dem jede Quelle schon im Zielformat vorlag, hat nichts
             # zu tun gefunden - das als Erfolg zu melden waere irrefuehrend.
             if succeeded == 0 and uebersprungen == len(sources):
                 self._append_to_log(self._t('batch.nothing_to_do_vorhanden' if vorhanden
+                                            else 'pkgquelle.nichts_zu_tun' if paket_ohne and not im_zielformat
                                             else 'batch.nothing_to_do'))
                 all_ok = False
             self._batch_von, self._batch_bis = 0.0, 100.0
@@ -34469,6 +34579,8 @@ class PS5ConverterGUI:
             self.task_final_output_path = dst
             return all_ok
 
+        # Die Zuordnung von PS4-Updates gilt nur in der Sammelkonvertierung: Ein Einzellauf nimmt genau das gewaehlte Paket.
+        self._pkg_buendel = None
         source_type = self._resolve_mode_source_type(mode, src)
         # mode mitgeben: Aufgabe 4 darf .ffpkg -> .ffpkg (Neuvalidierung).
         reason = self._conversion_block_reason(source_type, target_type, mode, src)
@@ -34481,6 +34593,26 @@ class PS5ConverterGUI:
         self, source_type: str, target_type: str, src: str, dst: str
     ) -> bool:
         """Leitet flexible Konvertierungen an den passenden, validierten Pfad weiter."""
+        # Ein PS4- oder PS5-Paket als Quelle (Aufgaben 5 und 6, seit 28.11.2026): siehe _mode_paket_quelle.
+        if source_type == "pkg" and target_type == "folder":
+            return self._mode_paket_quelle(src, dst, "folder")
+        if source_type == "pkg" and target_type == "ffpfsc":
+            return self._mode_paket_quelle(src, dst, "ffpfsc")
+        if source_type == "pkg" and target_type == "ffpfs":
+            return self._mode_paket_quelle(src, dst, "ffpfs")
+        if source_type == "pkg" and target_type == "exfat":
+            return self._mode_paket_quelle(src, dst, "exfat")
+        if source_type == "pkg" and target_type == "ffpkg":
+            return self._mode_paket_quelle(src, dst, "ffpkg")
+        # Das PS5-Paket als Ziel (seit 28.11.2026): Dump Forge baut es aus Spielordner oder Abbild - siehe _mode_zu_paket.
+        if source_type == "folder" and target_type == "pkg":
+            return self._mode_zu_paket(src, dst)
+        if source_type == "ffpfsc" and target_type == "pkg":
+            return self._mode_zu_paket(src, dst)
+        if source_type == "exfat" and target_type == "pkg":
+            return self._mode_zu_paket(src, dst)
+        if source_type == "ffpkg" and target_type == "pkg":
+            return self._mode_zu_paket(src, dst)
         if source_type == "folder" and target_type == "ffpfsc":
             return self._mode_pack_folder(src, dst)
         if source_type == "folder" and target_type == "ffpfs":
@@ -34556,6 +34688,525 @@ class PS5ConverterGUI:
             return self._mode_ffpkg_to_ffpkg(src, dst)
         self._append_to_log(self._t('log.auto.0092', v0=source_type, v1=target_type))
         return False
+
+    # ------------------------------------------------------------------
+    # PS4-/PS5-Pakete als Quelle und das PS5-Paket als Ziel (Aufgaben 5 und 6, Nutzerwunsch 28.11.2026)
+    # ------------------------------------------------------------------
+    #: So viel Platz braucht ein entpacktes PS5-Paket im Verhaeltnis zum Paket: Es ist mit Kraken verdichtet (gemessen
+    #: 14.10.2026 an LEGO Batman: 54 GB Paket, 110 GB entpackt; die Seite "PKG / FPKG" rechnet mit 1,7) - hier mit Rand.
+    _PAKET_ENTPACKT_FAKTOR = 2.1
+
+    def _pkg_quelle_lesen(self, pfad: str) -> "pkg_quelle.Paket":
+        """Der Kopf eines Pakets (:func:`pkg_quelle.lesen`), gemerkt je Pfad, Groesse und Aenderungszeit.
+
+        Zielliste, Startpruefung, Name und Lauf fragen dieselbe Datei mehrfach. Gelesen werden jedes Mal nur einige hundert
+        Kilobyte, aber die Zielliste fragt bei jeder Aenderung im Feld QUELLE.
+        """
+        try:
+            stand = os.stat(pfad)
+            schluessel = (os.path.normcase(os.path.abspath(pfad)), int(stand.st_size), int(stand.st_mtime_ns))
+        except OSError:
+            return pkg_quelle.lesen(pfad)
+        merker = self.__dict__.setdefault("_pkg_quellen_gelesen", {})
+        paket = merker.get(schluessel)
+        if paket is None:
+            paket = pkg_quelle.lesen(pfad)
+            if len(merker) >= 256:
+                merker.clear()
+            merker[schluessel] = paket
+        return paket
+
+    def _pkg_grund_text(self, paket: "pkg_quelle.Paket") -> str:
+        """Der Grund, aus dem ``paket`` keine Quelle ist, als Satz in der Sprache des Programms."""
+        text = self._t("pkgquelle.grund_" + paket.grund, name=os.path.basename(paket.pfad))
+        if paket.grund == pkg_quelle.GRUND_UNLESBAR and paket.fehler:
+            text += " (" + paket.fehler + ")"
+        return text
+
+    def _pkg_quelle_grund(self, pfad: str, target_type: str) -> str:
+        """Warum dieses Paket nicht in ``target_type`` umgewandelt werden kann; ``""``, wenn es geht."""
+        paket = self._pkg_quelle_lesen(pfad)
+        if not paket.brauchbar:
+            return self._pkg_grund_text(paket)
+        name = os.path.basename(paket.pfad)
+        if target_type == pkg_quelle.ZIEL_PAKET:
+            return self._t("pkgquelle.schon_paket", name=name)
+        if target_type and target_type not in paket.ziele:
+            return self._t("pkgquelle.ps4_ziel", name=name,
+                           formate=", ".join(self._t("format." + ziel) for ziel in paket.ziele))
+        return ""
+
+    def _einbau_wirkungslos(self, mode: str, src: str) -> bool:
+        """Bewirkt ein Einbau in diesem Lauf nichts? Dann entfallen die Rueckfragen dazu vor dem Lauf.
+
+        So ist es beim Zielformat .pkg (Dump Forge baut die Quelle, wie sie ist) und bei einem PS4-Paket als Quelle in Aufgabe 6
+        (AMPR EMU, PlayGo, DLC EMU und BACKPORT gelten nur fuer PS5-Spiele). Die Sammelkonvertierung fragt je Spiel selbst.
+        """
+        ziel = str(getattr(self, "_lauf_zielformat", "") or "")
+        if ziel == pkg_quelle.ZIEL_PAKET:
+            return True
+        if mode == "universal_convert" and str(src).lower().endswith(pkg_quelle.ENDUNG) and os.path.isfile(src):
+            return self._pkg_quelle_lesen(src).plattform == pkg_quelle.PS4
+        return False
+
+    def _pkg_ueberspringen(self, pfad: str) -> bool:
+        """Sammelkonvertierung: Ist diese Quelle ein Paket, das kein Spiel ist (DLC, Update ohne Basis)? Dann ein Ueberspringer."""
+        if not str(pfad).lower().endswith(pkg_quelle.ENDUNG):
+            return False
+        return self._pkg_quelle_lesen(pfad).grund in pkg_quelle.GRUENDE_UEBERSPRINGEN
+
+    def _paket_quelle_stamm(self, src: str, zielformat: str) -> str:
+        """Der Name des Ergebnisses aus einem Paket, ohne Endung: ``Titel [Kennung]`` wie auf der Seite "PKG / FPKG".
+
+        Mit einer eigenen Vorlage fuer den Ausgabenamen gilt sie, mit den Angaben aus dem Paketkopf (``pkg_quelle.vorschau``):
+        ``_ausgabe_stamm`` liest eine ``param.json`` aus einem Ordner. Gekuerzt auf die Grenze des Zielformats (63 Bytes, ``.ffpfsc`` 58).
+        """
+        name = self._pkg_quelle_lesen(src).anzeigename
+        vorlage = self._ausgabe_vorlage()
+        if vorlage != ausgabename.STANDARD:
+            try:
+                angaben, _bild = pkg_quelle.vorschau(src)
+                ergebnis = ausgabename.ausgabename(vorlage, angaben, name=name, pack="", zielformat=zielformat)
+                name = ergebnis.name or name
+            except Exception as exc:  # noqa: BLE001 - es bleibt der Name aus dem Kopf
+                logger.debug("Ausgabename eines Pakets nach Vorlage nicht bestimmbar: %s", exc)
+        return pkg_quelle.stamm_kuerzen(name, zielformat)
+
+    def _paket_ziel_stamm(self, src: str) -> str:
+        """Der Name eines PS5-Pakets aus Spielordner oder Abbild, ohne Endung: wie bei den anderen Zielformaten der Name der Quelle
+        (oder nach der Vorlage), gekuerzt auf 63 Bytes - laenger nimmt Dump Forge ihn nicht an (``preflight::stem_limit``)."""
+        name = (os.path.basename(os.path.normpath(src)) if os.path.isdir(src)
+                else os.path.splitext(os.path.basename(src))[0])
+        return pkg_quelle.stamm_kuerzen(self._ausgabe_stamm(src, name, pkg_quelle.ZIEL_PAKET), pkg_quelle.ZIEL_PAKET)
+
+    def _pkg_buendeln_und_melden(self, quellen: "list[str]") -> "list[str]":
+        """Sammelkonvertierung: fasst PS4-Basis und -Updates zu einem Spiel zusammen und nennt es im Protokoll.
+
+        Die Zuordnung steht danach in ``_pkg_buendel`` (``_paket_updates_zu`` liest sie). Ohne ``.pkg`` unter den Quellen bleibt
+        alles, wie es ist.
+        """
+        self._pkg_buendel = None
+        if not any(str(q).lower().endswith(pkg_quelle.ENDUNG) for q in quellen):
+            return list(quellen)
+        buendel = pkg_quelle.buendeln(quellen, lesen_fn=self._pkg_quelle_lesen)
+        self._pkg_buendel = buendel
+        for basis in buendel.quellen:
+            schluessel = os.path.normcase(os.path.abspath(basis))
+            updates = buendel.updates.get(schluessel) or []
+            if updates:
+                self._append_to_log(self._t("pkgquelle.log_buendel", basis=os.path.basename(basis),
+                                            updates=", ".join(os.path.basename(u) for u in updates)))
+            for weitere in buendel.weitere_basen.get(schluessel) or []:
+                self._append_to_log(self._t("pkgquelle.log_weitere_basis", datei=os.path.basename(weitere),
+                                            basis=os.path.basename(basis)))
+        return list(buendel.quellen)
+
+    def _paket_updates_zu(self, basis: str) -> "list[str]":
+        """Die PS4-Updates, die die Sammelkonvertierung diesem Basispaket zugeordnet hat (``pkg_quelle.buendeln``)."""
+        buendel = getattr(self, "_pkg_buendel", None)
+        if buendel is None:
+            return []
+        return list(buendel.updates.get(os.path.normcase(os.path.abspath(basis)), []))
+
+    @staticmethod
+    def _werkzeug_popen_extra() -> dict:
+        """Kein Konsolenfenster fuer die Werkzeuge (Dump Forge, ffpfsc-pkg-tool) unter Windows."""
+        if sys.platform == "win32":
+            return {"creationflags": _NO_WIN_FLAGS, "startupinfo": _silent_startupinfo()}
+        return {}
+
+    def _forge_stufe_text(self, stufe: str) -> str:
+        """Eine Stufe aus Dump Forges Fortschritt in der Sprache des Programms (unbekannte bleiben, wie sie sind)."""
+        schluessel = "ps5pkg.forge_stage_" + str(stufe or "")
+        text = self._t(schluessel)
+        return str(stufe or "") if text == schluessel else text
+
+    def _mode_paket_quelle(self, src: str, dst: str, ziel: str) -> bool:
+        """Ein PS4- oder PS5-Paket in ``ziel`` umwandeln (Aufgaben 5 und 6, Nutzerwunsch 28.11.2026).
+
+        * **PS5 (FPKG):** Ohne Einbau schreibt Dump Forge das Paket im Strom ins Abbild (wie auf der Seite "7. PKG / FPKG",
+          :meth:`_forge_umwandeln`). Fuer einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform
+          "PFS im Container" wird es erst entpackt (:meth:`_paket_ps5_ueber_ordner`).
+        * **PS4:** OrbisPkgTool entpackt, PS4 FFPFSC baut das Abbild (:meth:`_paket_ps4_umwandeln`) - in der Sammelkonvertierung
+          samt den Updates desselben Titels (``pkg_quelle.buendeln``).
+        """
+        grund = self._pkg_quelle_grund(src, ziel)
+        if grund:
+            self._append_to_log(self._t('log.auto.0088', v0=grund))
+            return False
+        paket = self._pkg_quelle_lesen(src)
+        self.task_total_source_bytes = int(paket.groesse)
+        self._append_to_log(self._t("pkgquelle.log_start", name=os.path.basename(src), titel=paket.anzeigename,
+                                    plattform=self._t("pkgquelle.plattform_" + paket.plattform),
+                                    ziel=self._t("format." + ziel)))
+        if paket.plattform == pkg_quelle.PS4:
+            return self._paket_ps4_umwandeln(paket, dst, ziel)
+        return self._paket_ps5_umwandeln(paket, dst, ziel)
+
+    def _paket_ps5_umwandeln(self, paket: "pkg_quelle.Paket", dst: str, ziel: str) -> bool:
+        """PS5-Paket -> ``ziel``: direkt mit Dump Forge, oder ueber den entpackten Spielordner, wenn der Weg ihn braucht."""
+        stamm = self._paket_quelle_stamm(paket.pfad, ziel)
+        einbau = self._integration_gewaehlt()
+        pfs_bauform = (ziel in self._BAUFORM_WIRKT_BEI
+                       and str(getattr(self, "bauform", BAUFORM_EXFAT) or BAUFORM_EXFAT) != BAUFORM_EXFAT)
+        if ziel in forge_cli.ABBILD_ZIELE and not einbau and not pfs_bauform:
+            return self._forge_umwandeln(paket.pfad, dst, stamm, ziel)
+        if einbau:
+            self._append_to_log(self._t("pkgquelle.log_ueber_ordner_einbau",
+                                        liste=", ".join(self._einbau_liste()) or "-"))
+        elif pfs_bauform:
+            self._append_to_log(self._t("pkgquelle.log_ueber_ordner_bauform"))
+        return self._paket_ps5_ueber_ordner(paket, dst, stamm, ziel)
+
+    def _paket_ps5_ueber_ordner(self, paket: "pkg_quelle.Paket", dst: str, stamm: str, ziel: str) -> bool:
+        """Ein PS5-Paket erst entpacken (``ffpfsc-pkg-tool``, wie "Extrahieren" auf Seite 7) und dann wie einen Dump-Ordner weiterbauen.
+
+        Der Ordner entsteht wie bei den anderen Wegen ueber einen Dump-Ordner (:meth:`_dump_ordner_basis`: beim Ziel oder, mit der
+        Einstellung, im Arbeitsordner). Er gehoert dem Lauf: eingebaut wird darin, ohne Rueckfrage nach einer Arbeitskopie. Ein
+        Dump-Ordner als Ziel bekommt erst danach seinen Namen; jedes andere Ziel baut der Weg des Dump-Ordners. Der Arbeitsordner
+        geht am Ende weg.
+        """
+        werkzeug = ps5_pkg_werkzeug.werkzeug_suchen(self._archiv_wurzeln())
+        if not werkzeug:
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_pkg_tool")))
+            return False
+        if not ps5_pkg_werkzeug.dotnet_ordner():
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_dotnet")))
+            return False
+        try:
+            arbeit = self._mkdtemp(prefix="ps5conv_pkg_", dir_path=self._dump_ordner_basis(dst))
+        except OSError as exc:
+            self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
+            return False
+        ordner = os.path.join(arbeit, stamm)
+        aussen = self._balkenbereich()
+        try:
+            self._balkenabschnitt_beginnen(aussen, 1, 1 if ziel == "folder" else 2)
+            if not self._paket_entpacken(werkzeug, paket, ordner):
+                return False
+            if ziel != "folder":
+                self._balkenabschnitt_beginnen(aussen, 2, 2)
+            # Der Ordner liegt in unserem Arbeitsordner - eine Arbeitskopie braucht es nicht (wie _mode_ffpfsc_to_ffpkg).
+            eingebaut = self._integration_anwenden(ordner)
+            if not eingebaut:
+                return False
+            if ziel == "folder":
+                return self._paket_ordner_ablegen(eingebaut, dst, stamm)
+            return self._execute_conversion_by_type("folder", ziel, eingebaut, dst)
+        finally:
+            self._batch_von, self._batch_bis = aussen
+            _rmtree_force(arbeit, ignore_errors=True)
+
+    def _paket_entpacken(self, werkzeug: str, paket: "pkg_quelle.Paket", ordner: str) -> bool:
+        """Entpackt ein PS5-Paket nach ``ordner`` (``ps5_pkg_werkzeug.extrahieren``) - mit Balken, Platzpruefung und Abbruch."""
+        text = self._t("pkgquelle.status_entpacken", name=paket.anzeigename)
+        self.progress_engine.start_task(0, text)
+        self.progress_engine.teilschritt(text)
+        self._append_to_log(self._t("pkgquelle.log_entpacken", ordner=ordner))
+
+        def fortschritt(prozent: int, _datei: str) -> None:
+            self.task_progress = max(self.task_progress, min(98.0, float(prozent)))
+            self.progress_engine.teilschritt_stand(float(prozent), 100.0)
+
+        def platz(gesamt: int) -> str:
+            try:
+                frei = int(shutil.disk_usage(os.path.dirname(ordner)).free)
+            except OSError:
+                return ""
+            noetig = int(gesamt) + (1 << 30)
+            if frei >= noetig:
+                return ""
+            return self._t("pkgquelle.platz_entpacken", ordner=os.path.dirname(ordner), frei=self._fmt_bytes(frei),
+                           noetig=self._fmt_bytes(noetig))
+
+        try:
+            schluss = ps5_pkg_werkzeug.extrahieren(
+                werkzeug, paket.pfad, ordner, fortschritt=fortschritt, abbruch=lambda: not self.is_running,
+                popen_extra=self._werkzeug_popen_extra(), platz_pruefen=platz)
+        except ps5_pkg_werkzeug.Fehler as exc:
+            if self.is_running:
+                self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.entpacken_fehler", grund=str(exc))))
+            return False
+        finally:
+            self.progress_engine.teilschritt_ende()
+        if not self.is_running:
+            return False
+        if schluss:
+            self._append_to_log(str(schluss).rstrip("\n") + "\n")
+        if not self._looks_like_dump_folder(ordner):
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_spiel", name=os.path.basename(paket.pfad))))
+            return False
+        return True
+
+    def _paket_ordner_ablegen(self, ordner: str, dst: str, stamm: str) -> bool:
+        """Legt einen fertigen Spielordner als ``<Ziel>/<stamm>`` ab (verschieben, auf einem anderen Laufwerk kopieren).
+
+        Ein vorhandener Ordner gleichen Namens ist an dieser Stelle schon geklaert (Rueckfrage beim Start bzw. in der
+        Sammelkonvertierung) und wird erst ersetzt, wenn der neue vollstaendig ist.
+        """
+        ziel = os.path.join(dst, stamm)
+        if os.path.normcase(os.path.abspath(ordner)) == os.path.normcase(os.path.abspath(ziel)):
+            self.task_final_output_path = ziel
+            return True
+        try:
+            if os.path.exists(ziel) and not _rmtree_force(ziel, ignore_errors=False):
+                raise OSError(ziel)
+            shutil.move(ordner, ziel)
+        except OSError as exc:
+            self._append_to_log(self._t('log.auto.0078', v0=exc))
+            return False
+        self.task_final_output_path = ziel
+        self.task_progress = max(self.task_progress, 98.0)
+        self._append_to_log(self._t("pkgquelle.log_ordner_fertig", ordner=ziel))
+        return True
+
+    def _forge_umwandeln(self, quelle: str, dst: str, stamm: str, format_: str, *, entpacken: str = "") -> bool:
+        """Dump Forge ``convert <quelle> --to <format>``: im Strom, ohne Zwischenordner (wie die Seite "7. PKG / FPKG").
+
+        ``format_`` ist ein Abbildformat (aus einem PS5-Paket) oder ``pkg`` (aus Spielordner oder Abbild). Das Ergebnis entsteht in
+        einem Arbeitsordner im Ziel (gleiches Laufwerk), Forge liest es zurueck und prueft es; erst danach kommt es an seinen Platz.
+        Die Einstellungen gelten wie dort: fuer ein Abbild Kompressionsstufe, Worker und Pruefung der Aufgaben 1 bis 6, fuer ein Paket
+        die der Seite 7 (Kraken-Stufe, volle Pruefung, Backport weglassen, Kerne).
+        """
+        exe = self._forge_befehlszeile()
+        if not exe:
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("ps5pkg.err_no_tool_forge")))
+            return False
+        endgueltig = os.path.join(dst, stamm + "." + format_)
+        try:
+            temp = tempfile.mkdtemp(prefix="ps5conv_forge_", dir=dst)
+        except OSError as exc:
+            self._append_to_log(self._t('log.auto.0088', v0=str(exc)))
+            return False
+        text = self._t("pkgquelle.status_forge", ziel=os.path.basename(endgueltig))
+        self.progress_engine.start_task(0, text)
+        self.progress_engine.teilschritt(text)
+        self._append_to_log(self._t("pkgquelle.log_forge", quelle=os.path.basename(os.path.normpath(quelle)),
+                                    ziel=endgueltig))
+
+        def fortschritt(prozent: int, stufe: str) -> None:
+            self.task_progress = max(self.task_progress, min(98.0, float(prozent)))
+            self.progress_engine.teilschritt_stand(float(prozent), 100.0)
+            self._set_status(self._t("pkgquelle.status_forge_stufe", stufe=self._forge_stufe_text(stufe), prozent=int(prozent)))
+
+        def zeile(text_zeile: str) -> None:
+            self._append_to_log(str(text_zeile).rstrip("\n") + "\n")
+
+        def _zahl(schluessel: str, vorgabe: int) -> int:
+            try:
+                return int(self._load_setting(schluessel, vorgabe) or vorgabe)
+            except (TypeError, ValueError):
+                return vorgabe
+
+        try:
+            if format_ == pkg_quelle.ZIEL_PAKET:
+                kraken = str(self._load_setting(ps5_pkg_optionen.FORGE_KRAKEN,
+                                                ps5_pkg_optionen.STANDARD.get(ps5_pkg_optionen.FORGE_KRAKEN, "fast")))
+                erg = forge_cli.bauen(
+                    exe, quelle, os.path.join(temp, stamm + "." + format_),
+                    kraken=kraken if kraken in forge_cli.KRAKEN_STUFEN else "fast",
+                    voll_pruefen=bool(self._load_setting(ps5_pkg_optionen.FORGE_VOLL_PRUEFEN, False)),
+                    backport_entfernen=bool(self._load_setting(ps5_pkg_optionen.FORGE_BACKPORT_ENTFERNEN, False)),
+                    kerne=_zahl(ps5_pkg_optionen.KRAKEN_KERNE, 0), entpacken=entpacken,
+                    zeile=zeile, fortschritt=fortschritt, abbruch=lambda: not self.is_running,
+                    popen_extra=self._werkzeug_popen_extra())
+            else:
+                erg = forge_cli.bauen(
+                    exe, quelle, os.path.join(temp, stamm + "." + format_), format=format_,
+                    stufe=_zahl("zstd_level", ZSTD_VORGABE), kerne=_zahl("worker_count", 0),
+                    voll_pruefen=str(self._load_setting("mkpfs_verify", "schnell") or "") == "voll",
+                    zeile=zeile, fortschritt=fortschritt, abbruch=lambda: not self.is_running,
+                    popen_extra=self._werkzeug_popen_extra())
+            if not self.is_running:
+                return False
+            try:
+                os.replace(erg.pfad, endgueltig)
+            except OSError:
+                # Arbeitsordner auf einem anderen Laufwerk oder eine gesperrte Datei: erst daneben kopieren, dann ersetzen - eine
+                # abgebrochene Kopie laesst eine vorhandene Datei unberuehrt (wie Ps5PkgFenster._lauf_bauen_forge).
+                zwischen = endgueltig + ".ps5conv_neu"
+                try:
+                    shutil.copy2(erg.pfad, zwischen)
+                    os.replace(zwischen, endgueltig)
+                except BaseException:
+                    try:
+                        os.remove(zwischen)
+                    except OSError:
+                        pass
+                    raise
+        except ps5_pkg_werkzeug.Fehler as exc:
+            if self.is_running:
+                self._append_to_log(self._t('log.auto.0088', v0=self._t(
+                    "pkgquelle.forge_fehler", grund=forge_cli.fehler_verstaendlich(str(exc), self._t))))
+            return False
+        except OSError as exc:
+            if self.is_running:
+                self._append_to_log(self._t('log.auto.0078', v0=exc))
+            return False
+        finally:
+            self.progress_engine.teilschritt_ende()
+            _rmtree_force(temp, ignore_errors=True)
+        self.task_final_output_path = endgueltig
+        self.task_progress = max(self.task_progress, 98.0)
+        if erg.modus == "full":
+            pruefung = self._t("ps5pkg.forge_check_full", n=len(erg.pruefungen), gesamt=self._fmt_bytes(erg.gesamt_bytes))
+        else:
+            pruefung = self._t("ps5pkg.forge_check_fast", n=len(erg.pruefungen), menge=self._fmt_bytes(erg.geprueft_bytes),
+                               gesamt=self._fmt_bytes(erg.gesamt_bytes), proben=erg.proben)
+        self._append_to_log(self._t("pkgquelle.log_forge_fertig", pfad=endgueltig, pruefung=pruefung))
+        return True
+
+    def _mode_zu_paket(self, src: str, dst: str) -> bool:
+        """Spielordner oder Abbild -> PS5-Paket (Debug, FPKG) mit Dump Forge (Aufgaben 5 und 6, Nutzerwunsch 28.11.2026).
+
+        Derselbe Bau wie auf der Seite "7. PKG / FPKG": ``convert <Quelle> --to pkg`` liest die Quelle im Strom - auch das Abbild in
+        einer ``.ffpfsc`` -, baut, liest zurueck und prueft. Ein gepacktes Spiel (LZ4/zstd) entpackt Forge dabei, wie dort (sonst
+        laeuft das Paket nicht). Die Kaestchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht - Forge baut die Quelle, wie
+        sie ist, und laesst seit Forge 0.6.0 die AMPR-Laufzeit weg (Kraken Mount stellt sie bereit). Beides steht im Protokoll.
+        """
+        if self._integration_gewaehlt():
+            self._append_to_log(self._t("pkgquelle.log_einbau_wirkt_nicht",
+                                        liste=", ".join(self._einbau_liste()) or "-"))
+        fakten = self._quellfakten_der_quelle(src)
+        if not self.is_running:
+            return False
+        entpacken = ""
+        if fakten is not None and fakten.gepackt in forge_cli.ENTPACK_VERFAHREN:
+            entpacken = fakten.gepackt
+        elif os.path.isdir(src):
+            gepackt = forge_cli.gepackt_im_ordner(src)
+            entpacken = gepackt if gepackt in forge_cli.ENTPACK_VERFAHREN else ""
+        if entpacken:
+            self._append_to_log(self._t("ps5pkg.packs_entpacken_log", verfahren="LZ4" if entpacken == "lz4" else "zstd"))
+        if fakten is not None and fakten.laufzeit_entfaellt:
+            self._append_to_log(self._t("pkgquelle.log_ohne_laufzeit"))
+        self.task_total_source_bytes = max(0, int(self._quellgroesse_ermitteln(src) or 0))
+        return self._forge_umwandeln(src, dst, self._paket_ziel_stamm(src), pkg_quelle.ZIEL_PAKET, entpacken=entpacken)
+
+    def _paket_ps4_umwandeln(self, paket: "pkg_quelle.Paket", dst: str, ziel: str) -> bool:
+        """PS4-Paket (samt zugeordneten Updates) -> Dump-Ordner, ``.ffpfsc`` oder ``.exfat``: die Arbeit der Seite 7 (``ps4_abbild``).
+
+        Dump-Ordner: OrbisPkgTool entpackt Basis und Updates (``arbeit_dump``, nur Windows). Abbild: PS4 FFPFSC baut aus dem
+        entpackten Spiel (``arbeit_abbild``; ohne OrbisPkgTool ueber ``--pkg-file``) in einen Arbeitsordner im Ziel, danach bekommt
+        das Abbild den Namen ``Titel [Kennung]``. AMPR EMU, PlayGo und BACKPORT sind PS5-Sachen und werden nicht eingebaut.
+        """
+        if self._integration_gewaehlt():
+            self._append_to_log(self._t("pkgquelle.log_ps4_ohne_einbau"))
+        updates = [self._pkg_quelle_lesen(p) for p in self._paket_updates_zu(paket.pfad)]
+        updates = [u for u in updates if u.eintrag is not None and u.title_id == paket.title_id]
+        spiel = pkg_quelle.ps4_spiel(paket, updates)
+        if spiel is None:
+            self._append_to_log(self._t('log.auto.0088', v0=self._pkg_grund_text(
+                pkg_quelle.Paket(pfad=paket.pfad, grund=pkg_quelle.GRUND_UNLESBAR))))
+            return False
+        for update in spiel.updates_wirksam:
+            self._append_to_log(self._t("pkgquelle.log_ps4_update", datei=update.datei, fassung=update.app_ver or "-"))
+        if ziel == "folder" and not orbispkg.verfuegbar():
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.ps4_ordner_ohne_orbis")))
+            return False
+        if ziel != "folder" and not _ps4ffpsc_wurzel():
+            self._append_to_log(self._t('log.auto.0088', v0=self._t("ps4pkg.missing_tool")))
+            return False
+        stamm = self._paket_quelle_stamm(paket.pfad, ziel)
+        a = pkg_quelle.ps4_aufgabe(
+            paket.anzeigename, paket.pfad, dst,
+            melden=lambda text, prozent: self._ps4_aufgabe_melden(text, prozent),
+            schreiben=lambda text_zeile: self._append_to_log(str(text_zeile).rstrip("\n") + "\n"))
+        ende = threading.Event()
+
+        def _waechter() -> None:
+            # ABBRECHEN des Hauptfensters an die Aufgabe weiterreichen: Sie beendet ihre Werkzeuge samt Kindern selbst.
+            while not ende.wait(0.3):
+                if not self.is_running:
+                    a.abbruch.set()
+                    return
+
+        threading.Thread(target=_waechter, daemon=True, name="ps4-paket-abbruch").start()
+        text = self._t("pkgquelle.status_ps4", name=paket.anzeigename)
+        self.progress_engine.start_task(0, text)
+        self.progress_engine.teilschritt(text)
+        arbeit = basis = ""
+        try:
+            if ziel == "folder":
+                ausgabe = os.path.join(dst, stamm)
+                ps4_abbild.arbeit_dump(a, spiel, ausgabe, self._t)
+            else:
+                arbeit = tempfile.mkdtemp(prefix="ps5conv_ps4_", dir=dst)
+                basis = os.path.join(self._get_runtime_temp_dir(), "ps4dib_arbeit")
+                if sys.platform == "win32" and len(basis) > _PS4FFPSC_MAX_ARBEITSPFAD:
+                    ausweich = _ps4ffpsc_kurzer_arbeitsordner(dst)
+                    self._append_to_log(self._t("ps4pkg.short_workdir", laenge=len(basis), pfad=ausweich))
+                    basis = ausweich
+                os.makedirs(basis, exist_ok=True)
+
+                def lauf(argumente, *, arbeitsordner, zeile_callback, fortschritt_callback=None, prozess_ablage=None, **_rest):
+                    return self._ps4ffpsc_lauf(argumente, arbeitsordner=arbeitsordner, zeile_callback=zeile_callback,
+                                               fortschritt_callback=fortschritt_callback, prozess_ablage=prozess_ablage)
+
+                ps4_abbild.arbeit_abbild(
+                    a, spiel, arbeit, ziel, self._t, lauf=lauf, arbeitsordner=basis,
+                    stufe=max(0, min(9, int(self._load_setting("zstd_level", ZSTD_VORGABE) or ZSTD_VORGABE))),
+                    worker=max(1, int(self._load_setting("worker_count", 0) or 0) or max(1, (os.cpu_count() or 4) // 2)),
+                    hinweis_texte=self._modul_texte(ps4_werkzeug.MELDUNGEN, "ps4werkzeug."))
+                erzeugt = str(a.ergebnis or "")
+                if not erzeugt or not os.path.isfile(erzeugt):
+                    self._append_to_log(self._t('log.auto.0088', v0=self._t("ps4pkg.check_no_image")))
+                    return False
+                ausgabe = os.path.join(dst, stamm + "." + ziel)
+                os.replace(erzeugt, ausgabe)
+        except ps4pkg_aufgaben.AufgabeAbgebrochen:
+            return False
+        except ps4pkg_aufgaben.AufgabeFehler as fehler:
+            if self.is_running:
+                schluessel = "ps4ota.fehler_" + fehler.schluessel
+                grund = self._t(schluessel, **fehler.werte)
+                if grund == schluessel:
+                    grund = fehler.text or fehler.schluessel
+                if paket.vermutlich_retail:
+                    grund += " " + self._t("pkgquelle.ps4_vermutlich_retail")
+                self._append_to_log(self._t('log.auto.0088', v0=grund))
+            return False
+        except OSError as exc:
+            if self.is_running:
+                self._append_to_log(self._t('log.auto.0078', v0=exc))
+            return False
+        finally:
+            ende.set()
+            self.progress_engine.teilschritt_ende()
+            if arbeit:
+                _rmtree_force(arbeit, ignore_errors=True)
+            if basis:
+                self._ps4_arbeitsbasis_raeumen(basis)
+        if not self.is_running:
+            return False
+        self.task_final_output_path = ausgabe
+        self.task_progress = max(self.task_progress, 98.0)
+        self._append_to_log(self._t("pkgquelle.log_ps4_fertig", pfad=ausgabe))
+        return True
+
+    @staticmethod
+    def _ps4_arbeitsbasis_raeumen(basis: str) -> None:
+        """Entfernt ``ps4dib_arbeit`` nach einem PS4-Lauf der Aufgaben 5/6 - aber nur, wenn kein anderer Lauf darin steckt.
+
+        PS4 FFPFSC legt dort ``logs`` (sein Protokoll, nach drei Laeufen 25 MB), ``output`` und ``pkg`` an; die Zeilen stehen
+        ohnehin im Hauptprotokoll. Die Betriebspruefung zaehlt ``ps4dib_arbeit`` im Arbeitsordner als liegengebliebenen Rest
+        (Messlauf T70, 28.11.2026). Ein ``lauf_*``/``quelle_*`` (ein anderer Lauf) oder ``.weg_*`` (Loeschen im Hintergrund) bleibt.
+        """
+        try:
+            namen = os.listdir(basis)
+        except OSError:
+            return
+        if any(n.startswith(("lauf_", "quelle_", ".weg_")) for n in namen):
+            return
+        _rmtree_force(basis, ignore_errors=True)
+
+    def _ps4_aufgabe_melden(self, text: str, prozent: "float | None") -> None:
+        """Rueckruf der PS4-Arbeit: Statuszeile und Balken des Hauptfensters (aus dem Aufgabenfaden, ohne Tk-Zugriff)."""
+        if prozent is not None:
+            self.task_progress = max(self.task_progress, min(98.0, float(prozent)))
+            self.progress_engine.teilschritt_stand(float(prozent), 100.0)
+        if text:
+            self._set_status(str(text))
 
     def _ffpkg_output_path(self, src: str, dst: str) -> str:
         """Ermittelt einen kanonischen `.ffpkg`-Ausgabepfad."""
@@ -36195,6 +36846,15 @@ class PS5ConverterGUI:
         try:
             if os.path.isdir(quelle):
                 meta, cover = self._read_game_meta_and_cover(quelle)
+            elif str(quelle).lower().endswith(pkg_quelle.ENDUNG):
+                # Ein Paket (seit 28.11.2026): Titel, Kennung und Titelbild stehen im Paketkopf - einige Kilobyte, auch waehrend
+                # eines Laufs unbedenklich. Gemessen im Messlauf T70: ohne das stand dort nur der rohe Dateiname
+                # des Pakets.
+                angaben, bild = pkg_quelle.vorschau(quelle)
+                meta = {k: v for k, v in angaben.items() if v}
+                if bild:
+                    with Image.open(io.BytesIO(bild)) as roh:
+                        cover = roh.copy()
             else:
                 meta = self._quick_meta_from_path(quelle)
                 datei = self._bibliothek_bildspeicher().lesen(quelle)
@@ -36215,6 +36875,9 @@ class PS5ConverterGUI:
         groesse = 0
         try:
             groesse = int(self._bekannte_quellgroesse(quelle) or 0)
+            if groesse <= 0 and os.path.isfile(quelle):
+                # Eine Datei kennt ihre Groesse ohne Messung - bis zum 28.11.2026 stand bei Abbildern und Paketen "?" (Messlauf T70).
+                groesse = int(os.path.getsize(quelle))
         except Exception:  # noqa: BLE001
             groesse = 0
 
@@ -36260,7 +36923,7 @@ class PS5ConverterGUI:
         if self._batch_ueberschreiben is None:
             endungen = {
                 "folder": "", "ffpfsc": ".ffpfsc", "ffpfs": ".ffpfs",
-                "exfat": ".exfat", "ffpkg": ".ffpkg",
+                "exfat": ".exfat", "ffpkg": ".ffpkg", "pkg": ".pkg",
             }
             endung = endungen.get(target_type)
             if endung is not None:
@@ -36319,7 +36982,7 @@ class PS5ConverterGUI:
             übersprungen werden soll.
         """
         endung = {"folder": "", "ffpfsc": ".ffpfsc", "ffpfs": ".ffpfs",
-                  "exfat": ".exfat", "ffpkg": ".ffpkg"}.get(zielformat)
+                  "exfat": ".exfat", "ffpkg": ".ffpkg", "pkg": ".pkg"}.get(zielformat)
         if endung is None:
             return True
         ziel = os.path.join(ziel_ordner, self._batch_zielname(quelle, zielformat) + endung)
@@ -36374,6 +37037,11 @@ class PS5ConverterGUI:
         weg. Bis zum 14.11.2026 rechneten die Pruefungen der Sammelkonvertierung auch fuer Ordner mit ``splitext`` ("Astro.Bot"): Die
         Ueberschreib-Frage sah das vorhandene Ergebnis nicht, und der Bau ersetzte es ungefragt (Gesamtpruefung, S-B).
         """
+        # Ein Paket als Quelle heisst nach Titel und Kennung, ein Paket als Ziel nach der Quelle, gekuerzt auf Forges Grenze (28.11.2026).
+        if str(quelle).lower().endswith(pkg_quelle.ENDUNG) and os.path.isfile(quelle):
+            return self._paket_quelle_stamm(quelle, zielformat)
+        if zielformat == pkg_quelle.ZIEL_PAKET:
+            return self._paket_ziel_stamm(quelle)
         if os.path.isdir(quelle):
             name = os.path.basename(os.path.normpath(quelle))
         else:
@@ -36435,6 +37103,10 @@ class PS5ConverterGUI:
                     # sonst vorher die Loeschung eines vorhandenen Ordners,
                     # selbst wenn danach "Original" gewaehlt wird.
                     return None
+                if source_type == "pkg" or target_type == pkg_quelle.ZIEL_PAKET:
+                    # Paket als Quelle oder Ziel (seit 28.11.2026): derselbe Name wie im Lauf (_batch_zielname).
+                    stamm = self._batch_zielname(src, target_type)
+                    return os.path.join(dst, stamm if target_type == "folder" else f"{stamm}.{target_type}")
                 base_name = self._ausgabe_stamm(src, base_name, target_type)
                 if target_type == "folder":
                     return os.path.join(dst, base_name)
@@ -75748,6 +76420,15 @@ def _run_cli(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001
         logger.debug("AMPR-Vorrat im CLI-Modus nicht vorab lesbar: %s", exc)
     if angefordertes_label and app.target_format.get() != angefordertes_label:
+        # Ein Paket, das dieses Format nicht hergibt (ein PS4-Spiel als .ffpkg, ein Paket als .pkg): kein Ersatzformat, sondern der
+        # Grund und Rueckgabe 2 (seit 28.11.2026). Gemessen im Messlauf T70: PS4-Paket mit --format ffpkg ergab sonst still einen
+        # Dump-Ordner mit dem falschen Grund "braucht AMPR EMU oder BACKPORT".
+        paket_grund = (app._pkg_quelle_grund(sources[0], args.format)
+                       if mode == "universal_convert" and str(sources[0]).lower().endswith(pkg_quelle.ENDUNG) else "")
+        if paket_grund:
+            print(f"[FEHLER] {paket_grund}", file=sys.stderr)
+            root.destroy()
+            return 2
         # Keine stille Aktion: das angeforderte Format gilt nicht mehr (z. B.
         # "Dump-Ordner" ohne AMPR EMU/BACKPORT) - sagen, was stattdessen laeuft,
         # statt den Anwender das Ergebnis selbst nachzaehlen zu lassen.

@@ -1213,7 +1213,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Wof&uuml;r ist das gut?</span>
     <p>Wenn <strong>mehrere</strong> Quellen dasselbe Ziel bekommen sollen &ndash; Dump-Ordner ebenso wie Abbilddateien. Statt fünfmal dieselben Klicks wählen Sie alle Quellen auf einmal, geben ein Zielformat an und lassen laufen.</p><p>Jede Quelle wird einzeln verarbeitet und einzeln geprüft; fällt eine durch, laufen die übrigen trotzdem zu Ende. Der Fortschrittsbalken zeigt den Gesamtstand, das Protokoll den Stand je Quelle. Beginnt das nächste Spiel, zeigt die Seitenleiste sein Cover und seinen Namen, und im Protokoll steht eine Zeile „Nächstes Spiel 3/7: Name · Größe · Dump-Ordner → .ffpkg“. Braucht ein Spiel eine Arbeitskopie, wird sie gleich nach diesem Spiel wieder entfernt &ndash; der Platz steht für das nächste bereit.</p>
   </div>
-  <p>Nutzen Sie Aufgabe 5, wenn mehrere Dump-Ordner oder unterstützte Containerdateien (<code>.ffpfsc</code>, <code>.exFAT</code> oder <code>.ffpkg</code>) dasselbe Zielformat erhalten sollen. Das spart wiederholte Einzelschritte.</p>
+  <p>Nutzen Sie Aufgabe 5, wenn mehrere Dump-Ordner, unterstützte Containerdateien (<code>.ffpfsc</code>, <code>.exFAT</code> oder <code>.ffpkg</code>) oder PS4-/PS5-Pakete (<code>.pkg</code>) dasselbe Zielformat erhalten sollen. Das spart wiederholte Einzelschritte.</p>
   <ol class="schritte">
     <li>Klicken Sie auf <strong>Quellen wählen</strong>. Das Programm fragt, ob Sie <strong>Dump-Ordner</strong> oder <strong>Abbilddateien</strong> wählen möchten; die zuletzt gewählte Art ist vorgewählt.</li>
     <li>Bei <strong>Dump-Ordnern</strong> öffnet sich der Ordnerdialog von Windows: Markieren Sie mit Strg oder Umschalt <em>mehrere</em> Ordner und klicken Sie auf <strong>Ordner auswählen</strong>. Bei <strong>Abbilddateien</strong> markieren Sie wie gewohnt alle gewünschten Dateien.</li>
@@ -1225,6 +1225,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Ein Ordner voller Dumps</span>
     <p>Sie müssen die Dumps nicht einzeln markieren. Wählen Sie einen Ordner, der selbst kein Dump ist &ndash; zum Beispiel <em>Game Dumps</em> &ndash;, nimmt das Programm alle Dump-Ordner und Abbilddateien darin (eine Ebene tief). Markieren Sie im Dialog nichts, gilt der Ordner, in dem der Dialog gerade steht. Was Sie gewählt haben, nennen die Statuszeile (Anzahl) und das Protokoll (Namen); die Anzeige darunter zeigt die Gesamtgröße. Doppelte fallen heraus.</p>
     <p>Unter Linux und macOS gibt es den Systemdialog mit Mehrfachauswahl nicht: Dort wählen Sie die Ordner einen nach dem anderen und werden jeweils gefragt, ob noch einer dazukommt.</p>
+  </div>
+  <div class="kasten">
+    <span class="titel">PS4- und PS5-Pakete (.pkg)</span>
+    <p>Unter <strong>Abbilddateien</strong> lassen sich auch Pakete wählen, und ein Ordner voller Pakete steht wie ein Ordner voller Dumps für die Pakete darin. Was daraus wird, entscheidet das Paket selbst:</p>
+    <ul>
+      <li><strong>PS5-Paket (FPKG):</strong> jedes Zielformat. Ohne Einbau schreibt <strong>Dump Forge</strong> das Paket direkt in das Abbild, ohne Zwischenordner. Für einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform <em>PFS im Container</em> wird es erst entpackt; dafür braucht es die .NET-10-Laufzeit.</li>
+      <li><strong>PS4-Paket:</strong> Dump-Ordner, <code>.ffpfsc</code> oder <code>.exFAT</code> – mit demselben Werkzeug wie die Seite PKG von Aufgabe 7 (OrbisPkgTool und PS4 FFPFSC). <strong>Basis und Updates desselben Spiels</strong> wählen Sie zusammen: Sie werden ein Spiel, die Updates kommen in der Reihenfolge ihrer Fassung darüber; das Protokoll nennt die Zuordnung. Einen Einbau bekommt ein PS4-Spiel nicht.</li>
+      <li><strong>Kein Spiel</strong> sind DLC, PS5-Updates und ein PS4-Update ohne sein Basisspiel. Sie werden mit Grund übersprungen, der Lauf geht weiter; die Schlusszeile zählt sie eigens.</li>
+    </ul>
+    <p>Verkaufspakete (Retail) lassen sich nicht umwandeln – sie sind an die Konsole gebunden; es geht nur mit FPKG bzw. Fake-PKG. Das Ergebnis heißt nach Titel und Kennung, etwa <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. Auch das Zielformat <code>.pkg</code> steht zur Wahl (Abschnitt 10).</p>
   </div>
   <div class="kasten tipp">
     <span class="titel">Vor einem großen Stapel</span>
@@ -1238,16 +1248,23 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Wof&uuml;r ist das gut?</span>
     <p>Die Aufgabe für alle Fälle – und der Unterschied zu 1 bis 4 ist genau einer: <strong>Sie müssen nicht wissen, was Sie vor sich haben.</strong> Aufgabe 1 erwartet einen Ordner, Aufgabe 2 eine <code>.ffpfsc</code>, Aufgabe 3 eine <code>.exFAT</code>. Aufgabe 6 nimmt alles davon und erkennt die Quelle selbst.</p><p>Am Ergebnis ändert das nichts: Dahinter liegen dieselben Wege wie in den Einzelaufgaben. Wer regelmäßig dieselbe Umwandlung macht, ist mit der passenden Einzelaufgabe etwas schneller am Ziel, weil das Zielformat dort schon vorgewählt ist.</p>
   </div>
-  <p>Aufgabe 6 (Universal-Export) ist praktisch, wenn Sie eine unterstützte Quelle auswählen und direkt in ein gewünschtes Format exportieren möchten. Als Quelle sind Dump-Ordner sowie <code>.ffpfsc</code>, <code>.exFAT</code> und <code>.ffpkg</code> möglich.</p>
+  <p>Aufgabe 6 (Universal-Export) ist praktisch, wenn Sie eine unterstützte Quelle auswählen und direkt in ein gewünschtes Format exportieren möchten. Als Quelle sind Dump-Ordner sowie <code>.ffpfsc</code>, <code>.exFAT</code>, <code>.ffpkg</code> und PS4-/PS5-Pakete (<code>.pkg</code>) möglich.</p>
   <ol class="schritte">
     <li>Wählen Sie über <strong>Quelle wählen</strong> die Eingabe.</li>
-    <li>Wählen Sie Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> als Ziel.</li>
+    <li>Wählen Sie Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> oder <code>.pkg</code> als Ziel.</li>
     <li>Legen Sie den Zielordner fest. Einen Temp-Ordner brauchen Sie nur, wenn das Feld TEMP-ORDNER erscheint (Abschnitt 3.3).</li>
     <li>Starten Sie und kontrollieren Sie die erkannte Quelle im Protokoll.</li>
   </ol>
   <div class="kasten">
     <span class="titel">Wann Aufgabe 6 sinnvoll ist</span>
     <p>Verwenden Sie den Universal-Export, wenn Sie verschiedene unterstützte Quellen mit demselben übersichtlichen Ablauf verarbeiten möchten. Wenn Sie bereits genau wissen, welche Quelldatei vorliegt, sind die Aufgaben 1 bis 4 ebenso geeignet.</p>
+  </div>
+
+  <div class="kasten">
+    <span class="titel">Pakete als Quelle und als Ziel</span>
+    <p><strong>Ein Paket als Quelle:</strong> Aufgabe 6 nimmt genau das gewählte Paket. Ein PS5-Paket (FPKG) wird zu jedem Format, ein PS4-Paket zu Dump-Ordner, <code>.ffpfsc</code> oder <code>.exFAT</code> – die Liste ZIELFORMAT zeigt nur, was geht. Für ein PS4-Spiel mit Updates wählen Sie Basis und Updates zusammen in Aufgabe 5 (oder auf der Seite PKG von Aufgabe 7). Infobox und Seitenleiste zeigen Titel, Kennung und Titelbild aus dem Paketkopf. Für ein Abbild aus einem Paket gelten KOMPRESSION (PFS), WORKER und PRÜFUNG wie bei jeder anderen Quelle. Wie Aufgabe 5 ein Paket umwandelt und was nicht geht (Verkaufspakete, DLC, Updates allein), steht in Abschnitt 9.</p>
+    <p><strong>Ein Paket als Ziel (<code>.pkg</code>):</strong> Aus einem PS5-Spielordner oder einem Abbild (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>) baut <strong>Dump Forge</strong> ein PS5-Debug-Paket (FPKG) – derselbe Bau wie auf der Seite FPKG von Aufgabe 7, mit deren Einstellungen im Register <em>Bau</em> der <strong>Optionen</strong> (Kompressionsstufe, vollständige Prüfung, Backport-Bibliotheken weglassen, Kerne). Ein gepacktes Spiel (LZ4 oder zstd) entpackt Dump Forge dabei. Die Kästchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht, und eine AMPR-Laufzeit legt Dump Forge nicht ins Paket – an der Konsole stellt Kraken Mount sie bereit; beides steht im Protokoll. Wer einen Einbau im Paket haben will, erstellt zuerst einen Dump-Ordner mit Einbau (Aufgabe 1) und baut daraus das Paket.</p>
+    <p>Aus einem PS4-Spiel entsteht kein PS5-Paket. In Aufgabe 5 werden alle Quellen nacheinander zu Paketen; zwei Quellen mit demselben Namen ergeben nur ein Paket, die zweite wird übersprungen.</p>
   </div>
 
   <div class="kasten">
@@ -1904,6 +1921,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<em>PS4 PKG Dump &amp; Image Converter</em> und <em>PS5 PKG Dump &amp; Image Converter</em>) – dieselben
     Oberflächen, nur jetzt eingebettet statt als eigenes Fenster. Die Bibliothek öffnet ein PS4-Paket zum
     Umwandeln weiterhin über denselben Weg (<em>Konvertieren</em>) und zeigt dabei von selbst den Bereich <strong>PS4 PKG</strong>.</p>
+    <p>Ein Paket nur umwandeln geht ebenso in Aufgabe 6, mehrere auf einmal in Aufgabe 5 (Abschnitte 9 und 10) – auch das Ziel
+    <code>.pkg</code>. Aufgabe 7 bietet darüber hinaus Prüfen, Entpacken auf die Konsole, Updates online, DLC und Zusammenführen.</p>
   </div>
 
   <h3 id="k7pkg">12.1 PKG – PS4-Pakete entpacken, umwandeln und bauen</h3>

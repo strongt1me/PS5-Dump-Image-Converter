@@ -516,7 +516,7 @@ footer{
 
   <div class="frage">
     <h3>Kann ich auch PS4-Spiele verwenden?</h3>
-    <p>Ja. <strong>PS4 PKG Dump &amp; Image Converter</strong> (Aufgabe 7 – PKG / FPKG, Seite PKG) liest Ihre PS4-Pakete ein und macht aus Basis, Update und wahlweise DLC einen normalen Spielordner (Format <strong>Dump-Ordner</strong>), ein Abbild für ShadowMount+ (<strong>ffpfsc</strong> oder <strong>exFAT</strong>) oder ein zusammengeführtes Paket. <strong>UPDATES ONLINE</strong> lädt fehlende Updates für PS4-Spiele bei Sony. PS5-Pakete (Debug-Pakete, FPKG) entpackt und wandelt <strong>PS5 PKG Dump &amp; Image Converter</strong> (Aufgabe 7 – PKG / FPKG, Seite FPKG) um.</p>
+    <p>Ja. <strong>PS4 PKG Dump &amp; Image Converter</strong> (Aufgabe 7 – PKG / FPKG, Seite PKG) liest Ihre PS4-Pakete ein und macht aus Basis, Update und wahlweise DLC einen normalen Spielordner (Format <strong>Dump-Ordner</strong>), ein Abbild für ShadowMount+ (<strong>ffpfsc</strong> oder <strong>exFAT</strong>) oder ein zusammengeführtes Paket. <strong>UPDATES ONLINE</strong> lädt fehlende Updates für PS4-Spiele bei Sony. PS5-Pakete (Debug-Pakete, FPKG) entpackt und wandelt <strong>PS5 PKG Dump &amp; Image Converter</strong> (Aufgabe 7 – PKG / FPKG, Seite FPKG) um. Nur umwandeln geht auch in <strong>Aufgabe 6</strong> (ein Paket) und <strong>Aufgabe 5</strong> (mehrere auf einmal): Ein PS4-Paket wird dort zu Dump-Ordner, ffpfsc oder exFAT, ein PS5-Paket zu jedem Format. Wählen Sie in Aufgabe 5 Basis und Updates eines PS4-Spiels zusammen, werden sie ein Spiel; DLC und Updates ohne Basisspiel überspringt der Lauf.</p>
     <p class="hinweis"><strong>Trophäen:</strong> Ein PS4-Spiel, das aus einem Abbild startet, registriert seine Trophäen nicht (<em>Trophy registration failed, 0x80551618</em>). Das ist so vorgesehen und liegt nicht am Abbild. Wer die Trophäen braucht, installiert das Spiel über den Package Installer. PS5-Titel sind nicht betroffen.</p>
   </div>
 
@@ -535,6 +535,7 @@ footer{
   <div class="frage">
     <h3>Kann ich aus einem Spielordner selbst ein PKG bauen, und was macht der „Baumeister“?</h3>
     <p>Ja, in <strong>PS5 PKG Dump &amp; Image Converter</strong> (Aufgabe 7 – PKG / FPKG, Seite FPKG): Spielordner oder Abbild wählen, Zielordner, den Eintrag <strong>.pkg</strong> im Feld <em>ZIELFORMAT</em>, dann <em>STARTEN</em>. Gebaut wird seit dem 17.11.2026 ausschließlich mit <strong>Dump Forge</strong>; einen Baumeister zur Wahl gibt es nicht mehr. Im Register <em>Bau</em> der <strong>Optionen</strong> stellen Sie die Kompressionsstufe, die vollständige Prüfung, das Weglassen der Backport-Bibliotheken und die Zahl der Worker-Kerne ein. <strong>LibProsperoPkg</strong> liest, prüft und entpackt nur noch Pakete; Mindest-Firmware, Patch-Modus (Update-PKG) und BACKPORT direkt vor dem Bau gibt es nicht mehr.</p>
+    <p>Dasselbe Zielformat <strong>.pkg</strong> gibt es auch in <strong>Aufgabe 6</strong> und – für viele Spielordner und Abbilder auf einmal – in <strong>Aufgabe 5</strong>; gebaut wird ebenfalls mit Dump Forge und mit denselben Optionen. Die Kästchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken beim Paket nicht: Wer einen Einbau im Paket haben will, erstellt zuerst einen Dump-Ordner mit Einbau (Aufgabe 1) und baut daraus das Paket.</p>
   </div>
 
   <div class="frage">

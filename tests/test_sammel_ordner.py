@@ -677,7 +677,8 @@ class TexteTests(unittest.TestCase):
     """Die Quellenangabe, die Beschriftung und die neuen Saetze."""
 
     def test_die_quellenangabe_nennt_dump_ordner(self) -> None:
-        self.assertEqual(("folder", "ffpfsc", "exfat", "ffpkg"),
+        # .pkg seit dem 28.11.2026 (PS4-/PS5-Pakete als Quelle, test_pkg_quelle.py).
+        self.assertEqual(("folder", "ffpfsc", "exfat", "ffpkg", "pkg"),
                          APP.PS5ConverterGUI._MODE_SOURCE_TYPES["batch_convert"])
         gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
         gui._t = lambda k, **w: STRINGS[k]["de"].format(**w)

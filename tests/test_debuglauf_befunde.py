@@ -500,8 +500,9 @@ class SammelquellenTests(_TempTest):
         self.assertEqual(GUI._sammelquellen_aufloesen([dump]), [os.path.normpath(dump)])
 
     def test_endungen_decken_die_sammelformate(self) -> None:
+        # .pkg seit dem 28.11.2026: ein Ordner voller PS4-/PS5-Pakete ist eine Sammelquelle (test_pkg_quelle.py).
         self.assertEqual(set(GUI._SAMMEL_ENDUNGEN),
-                         {".ffpfsc", ".ffpfs", ".exfat", ".ffpkg"})
+                         {".ffpfsc", ".ffpfs", ".exfat", ".ffpkg", ".pkg"})
 
     def test_jede_datei_bekommt_ihren_einbau(self) -> None:
         """Der Merker _integration_erledigt wird je Datei zurueckgesetzt."""
@@ -1781,8 +1782,9 @@ class ZielformatListeTests(_TempTest):
     def test_ffpfsc_quelle_unveraendert(self) -> None:
         app = _app()
         quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"x" * 64)
+        # "pkg" seit dem 28.11.2026: das PS5-Paket von Dump Forge (test_pkg_quelle.py).
         self.assertEqual(app._get_target_options("universal_convert", quelle),
-                         ("folder", "ffpfs", "exfat", "ffpkg"))
+                         ("folder", "ffpfs", "exfat", "ffpkg", "pkg"))
 
     def test_aufgabe2_bietet_ffpfsc_fuer_eine_ffpfs_quelle(self) -> None:
         """Matrixlauf 03.11.2026: Aufgabe 2 verschwieg ".ffpfsc" fuer eine .ffpfs.

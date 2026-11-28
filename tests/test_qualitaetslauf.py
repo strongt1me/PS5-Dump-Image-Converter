@@ -370,23 +370,24 @@ class ZielmatrixTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls._ordner.cleanup()
 
-    def test_ein_dump_ordner_kann_in_vier_formate(self) -> None:
-        self.assertEqual(("ffpfsc", "ffpfs", "exfat", "ffpkg"), self.matrix["folder"])
+    # Seit dem 28.11.2026 steht bei jeder Quelle zusaetzlich das PS5-Paket (.pkg, Dump Forge) - hinten (test_pkg_quelle.py).
+    def test_ein_dump_ordner_kann_in_fuenf_formate(self) -> None:
+        self.assertEqual(("ffpfsc", "ffpfs", "exfat", "ffpkg", "pkg"), self.matrix["folder"])
 
-    def test_eine_ffpfsc_kann_in_vier_formate(self) -> None:
-        self.assertEqual(("folder", "ffpfs", "exfat", "ffpkg"), self.matrix["ffpfsc"])
+    def test_eine_ffpfsc_kann_in_fuenf_formate(self) -> None:
+        self.assertEqual(("folder", "ffpfs", "exfat", "ffpkg", "pkg"), self.matrix["ffpfsc"])
 
-    def test_eine_exfat_kann_in_fuenf_formate(self) -> None:
+    def test_eine_exfat_kann_in_sechs_formate(self) -> None:
         """Seit v1.9.35 auch in sich selbst - sie wird dabei neu aufgebaut."""
-        self.assertEqual(("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
+        self.assertEqual(("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg", "pkg"),
                          self.matrix["exfat"])
 
-    def test_eine_ffpkg_kann_in_fuenf_formate(self) -> None:
+    def test_eine_ffpkg_kann_in_sechs_formate(self) -> None:
         """.ffpkg war schon immer ihr eigenes Ziel - in Aufgabe 4.
 
         Seit v1.9.35 auch in Aufgabe 6; die Sperre dort war ein Versehen.
         """
-        self.assertEqual(("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
+        self.assertEqual(("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg", "pkg"),
                          self.matrix["ffpkg"])
 
     def test_ffpkg_steht_jeder_packbaren_quelle_offen(self) -> None:
@@ -411,8 +412,8 @@ class ZielmatrixTests(unittest.TestCase):
     def test_die_getroffene_wahl_ueberlebt_das_neuaufbauen(self) -> None:
         self.assertEqual(".ffpkg", self.gewaehlt)
 
-    def test_das_auswahlfeld_bietet_alle_vier_an(self) -> None:
-        self.assertEqual([".ffpfsc", ".ffpfs (unkomprimiert)", ".exFAT", ".ffpkg"],
+    def test_das_auswahlfeld_bietet_alle_fuenf_an(self) -> None:
+        self.assertEqual([".ffpfsc", ".ffpfs (unkomprimiert)", ".exFAT", ".ffpkg", ".pkg"],
                          self.eintraege)
 
     def test_beim_umwandeln_steht_die_zielwahl_da(self) -> None:

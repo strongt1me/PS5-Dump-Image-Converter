@@ -1205,7 +1205,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">A cosa serve?</span>
     <p>Quando <strong>più</strong> origini devono avere la stessa destinazione – cartelle dump come file immagine. Invece di ripetere cinque volte gli stessi clic, si scelgono tutte le origini in una volta, si indica un formato di destinazione e si lascia procedere.</p><p>Ogni origine viene elaborata e verificata singolarmente; se una fallisce, le altre proseguono comunque fino alla fine. La barra di avanzamento mostra lo stato complessivo, il registro lo stato per ogni origine. Quando inizia il gioco successivo, la barra laterale mostra la sua copertina e il suo nome, e nel registro compare una riga «Prossimo gioco 3/7: Nome · Dimensione · Cartella dump → .ffpkg». Se un gioco richiede una copia di lavoro, questa viene rimossa subito dopo quel gioco – lo spazio è pronto per il successivo.</p>
   </div>
-  <p>Usare il Task 5 quando più cartelle dump o file contenitore supportati (<code>.ffpfsc</code>, <code>.exFAT</code> o <code>.ffpkg</code>) devono ricevere lo stesso formato di destinazione. Si risparmiano così passaggi singoli ripetuti.</p>
+  <p>Usare il Task 5 quando più cartelle dump o file contenitore supportati (<code>.ffpfsc</code>, <code>.exFAT</code> o <code>.ffpkg</code>) o pacchetti PS4/PS5 (<code>.pkg</code>) devono ricevere lo stesso formato di destinazione. Si risparmiano così passaggi singoli ripetuti.</p>
   <ol class="schritte">
     <li>Fare clic su <strong>Scegli origini</strong>. Il programma chiede se si vogliono scegliere <strong>Cartelle dump</strong> o <strong>File immagine</strong>; l'ultimo tipo scelto è preselezionato.</li>
     <li>Con le <strong>Cartelle dump</strong> si apre la finestra cartelle di Windows: selezionare <em>più</em> cartelle con Ctrl o Maiusc e fare clic su <strong>Seleziona cartella</strong>. Con i <strong>File immagine</strong> selezionare come di consueto tutti i file desiderati.</li>
@@ -1217,6 +1217,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Una cartella piena di dump</span>
     <p>Non è necessario selezionare i dump uno per uno. Se si sceglie una cartella che non è essa stessa un dump – ad esempio <em>Game Dumps</em> –, il programma prende tutte le cartelle dump e i file immagine al suo interno (a un livello di profondità). Se nella finestra non si seleziona nulla, vale la cartella in cui si trova la finestra in quel momento. Ciò che è stato scelto è indicato dalla riga di stato (numero) e dal registro (nomi); l'indicatore sottostante mostra la dimensione totale. I duplicati vengono eliminati.</p>
     <p>In Linux e macOS non esiste la finestra di sistema con selezione multipla: lì si scelgono le cartelle una dopo l'altra e ogni volta viene chiesto se ne va aggiunta un'altra.</p>
+  </div>
+  <div class="kasten">
+    <span class="titel">Pacchetti PS4 e PS5 (.pkg)</span>
+    <p>Sotto <strong>File immagine</strong> si possono scegliere anche pacchetti, e una cartella piena di pacchetti vale per i pacchetti che contiene, proprio come una cartella piena di dump. Che cosa diventano lo decide il pacchetto stesso:</p>
+    <ul>
+      <li><strong>Pacchetto PS5 (FPKG):</strong> qualsiasi formato di destinazione. Senza integrazione <strong>Dump Forge</strong> scrive il pacchetto direttamente nell'immagine, senza cartella intermedia. Per una cartella dump, un'integrazione (AMPR EMU, PlayGo, DLC EMU, BACKPORT) o la struttura <em>PFS dentro il contenitore</em> viene prima estratto; serve il runtime .NET 10.</li>
+      <li><strong>Pacchetto PS4:</strong> cartella dump, <code>.ffpfsc</code> o <code>.exFAT</code>, con gli stessi strumenti della pagina PKG dell'attività 7 (OrbisPkgTool e PS4 FFPFSC). Scegliere insieme <strong>base e aggiornamenti dello stesso gioco</strong>: diventano un unico gioco e gli aggiornamenti vengono applicati sopra nell'ordine della loro versione; il registro indica l'assegnazione. Un gioco PS4 non riceve integrazioni.</li>
+      <li><strong>Non sono un gioco</strong> i DLC, gli aggiornamenti PS5 e un aggiornamento PS4 senza il suo gioco base. Vengono ignorati con il motivo e l'esecuzione prosegue; la riga finale li conta a parte.</li>
+    </ul>
+    <p>I pacchetti retail non si possono convertire: sono legati alla console; funziona solo con FPKG o PKG fake. Il risultato prende il nome da titolo e ID, ad esempio <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. Si può scegliere anche il formato di destinazione <code>.pkg</code> (sezione 10).</p>
   </div>
   <div class="kasten tipp">
     <span class="titel">Prima di un grande lotto</span>
@@ -1230,16 +1240,23 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">A cosa serve?</span>
     <p>Il task per ogni caso – e la differenza rispetto ai Task da 1 a 4 è una sola: <strong>non serve sapere cosa si ha davanti.</strong> Il Task 1 si aspetta una cartella, il Task 2 un <code>.ffpfsc</code>, il Task 3 un <code>.exFAT</code>. Il Task 6 accetta tutto questo e riconosce da sé l'origine.</p><p>Il risultato non cambia: dietro ci sono gli stessi percorsi dei singoli task. Chi esegue regolarmente la stessa conversione arriva un po' più in fretta con il singolo task adatto, perché lì il formato di destinazione è già preselezionato.</p>
   </div>
-  <p>Il Task 6 (esportazione universale) è pratico quando si sceglie un'origine supportata e la si vuole esportare direttamente nel formato desiderato. Come origine sono possibili cartelle dump nonché <code>.ffpfsc</code>, <code>.exFAT</code> e <code>.ffpkg</code>.</p>
+  <p>Il Task 6 (esportazione universale) è pratico quando si sceglie un'origine supportata e la si vuole esportare direttamente nel formato desiderato. Come origine sono possibili cartelle dump nonché <code>.ffpfsc</code>, <code>.exFAT</code>, <code>.ffpkg</code> e pacchetti PS4/PS5 (<code>.pkg</code>).</p>
   <ol class="schritte">
     <li>Scegliere l'input con <strong>Scegli origine</strong>.</li>
-    <li>Scegliere come destinazione cartella dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>.</li>
+    <li>Scegliere come destinazione cartella dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> o <code>.pkg</code>.</li>
     <li>Impostare la cartella di destinazione. Una cartella temporanea serve solo se compare il campo CARTELLA TEMPORANEA (sezione 3.3).</li>
     <li>Avviare e controllare nel registro l'origine riconosciuta.</li>
   </ol>
   <div class="kasten">
     <span class="titel">Quando il Task 6 è utile</span>
     <p>Usare l'esportazione universale per elaborare origini supportate diverse con lo stesso flusso ordinato. Se si sa già esattamente quale file di origine si ha, anche i Task da 1 a 4 sono adatti.</p>
+  </div>
+
+  <div class="kasten">
+    <span class="titel">Pacchetti come origine e come destinazione</span>
+    <p><strong>Un pacchetto come origine:</strong> il Task 6 prende esattamente il pacchetto scelto. Un pacchetto PS5 (FPKG) diventa qualsiasi formato, un pacchetto PS4 cartella dump, <code>.ffpfsc</code> o <code>.exFAT</code>: l'elenco FORMATO DI DESTINAZIONE mostra solo ciò che è possibile. Per un gioco PS4 con aggiornamenti scegliere insieme base e aggiornamenti nel Task 5 (o nella pagina PKG dell'attività 7). Il riquadro informazioni e la barra laterale mostrano titolo, ID e copertina dall'intestazione del pacchetto. Per un'immagine da un pacchetto valgono COMPRESSIONE (PFS), WORKERS e VERIFICA come per qualsiasi altra origine. Come il Task 5 converte un pacchetto e che cosa non funziona (pacchetti retail, DLC, aggiornamenti da soli) è descritto nella sezione 9.</p>
+    <p><strong>Un pacchetto come destinazione (<code>.pkg</code>):</strong> da una cartella di gioco PS5 o da un'immagine (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>) <strong>Dump Forge</strong> crea un pacchetto debug PS5 (FPKG): la stessa creazione della pagina FPKG dell'attività 7, con le sue impostazioni nella scheda <em>Costruzione</em> delle <strong>Opzioni</strong> (livello di compressione, verifica completa, esclusione delle librerie di backport, core). Un gioco impacchettato (LZ4 o zstd) viene estratto da Dump Forge durante il processo. Le caselle AMPR EMU, PlayGo, DLC EMU e BACKPORT qui non hanno effetto, e Dump Forge non inserisce alcun runtime AMPR nel pacchetto: sulla console lo fornisce Kraken Mount; entrambe le cose sono indicate nel registro. Chi vuole un'integrazione nel pacchetto crea prima una cartella dump con l'integrazione (Task 1) e da quella crea il pacchetto.</p>
+    <p>Da un gioco PS4 non nasce un pacchetto PS5. Nel Task 5 tutte le origini diventano pacchetti una dopo l'altra; due origini con lo stesso nome danno un solo pacchetto, la seconda viene ignorata.</p>
   </div>
 
   <div class="kasten">
@@ -1898,6 +1915,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<em>PS4 PKG Dump &amp; Image Converter</em> e <em>PS5 PKG Dump &amp; Image Converter</em>) – le stesse
     interfacce, ora però integrate invece che in una finestra propria. La libreria apre come prima un pacchetto PS4 per la
     conversione attraverso lo stesso percorso (<em>Converti</em>) e mostra automaticamente l’area <strong>PS4 PKG</strong>.</p>
+    <p>Convertire soltanto un pacchetto è possibile anche nel Task 6, più pacchetti insieme nel Task 5 (sezioni 9 e 10), compresa la destinazione
+    <code>.pkg</code>. In più l'attività 7 offre verifica, estrazione sulla console, aggiornamenti online, DLC e unione.</p>
   </div>
 
   <h3 id="k7pkg">12.1 PKG – estrarre, convertire e creare pacchetti PS4</h3>

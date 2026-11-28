@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 from ps5_validator.utils import dokan_laufwerk
+from ps5_validator.utils import pkg_quelle
 from ps5_validator.utils.archiv_quelle import ENDUNGEN as _ARCHIV_ENDUNGEN
 from ps5_validator.utils.nahtstellen import Textquelle, schluessel_zeigen
 from ps5_validator.utils.plattform import ist_administrator, prozess_flags
@@ -531,6 +532,9 @@ class Pruefstand:
     #: Was Aufgabe 5, 6, 7 und 8 an Dateien durchlassen.
     _ALLE_ABBILDER = (".ffpfsc", ".ffpfs", ".exfat", ".ffpkg")
 
+    #: PS4- und PS5-Pakete - nur die Aufgaben 5 und 6 nehmen sie an (seit 28.11.2026, ``pkg_quelle``).
+    _PAKETE = (".pkg",)
+
     #: Kennungen am Anfang der Abbilder: PFS-Kopf (int64 bei Offset 8), exFAT-Name
     #: im Bootsektor (Offset 3) und UFS2-Magic im Superblock bei 65536 + 1372.
     _PFS_MAGIC = 0x1332A0B
@@ -557,6 +561,12 @@ class Pruefstand:
         oeffnen koennen, um es zu beanstanden.
         """
         endung = os.path.splitext(path)[1].lower()
+        if endung in self._PAKETE and os.path.isfile(path):
+            # Ein Paket (seit 28.11.2026): Kennung \x7fCNT, \x7fFIH oder \x7fLIH am Anfang, und nicht leer oder winzig.
+            grund = pkg_quelle.kopf_problem(path)
+            if grund:
+                return self._t("srccheck.kein_paket", name=os.path.basename(path))
+            return ""
         arten = {".exfat": "exFAT", ".ffpkg": "ffpkg", ".ffpfs": "ffpfs/ffpfsc", ".ffpfsc": "ffpfs/ffpfsc"}
         art = arten.get(endung)
         if art is None or not os.path.isfile(path):
@@ -688,7 +698,7 @@ class Pruefstand:
             # wenn es drankommt (``_run_flexible_conversion``). Ob ein Spiel darin liegt, zeigt sich erst dann.
             if path.lower().endswith(_ARCHIV_ENDUNGEN):
                 return ""
-            if not path.lower().endswith(self._ALLE_ABBILDER):
+            if not path.lower().endswith(self._ALLE_ABBILDER + self._PAKETE):
                 return self._t("srccheck.invalid_file",
                                what=self._t("srccheck.what.batch_files"),
                                name=os.path.basename(path))
@@ -700,7 +710,7 @@ class Pruefstand:
             if not os.path.isfile(path):
                 return self._t("srccheck.source_not_found",
                                what=self._t(was), path=path)
-            if not path.lower().endswith(self._ALLE_ABBILDER):
+            if not path.lower().endswith(self._ALLE_ABBILDER + self._PAKETE):
                 return self._t("srccheck.invalid_file",
                                what=self._t(was),
                                name=os.path.basename(path))
@@ -962,6 +972,23 @@ class Pruefstand:
         result["size_bytes"] = int(size)
         if size <= 0:
             result["detail"] = self._t("verify.file_empty")
+            return result
+
+        if os.path.splitext(final_path)[1].lower() == ".pkg":
+            # Ein PS5-Paket von Dump Forge (Aufgaben 5 und 6, seit 28.11.2026): Forge hat es beim Bau zurueckgelesen und geprueft
+            # (Struktur, Stichprobe oder jedes Byte). Hier nur, ob die Datei als fertiges PS5-Paket beginnt.
+            result["method"] = "pkg-kopf"
+            try:
+                with open(final_path, "rb") as fh:
+                    kopf = fh.read(4)
+            except OSError as exc:
+                result["detail"] = self._t("verify.size_unreadable", error=exc)
+                return result
+            if kopf != b"\x7fFIH":
+                result["detail"] = self._t("verify.pkg_kein_kopf")
+                return result
+            result["ok"] = True
+            result["detail"] = self._t("verify.pkg_ok")
             return result
 
         if os.path.splitext(final_path)[1].lower() == ".ffpkg":
