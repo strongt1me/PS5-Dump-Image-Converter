@@ -96,6 +96,11 @@ class Dienst:
     plugin_pfad: str = ""
     #: Das Programm auf der Konsole, das das Plugin laedt - es muss installiert sein.
     plugin_wirt: str = ""
+    #: Muster der Startseite (``/``) eines **anderen** Dienstes auf demselben Port. Trifft es, gehoert der offene Port
+    #: jenem, und dieser Dienst laeuft nicht. Fuer den Web-Dateimanager (8888): Seit zftpd 1.7.0 liegt dessen Seite fest
+    #: auf 8888 - die Tabelle zeigte dann "Web-Dateimanager laeuft", ein Favorit wurde nie gestartet, und der Knopf der
+    #: Bibliothek oeffnete die Seite von zftpd (Gesamtpruefung 28.11.2026).
+    fremde_seite: str = ""
 
     @property
     def ist_plugin(self) -> bool:
@@ -133,7 +138,9 @@ KATALOG: tuple[Dienst, ...] = (
     # 18842 (Direct Install). Beide gehoeren zum selben Payload und kommen mit
     # ihm hoch - geprueft wird deshalb nur die Weboberflaeche auf 8844.
     Dienst("pkgmgr", 8844, "pkgmgr*.elf", web="/", anlaufzeit=2.0),
-    Dienst("webfm", 8888, "web-file-mgr*.elf", web="/", anlaufzeit=2.0),
+    # 8888 auch die Weboberflaeche von zftpd (siehe unten): Deren Startseite heisst "zftpd" (Titel im ELF, an der Konsole
+    # am 29.10.2026 gesehen) - dann gehoert der Port nicht dem Web-Dateimanager.
+    Dienst("webfm", 8888, "web-file-mgr*.elf", web="/", anlaufzeit=2.0, fremde_seite=r"<title>\s*zftpd\s*</title>"),
     Dienst("garlic", 8082, "garlic-savemgr*.elf", web="/", anlaufzeit=2.0),
     Dienst("bfpilot", 5905, "bfpilot*.elf", web="/"),
     Dienst("websrv", 8080, "websrv-ps5*.elf", web="/"),
@@ -370,6 +377,21 @@ class Uebersicht:
         """
         return self.gruppe_laeuft("elfldr") or self.laeuft("pldmgr")
 
+    @property
+    def ps5_typisch(self) -> bool:
+        """Antwortet ein Dienst, den es so nur auf einer PS5 gibt (:data:`PS5_TYPISCH`)?
+
+        Ein offener Port allein taugt nicht: 9100 ist zugleich der Rohdruck-Port von Netzdruckern, 8080/8081/8888 haben viele
+        Geraete. Bekam die PS5 per DHCP eine neue Adresse und die alte ein Drucker, galt der als Konsole (Gesamtpruefung
+        28.11.2026). ftpsrv zaehlt nur mit Gruss (:func:`dienst_pruefen`).
+        """
+        return any(s.laeuft and s.dienst.schluessel in PS5_TYPISCH for s in self.staende)
+
+
+#: Dienste, deren Antwort eine PS5 kennzeichnet: der ELF-Loader auf beiden Ports, der Payload-Manager, ftpsrv (mit Gruss)
+#: und der Kernel-Protokolldienst.
+PS5_TYPISCH = frozenset({"elfldr9021", "elfldr9020", "pldmgr", "ftpsrv", "klogsrv"})
+
 
 def dienst(schluessel: str) -> "Dienst | None":
     return _NACH_SCHLUESSEL.get(schluessel)
@@ -427,18 +449,34 @@ def dienst_pruefen(adresse: str, eintrag: Dienst,
     try:
         with socket.create_connection((adresse, int(eintrag.port)),
                                       timeout=zeit) as verbindung:
-            if not eintrag.begruessung:
-                return (True, False)
-            verbindung.settimeout(zeit)
-            try:
-                gruss = verbindung.recv(64)
-            except OSError:
-                gruss = b""
-            if gruss:
-                return (True, False)
-            return (False, True)
+            if eintrag.begruessung:
+                verbindung.settimeout(zeit)
+                try:
+                    gruss = verbindung.recv(64)
+                except OSError:
+                    gruss = b""
+                if gruss:
+                    return (True, False)
+                return (False, True)
     except OSError:
         return (False, False)
+    if eintrag.fremde_seite and port_gehoert_fremdem(adresse, eintrag, zeit):
+        return (False, False)
+    return (True, False)
+
+
+def port_gehoert_fremdem(adresse: str, eintrag: Dienst, zeit: float = ZEITSCHRANKE) -> bool:
+    """Liefert der Port dieses Dienstes die Startseite eines anderen (:attr:`Dienst.fremde_seite`)?
+
+    Ist die Seite nicht lesbar, gilt der Port als der eigene - wie vor dieser Pruefung.
+    """
+    if not eintrag.fremde_seite:
+        return False
+    try:
+        seite = _seite_lesen(adresse, int(eintrag.port), "/", zeit)
+    except OSError:
+        return False
+    return re.search(eintrag.fremde_seite, seite, re.IGNORECASE) is not None
 
 
 def version_aus_dateiname(name: str) -> str:

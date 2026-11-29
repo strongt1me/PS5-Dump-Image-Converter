@@ -147,7 +147,26 @@ class LesenTests(_Tmp):
             with self.subTest(kategorie=kategorie):
                 p = pkg_quelle.lesen(str(ps4_paket(self.t / (kategorie + ".pkg"), kategorie=kategorie)))
                 self.assertEqual((pkg_quelle.PS4, art, grund), (p.plattform, p.art, p.grund))
-                self.assertEqual(pkg_quelle.ZIELE_PS4, p.ziele)
+                with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=True):
+                    self.assertEqual(pkg_quelle.ZIELE_PS4, p.ziele)
+
+    def test_ps4_ohne_orbispkgtool_kein_dump_ordner(self) -> None:
+        """Gesamtpruefung 28.11.2026: OrbisPkgTool liegt nur fuer Windows bei - unter Linux/macOS bot Aufgabe 6 den Dump-Ordner
+        trotzdem an, und der Lauf scheiterte erst am fehlenden Werkzeug."""
+        p = pkg_quelle.lesen(str(ps4_paket(self.t / "gd.pkg", kategorie="gd")))
+        with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=False):
+            self.assertNotIn("folder", p.ziele)
+            self.assertEqual(("ffpfsc", "exfat"), p.ziele)
+        # Runde 2: Die Ablehnung nennt den richtigen Grund (OrbisPkgTool nur unter Windows), nicht "PS4 FFPFSC baut kein ..."
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        g = haupt.PS5ConverterGUI.__new__(haupt.PS5ConverterGUI)
+        g._t = lambda k, **w: k
+        g._pkg_quelle_lesen = lambda pfad: p
+        with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=False):
+            self.assertEqual("pkgquelle.ps4_ordner_ohne_orbis", g._pkg_quelle_grund(p.pfad, "folder"))
+            self.assertEqual("pkgquelle.ps4_ziel", g._pkg_quelle_grund(p.pfad, "ffpkg"))
+        with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=True):
+            self.assertEqual("", g._pkg_quelle_grund(p.pfad, "folder"))
 
     def test_kein_paket(self) -> None:
         for name, inhalt in (("leer.pkg", b""), ("text.pkg", b"das ist kein paket" * 40)):

@@ -296,6 +296,26 @@ class FindenTests(unittest.TestCase):
         suchen.assert_not_called()
         gui._ampr_gen_ist_ps5.assert_not_called()
 
+    def test_ein_drucker_auf_der_alten_adresse_ist_keine_ps5(self) -> None:
+        """Gesamtpruefung 28.11.2026: Die PS5 bekam per DHCP eine neue Adresse, die alte hat jetzt ein Drucker (Port 9100 =
+        ps5cleanup im Katalog). Er galt als Konsole, Rundruf und Netzsuche entfielen."""
+        gui = self._gui()
+        ps5 = remoteplay.Konsole(adresse="10.0.0.9", name="PS5-TEST", status=200)
+        (host, _u, konsole, _g), _m, suchen, einzeln = self._finden(
+            gui, "10.0.0.5", laufend={"10.0.0.5": ("ps5cleanup",)}, rundruf=[ps5])
+        self.assertEqual("10.0.0.9", host, "der Drucker wurde fuer die PS5 gehalten")
+        self.assertIs(ps5, konsole)
+        self.assertEqual([["10.0.0.5"]], einzeln, "die Adresse wurde gezielt gefragt (UDP 9302)")
+
+    def test_ein_untypischer_dienst_zaehlt_wenn_die_konsole_antwortet(self) -> None:
+        gui = self._gui()
+        ps5 = remoteplay.Konsole(adresse="10.0.0.5", name="PS5-TEST", status=200)
+        (host, uebersicht, _k, _g), _m, suchen, _e = self._finden(
+            gui, "10.0.0.5", laufend={"10.0.0.5": ("websrv",)}, einzeln=[ps5])
+        self.assertEqual("10.0.0.5", host)
+        self.assertTrue(uebersicht.laeuft("websrv"))
+        suchen.assert_not_called()
+
     def test_ohne_laufenden_dienst_hilft_der_rundruf(self) -> None:
         """Frisch gestartete Konsole ohne Payload: nur die Konsolensuche kennt sie."""
         gui = self._gui()

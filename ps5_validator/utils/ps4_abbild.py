@@ -330,6 +330,8 @@ def _teil_entpacken(a: au.Aufgabe, paket: str, ziel: str, t, von: float, bis: fl
     if erg.abgebrochen or a.abbruch_verlangt:
         raise au.AufgabeAbgebrochen()
     if not erg.ok:
+        if erg.zeit_ueberschritten:
+            au._werkzeugfehler(erg)         # die Zeitgrenze in der Sprache der Oberflaeche (Gesamtpruefung 28.11.2026, Runde 2)
         text = erg.meldung or "; ".join(erg.fehler[:3])
         raise au.AufgabeFehler("werkzeug", text, grund=text)
     a.melden(t("ps4ota.status_ordnen"), von + (bis - von) * 0.92)

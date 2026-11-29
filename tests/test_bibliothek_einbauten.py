@@ -266,6 +266,40 @@ class KonsoleTests(unittest.TestCase):
         self.assertEqual({"zustand": "unbekannt", "grund": "installiert"},
                          erg["/user/app/PPSA00004"])
 
+    def test_asset_pack_im_spiel_trotz_backports(self) -> None:
+        """Gesamtpruefung 28.11.2026: Mit ``backports/<ID>`` kam das Ergebnis nur von dort - das Asset-Pack der Spielwurzel fehlte."""
+        fs = dict(self.FS)
+        fs["/data/homebrew/backports/PPSA00002"] = {"dirs": ["fakelib"], "files": []}
+        fs["/data/homebrew/backports/PPSA00002/fakelib"] = {"dirs": [], "files": [("libSceAmpr.sprx", 10)]}
+        fs["/data/homebrew/backports"] = {"dirs": ["PPSA00001", "PPSA00002"], "files": []}
+        gui = _bare_gui()
+        eintrag = {"path": "/data/homebrew/PPSA00002-app", "kind": "folder", "title_id": "PPSA00002", "ps5": True,
+                   "meta": {}}
+
+        def auflisten(_ftp, pfad: str) -> dict:
+            if pfad not in fs:
+                raise OSError("550 %s" % pfad)
+            return fs[pfad]
+
+        with mock.patch.object(GUI, "_AMPR_GEN_SCANPFADE", ("/data/homebrew",)), \
+                mock.patch.object(gui, "_ampr_ftp_is_dir", lambda _f, p: p in fs), \
+                mock.patch.object(gui, "_ampr_ftp_browse", auflisten):
+            erg = gui._bibliothek_ps5_einbauten(None, [eintrag])["/data/homebrew/PPSA00002-app"]
+        self.assertEqual("/data/homebrew/backports/PPSA00002", erg.get("ueber"))
+        self.assertTrue(erg["ampr"])
+        self.assertTrue(erg["assetpack"], "das Asset-Pack in der Spielwurzel fehlt")
+
+    def test_unlesbare_fakelib_ist_nicht_keine(self) -> None:
+        """Gesamtpruefung 28.11.2026: Ein unlesbarer Bibliotheksordner zaehlte als leerer - "keine Einbauten" statt unbekannt."""
+        fs = {"/x": {"dirs": ["fakelib"], "files": [("eboot.bin", 1)]}}
+
+        def auflisten(_ftp, pfad: str) -> dict:
+            if pfad not in fs:
+                raise OSError("550 %s" % pfad)
+            return fs[pfad]
+
+        self.assertIsNone(bib.einbauten_auf_konsole(None, "/x", auflisten=auflisten))
+
 
 class BildspeicherTests(unittest.TestCase):
 
@@ -313,6 +347,29 @@ class RechnerTests(unittest.TestCase):
         self.assertEqual("ok", erg["zustand"])
         self.assertTrue(erg["ampr"] and erg["playgo"] and erg["assetpack"])
         self.assertEqual(["fw10"], erg["backport"])
+
+    def test_asset_pack_im_spiel_trotz_backport_ordner(self) -> None:
+        """Gesamtpruefung 28.11.2026: Mit einem backports-Ordner kam das Ergebnis nur von dort - das Asset-Pack fehlte."""
+        pfad = _dump(self.basis, "PPSA00003-app", {"eboot.bin": b"e", "ampr_assets.index": b"i"})
+        ueber = _dump(self.basis, "backports_PPSA00003", {"fakelib/libSceAmpr.sprx": b"a"})
+        with mock.patch.object(self.gui, "_bibliothek_backport_ordner", return_value=ueber):
+            erg = self.gui._bibliothek_einbauten({"path": pfad, "kind": "folder", "title_id": "PPSA00003"})
+        self.assertEqual(ueber.replace("\\", "/"), erg.get("ueber"))
+        self.assertTrue(erg["ampr"])
+        self.assertTrue(erg["assetpack"], "das Asset-Pack in der Spielwurzel fehlt")
+        # Runde 2: mit Verfahren - sonst fehlten die LZ4/zstd-Kachel und das Verfahren in der Pruefzeile
+        self.assertTrue(erg.get("packverfahren"), erg)
+
+    def test_ein_unlesbarer_backport_ordner_ist_unbekannt(self) -> None:
+        """Runde 2: Der backports-Ordner geht vor; ist er unlesbar, war bisher die verdeckte fakelib des Spiels zu sehen."""
+        pfad = _dump(self.basis, "PPSA00004-app", {"fakelib/libSceAmpr.sprx": b"a"})
+        ueber = os.path.join(str(self.basis), "backports_PPSA00004")
+        echt = self.gui._bibliothek_ordner_einbauten
+        with mock.patch.object(self.gui, "_bibliothek_backport_ordner", return_value=ueber), \
+                mock.patch.object(self.gui, "_bibliothek_ordner_einbauten",
+                                  side_effect=lambda o, p: None if o == ueber else echt(o, p)):
+            erg = self.gui._bibliothek_einbauten({"path": pfad, "kind": "folder", "title_id": "PPSA00004"})
+        self.assertEqual({"zustand": "unbekannt", "grund": "unlesbar"}, erg)
 
     def test_ohne_einbau_heisst_keine(self) -> None:
         pfad = _dump(self.basis, "PPSA00002-app", {})

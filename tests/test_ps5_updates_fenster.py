@@ -174,6 +174,37 @@ class ListeTests(unittest.TestCase):
                 gui = self._suche(meta)
                 gui._sony_updates_lesen.assert_not_called()
 
+    def test_rueckfaelle_laufen_im_abruf_faden(self):
+        """Gesamtpruefung 28.11.2026: Abbild lesen und app.db per FTP (bis 30 s) liefen vor dem Fadenstart - im Hauptfaden.
+
+        Echte Faeden: Der Aufruf kehrt sofort zurueck, auch wenn der Rueckfall dauert; gefunden fragt er Sonys Liste."""
+        import threading as _th
+        gui = _gui(self.haupt)
+        gui._letzte_meta = {"title_id": "PPSA01650"}
+        gui._patchseite_lesen = mock.Mock(return_value=([], False))
+        gui._sony_updates_lesen = mock.Mock(return_value=([], False))
+        gui._display_patches = mock.Mock()
+        gesehen: list = []
+        fertig = _th.Event()
+
+        def rueckfall(tid, quelle):
+            gesehen.append((tid, quelle, _th.current_thread() is _th.main_thread()))
+            time.sleep(1.0)
+            fertig.set()
+            return URI
+
+        gui._sony_uri_rueckfall = rueckfall
+        anfang = time.monotonic()
+        gui._fetch_patches_async("PPSA01650", quelle=r"D:\Spiele\Astro.ffpfsc")
+        self.assertLess(time.monotonic() - anfang, 0.5, "der Aufrufer wartete auf den Rueckfall")
+        self.assertTrue(fertig.wait(5))
+        for _ in range(50):
+            if gui._sony_updates_lesen.called:
+                break
+            time.sleep(0.05)
+        self.assertEqual([("PPSA01650", r"D:\Spiele\Astro.ffpfsc", False)], gesehen)
+        gui._sony_updates_lesen.assert_called_once_with(URI, "PPSA01650")
+
     def test_ps4_titel_fragen_sony_mit_abgeleiteter_adresse(self):
         gui = self._suche({"title_id": "CUSA00001", "version_file_uri": URI}, titel="CUSA00001")
         gui._sony_updates_lesen.assert_called_once()

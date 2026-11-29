@@ -260,6 +260,13 @@ class AutomatikTests(unittest.TestCase):
         # gedacht - "jetzt spielen" braucht eine ganz andere Groessenordnung.
         self.assertGreater(wert, 600.0)
 
+    def test_aufnahmen_je_sitzung_in_eigenen_ordnern(self) -> None:
+        """Gesamtpruefung 28.11.2026: "lauf_01_..." in jeder Sitzung - eine zweite ueberschrieb die erste, und "Ueberspringen"
+        loeschte deren Ordner. Jetzt traegt der Ordner den Stempel der Sitzung (wie die Sicherung)."""
+        self.assertIn('"lauf_%s_%02d_%s" % (sitzung, nummer, slug)', QUELLE)
+        self.assertNotIn('"lauf_%02d_%s" % (nummer, slug)', QUELLE)
+        self.assertIn('"vorher_" + sitzung', QUELLE)
+
 
 @unittest.skipUnless(_TK_DA, "keine Anzeige verfuegbar")
 class EchterAufbauTests(unittest.TestCase):

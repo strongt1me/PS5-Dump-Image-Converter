@@ -115,7 +115,11 @@ def anzeigename(info: "wz.PaketInfo") -> str:
     """``Titel [PPSA00000]`` - so heissen Entpackordner und Abbilder."""
     name = os.path.basename(os.path.normpath(info.pfad))
     titel = sauberer_name(info.titel) or sauberer_name(name if info.ist_ordner else os.path.splitext(name)[0])
-    return "%s [%s]" % (titel, info.title_id) if info.title_id and info.title_id not in titel else titel
+    if info.title_id and info.title_id not in titel:
+        return "%s [%s]" % (titel, info.title_id) if titel else info.title_id
+    # Nie leer: ``os.path.join(ziel, "")`` ist der Zielordner selbst, und "Ueberschreiben" leerte dann ihn ganz
+    # (Gesamtpruefung 28.11.2026; Titel ungueltig, keine Title-ID, Dateistamm nur aus Punkten wie ". .pkg").
+    return titel or "PKG"
 
 
 _GROESSE = re.compile(r"^(?:gr(?:ö|oe)(?:ß|ss)e|size):(<=|>=|<|>)?(\d+(?:[.,]\d+)?)\s*(kb|mb|gb|tb)?$", re.IGNORECASE)
@@ -2046,10 +2050,16 @@ class Ps5PkgFenster:
             time.sleep(0.1)
         wz.alle_beenden()
         job = self._job or {}
-        if job.get("art") == "extrahieren":
-            self._teilergebnis_wegraeumen(job.get("ziel", ""))
-        if job.get("art") == "bauen":
-            self._unfertiges_wegraeumen(job.get("ziel", ""), getattr(self, "_bau", {}) or {})
+        with self._sperre:
+            fertig = self._z.get("fertig") or self._z.get("letztes_ende")
+        # Kam das Ende des Laufs noch vor dem Takt an und war es ein Erfolg, ist das Ergebnis fertig - nicht wegraeumen
+        # (bis zum 28.11.2026 ging auch ein fertiger Spielordner mit, Gesamtpruefung). Ein Abbruch meldet ebenfalls
+        # ``ok`` (``_ende_bei_fehler``), traegt aber ``abgebrochen``.
+        if not (isinstance(fertig, dict) and fertig.get("ok") and not fertig.get("abgebrochen")):
+            if job.get("art") == "extrahieren":
+                self._teilergebnis_wegraeumen(job.get("ziel", ""))
+            if job.get("art") in ("bauen", "abbild"):
+                self._unfertiges_wegraeumen(job.get("ziel", ""), getattr(self, "_bau", {}) or {})
         self._staging_raeumen()
 
     def _teilergebnis_wegraeumen(self, ordner: str) -> None:
@@ -2367,7 +2377,7 @@ class Ps5PkgFenster:
         except OSError:
             temp = plattform.temp_ordner_anlegen("ps5conv_forge_", self._arbeitsordner())
         self._staging.append(temp)
-        self._bau = {"temp": temp, "vorher": set(os.listdir(ziel)), "forge": True, "format": abbild or "pkg", "name": name,
+        self._bau = {"temp": temp, "forge": True, "format": abbild or "pkg", "name": name,
                      "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get())}
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
 
@@ -2988,7 +2998,8 @@ class Ps5PkgFenster:
                      "loeschen": loeschen}
         with self._sperre:
             # "prozent" erst mit der ersten Meldung des Laufs: Beim Pruefen kommt keine, der Balken wandert dann.
-            self._z.update({"prozent": None, "fertig": None, "ausgabe": "", "gesamt": None, "schritt_text": None})
+            self._z.update({"prozent": None, "fertig": None, "letztes_ende": None, "ausgabe": "", "gesamt": None,
+                            "schritt_text": None})
         self._anzeige_setzen(0, 0)
         self.datei_var.set("")
         text = {"pruefen": "ps5pkg.job_checking", "extrahieren": "ps5pkg.job_extracting",
@@ -3133,17 +3144,22 @@ class Ps5PkgFenster:
 
     @staticmethod
     def _unfertiges_wegraeumen(ziel: str, bau: dict) -> None:
-        """Nach einem gescheiterten oder abgebrochenen Bau: was dabei neu im Zielordner entstand, ist unfertig."""
-        vorher = bau.get("vorher")
-        if vorher is None:
+        """Nach einem abgebrochenen Bau: nur die Kopie neben dem Ziel (``<Name>.ps5conv_neu``), die das Ablegen ueber Laufwerke
+        hinweg anlegt (``_lauf_bauen_forge``). Dump Forge selbst schreibt in den Arbeitsordner, den ``_staging_raeumen`` entfernt.
+
+        Bis zum 28.11.2026 entfernte diese Methode jede Datei, die seit Baubeginn neu im Zielordner lag. Forge schreibt dort aber
+        nie direkt hin - getroffen wurden nur fremde: ein Ergebnis der Aufgaben 1 bis 6 (die parallel laufen duerfen, mit "Quelle
+        nach Erfolg loeschen" die einzige Kopie) oder ein Download des Anwenders (Gesamtpruefung).
+        """
+        name = str(bau.get("name") or "")
+        if not ziel or not name:
             return
+        rest = os.path.join(ziel, name + ".ps5conv_neu")
         try:
-            for name in set(os.listdir(ziel)) - set(vorher):
-                pfad = os.path.join(ziel, name)
-                if os.path.isfile(pfad):
-                    os.remove(pfad)
+            if os.path.isfile(rest):
+                os.remove(rest)
         except OSError as exc:
-            logger.debug("Unfertiges Paket nicht entfernbar: %s", exc)
+            logger.debug("Unfertige Kopie nicht entfernbar: %s", exc)
 
     def _abbrechen(self) -> None:
         if self._job is not None:
@@ -3246,6 +3262,10 @@ class Ps5PkgFenster:
             datei = self._z["schritt_text"]
             fertig = self._z["fertig"]
             self._z["fertig"] = None
+            if fertig is not None:
+                # Fuer programmende: Holt der Takt das Ende ab, waehrend das Programm schliesst, steht es noch hier
+                # (Runde 2, 28.11.2026 - sonst sah programmende "kein Ende" und raeumte einen fertigen Spielordner weg).
+                self._z["letztes_ende"] = fertig
             gelesen, self._z["gelesen"] = self._z["gelesen"], []
             liest = self._z["lesen_laeuft"]
             gesamt = self._z.get("gesamt")

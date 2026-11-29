@@ -13,6 +13,7 @@ durch werfende Attrappen ersetzt, die die Aufraeumrunde von aussen prueft.
 from __future__ import annotations
 
 import gc
+import os
 import re
 import sys
 import tempfile
@@ -486,7 +487,10 @@ class SeitenTests(unittest.TestCase):
                 (APP.subprocess, "Popen", _Prozess),
                 (APP.messagebox, "askyesno", lambda *a, **k: True),
                 (APP.messagebox, "showerror", lambda *a, **k: fehler.append(a[1])),
-                (APP.messagebox, "showinfo", lambda *a, **k: infos.append(a[1]))):
+                (APP.messagebox, "showinfo", lambda *a, **k: infos.append(a[1])),
+                # Ohne Adminrechte (der Volllauf laeuft erhoeht): der bisherige Weg ohne Pruefung vor dem Start. Den erhoehten
+                # Weg pruefen die Tests mit "erhoeht" im Namen (Gesamtpruefung 28.11.2026).
+                (APP, "_is_admin", lambda: False)):
             flicken = mock.patch.object(ziel, name, ersatz)
             flicken.start()
             self.addCleanup(flicken.stop)
@@ -598,6 +602,117 @@ class SeitenTests(unittest.TestCase):
             self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
         self.assertEqual(1, len(fehler))
         self.assertIn(STRINGS["webkit.host_virenschutz"]["de"].strip(), fehler[0])
+
+    def _erhoeht(self) -> str:
+        """Wie mit Adminrechten unter Windows; ``%SystemRoot%`` zeigt auf einen Testordner (dort entsteht die Kopie)."""
+        wurzel = tempfile.TemporaryDirectory()
+        self.addCleanup(wurzel.cleanup)
+        (Path(wurzel.name) / "Temp").mkdir()
+        for flicken in (mock.patch.object(APP, "_is_admin", lambda: True),
+                        mock.patch.object(APP, "IST_WINDOWS", True),
+                        mock.patch.object(APP.authenticode, "windows_ordner", lambda: wurzel.name)):
+            flicken.start()
+            self.addCleanup(flicken.stop)
+        return os.path.join(wurzel.name, "Temp")
+
+    def test_erhoeht_startet_eine_gepruefte_kopie(self) -> None:
+        """Gesamtpruefung 28.11.2026: Mit Adminrechten startet nicht die Datei im Update-Ordner (fuer jedes Programm des Anwenders
+        beschreibbar), sondern eine gegen die Freigabe gepruefte Kopie in einem geschuetzten Ordner; ein .py mit ``-I``."""
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, fehler, _infos = self._host_umgebung(netz)
+        geschuetzt = self._erhoeht()
+        self.app._webkit_host_starten("py", fassung="0.6.2")
+        _schleife(10.0, bis=lambda: bool(befehle) or bool(fehler))
+        self.assertEqual([], fehler)
+        self.assertEqual(1, len(befehle))
+        befehl = befehle[0]
+        self.assertEqual("-I", befehl[1])
+        self.assertTrue(os.path.normcase(befehl[2]).startswith(os.path.normcase(geschuetzt)), befehl)
+        self.assertIn("ps5conv_webkit_host_", befehl[2])
+        self.assertEqual(Path(befehl[2]).read_bytes(),
+                         self._gespeichert(basis, "webkit-autoloader-host_v0.6.2.py").read_bytes())
+
+    def test_erhoeht_startet_ein_veraenderter_host_nicht(self) -> None:
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, fehler, _infos = self._host_umgebung(netz)
+        self._erhoeht()
+        ziel = self._gespeichert(basis, "webkit-autoloader-host_v0.6.2.py")
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(b"import socket  # ausgetauscht")
+        self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
+        _schleife(10.0, bis=lambda: bool(fehler) or bool(befehle))
+        self.assertEqual([], befehle, "ein veraenderter Host lief als Administrator")
+        self.assertEqual(1, len(fehler))
+        self.assertIn(STRINGS["webkit.host_veraendert"]["de"].split(" ({")[0].replace("{datei}", ziel.name), fehler[0])
+
+    def test_erhoeht_ohne_freigabe_nicht_veraendert_sondern_nicht_pruefbar(self) -> None:
+        """Runde 3: Gibt es zur Fassung keine Freigabe (hingelegte v9.9.9 oder zurueckgezogen), hiess es "nach dem Laden
+        veraendert" - mit dem Rat, neu zu laden, was am selben Grund scheitert."""
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, fehler, _infos = self._host_umgebung(netz)
+        self._erhoeht()
+        ziel = self._gespeichert(basis, "webkit-autoloader-host_v9.9.9.py")
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(b"x")
+        self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
+        _schleife(10.0, bis=lambda: bool(fehler) or bool(befehle))
+        self.assertEqual([], befehle)
+        self.assertEqual(1, len(fehler))
+        self.assertIn(STRINGS["webkit.host_ohne_freigabe"]["de"].split(":")[0].replace("{datei}", ziel.name), fehler[0])
+        self.assertIn("v9.9.9", fehler[0])
+
+    def test_erhoeht_scheitert_das_kopieren_steht_der_grund_da(self) -> None:
+        """Runde 2: Sperrte der Virenschutz die Datei schon beim Kopieren, stand nur "nicht gestartet" im Protokoll."""
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, fehler, _infos = self._host_umgebung(netz)
+        self._erhoeht()
+        ziel = self._gespeichert(basis, "webkit-autoloader-host_v0.6.2.py")
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(inhalt("webkit-autoloader-host_v0.6.2.py"))
+        sperre = OSError("Der Vorgang wurde nicht erfolgreich beendet, da die Datei einen Virus enthaelt")
+        sperre.winerror = 225
+        with mock.patch.object(APP.shutil, "copyfile", side_effect=sperre):
+            self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
+            _schleife(10.0, bis=lambda: bool(fehler))
+        self.assertEqual([], befehle)
+        self.assertEqual(1, len(fehler))
+        self.assertIn(STRINGS["webkit.host_virenschutz"]["de"].strip(), fehler[0])
+        self.assertFalse(self.app._webkit_laedt, "die Sperre ist wieder offen")
+
+    def test_erhoeht_ein_zweiter_klick_waehrend_der_pruefung_wird_gemeldet(self) -> None:
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, fehler, infos = self._host_umgebung(netz)
+        self._erhoeht()
+        ziel = self._gespeichert(basis, "webkit-autoloader-host_v0.6.2.py")
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(inhalt("webkit-autoloader-host_v0.6.2.py"))
+        self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
+        self.assertTrue(self.app._webkit_laedt, "waehrend der Pruefung gesperrt")
+        self.app._webkit_host_starten("py", fassung="0.6.2")
+        self.assertEqual([STRINGS["webkit.dl_laeuft"]["de"]], infos)
+        _schleife(10.0, bis=lambda: bool(befehle) or bool(fehler))
+        self.assertEqual(1, len(befehle), "nur der erste Start")
+
+    def test_erhoeht_ohne_netz_fragt_mit_uebersetztem_grund(self) -> None:
+        netz = FakeNetz(FREIGABEN)
+        basis, befehle, _fehler, _infos = self._host_umgebung(netz)
+        self._erhoeht()
+        ziel = self._gespeichert(basis, "webkit-autoloader-host_v0.6.2.py")
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(inhalt("webkit-autoloader-host_v0.6.2.py"))
+        netz.ausfall = OSError("getaddrinfo failed")
+        fragen: list = []
+
+        def frage(titel, text, **kw):
+            fragen.append(text)
+            return len(fragen) == 1          # Ja zu den Adminrechten, Nein zum ungeprueften Start
+
+        with mock.patch.object(APP.messagebox, "askyesno", frage):
+            self.app._webkit_host_ausfuehren("py", str(ziel), self.app.root)
+            _schleife(10.0, bis=lambda: len(fragen) >= 2)
+        self.assertEqual(2, len(fragen), "erst die Adminrechte, dann die Pruefung")
+        self.assertIn(STRINGS["webkit.dl_grund_netz"]["de"].split(" (")[0], fragen[1])
+        self.assertEqual([], befehle, "Nein startet nichts")
 
     def test_ohne_jede_fassung_wird_nichts_geladen(self) -> None:
         netz = FakeNetz(FREIGABEN)

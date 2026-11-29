@@ -301,10 +301,10 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | --- | --- |
 | `--cli` | activa el modo de línea de comandos (obligatorio) |
 | `--task N` | tarea 1–6 u 8 (la tarea 7, PKG / FPKG, no tiene línea de comandos) |
-| `--source PFAD` | ruta de origen; varias solo en la tarea 5 |
-| `--dest PFAD` | carpeta de destino (no se aplica en la tarea 8) |
-| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg` |
-| `--temp PFAD` | sustituir la carpeta de trabajo |
+| `--source RUTA` | ruta de origen; varias solo en la tarea 5; un paquete de PS4 o PS5 (`.pkg`) solo en las tareas 5 y 6 |
+| `--dest RUTA` | carpeta de destino (no se aplica en la tarea 8) |
+| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (paquete PS5, solo tareas 5 y 6, no a partir de un paquete) |
+| `--temp RUTA` | sustituir la carpeta de trabajo |
 | `--yes` | confirmar automáticamente las consultas |
 | `--quiet` | no reflejar el registro en stdout |
 | `--shutdown-on-success` | apagar el equipo tras completarse con éxito |
@@ -423,7 +423,7 @@ Las diferencias son estas:
 | Ámbito | Linux y macOS |
 | --- | --- |
 | Leer y construir `.ffpkg` | Disponible: el programa lee y escribe `.ffpkg` con su propio lector y escritor UFS2, sin UFS2Tool. Donde la conversión sin carpeta intermedia no se aplica, se usa UFS2Tool: se incluye para Windows, Linux y macOS (Intel y Apple Silicon); la lectura se hace con `UFS2Tool extract` y la construcción con `newfs`/`makefs`. Solo el montaje mediante el controlador Dokan existe exclusivamente en Windows. |
-| PS4 PKG Dump & Image Converter | OrbisPkgTool solo existe como programa de Windows. Allí extrae paquetes de PS4 a la carpeta de dump y fusiona base, actualización y DLC; sin la herramienta quedan ffpfsc y exFAT, que se construyen directamente desde los paquetes mediante PS4 FFPFSC. Colección, detalles, consulta de actualizaciones y envío funcionan en todas partes. |
+| PS4 PKG Dump & Image Converter | OrbisPkgTool solo existe como programa de Windows. Allí extrae paquetes de PS4 a la carpeta de dump y fusiona base, actualización y DLC; sin la herramienta quedan ffpfsc y exFAT, que se construyen directamente desde los paquetes mediante PS4 FFPFSC; también en las tareas 5 y 6, donde por eso un paquete de PS4 solo se convierte en carpeta de dump en Windows. Colección, detalles, consulta de actualizaciones y envío funcionan en todas partes. |
 | Alternativas a OSFMount | No disponibles; las vías nativas de MkPFS/exFAT están completas. |
 | Derechos elevados | No necesarios. |
 | Configuración | `~/.config/PS5ImageConverterPro/` o `~/Library/Application Support/PS5ImageConverterPro/` |

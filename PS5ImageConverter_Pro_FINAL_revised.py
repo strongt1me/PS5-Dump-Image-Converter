@@ -184,6 +184,7 @@ from ps5_validator.utils import werkzeugstaende
 from ps5_validator.utils import archiv_quelle
 from ps5_validator.utils import pkg_quelle
 from ps5_validator.utils import ohne_erhoehung
+from ps5_validator.utils import authenticode
 from ps5_validator.utils import prozess_beenden
 from ps5_validator.utils import ps4_abbild
 from ps5_validator.utils import ps4pkg_aufgaben
@@ -8123,6 +8124,9 @@ class PS5ConverterGUI:
     #: Zwischenraum.
     _PLATZFAKTOR_TEMP_MIT_KOPIE = 1.10
     _PLATZFAKTOR_TEMP_OHNE = 0.15
+    #: Das innere PFS der Bauform PFS (unkomprimiert, im Arbeitsordner) je Groesse des entpackten Spiels - mit etwas Rand fuer
+    #: Verwaltungsdaten und Blockrundung (Gesamtpruefung 28.11.2026).
+    _PLATZFAKTOR_INNERES_PFS = 1.05
 
     #: Temp-Platz im Strom-Weg (``_mode_exfat_umpacken_strom``): nur die Systemdateien (``eboot.bin``, Module, ``sce_sys``,
     #: ``fakelib``, ``.ini``, beim Backport auch Programme mit anderem Namen) liegen im Ueberlagerungsordner - einige hundert MB.
@@ -8402,6 +8406,15 @@ class PS5ConverterGUI:
                                  else self._PLATZFAKTOR_TEMP_OHNE)))
         if mit_kopie:
             temp += dlc_extra                 # die DLC-Ordner kommen in die Arbeitskopie
+        # Nur, wenn der Weg wirklich aus einem Ordner packt: ein Ordner als Quelle, ein .ffpfs/.ffpfsc (entpackt und neu gepackt) oder
+        # ein Abbild, das fuer den Einbau neu gepackt wird. .exfat/.ffpkg -> .ffpfsc ohne Einbau huellt nur ein (``pack file``).
+        packt_aus_ordner = (ordner_quelle or getattr(self, "_umhuellt_neu_packen", False)
+                            or str(src).lower().endswith((".ffpfs", ".ffpfsc")))
+        if target_type == "ffpfsc" and packt_aus_ordner and getattr(self, "bauform", BAUFORM_EXFAT) == BAUFORM_PFS:
+            # Bauform PFS: Das innere PFS entsteht unkomprimiert im Arbeitsordner (_mode_pack_folder, "ps5conv_nested_pfs_") - so
+            # gross wie das entpackte Spiel. Bis zum 28.11.2026 rechnete die Pruefung dafuer nur 0,15x der Quelle: Ein 50-GB-Dump mit
+            # 30 GB frei auf C: durfte starten und lief spaet voll (Gesamtpruefung).
+            temp += int((genauer or quelle) * self._PLATZFAKTOR_INNERES_PFS) + dlc_extra
         dump = (int(quelle * self._PLATZFAKTOR_ZIEL["folder"])
                 if getattr(self, "_umhuellt_neu_packen", False) else 0)
         return temp, ziel + dlc_extra, dump
@@ -8437,7 +8450,9 @@ class PS5ConverterGUI:
                        and str(getattr(self, "bauform", BAUFORM_EXFAT) or BAUFORM_EXFAT) != BAUFORM_EXFAT)
         if target_type in forge_cli.ABBILD_ZIELE and not self._integration_gewaehlt() and not pfs_bauform:
             return 0, abbild, 0
-        return 0, abbild, entpackt
+        # Bauform PFS: ueber den Spielordner, und das innere PFS entsteht unkomprimiert im Arbeitsordner (Runde 2, 28.11.2026).
+        inneres = int(entpackt * self._PLATZFAKTOR_INNERES_PFS) if (target_type == "ffpfsc" and pfs_bauform) else 0
+        return inneres, abbild, entpackt
 
     def _dlc_nachbarn_bytes(self, src: str) -> int:
         """Bytes der DLC-Ordner neben dem Spielordner ``src``, wenn DLC EMU angehakt ist (sonst 0).
@@ -8887,7 +8902,11 @@ class PS5ConverterGUI:
         # und endete auf der Kommandozeile mit Rueckgabe 1.
         if mode not in self._MODE_TARGET_OPTIONS:
             return True
-        if not target_type or not self._integration_gewaehlt():
+        # In der Sammelkonvertierung schaltet ein "Ja" zur Sammelfrage den Einbau nur je Spiel ein (_batch_je_spiel) - auch das ist
+        # ein gewaehlter Einbau (Gesamtpruefung 28.11.2026, Runde 2).
+        je_spiel_tabelle = (getattr(self, "_batch_je_spiel", None) or {}) if mode == "batch_convert" else {}
+        alle_mit_einbau = self._integration_gewaehlt()
+        if not target_type or not (alle_mit_einbau or any(any(v.values()) for v in je_spiel_tabelle.values())):
             return True
         # Dump-Ordner -> Dump-Ordner (seit 01.10.2026): nichts wird
         # eingehuellt oder neu gepackt - eingebaut wird im Ordner selbst
@@ -8915,6 +8934,10 @@ class PS5ConverterGUI:
             # Dateien wurden still OHNE die angehakten Bestandteile gebaut.
             typen = []
             for _pfad in (getattr(self, "_batch_sources", []) or []):
+                # Ohne Haken zaehlt nur ein Spiel, fuer das die Sammelfrage etwas eingeschaltet hat (Runde 3: sonst fragte ein
+                # Ordner-Spiel mit AMPR EMU auch fuer eine .exfat ohne Einbau, und "Nein" beendete die ganze Sammlung).
+                if not alle_mit_einbau and not any((je_spiel_tabelle.get(_pfad) or {}).values()):
+                    continue
                 if self._detect_source_format(_pfad) == target_type:
                     selbstziel = True
                     continue
@@ -9065,6 +9088,40 @@ class PS5ConverterGUI:
         self._append_to_log(self._t(
             "ampr_pack.originale_weglassen_gewaehlt" if antwort
             else "ampr_pack.originale_behalten_gewaehlt"))
+
+    def _altes_ergebnis_entfernen(self, pfad: str) -> bool:
+        """Entfernt ein vorhandenes Ergebnis, das der Anwender beim Start ersetzen liess (Datei oder Ordner) - im Lauf, erst nach den
+        Rueckfragen vor der Arbeit (Runde 3, 28.11.2026). ``False``: liess sich nicht entfernen (steht im Protokoll)."""
+        try:
+            if os.path.isdir(pfad):
+                _rmtree_force(pfad, ignore_errors=False)
+                self._append_to_log(self._t('log.auto.0076', v0=pfad))
+            elif os.path.lexists(pfad):
+                os.remove(pfad)
+                self._append_to_log(self._t('log.auto.0077', v0=pfad))
+        except OSError as exc:
+            self._append_to_log(self._t('log.auto.0078', v0=exc))
+            return False
+        return True
+
+    def _umhuellung_nach_den_rueckfragen(self, mode: str, src: str) -> bool:
+        """Im Lauf, nach den Rueckfragen vor der Arbeit: Hat ein "Ja" zu einer Einbau-Empfehlung (AMPR EMU, BACKPORT, in der
+        Sammelkonvertierung die Sammelfrage) einen Einbau eingeschaltet, gilt fuer einhuellende Wege (:data:`_EINHUELLENDE_WEGE`)
+        dieselbe Frage wie beim Start (:meth:`_umhuellenden_weg_klaeren`).
+
+        Bis zum 28.11.2026 lief diese Klaerung nur in ``_launch_task``, vor den Rueckfragen: Auf ``.exfat -> .ffpfsc`` ohne Haken
+        meldete das Protokoll nach dem "Ja" "BACKPORT eingeschaltet", die Weiche nahm aber ``_mode_pack_file`` - das Abbild wurde
+        unveraendert eingehuellt und als Erfolg gemeldet (Gesamtpruefung).
+
+        Returns:
+            False, wenn der Lauf enden soll ("Nein" auf die Frage, oder auf der Kommandozeile ohne Schalter).
+        """
+        if getattr(self, "_umhuellt_neu_packen", False):
+            return True
+        ziel = str(getattr(self, "_lauf_zielformat", "") or "")
+        if not ziel:
+            return True
+        return self._umhuellenden_weg_klaeren(mode, src, ziel)
 
     def _neu_packen_waehlen(self, formatname: str) -> None:
         """Merkt sich: entpacken, einbauen, wieder zum Container packen.
@@ -9347,6 +9404,40 @@ class PS5ConverterGUI:
             except Exception as exc:  # noqa: BLE001 - die Meldung darf nie den Namen verhindern
                 logger.debug("Hinweis zur unbrauchbaren Vorlage nicht ausgegeben: %s", exc)
         return ausgabename.STANDARD
+
+    def _ergebnis_stamm(self, src: str, standard: str, zielformat: str) -> str:
+        """Der Name des **Endergebnisses** ohne Endung - wie :meth:`_ausgabe_stamm`, aber fuer einen Zwischenordner im Arbeitsordner
+        nach der Quelle des Laufs (``_lauf_quelle``).
+
+        Mehrstufige Wege (``.ffpfs`` -> ``.ffpfsc``, Abbild mit Einbau in Bauform PFS, Rueckfall des Stroms) entpacken erst in den
+        Arbeitsordner und packen dann aus ihm. Bis zum 28.11.2026 kam der Name dabei aus dem entpackten Ordner (mit lesbarer
+        ``param.json``), die Ueberschreibpruefung (:meth:`_get_expected_output_path`) und die Sammelkonvertierung
+        (:meth:`_batch_zielname`) rechneten aber mit der Abbilddatei. Mit einer Vorlage wie ``{title} [{title_id}]`` entstand so ein
+        anderer Name als gefragt - lag er schon da, wurde er ohne Rueckfrage ersetzt; zwei Fassungen desselben Spiels in einer
+        Sammelkonvertierung ueberschrieben einander (Gesamtpruefung). Jetzt rechnen alle drei gleich.
+        """
+        lauf_quelle = str(getattr(self, "_lauf_quelle", "") or "")
+        if (lauf_quelle and src and self._is_managed_temp_path(src) and not self._is_managed_temp_path(lauf_quelle)
+                and os.path.exists(lauf_quelle)):
+            return self._batch_zielname(lauf_quelle, zielformat)
+        return self._ausgabe_stamm(src, standard, zielformat)
+
+    @staticmethod
+    def _entpackter_dump(temp_root: str, src: str) -> str:
+        """Der Spielordner, den ein Entpacker in ``temp_root`` angelegt hat - ``""``, wenn keiner da ist.
+
+        Zuerst ``<temp_root>/<Dateistamm>``. Der Entpacker benennt ihn aber nach der Namensvorlage (``_ausgabe_stamm``): Mit einer
+        Vorlage wie ``PS5 {name}`` heisst er ``PS5 Spiel``, und die mehrstufigen Wege fanden ihn nicht (log.auto.0107/0108,
+        Gesamtpruefung 28.11.2026). Dann der einzige Ordner darin.
+        """
+        erwartet = os.path.join(temp_root, os.path.splitext(os.path.basename(src))[0])
+        if os.path.isdir(erwartet):
+            return erwartet
+        try:
+            ordner = [os.path.join(temp_root, e) for e in os.listdir(temp_root) if os.path.isdir(os.path.join(temp_root, e))]
+        except OSError:
+            return ""
+        return ordner[0] if len(ordner) == 1 else ""
 
     def _ausgabe_stamm(self, src: str, standard: str, zielformat: str) -> str:
         """Der Name des Ergebnisses ohne Endung: nach der Vorlage, sonst ``standard`` (der Name der Quelle).
@@ -12649,6 +12740,10 @@ class PS5ConverterGUI:
             laeuft = self._konsole_tafel_laeuft = {"aktiv": False}
         if laeuft["aktiv"]:
             return None
+        if getattr(self, "_konsole_webdienst_aktiv", ""):
+            # Ein Knopf 4-8 sendet gerade ueber den ELF-Loader - nicht gleichzeitig (Gesamtpruefung 28.11.2026).
+            self._append_to_log(self._t("konsole.webdienst_tafel_beschaeftigt") + "\n")
+            return None
         vorher = dict(getattr(self, "_konsole_tafel_stand", None) or {})
         stand: dict = {"konsole": vorher.get("konsole"),
                        "uebersicht": vorher.get("uebersicht"),
@@ -13726,7 +13821,10 @@ class PS5ConverterGUI:
         for host in kandidaten:
             melden("dienste.suche_pruefe", host=host)
             uebersicht = konsole_dienste.pruefen(host)
-            if uebersicht.anzahl_laufend:
+            # Ein beliebiger offener Katalogport genuegt nicht (9100 ist auch der Druckerport, 8080/8888 haben viele Geraete):
+            # Antwortet kein PS5-typischer Dienst, muss die Adresse auf die Konsolensuche antworten (Gesamtpruefung 28.11.2026:
+            # neue DHCP-Adresse der PS5, die alte hatte jetzt ein Drucker - er galt als Konsole).
+            if uebersicht.anzahl_laufend and (uebersicht.ps5_typisch or remoteplay.suchen_in([host], zeit=1.5)):
                 return host, uebersicht, None, ""
 
         melden("dienste.suche_rundruf")
@@ -13971,6 +14069,12 @@ class PS5ConverterGUI:
         if getattr(self, "_konsole_tafel", None) is None:
             self._konsole_tafel_bauen()
         if getattr(self, "_konsole_webdienst_aktiv", ""):
+            return
+        if self._konsole_tafel_beschaeftigt():
+            # Die Seite "Konsole & Payloads" sendet gerade (Suche, Favoriten, "Ausgewaehltes starten"): Zwei Sendungen ueber
+            # den ELF-Loader gleichzeitig kaemen einander ins Gehege (zwei STOR auf dieselbe .tmp, zwei /loadpayload) -
+            # Gesamtpruefung 28.11.2026.
+            self._konsole_webdienst_protokoll("konsole.webdienst_tafel_beschaeftigt", {})
             return
         ip = self._konsole_tafel_adresse()
         if not ip:
@@ -22127,6 +22231,9 @@ class PS5ConverterGUI:
         pfade = [str(getattr(self, "_archiv_ordner", "") or ""), str(getattr(self, "_lauf_quelle", "") or "")]
         pfade += list((getattr(self, "_archiv_schatten", None) or {}).keys())
         pfade += list((getattr(self, "_archiv_herkunft", None) or {}).keys())
+        # Arbeitsordner offener Werkzeugfenster ("Abbild bearbeiten": entpackt am Abend, Fenster offen, am naechsten Tag eine
+        # Umwandlung - der Ordner aenderte seine Zeit nicht mehr und galt als Rest; Gesamtpruefung 28.11.2026).
+        pfade += list(getattr(self, "_werkzeug_ordner_in_gebrauch", None) or ())
         return [p for p in pfade if p]
 
     def _temp_reste_nach_aufgabe_abraeumen(self) -> None:
@@ -22487,8 +22594,15 @@ class PS5ConverterGUI:
                             erhalten=actual_size)
                 )
             os.replace(part_path, final_output)
-            os.remove(staged_path)
-            self._staging_ordner_entfernen(staged_path)
+            # Ab hier liegt das Ergebnis fertig im Ziel. Scheitert nur noch das Aufraeumen der Arbeitskopie (fremde Sperre,
+            # Virenscanner), ist das kein Fehlschlag des Laufs: Bis zum 28.11.2026 fiel das in den except-Zweig unten -
+            # "Verschieben fehlgeschlagen", der Lauf endete als Fehler, und die Kopie blieb liegen (Gesamtpruefung).
+            try:
+                os.remove(staged_path)
+                self._staging_ordner_entfernen(staged_path)
+            except OSError as rest:
+                logger.warning("Arbeitskopie nach dem Ablegen nicht entfernbar (%s): %s", staged_path, rest)
+                self._append_to_log(self._t("log.arbeitskopie_bleibt", pfad=staged_path, grund=rest) + "\n")
             self._copy_done_bytes = self._copy_total_bytes
             self._append_to_log(self._t('log.auto.0035', v0=final_output))
             return final_output
@@ -23689,10 +23803,12 @@ class PS5ConverterGUI:
         try:
             if candidate_roots is None:
                 cur_mode = ""
-                try:
-                    cur_mode = str(self.current_mode.get()).strip() if hasattr(self, "current_mode") else ""
-                except Exception:
-                    cur_mode = ""
+                # Die Tk-Variable nur im Hauptfaden lesen; ein Faden gibt ``candidate_roots`` mit (Gesamtpruefung 28.11.2026).
+                if threading.current_thread() is threading.main_thread():
+                    try:
+                        cur_mode = str(self.current_mode.get()).strip() if hasattr(self, "current_mode") else ""
+                    except Exception:
+                        cur_mode = ""
                 candidate_roots = self._preview_candidate_dirs(src, cur_mode)
 
             for root in candidate_roots:
@@ -26570,18 +26686,18 @@ class PS5ConverterGUI:
             except Exception:
                 pass
 
+        # Das Feld QUELLE hier im Hauptfaden lesen - der Faden darf keine Tk-Variable anfassen (Gesamtpruefung 28.11.2026).
+        quelle = str(self.source_path.get() or "")
+
         def _arbeit() -> None:
             self._meta_nachschlag_einmalig = True
             try:
-                self._fetch_patches_async(tid)
+                self._fetch_patches_async(tid, quelle=quelle)
             finally:
                 # Die Sperre faellt erst zurueck, wenn die Suche angestossen
                 # ist. _fetch_patches_async prueft sie beim Eintritt.
                 self._meta_nachschlag_einmalig = False
-                try:
-                    self.root.after(0, self._patch_abruf_knopf_zuruecksetzen)
-                except Exception as exc:
-                    logger.debug("Abrufknopf nicht zurücksetzbar: %s", exc)
+                self._hauptfaden_planen(self._patch_abruf_knopf_zuruecksetzen)
 
         threading.Thread(target=_arbeit, daemon=True).start()
 
@@ -26672,8 +26788,37 @@ class PS5ConverterGUI:
         self._patch_status_var.set(self._t("info_popup.status_loading", title_id=title_id))
         self._patch_zeile_setzen(self._t("info_popup.searching_placeholder"))
 
-    def _fetch_patches_async(self, title_id: str) -> None:
+    def _sony_uri_rueckfall(self, tid_upper: str, quelle: str) -> str:
+        """Im Abruf-Faden: Sonys Adresse der Updateliste, wenn die param.json keine nannte.
+
+        1. ``param.json`` aus einem Abbild im Ordner der Quelle (``version_uri_suche.aus_abbild``),
+        2. ``app.db`` per FTP von der Konsole (``version_uri_suche.per_ftp``, bis zu 30 s).
+        Nie im Hauptfaden aufrufen (Gesamtpruefung 28.11.2026). Rueckgabe "" = keine gefunden.
+        """
+        from ps5_validator.utils import version_uri_suche as _vuri  # noqa: PLC0415
+        uri = ""
+        try:
+            qpfad = str(quelle or "").strip()
+            if qpfad and not os.path.isdir(qpfad):
+                qpfad = os.path.dirname(qpfad)
+            if qpfad and os.path.isdir(qpfad):
+                uri = _vuri.aus_abbild(tid_upper, qpfad, getattr(self, "mkpfs_dir", "") or "")
+        except Exception:  # noqa: BLE001
+            uri = ""
+        if not uri:
+            try:
+                ps5_ip = self._ps5_ip()
+                if ps5_ip:
+                    uri = _vuri.per_ftp(tid_upper, ps5_ip, self._ps5_ftp_port())
+            except Exception:  # noqa: BLE001
+                uri = ""
+        return str(uri or "")
+
+    def _fetch_patches_async(self, title_id: str, quelle: "str | None" = None) -> None:
         """Startet die Patch-Suche im Hintergrund-Thread.
+
+        ``quelle``: das Feld QUELLE, im Hauptfaden gelesen. Ohne Angabe liest es diese Methode selbst - nur aus dem Hauptfaden
+        erlaubt; ein Aufrufer im Arbeitsfaden (``_patch_abruf_ausloesen``) reicht den Wert herein (Gesamtpruefung 28.11.2026).
         Routing:
           - PPSA / PPSS (PS5) → prosperopatches.com
           - CUSA / PUSA (PS4) → orbispatches.com
@@ -26730,30 +26875,18 @@ class PS5ConverterGUI:
             if _sony_uri and self._sanitize_title_id(
                     str(_quelle_meta.get("title_id", ""))) != tid_upper:
                 _sony_uri = ""
-            # Fallback 1: param.json aus Abbilddatei im Quellordner lesen
-            if not _sony_uri:
-                try:
-                    from ps5_validator.utils import version_uri_suche as _vuri  # noqa: PLC0415
-                    _qpfad = str(self.source_path.get() or "").strip()
-                    if _qpfad and not os.path.isdir(_qpfad):
-                        _qpfad = os.path.dirname(_qpfad)
-                    _mkpfs = getattr(self, "mkpfs_dir", "") or ""
-                    if _qpfad and os.path.isdir(_qpfad):
-                        _sony_uri = _vuri.aus_abbild(tid_upper, _qpfad, _mkpfs)
-                except Exception:  # noqa: BLE001
-                    pass
-            # Fallback 2: app.db per FTP von der Konsole
-            if not _sony_uri:
-                try:
-                    from ps5_validator.utils import version_uri_suche as _vuri  # noqa: PLC0415
-                    _ps5_ip = self._ps5_ip()
-                    if _ps5_ip:
-                        _sony_uri = _vuri.per_ftp(
-                            tid_upper, _ps5_ip, self._ps5_ftp_port())
-                except Exception:  # noqa: BLE001
-                    pass
+            # Nennt die param.json keine Adresse: die Rueckfaelle (param.json aus einem Abbild im Quellordner, app.db per
+            # FTP von der Konsole) laufen als eigene "Seite" im Abruf-Faden (``sony-suche:``). Bis zum 28.11.2026 liefen sie
+            # hier, vor dem Fadenstart - im Hauptfaden, und FTP wartet bis zu 30 s: das Fenster stand so lange (Gesamtpruefung).
             if _sony_uri and ps5_updates.verxml_url_gueltig(_sony_uri):
                 sites.append(("sony:" + _sony_uri, "sony"))
+            elif not _sony_uri:
+                if quelle is None:
+                    try:
+                        quelle = str(self.source_path.get() or "")
+                    except Exception:  # noqa: BLE001 - ohne Feld (Kommandozeile, Tests) gibt es nur den FTP-Weg
+                        quelle = ""
+                sites.append(("sony-suche:" + str(quelle or "").strip(), "sony"))
         elif tid_upper.startswith(("CUSA", "PUSA")):
             sites = [("https://orbispatches.com", "PS4")]
             try:
@@ -26784,7 +26917,13 @@ class PS5ConverterGUI:
             """
             site_results = []
             try:
-                if base_url.startswith("sony:"):
+                if base_url.startswith("sony-suche:"):
+                    _uri = self._sony_uri_rueckfall(tid_upper, base_url[len("sony-suche:"):])
+                    if _uri and ps5_updates.verxml_url_gueltig(_uri):
+                        site_results, fehlgeschlagen = self._sony_updates_lesen(_uri, tid_upper)
+                    else:
+                        site_results, fehlgeschlagen = [], False      # keine Adresse: Sonys Liste gibt es nicht
+                elif base_url.startswith("sony:"):
                     site_results, fehlgeschlagen = self._sony_updates_lesen(
                         base_url[len("sony:"):], tid_upper)
                 elif base_url.startswith("ps4-sony:"):
@@ -28930,7 +29069,9 @@ class PS5ConverterGUI:
             logger.debug("Senden-nach-Erfolg-Einstellung nicht speicherbar: %s", exc)
 
     def _senden_nach_erfolg_enabled(self) -> bool:
-        """Ist 'Ergebnis senden' aktiv?"""
+        """Ist 'Ergebnis senden' aktiv? (Nie fuer einen internen Lauf, siehe :meth:`_interner_lauf`.)"""
+        if self._interner_lauf():
+            return False
         var = getattr(self, "senden_nach_erfolg_var", None)
         if var is not None:
             try:
@@ -28943,7 +29084,13 @@ class PS5ConverterGUI:
     _QUELLE_LOESCHEN_AUSSER = ("inspect", "dump_validator", "ampr_manager")
 
     def _quelle_loeschen_gewaehlt(self) -> bool:
-        """Ist der Haken "Quelle nach Erfolg loeschen" gesetzt? Nur im Hauptfaden zu lesen (Tk-Variable)."""
+        """Ist der Haken "Quelle nach Erfolg loeschen" gesetzt? Nur im Hauptfaden zu lesen (Tk-Variable).
+
+        Fuer einen internen Lauf nie (:meth:`_interner_lauf`): "Abbild bearbeiten" fragte sonst, ob das Original-Abbild nach dem
+        Entpacken geloescht werden soll - obwohl es unveraendert bleiben soll (Gesamtpruefung 28.11.2026).
+        """
+        if self._interner_lauf():
+            return False
         var = getattr(self, "quelle_loeschen_var", None)
         if var is None:
             return False
@@ -29153,8 +29300,29 @@ class PS5ConverterGUI:
             logger.debug("Arbeitskopie-Einstellung nicht lesbar: %s", exc)
             return False
 
+    def _interner_lauf(self) -> bool:
+        """Laeuft (oder lief zuletzt) eine Aufgabe, die ein Werkzeug intern startet - etwa das Entpacken in "Abbild bearbeiten"?
+
+        Fuer sie gelten die Haken der Hauptoberflaeche nach dem Erfolg nicht: Quelle loeschen (das waere das Original-Abbild),
+        Herunterfahren (mitten in der Bearbeitung) und Senden (der Arbeitsordner). Gesamtpruefung 28.11.2026. ``_interner_start``
+        gilt waehrend ``_launch_task``, ``_interner_faden`` ist der Faden dieser Aufgabe - die Erfolgsmeldung kommt erst nach seinem
+        Ende (``_hauptfaden_planen``), deshalb haengt der Merker am Faden und nicht an einer Zeitspanne.
+        """
+        if getattr(self, "_interner_start", False):
+            return True
+        faden = getattr(self, "_interner_faden", None)
+        return faden is not None and faden is getattr(self, "_task_thread", None)
+
+    def _interner_lauf_beenden(self, faden) -> None:
+        """Am Ende der Abschlusskette eines Laufs (nach Erfolgsmeldung, Senden und Herunterfahr-Pruefung): War es der interne Lauf
+        ``faden``, gilt er ab jetzt nicht mehr - die Haken der Hauptoberflaeche gelten wieder (Seite 7, naechste Aufgabe)."""
+        if faden is not None and getattr(self, "_interner_faden", None) is faden:
+            self._interner_faden = None
+
     def _shutdown_after_success_enabled(self) -> bool:
         """Ist die Funktion aktiv? Oberflaeche (Ankreuzfeld) oder CLI-Schalter."""
+        if self._interner_lauf():
+            return False
         var = getattr(self, "shutdown_after_success", None)
         if var is not None:
             try:
@@ -29519,6 +29687,10 @@ class PS5ConverterGUI:
 
     def _launch_task(self) -> None:
         """Validiert Eingaben und startet den Konvertierungs-Thread."""
+        if not getattr(self, "_interner_start", False):
+            # Eine gewoehnliche Aufgabe: Ein frueherer interner Lauf zaehlt nicht mehr - sonst fiele die Frage "Quelle nach Erfolg
+            # loeschen" weiter unten (vor dem neuen Faden) still aus (Gesamtpruefung 28.11.2026, Runde 2).
+            self._interner_faden = None
         if getattr(self, "_archiv_laeuft", False):
             # Das Feld QUELLE zeigt noch das Archiv: Erst wenn der Spielordner dort steht, geht es los.
             messagebox.showinfo(self._t("dialog.title.aufgabe_laeuft"), self._t("quelle.archiv_noch_aktiv"))
@@ -29585,6 +29757,10 @@ class PS5ConverterGUI:
         # stehen: Die Antwort aendert den Platzbedarf (voruebergehender
         # Dump-Ordner im Ziel), und auf der Kommandozeile kann sie noch das
         # Zielformat wechseln.
+        # Die Antworten der Sammelfrage gelten je Lauf: Neu gefuellt werden sie erst im Faden (_batch_emulatoren_klaeren), gelesen
+        # aber schon hier - ein "Ja" des vorigen Laufs fragte sonst wieder (Runde 3). Erst hinter den Sperren "Aufgabe laeuft"
+        # (Runde 4): Ein abgewiesener Start leerte sonst die Tabelle einer noch laufenden Sammelkonvertierung.
+        self._batch_je_spiel = {}
         if not self._umhuellenden_weg_klaeren(mode, src, target_type):
             return
         target_type = self._get_selected_target_type()
@@ -29776,6 +29952,9 @@ class PS5ConverterGUI:
         # _quellgroesse_mit_meldung) - gelten nur fuer diesen Lauf.
         self._gemessene_groessen = {}
         self.task_final_output_path  = ""
+        # Nur die Sammelkonvertierung fuellt die Liste; blieb sie stehen, bot "Senden nach Erfolg" nach einer
+        # einzelnen Umwandlung die Ergebnisse der letzten Sammelkonvertierung an statt des neuen (Runde 6, 29.11.2026).
+        self.task_batch_results = []
         self.task_progress      = 0.0
         self.task_displayed     = 0.0
         self.task_num_steps     = 1
@@ -32040,6 +32219,12 @@ class PS5ConverterGUI:
         try:
             with urllib.request.urlopen(url, timeout=self._INSTALLER_ZEIT_S) as antwort, \
                     open(teil, "wb") as datei:
+                # urllib folgt Umleitungen auch von https auf http - ein Installer, der gleich mit Adminrechten laeuft, kommt
+                # nur ueber https (Gesamtpruefung 28.11.2026).
+                geturl = getattr(antwort, "geturl", None)
+                endadresse = str((geturl() if callable(geturl) else "") or url)
+                if not endadresse.lower().startswith("https://"):
+                    raise OSError(self._t("installer.ohne_https", adresse=endadresse[:120]))
                 shutil.copyfileobj(antwort, datei, 1024 * 1024)
             os.replace(teil, ziel)
         finally:
@@ -32048,6 +32233,32 @@ class PS5ConverterGUI:
                     os.remove(teil)
             except OSError:
                 pass
+        if not self._installer_signatur_klaeren(ziel):
+            try:
+                os.remove(ziel)
+            except OSError:
+                pass
+            raise OSError(self._t("installer.nicht_gestartet", datei=os.path.basename(ziel)))
+
+    def _installer_signatur_klaeren(self, pfad: str) -> bool:
+        """Windows: Ist der Installer gueltig signiert (Authenticode)? Sonst fragen - Vorgabe Nein.
+
+        Gesamtpruefung 28.11.2026 (Sicherheit): Installer liefen ungeprueft mit Adminrechten (OSFMount und Dokan mit
+        Kerneltreiber). Ob jeder der drei Anbieter seine Installer signiert, ist hier nicht belegt - eine fehlende Signatur
+        sperrt deshalb nicht hart, aber nie mehr still. Ausserhalb von Windows startet kein Installer (``True``).
+        """
+        if not IST_WINDOWS:
+            return True
+        status, wer = authenticode.pruefen(pfad)
+        name = os.path.basename(pfad)
+        if status == authenticode.GUELTIG:
+            self._append_to_log(self._t("installer.signatur_ok", datei=name, wer=wer or "?") + "\n")
+            return True
+        self._append_to_log(self._t("installer.signatur_fehlt", datei=name, status=status) + "\n")
+        return bool(self._ask_yesno_threadsafe(
+            self._t("installer.signatur_titel"),
+            self._t("installer.signatur_frage", datei=name, status=status),
+            default_yes=False))
 
     @staticmethod
     def _installer_ordner() -> str:
@@ -33674,6 +33885,7 @@ class PS5ConverterGUI:
         Diese Methode läuft in einem Daemon-Thread und kommuniziert mit
         dem Haupt-Thread ausschließlich über thread-sichere Methoden.
         """
+        altes_ergebnis = ""          # vorhandenes Ergebnis, das erst nach den Rueckfragen weicht (Runde 3)
         cp_dst = dst if mode not in ("inspect",) else ""
         verification_result: dict[str, Any] | None = None
         # Zuerst die Reste eines nicht fortsetzbaren Vorlaufs - bevor dieser
@@ -33815,6 +34027,13 @@ class PS5ConverterGUI:
             # der reine Textvergleich hielt sie dort fuer ein altes Ergebnis und loeschte sie (Gesamtpruefung 14.11.2026, S-A).
             if pfadvergleich.gleicher_ort(output_exists_path, src):
                 self._append_to_log(self._t("log.ziel_ist_quelle") + "\n")
+            elif mode in (
+                "pack_folder", "unpack_to_exfat", "pack_file", "ffpkg_to_ffpfsc",
+                "batch_convert", "universal_convert",
+            ):
+                # Erst nach den Rueckfragen vor der Arbeit (unten): Endet der Lauf dort mit "Nein", bleibt das alte Ergebnis
+                # (Runde 3, 28.11.2026 - bisher war es dann geloescht, und nichts Neues entstand).
+                altes_ergebnis = output_exists_path
             else:
                 try:
                     if os.path.isdir(output_exists_path):
@@ -33858,9 +34077,20 @@ class PS5ConverterGUI:
                     self._playgo_vor_dem_lauf_klaeren(mode, src)
                     self._dlc_vor_dem_lauf_klaeren(mode, src)
                     self._fake_vor_dem_lauf_klaeren(mode, src)
-                # Was Dump Forge im Spiel gefunden hat und was dieser Lauf einbaut: nach den Rueckfragen, vor der Arbeit.
-                self._quellbericht_ins_protokoll(mode, src)
-                success = self._run_flexible_conversion(mode, src, dst)
+                    weiter = self._umhuellung_nach_den_rueckfragen(mode, src)
+                    if not weiter:
+                        # "Nein" endet wie beim Start ohne zu schreiben - als Abbruch, nicht als Fehlschlag (Runde 2).
+                        self.is_running = False
+                else:
+                    weiter = True
+                if weiter and altes_ergebnis and self.is_running:      # nach ABBRECHEN bleibt es (Runde 4)
+                    weiter = self._altes_ergebnis_entfernen(altes_ergebnis)
+                # Nach ABBRECHEN waehrend der Rueckfragen beginnt keine Umwandlung mehr: Sie raeumte sonst das alte Ergebnis ueber
+                # _cleanup_stale_mkpfs_output weg, und nichts Neues entstand (Runde 5, 29.11.2026).
+                if weiter and self.is_running:
+                    # Was Dump Forge im Spiel gefunden hat und was dieser Lauf einbaut: nach den Rueckfragen, vor der Arbeit.
+                    self._quellbericht_ins_protokoll(mode, src)
+                    success = self._run_flexible_conversion(mode, src, dst)
             elif mode == "inspect":
                 success = self._mode_inspect(src)
             elif mode == "ampr_manager":
@@ -34139,6 +34369,9 @@ class PS5ConverterGUI:
                     # der Funktion ist ja, den Rechner unbeaufsichtigt zu lassen.
                     # Der Erfolg steht in Statuszeile und Protokoll.
                     if not self._shutdown_after_success_enabled():
+                        # Vor der modalen Meldung lesen: Waehrend sie offen ist, endet ein interner Lauf (_interner_lauf_beenden),
+                        # und danach galt "Senden" wieder - "Abbild bearbeiten" bot den Arbeitsordner zum Senden an (Runde 3).
+                        _senden = self._senden_nach_erfolg_enabled()
                         _rep = str(getattr(self, "_task_report_path", "") or "")
                         _msg = self._t("dialog.msg.task_completed_successfully")
                         if _rep:
@@ -34149,7 +34382,7 @@ class PS5ConverterGUI:
                         messagebox.showinfo(
                             self._t("dialog.title.success"), _msg
                         )
-                        if self._senden_nach_erfolg_enabled():
+                        if _senden:
                             self._nach_erfolg_senden_fragen()
                 self._hauptfaden_planen(_finish_success, ms=max(PROGRESS_POLL_MS * 3, 300))
 
@@ -34310,6 +34543,11 @@ class PS5ConverterGUI:
                 self._hauptfaden_planen(
                     self._maybe_shutdown_after_task, ms=max(PROGRESS_POLL_MS * 3, 300) + 500,
                 )
+                # Danach gilt ein interner Lauf ("Abbild bearbeiten") als beendet: Erfolgsmeldung, Senden und Herunterfahren
+                # haben ihn dann gesehen. Bis zum 28.11.2026 (Runde 2) blieb der Merker stehen, und Seite 7 und die naechste
+                # Aufgabe liessen "Quelle loeschen", "Herunterfahren" und "Senden" still aus.
+                self._hauptfaden_planen(self._interner_lauf_beenden, threading.current_thread(),
+                                        ms=max(PROGRESS_POLL_MS * 3, 300) + 1000)
             except Exception as exc:
                 logger.debug("Herunterfahr-Prüfung nicht einplanbar: %s", exc)
             # Metadaten nachholen, die waehrend des Laufs uebersprungen wurden.
@@ -34368,6 +34606,10 @@ class PS5ConverterGUI:
                 [] if target_type == pkg_quelle.ZIEL_PAKET else
                 [q for q in sources if not (str(q).lower().endswith(pkg_quelle.ENDUNG)
                                             and self._pkg_quelle_lesen(q).plattform == pkg_quelle.PS4)])
+            if not self._umhuellung_nach_den_rueckfragen(mode, src):
+                self._param_batch_aktiv = False
+                self.is_running = False                 # wie beim Start: ein Abbruch, kein Fehlschlag (Runde 2)
+                return False
             # Vorpruefung: alle Rueckfragen vor dem ersten Byte Arbeit klaeren.
             if len(sources) > 1 and not self._batch_vorpruefung(sources, dst, target_type):
                 self._param_batch_aktiv = False
@@ -34769,6 +35011,11 @@ class PS5ConverterGUI:
         name = os.path.basename(paket.pfad)
         if target_type == pkg_quelle.ZIEL_PAKET:
             return self._t("pkgquelle.schon_paket", name=name)
+        if (target_type == "folder" and paket.plattform == pkg_quelle.PS4 and "folder" in pkg_quelle.ZIELE_PS4
+                and "folder" not in paket.ziele):
+            # Den Dump-Ordner gibt es nur mit OrbisPkgTool (Windows) - der Grund unten ("PS4 FFPFSC baut kein ...") stimmte
+            # dafuer nicht (Gesamtpruefung 28.11.2026, Runde 2).
+            return self._t("pkgquelle.ps4_ordner_ohne_orbis")
         if target_type and target_type not in paket.ziele:
             return self._t("pkgquelle.ps4_ziel", name=name,
                            formate=", ".join(self._t("format." + ziel) for ziel in paket.ziele))
@@ -35410,7 +35657,7 @@ class PS5ConverterGUI:
         source_name = os.path.basename(os.path.normpath(src)) if os.path.isdir(src) else os.path.splitext(os.path.basename(src))[0]
         # Der Name nach der Vorlage (Einstellung "Ausgabename"); bei der Vorgabe ``{name}`` bleibt es der Name der Quelle. Dieselbe Rechnung
         # machen ``_get_expected_output_path``, ``_batch_ueberschreiben_klaeren`` und die Vorabpruefung (je Quelle gemerkt).
-        source_name = self._ausgabe_stamm(src, source_name, "ffpkg")
+        source_name = self._ergebnis_stamm(src, source_name, "ffpkg")
         return str(normalize_output_path(os.path.join(dst, f"{source_name}.ffpkg"),
                                          texte=self._ffpkg_support_texte()))
 
@@ -36183,8 +36430,8 @@ class PS5ConverterGUI:
             self._balkenabschnitt_beginnen(aussen, 1, 2)
             if not self._mode_unpack_to_game_folder(src, temp_root, progress_task_index=1):
                 return False
-            dump_dir = os.path.join(temp_root, os.path.splitext(os.path.basename(src))[0])
-            if not os.path.isdir(dump_dir):
+            dump_dir = self._entpackter_dump(temp_root, src)
+            if not dump_dir:
                 self._append_to_log(self._t('log.auto.0107'))
                 return False
             self._balkenabschnitt_beginnen(aussen, 2, 2)
@@ -36239,11 +36486,17 @@ class PS5ConverterGUI:
             self._balkenabschnitt_beginnen(aussen, 1, 2)
             if not self._mode_unpack_to_game_folder(src, temp_root, progress_task_index=1):
                 return False
-            dump_dir = os.path.join(temp_root, os.path.splitext(os.path.basename(src))[0])
-            if not os.path.isdir(dump_dir):
+            dump_dir = self._entpackter_dump(temp_root, src)
+            if not dump_dir:
                 self._append_to_log(self._t('log.auto.0107'))
                 return False
             self._balkenabschnitt_beginnen(aussen, 2, 2)
+            # Wie in _mode_abbild_zu_ffpfs: Der Einbau laeuft hier, im Arbeitsordner. Ohne den Aufruf hielt _mode_pack_folder den
+            # Zwischenordner fuer den Ordner des Anwenders - fragte nach einer Arbeitskopie (oder kopierte ihn ein zweites Mal) und
+            # liess bei "Nein" die gepackten Originale des Asset-Packs liegen (Gesamtpruefung 28.11.2026).
+            dump_dir = self._integration_anwenden(dump_dir)
+            if not dump_dir:
+                return False
             return self._mode_pack_folder(dump_dir, dst, uncompressed=uncompressed)
         finally:
             self._batch_von, self._batch_bis = aussen
@@ -36315,18 +36568,12 @@ class PS5ConverterGUI:
                 entpackt = self._mode_ffpkg_to_folder(src, temp_root)
             if not entpackt:
                 return False
-            dump_dir = os.path.join(temp_root, os.path.splitext(os.path.basename(src))[0])
-            if not os.path.isdir(dump_dir):
-                # Dieselbe Ausweichsuche wie in _mode_ffpkg_to_exfat: Der
-                # Entpacker leitet den Ordnernamen aus dem Dateinamen ab, und
-                # der kann unterwegs bereinigt worden sein.
-                andere = [os.path.join(temp_root, eintrag)
-                          for eintrag in os.listdir(temp_root)
-                          if os.path.isdir(os.path.join(temp_root, eintrag))]
-                if not andere:
-                    self._append_to_log(self._t('log.auto.0108'))
-                    return False
-                dump_dir = andere[0]
+            # Ausweichsuche wie in _mode_ffpkg_to_exfat: Der Entpacker leitet den Ordnernamen aus dem Dateinamen bzw. der
+            # Namensvorlage ab (_entpackter_dump).
+            dump_dir = self._entpackter_dump(temp_root, src)
+            if not dump_dir:
+                self._append_to_log(self._t('log.auto.0108'))
+                return False
             self._balkenabschnitt_beginnen(aussen, 2, 2)
             # Der Ordner liegt im Temp-Verzeichnis - hier braucht es keine
             # Arbeitskopie, die Quelle des Benutzers ist eine Datei. Der
@@ -36354,8 +36601,8 @@ class PS5ConverterGUI:
             self._balkenabschnitt_beginnen(aussen, 1, 2)
             if not self._mode_exfat_to_folder(src, temp_root, progress_task_index=2):
                 return False
-            dump_dir = os.path.join(temp_root, os.path.splitext(os.path.basename(src))[0])
-            if not os.path.isdir(dump_dir):
+            dump_dir = self._entpackter_dump(temp_root, src)
+            if not dump_dir:
                 self._append_to_log(self._t('log.auto.0108'))
                 return False
             self._balkenabschnitt_beginnen(aussen, 2, 2)
@@ -37053,7 +37300,10 @@ class PS5ConverterGUI:
                     with Image.open(io.BytesIO(bild)) as roh:
                         cover = roh.copy()
             else:
-                meta = self._quick_meta_from_path(quelle)
+                # Die Kandidaten mit dem Modus dieses Laufs - ohne Angabe liest _quick_meta_from_path das Feld der Aufgabe,
+                # und dieser Weg laeuft im Faden der Sammelkonvertierung (Gesamtpruefung 28.11.2026).
+                meta = self._quick_meta_from_path(
+                    quelle, candidate_roots=self._preview_candidate_dirs(quelle, "batch_convert"))
                 datei = self._bibliothek_bildspeicher().lesen(quelle)
                 if datei:
                     with Image.open(datei) as roh:
@@ -37569,7 +37819,7 @@ class PS5ConverterGUI:
             ergebnis = self._mode_exfat_umpacken_strom(src, dst, ordner=True, ziel="ffpfs")
             if ergebnis is not None:
                 return ergebnis
-        folder_name  = self._ausgabe_stamm(src, os.path.basename(os.path.normpath(src)), out_ext)
+        folder_name  = self._ergebnis_stamm(src, os.path.basename(os.path.normpath(src)), out_ext)
         final_output = os.path.join(dst, f"{folder_name}.{out_ext}")
         # Die beiden Kaestchen in der Pfad-Karte greifen hier: Was integriert
         # werden soll, wird VOR dem Bauen in den Dump-Ordner geschrieben.
@@ -41021,7 +41271,10 @@ class PS5ConverterGUI:
             self._append_to_log(self._t("main.integrate_ampr_index_failed", error=exc))
             return False
 
-        if self._ampr_methode() == AMPR_METHODE_ASSETPACK:
+        # Nur mit AMPR EMU: Ohne den Haken sperrt die Oberflaeche das Methodenfeld, laesst den Wert "Asset-Pack" aber stehen. Bis zum
+        # 28.11.2026 packte ein reiner PlayGo-Lauf dann die Baender ins Spiel (Originale blieben, Stunden Packen; bei zstd ohne NG
+        # Abbruch "nur NG") - entgegen ``_assetpack_gewaehlt`` (Gesamtpruefung).
+        if not nur_playgo and self._ampr_methode() == AMPR_METHODE_ASSETPACK:
             return self._ampr_assetpakete_bauen(ordner, str(index_pfad), auswahl)
         self._ng_indexspeicher_warnen(str(index_pfad), auswahl)
         return True
@@ -47800,7 +48053,7 @@ class PS5ConverterGUI:
             sicherung = pfad + ".alt"
             try:
                 if os.path.isfile(pfad) and not os.path.exists(sicherung):
-                    shutil.copy2(pfad, sicherung)
+                    sicherung_anlegen(pfad, sicherung)      # ganz oder gar nicht (eine halbe .alt bliebe fuer immer)
                     self._append_to_log(
                         self._t('log.manual.param_json_backup',
                                 v0=os.path.basename(sicherung)))
@@ -47875,7 +48128,7 @@ class PS5ConverterGUI:
         sicherung = pfad + ".alt"
         try:
             if not os.path.exists(sicherung):
-                shutil.copy2(pfad, sicherung)
+                sicherung_anlegen(pfad, sicherung)          # ganz oder gar nicht (eine halbe .alt bliebe fuer immer)
                 self._append_to_log(self._t(
                     'log.manual.param_json_backup', v0=os.path.basename(sicherung)))
             save_param_json(param_check.content_id_einsetzen(daten, ersatz), pfad)
@@ -47999,7 +48252,7 @@ class PS5ConverterGUI:
             sicherung = str(ziel_datei) + ".alt"
             if ziel_datei.is_file() and not os.path.exists(sicherung):
                 try:
-                    shutil.copy2(str(ziel_datei), sicherung)
+                    sicherung_anlegen(str(ziel_datei), sicherung)   # ganz oder gar nicht
                     self._append_to_log(self._t(
                         'log.manual.param_json_backup', v0=os.path.basename(sicherung)))
                 except OSError as exc:
@@ -51002,8 +51255,6 @@ class PS5ConverterGUI:
             Abbild, in das niemand hineingesehen hat, hat keine Einbauten,
             von denen man "keine" sagen koennte.
         """
-        pfad = str(eintrag.get("path") or "")
-        art = str(eintrag.get("kind") or "")
         pruefen = self._ist_ampr_asset_datei
         # Ein Ordner backports/<Title-ID> neben den Spielen geht vor (ShadowMount+ legt ihn ueber das Spiel und
         # nimmt zuerst seine fakelib) - so auch der, den das Fenster BACKPORT mit "Nur Backport-Ordner" anlegt.
@@ -51011,8 +51262,26 @@ class PS5ConverterGUI:
         ueber = self._bibliothek_backport_ordner(eintrag)
         if ueber:
             auswertung = self._bibliothek_ordner_einbauten(ueber, pruefen)
-            if auswertung is not None and auswertung.get("ordner"):
-                return dict(auswertung, zustand="ok", ueber=ueber.replace("\\", "/"))
+            if auswertung is None:
+                # Der Ordner, der vorgeht, ist nicht lesbar: Die fakelib des Spiels waere verdeckt - nicht ermittelbar statt
+                # ihrer anzuzeigen (Runde 2, 28.11.2026).
+                return {"zustand": "unbekannt", "grund": "unlesbar"}
+            if auswertung.get("ordner"):
+                ergebnis = dict(auswertung, zustand="ok", ueber=ueber.replace("\\", "/"))
+                # Der Vorrang gilt nur fuer die fakelib: Ein Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner.
+                # Bis zum 28.11.2026 fehlte es dann in der Einbauten-Zeile und den Kacheln (Gesamtpruefung) - mit Verfahren.
+                if not ergebnis.get("assetpack"):
+                    im_spiel = self._bibliothek_einbauten_im_spiel(eintrag, pruefen)
+                    if im_spiel.get("assetpack"):
+                        ergebnis["assetpack"] = True
+                        ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
+                return ergebnis
+        return self._bibliothek_einbauten_im_spiel(eintrag, pruefen)
+
+    def _bibliothek_einbauten_im_spiel(self, eintrag: dict, pruefen) -> dict:
+        """Wie :meth:`_bibliothek_einbauten`, aber nur das Spiel selbst - ohne einen ``backports``-Ordner daneben."""
+        pfad = str(eintrag.get("path") or "")
+        art = str(eintrag.get("kind") or "")
         if art == "folder":
             ergebnis = self._bibliothek_ordner_einbauten(pfad, pruefen)
             if ergebnis is None:
@@ -51086,8 +51355,18 @@ class PS5ConverterGUI:
             if orte:
                 auswertung = bibliothek_bestand.einbauten_auf_konsole(
                     ftp, orte[0], auflisten=self._ampr_ftp_browse, assetpack_datei=pruefen)
-                if auswertung is not None and auswertung.get("ordner"):
+                if auswertung is None:
+                    # Der backports-Ordner geht vor, ist aber nicht lesbar: nicht die verdeckte fakelib des Spiels zeigen (Runde 2).
+                    ergebnis = {"zustand": "unbekannt", "grund": "unlesbar"}
+                elif auswertung.get("ordner"):
                     ergebnis = dict(auswertung, zustand="ok", ueber=orte[0])
+                    # Das Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner (Gesamtpruefung 28.11.2026) - mit Verfahren.
+                    if not ergebnis.get("assetpack") and art == "folder":
+                        im_spiel = bibliothek_bestand.einbauten_auf_konsole(
+                            ftp, pfad, auflisten=self._ampr_ftp_browse, assetpack_datei=pruefen)
+                        if im_spiel is not None and im_spiel.get("assetpack"):
+                            ergebnis["assetpack"] = True
+                            ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
             if ergebnis is None and art == "folder":
                 auswertung = bibliothek_bestand.einbauten_auf_konsole(
                     ftp, pfad, auflisten=self._ampr_ftp_browse, assetpack_datei=pruefen)
@@ -52369,6 +52648,11 @@ class PS5ConverterGUI:
         def _arbeit() -> None:
             try:
                 offen = konsole_dienste.port_offen(ip, eintrag.port)
+                if offen and konsole_dienste.port_gehoert_fremdem(ip, eintrag):
+                    # 8888 liefert die Seite von zftpd: Sie unter dem Namen des Dateimanagers zu oeffnen, waere falsch, und
+                    # senden hilft nicht (Port belegt) - Gesamtpruefung 28.11.2026.
+                    self._hauptfaden_planen(melden, self._t("library.dateimanager_port_fremd", port=eintrag.port))
+                    return
                 if not offen:
                     if not pfad:
                         self._hauptfaden_planen(melden, self._t("zurueck.no_webfm"))
@@ -61653,7 +61937,9 @@ class PS5ConverterGUI:
                         zeilen.append(self._t("amprgen.keine_sicherung_ersatz",
                                               name=name))
                     else:
-                        shutil.copy2(zielweg, sicherung)
+                        # Ganz oder gar nicht: Eine halbe .orig (Platte voll) galt im naechsten Lauf als Sicherung, und
+                        # "Wiederherstellen" spielte eine abgeschnittene Datei zurueck (Gesamtpruefung 28.11.2026).
+                        sicherung_anlegen(zielweg, sicherung)
                 shutil.copy2(str(quelle), zielweg)
                 zeilen.append(self._t("amprgen.placed", name=name))
             except OSError as exc:
@@ -62545,7 +62831,7 @@ class PS5ConverterGUI:
                 "eingabe": _eingabe, "antwort": antwort}
 
     def _ampr_gen_fassungen_dialog(self, eltern,
-                                   vorrat: list[dict[str, Any]]) -> "dict[str, Any] | None":
+                                   vorrat: list[dict[str, Any]], griff: "dict | None" = None) -> "dict[str, Any] | None":
         """Zeigt die Wahl der Fassungen und wartet - laeuft im Oberflaechenfaden.
 
         Returns:
@@ -62554,6 +62840,8 @@ class PS5ConverterGUI:
         """
         fenster = self._ampr_gen_fassungen_fenster(eltern, vorrat)
         dlg = fenster["fenster"]
+        if griff is not None:
+            griff["dlg"] = dlg          # damit _ampr_gen_fassungen_waehlen ihn nach Ablauf der Frist schliessen kann
         dlg.update_idletasks()
         # Mittig ueber dem Elternfenster - sonst erscheint der Dialog in der Ecke.
         try:
@@ -62600,10 +62888,11 @@ class PS5ConverterGUI:
             return self._ampr_gen_auswahl_bibliotheken(vorrat, False)
         ergebnis: dict[str, Any] = {}
         fertig = threading.Event()
+        griff: dict = {}
 
         def _zeigen() -> None:
             try:
-                ergebnis["wert"] = self._ampr_gen_fassungen_dialog(fenster, vorrat)
+                ergebnis["wert"] = self._ampr_gen_fassungen_dialog(fenster, vorrat, griff=griff)
             except Exception as exc:                  # noqa: BLE001
                 logger.warning("Fassungswahl nicht darstellbar: %s", exc)
                 ergebnis["fehler"] = exc
@@ -62614,6 +62903,18 @@ class PS5ConverterGUI:
             return None
         if not fertig.wait(self._AMPR_GEN_ANTWORT_GRENZE):
             logger.debug("Keine Antwort auf die Fassungswahl innerhalb der Grenze - abgebrochen.")
+            # Den Dialog schliessen - wie in _ampr_gen_frage: sonst blieb er (mit grab_set) offen, und ein spaeter Klick bewirkte
+            # nichts mehr (Gesamtpruefung 28.11.2026, Runde 2).
+
+            def _schliessen() -> None:
+                dlg = griff.get("dlg")
+                try:
+                    if dlg is not None and dlg.winfo_exists():
+                        dlg.destroy()
+                except tk.TclError:
+                    pass
+
+            self._spaeter_im_fenster(fenster, _schliessen)
             return None
         if "fehler" in ergebnis:
             raise RuntimeError(str(ergebnis["fehler"]))
@@ -62626,7 +62927,7 @@ class PS5ConverterGUI:
     # ── Die erklaerte Frage ────────────────────────────────────────────
 
     def _ampr_gen_dialog(self, eltern, frage: str, erklaerung: str,
-                         optionen: list[tuple[str, str, str]]) -> str:
+                         optionen: list[tuple[str, str, str]], griff: "dict | None" = None) -> str:
         """Zeigt eine Entscheidung mit Begruendung - laeuft im Oberflaechenfaden.
 
         Nicht ``messagebox``: Dort passt keine Erklaerung hin, und "Ja/Nein"
@@ -62648,6 +62949,8 @@ class PS5ConverterGUI:
         # Farbe gleich im Erzeuger: Sonst blitzt das Fenster weiss
         # auf, bevor configure() es dunkel macht.
         dlg = tk.Toplevel(eltern, bg=c["bg_main"])
+        if griff is not None:
+            griff["dlg"] = dlg          # damit _ampr_gen_frage ihn nach Ablauf der Frist schliessen kann
         dlg.title(self._t("amprgen.decision"))
         dlg.transient(eltern)
         # Feste Hoehe statt Mitwachsen: Bei 20 Spielen reichte der Dialog
@@ -62730,21 +63033,26 @@ class PS5ConverterGUI:
         return antwort["wert"]
 
     def _ampr_gen_frage(self, fenster, frage: str, erklaerung: str,
-                        optionen: list[tuple[str, str, str]]) -> str:
+                        optionen: list[tuple[str, str, str]], grenze: "float | None" = None) -> str:
         """Stellt die Frage aus einem Arbeitsfaden heraus und wartet.
 
         Der Dialog muss im Oberflaechenfaden entstehen, die Automatik laeuft
         aber nebenher. Deshalb wird der Aufbau dorthin gereicht und hier
         gewartet - mit Grenze, damit ein geschlossenes Fenster den Faden
         nicht fuer immer haengen laesst.
+
+        ``grenze``: Sekunden bis zur Antwort ""; ohne Angabe ``_AMPR_GEN_ANTWORT_GRENZE``. Nach Ablauf wird der Dialog
+        geschlossen - bis zum 28.11.2026 blieb er offen (mit ``grab_set``), sperrte das Programm, und ein spaeter Klick bewirkte
+        nichts mehr (Gesamtpruefung; im Mitschnitt stand der Anwender laenger als zehn Minuten an der Konsole).
         """
         ergebnis: dict[str, str] = {}
         fertig = threading.Event()
+        griff: dict = {}
 
         def _zeigen() -> None:
             try:
                 ergebnis["wert"] = self._ampr_gen_dialog(
-                    fenster, frage, erklaerung, optionen)
+                    fenster, frage, erklaerung, optionen, griff=griff)
             except Exception as exc:                  # noqa: BLE001
                 logger.debug("Entscheidungsdialog: %s", exc)
                 ergebnis["wert"] = ""
@@ -62753,8 +63061,18 @@ class PS5ConverterGUI:
 
         if not self._spaeter_im_fenster(fenster, _zeigen):
             return ""
-        if not fertig.wait(self._AMPR_GEN_ANTWORT_GRENZE):
+        if not fertig.wait(self._AMPR_GEN_ANTWORT_GRENZE if grenze is None else grenze):
             logger.debug("Keine Antwort innerhalb der Grenze - abgebrochen.")
+
+            def _schliessen() -> None:
+                dlg = griff.get("dlg")
+                try:
+                    if dlg is not None and dlg.winfo_exists():
+                        dlg.destroy()
+                except tk.TclError:
+                    pass
+
+            self._spaeter_im_fenster(fenster, _schliessen)
             return ""
         return ergebnis.get("wert", "")
 
@@ -63508,8 +63826,12 @@ class PS5ConverterGUI:
             mitschnitt_ordner = dump.rstrip("/\\") + "_ampr_mitschnitte"
             # Je Lauf ein eigener Ordner: Eine Sicherung aus einem frueheren,
             # nie zurueckgestellten Lauf darf nicht ueberschrieben werden.
+            # Derselbe Stempel steht vor den Aufnahmen (unten): Bis zum 28.11.2026 hiessen sie in jeder Sitzung
+            # "lauf_01_..." - eine zweite Sitzung ueberschrieb die erste, und "Ueberspringen" loeschte deren Ordner
+            # (Gesamtpruefung).
+            sitzung = time.strftime("%Y%m%d_%H%M%S")
             rueckweg["sicherung"] = os.path.join(
-                mitschnitt_ordner, time.strftime("vorher_%Y%m%d_%H%M%S"))
+                mitschnitt_ordner, "vorher_" + sitzung)
 
             # ── 4. Laedt ShadowMount+ die Aufnahme-Bibliothek? ──────────
             melde(self._t("amprmitschnitt.step_shadowmount"))
@@ -63558,7 +63880,7 @@ class PS5ConverterGUI:
                 if abgebrochen():
                     break
                 lauf_ordner = os.path.join(
-                    mitschnitt_ordner, "lauf_%02d_%s" % (nummer, slug))
+                    mitschnitt_ordner, "lauf_%s_%02d_%s" % (sitzung, nummer, slug))
                 ergebnis = self._ampr_mitschnitt_lauf_herunterladen(
                     win, _verbinden, spielpfad, lauf_ordner, titel, melde)
                 if ergebnis == "ok":
@@ -64290,16 +64612,19 @@ class PS5ConverterGUI:
                               size="%.1f MB" % (groesse / (1024 * 1024))))
                 return "ok"
 
+            # Die Frage sagt selbst "wahrscheinlich laeuft das Spiel noch" - der Anwender steht an der Konsole. Mit zehn Minuten
+            # galt seine spaetere Antwort als "stop", und die Aufnahme wurde geloescht (Gesamtpruefung 28.11.2026): Spielzeit-Grenze.
+            optionen = [("retry", self._t("amprmitschnitt.q_segment_retry_again"),
+                         self._t("amprmitschnitt.q_segment_retry_again_why")),
+                        ("skip", self._t("amprmitschnitt.q_segment_retry_skip"),
+                         self._t("amprmitschnitt.q_segment_retry_skip_why")),
+                        ("stop", self._t("amprmitschnitt.q_segment_retry_stop"),
+                         self._t("amprmitschnitt.q_segment_retry_stop_why"))]
             wahl = self._ampr_gen_frage(
                 win, self._t("amprmitschnitt.q_segment_retry", title=titel),
                 self._t("amprmitschnitt.q_segment_retry_why",
                         error=fehler or self._t("amprmitschnitt.segment_not_ready")),
-                [("retry", self._t("amprmitschnitt.q_segment_retry_again"),
-                  self._t("amprmitschnitt.q_segment_retry_again_why")),
-                 ("skip", self._t("amprmitschnitt.q_segment_retry_skip"),
-                  self._t("amprmitschnitt.q_segment_retry_skip_why")),
-                 ("stop", self._t("amprmitschnitt.q_segment_retry_stop"),
-                  self._t("amprmitschnitt.q_segment_retry_stop_why"))])
+                optionen, grenze=self._AMPR_MITSCHNITT_SPIELZEIT_GRENZE)
             if wahl == "retry":
                 continue
             shutil.rmtree(lauf_ordner, ignore_errors=True)
@@ -64617,10 +64942,18 @@ class PS5ConverterGUI:
             logger.debug("autoloader-Ordner nicht anlegbar: %s", exc)
 
     def _autoloader_lesen(self, ftp) -> dict:
-        """Holt Dateiliste und autoload.txt von der Konsole."""
+        """Holt Dateiliste und autoload.txt von der Konsole.
+
+        ``fehler``: leer, wenn Liste und autoload.txt gelesen wurden; sonst der Grund - dann ist **unbekannt**, ob auf der
+        Konsole eine autoload.txt liegt. Bis zum 28.11.2026 landete ein Fehler nur im Logger, das Fenster meldete "noch keine
+        autoload.txt", und wer danach schrieb, ersetzte die vorhandene Liste ungesehen (Gesamtpruefung; ftpsrv bis 0.22 kennt
+        kein ``NLST``). Deshalb nach ``NLST`` noch ``konsole_ftp.auflisten`` (``MLSD``/``LIST``), und die autoload.txt wird
+        auch ohne Liste versucht.
+        """
         import io as _io  # noqa: PLC0415
         self._autoloader_ordner_sichern(ftp)
         namen = []
+        fehler = ""
         try:
             for eintrag in ftp.nlst(self._AUTOLOADER_ORDNER):
                 name = eintrag.rsplit("/", 1)[-1]
@@ -64628,10 +64961,21 @@ class PS5ConverterGUI:
                     continue
                 namen.append(name)
         except Exception as exc:
-            logger.debug("autoloader-Liste nicht lesbar: %s", exc)
+            logger.debug("autoloader-Liste per NLST nicht lesbar: %s", exc)
+            try:
+                namen = [e.name for e in konsole_ftp.auflisten(ftp, self._AUTOLOADER_ORDNER) if not e.ordner]
+            except Exception as exc2:
+                logger.debug("autoloader-Liste nicht lesbar: %s", exc2)
+                # Der Grund vom Server (NLST, roh) zuerst - der von auflisten ist ein deutscher Satz (Runde 2). Meldet NLST nur
+                # "nicht eingebaut" (500/502, ftpsrv bis 0.22), zaehlt der Grund des zweiten Versuchs (Runde 3).
+                erster = str(exc)
+                # Vom zweiten Versuch der rohe Grund (Server oder System), nicht der deutsche Satz von auflisten (Runde 4).
+                ursache = getattr(exc2, "__cause__", None) or exc2
+                zweiter = str(ursache) or type(ursache).__name__        # EOFError() traegt keinen Text (Runde 5)
+                fehler = (zweiter if erster.startswith(("500", "502")) else erster) or zweiter or type(exc).__name__
 
         inhalt = ""
-        if self._AUTOLOADER_DATEI in namen:
+        if self._AUTOLOADER_DATEI in namen or fehler:
             puffer = _io.BytesIO()
             try:
                 ftp.retrbinary("RETR " + self._AUTOLOADER_ORDNER + "/"
@@ -64639,9 +64983,54 @@ class PS5ConverterGUI:
                 inhalt = puffer.getvalue().decode("utf-8", "replace")
             except Exception as exc:
                 logger.debug("autoload.txt nicht lesbar: %s", exc)
+                fehler = fehler or str(exc) or type(exc).__name__
         dateien = sorted(n for n in namen
                          if n.lower().endswith(self._AUTOLOADER_ENDUNGEN))
-        return {"dateien": dateien, "inhalt": inhalt, "alle": sorted(namen)}
+        return {"dateien": dateien, "inhalt": inhalt, "alle": sorted(namen), "fehler": fehler}
+
+    def _autoloader_schnappschuss(self, ftp, ordner: str) -> tuple:
+        """Holt alles aus dem Autoloader-Ordner der Konsole nach ``ordner``/ps5_autoloader.
+
+        Rueckgabe ``(anzahl, ziel, misslungen, fehler)``; ``fehler`` aus :meth:`_autoloader_lesen` (Liste unvollstaendig).
+        """
+        stand = self._autoloader_lesen(ftp)
+        ziel = os.path.join(ordner, "ps5_autoloader")
+        os.makedirs(ziel, exist_ok=True)
+        anzahl = 0
+        misslungen = []
+        for name in stand["alle"]:
+            # Daneben schreiben und erst am Ende umbenennen - sonst
+            # legt das offene "wb" die Zieldatei an, bevor das RETR
+            # ueberhaupt laeuft. Bricht die Uebertragung ab, blieb im
+            # Schnappschussordner eine 0-Byte- oder halbe Datei liegen;
+            # gezaehlt wurde sie nicht, zu sehen war sie trotzdem, und
+            # beim Zurueckspielen ginge sie mit auf die Konsole.
+            endgueltig = konsole_ftp.sicherer_zielpfad(ziel, name)
+            if endgueltig is None:
+                # Name von der Konsole, der unter Windows aus dem Ordner fuehrt (``..\x``, ``C:\...``) oder nicht
+                # speicherbar ist - nie schreiben (Gesamtpruefung 28.11.2026; das Programm laeuft erhoeht).
+                misslungen.append(name)
+                continue
+            zwischen = endgueltig + ".teil"
+            try:
+                with open(zwischen, "wb") as fh:
+                    ftp.retrbinary(
+                        "RETR " + self._AUTOLOADER_ORDNER + "/" + name, fh.write)
+                os.replace(zwischen, endgueltig)
+                anzahl += 1
+            except Exception as exc:
+                # Frueher nur logger.debug: Im Auslieferungsstand
+                # schreibt der Logger nichts, der Anwender erfuhr also
+                # nie, dass eine Datei fehlt - die Zahl im Ergebnis war
+                # der einzige Hinweis, und die liest niemand nach.
+                logger.debug("%s nicht sicherbar: %s", name, exc)
+                misslungen.append(name)
+                try:
+                    if os.path.exists(zwischen):
+                        os.remove(zwischen)
+                except OSError as aufraeum:
+                    logger.debug("Zwischendatei bleibt liegen: %s", aufraeum)
+        return (anzahl, ziel, misslungen, stand.get("fehler", ""))
 
     def _autoloader_genannte_dateien(self, inhalt: str) -> list[str]:
         """Dateinamen aus einer autoload.txt - ohne Kommentare und Wartezeilen."""
@@ -64738,7 +65127,7 @@ class PS5ConverterGUI:
         # Der Stand des Feldes nach dem letzten Holen oder Schreiben. Weicht
         # das Feld davon ab, hat der Anwender Aenderungen, die noch nicht auf
         # der Konsole sind.
-        geladen: dict = {"inhalt": None}
+        geladen: dict = {"inhalt": None, "fehler": ""}
 
         def _ungespeichert() -> bool:
             jetzt = feld.get("1.0", "end-1c")
@@ -64758,6 +65147,13 @@ class PS5ConverterGUI:
             # selbsttaetigen Holen nach dem Oeffnen ebenso (Durchsicht,
             # H10-7).
             getippt = vorher is not None and feld.get("1.0", "end-1c") != vorher
+            # Liste oder autoload.txt nicht lesbar: Ob auf der Konsole eine autoload.txt liegt, ist unbekannt. Bis zum
+            # 28.11.2026 hiess das hier "noch keine autoload.txt" (Gesamtpruefung) - _schreiben fragt jetzt nach.
+            fehler = ergebnis.get("fehler", "")
+            geladen["fehler"] = fehler
+            if fehler and (not ergebnis["inhalt"] or (feld_behalten and _ungespeichert()) or getippt):
+                stand_var.set(self._t("autoloader.read_failed", grund=fehler))
+                return
             if (feld_behalten and _ungespeichert()) or getippt:
                 # Bis v1.9.24 ersetzte jedes Nachladen nach Hochladen, Loeschen
                 # oder Zurueckspielen das Feld - wer die Reihenfolge umgestellt
@@ -64772,7 +65168,9 @@ class PS5ConverterGUI:
             # beim Einfuegen, und der Vergleich in _ungespeichert muss mit dem
             # rechnen, was wirklich dasteht.
             geladen["inhalt"] = feld.get("1.0", "end-1c")
-            if not ergebnis["inhalt"]:
+            if fehler:
+                stand_var.set(self._t("autoloader.read_failed", grund=fehler))
+            elif not ergebnis["inhalt"]:
                 stand_var.set(self._t("autoloader.no_autoload"))
             else:
                 stand_var.set(self._t("autoloader.state_loaded",
@@ -64809,6 +65207,11 @@ class PS5ConverterGUI:
             if not inhalt.strip() and not messagebox.askyesno(
                     self._t("autoloader.empty_title"),
                     self._t("autoloader.empty_message"),
+                    parent=win, default="no"):
+                return
+            if geladen.get("fehler") and not messagebox.askyesno(
+                    self._t("autoloader.overwrite_unknown_title"),
+                    self._t("autoloader.overwrite_unknown_message", grund=geladen["fehler"]),
                     parent=win, default="no"):
                 return
             vorhanden = set(liste.get(0, "end"))
@@ -64945,44 +65348,15 @@ class PS5ConverterGUI:
                 return
 
             def _arbeit(ftp):
-                stand = self._autoloader_lesen(ftp)
-                ziel = os.path.join(ordner, "ps5_autoloader")
-                os.makedirs(ziel, exist_ok=True)
-                anzahl = 0
-                misslungen = []
-                for name in stand["alle"]:
-                    # Daneben schreiben und erst am Ende umbenennen - sonst
-                    # legt das offene "wb" die Zieldatei an, bevor das RETR
-                    # ueberhaupt laeuft. Bricht die Uebertragung ab, blieb im
-                    # Schnappschussordner eine 0-Byte- oder halbe Datei liegen;
-                    # gezaehlt wurde sie nicht, zu sehen war sie trotzdem, und
-                    # beim Zurueckspielen ginge sie mit auf die Konsole.
-                    endgueltig = os.path.join(ziel, name)
-                    zwischen = endgueltig + ".teil"
-                    try:
-                        with open(zwischen, "wb") as fh:
-                            ftp.retrbinary(
-                                "RETR " + self._AUTOLOADER_ORDNER + "/" + name, fh.write)
-                        os.replace(zwischen, endgueltig)
-                        anzahl += 1
-                    except Exception as exc:
-                        # Frueher nur logger.debug: Im Auslieferungsstand
-                        # schreibt der Logger nichts, der Anwender erfuhr also
-                        # nie, dass eine Datei fehlt - die Zahl im Ergebnis war
-                        # der einzige Hinweis, und die liest niemand nach.
-                        logger.debug("%s nicht sicherbar: %s", name, exc)
-                        misslungen.append(name)
-                        try:
-                            if os.path.exists(zwischen):
-                                os.remove(zwischen)
-                        except OSError as aufraeum:
-                            logger.debug("Zwischendatei bleibt liegen: %s", aufraeum)
-                return (anzahl, ziel, misslungen)
+                return self._autoloader_schnappschuss(ftp, ordner)
 
             def _fertig(w) -> None:
-                anzahl, ziel, misslungen = w
+                anzahl, ziel, misslungen, fehler = w
                 stand_var.set(self._t("autoloader.state_snapshot",
                                       count=anzahl, path=ziel))
+                if fehler:
+                    # Die Liste der Konsole war nicht lesbar - der Schnappschuss ist dann womoeglich unvollstaendig.
+                    self._append_to_log(self._t("autoloader.read_failed", grund=fehler) + chr(10))
                 # Was nicht ankam, gehoert gesagt. Vorher stand es nur im
                 # Logger, und der schreibt im Auslieferungsstand nichts.
                 if misslungen:
@@ -67390,6 +67764,10 @@ class PS5ConverterGUI:
     # z.B. goldHEN/etaHEN-Klog-Dienste). Reine Anzeige, kein Schreibzugriff
     # auf die Konsole.
     # ==================================================================
+    #: So viele Zeilen haelt das KLOG-Fenster hoechstens (Liste und Textfeld); darueber fallen die aeltesten in Bloecken weg.
+    _KLOG_ZEILEN_MAX = 50_000
+    _KLOG_ZEILEN_BLOCK = 5_000
+
     def _show_klog_window(self) -> None:
         """Öffnet den Klog-Viewer; die Verbindung wird erst nach Klick auf 'Verbinden' aufgebaut."""
         c = self._COLORS
@@ -67507,7 +67885,12 @@ class PS5ConverterGUI:
 
         def _render_line(line: str) -> None:
             zeit = datetime.datetime.now().strftime("%H:%M:%S")
-            state["lines"].append((zeit, line))
+            zeilen = state["lines"]
+            zeilen.append((zeit, line))
+            # Obergrenze: In einer stundenlangen Sitzung wuchsen Liste und Textfeld ohne Ende, und jeder Tastendruck im Filter
+            # zeichnete alles im Oberflaechenfaden neu (Gesamtpruefung 28.11.2026). Die aeltesten Zeilen fallen in Bloecken weg.
+            if len(zeilen) > self._KLOG_ZEILEN_MAX:
+                del zeilen[:self._KLOG_ZEILEN_BLOCK]
             kennung = klog_hinweise.hinweis_kennung(line)
             if kennung:
                 _hinweis_zeigen(kennung)        # auch wenn der Filter die Zeile ausblendet
@@ -67515,6 +67898,11 @@ class PS5ConverterGUI:
                 return
             console.configure(state="normal")
             console.insert("end", _formatted(line, zeit) + "\n", _classify(line))
+            try:
+                if int(console.index("end-1c").split(".")[0]) > self._KLOG_ZEILEN_MAX:
+                    console.delete("1.0", "%d.0" % (self._KLOG_ZEILEN_BLOCK + 1))
+            except (tk.TclError, ValueError):
+                pass
             console.configure(state="disabled")
             if autoscroll_var.get():
                 console.see("end")
@@ -68171,14 +68559,125 @@ class PS5ConverterGUI:
         werkzeug_updates_basis = self._updates_basis()
         threading.Thread(target=_lauf, daemon=True, name="webkit-host-laden").start()
 
+    #: Praefix der geschuetzten Kopien des WebKit-Hosts (:meth:`_webkit_host_geschuetzt_bereitstellen`).
+    _WEBKIT_HOST_KOPIE = "ps5conv_webkit_host_"
+
     def _webkit_host_ausfuehren(self, art: str, pfad: str, eltern) -> None:
-        """Startet eine vorhandene Host-Datei (nach Rueckfrage) in einem eigenen Fenster."""
+        """Startet eine vorhandene Host-Datei (nach Rueckfrage) in einem eigenen Fenster.
+
+        Mit Adminrechten (unter Windows immer) startet nicht die Datei im Update-Ordner, sondern eine Kopie in einem Ordner, den
+        nur Administratoren aendern koennen - und erst, wenn sie zum SHA-256 der Freigabe passt (Gesamtpruefung 28.11.2026: Der
+        Update-Ordner unter ``%APPDATA%`` ist fuer jedes Programm des Anwenders beschreibbar; ein ausgetauschter Host lief sonst
+        als Administrator - ein Weg an der UAC vorbei). Ohne Adminrechte (Linux, macOS) startet die Datei wie bisher.
+        """
+        if getattr(self, "_webkit_laedt", False):
+            # Ein Laden oder eine Pruefung laeuft noch (Runde 2: ein zweiter Start raeumte sonst die Kopie des ersten weg).
+            messagebox.showinfo(self._t("webkit.title"), self._t("webkit.dl_laeuft"), parent=eltern)
+            return
         if not os.path.isfile(pfad):
             messagebox.showerror(self._t("webkit.title"),
                                  self._t("webkit.host_weg", datei=os.path.basename(pfad)),
                                  parent=eltern)
             return
+        if art != "exe" and not self._webkit_python():
+            messagebox.showerror(self._t("webkit.title"),
+                                 self._t("webkit.no_python"), parent=eltern)
+            return
+        if not messagebox.askyesno(self._t("webkit.title"),
+                                   self._t("webkit.host_admin"), parent=eltern):
+            return
+        if not (IST_WINDOWS and _is_admin()):
+            self._webkit_host_prozess_starten(art, pfad, eltern)
+            return
 
+        self._webkit_zeile(self._t("webkit.host_pruefe", datei=os.path.basename(pfad)))
+        # Waehrend der Pruefung kein zweiter Start: Sein Aufraeumen alter Kopien entfernte sonst die noch nicht gestartete Kopie
+        # dieses Starts (Runde 2, 28.11.2026). Dieselbe Sperre wie beim Laden (_webkit_host_starten meldet "laeuft schon").
+        self._webkit_laedt = True
+
+        def _fertig(kopie: str, urteil: str, code: str, detail: str, virenschutz: bool) -> None:
+            self._webkit_laedt = False
+            name = os.path.basename(pfad)
+            if urteil == werkzeug_updates.HOST_GLEICH and kopie:
+                self._webkit_host_prozess_starten(art, kopie, eltern)
+                return
+            if not kopie:
+                # Schon das Kopieren scheiterte (Virenschutz, Platte voll): mit Grund, wie ein gescheiterter Start (Runde 2).
+                messagebox.showerror(self._t("webkit.title"),
+                                     self._t("webkit.host_failed", fehler=detail)
+                                     + (self._t("webkit.host_virenschutz") if virenschutz else ""),
+                                     parent=eltern)
+            elif urteil == werkzeug_updates.HOST_UNBEKANNT:
+                grund = self._t("webkit.dl_grund_" + (code if code in werkzeug_updates.HOST_GRUENDE
+                                                      else werkzeug_updates.HOST_SONST), detail=detail)
+                if messagebox.askyesno(self._t("webkit.title"), self._t("webkit.host_ungeprueft", grund=grund),
+                                       parent=eltern, default=messagebox.NO):
+                    self._webkit_host_prozess_starten(art, kopie, eltern)
+                    return
+            elif code == werkzeug_updates.HOST_PRUEFSUMME:
+                logger.warning("WebKit-Host %s passt nicht zur Freigabe: %s %s", name, code, detail)
+                messagebox.showerror(self._t("webkit.title"), self._t("webkit.host_veraendert", datei=name), parent=eltern)
+            else:
+                # Keine Freigabe, Datei oder Pruefsumme dazu (Runde 3): nicht "veraendert", sondern nicht pruefbar - mit Grund.
+                logger.warning("WebKit-Host %s nicht gegen eine Freigabe pruefbar: %s %s", name, code, detail)
+                grund = self._t("webkit.dl_grund_" + (code if code in werkzeug_updates.HOST_GRUENDE
+                                                      else werkzeug_updates.HOST_SONST), detail=detail)
+                messagebox.showerror(self._t("webkit.title"), self._t("webkit.host_ohne_freigabe", datei=name, grund=grund),
+                                     parent=eltern)
+            self._webkit_zeile(self._t("webkit.host_nicht_gestartet", datei=name))
+            if kopie:
+                shutil.rmtree(os.path.dirname(kopie), ignore_errors=True)
+
+        def _lauf() -> None:
+            virenschutz = False
+            try:
+                kopie, urteil, code, detail = self._webkit_host_geschuetzt_bereitstellen(art, pfad)
+            except Exception as exc:  # noqa: BLE001 - im Zweifel wird nichts erhoeht gestartet
+                logger.exception("WebKit-Host nicht pruefbar")
+                kopie, urteil, code, detail = "", werkzeug_updates.HOST_UNBEKANNT, werkzeug_updates.HOST_SONST, str(exc)[:200]
+                # WinError 225: Der Virenschutz sperrt die Datei - wie beim Start (webkit.host_virenschutz).
+                virenschutz = getattr(exc, "winerror", 0) == 225
+            if not self._spaeter_im_fenster(eltern, _fertig, kopie, urteil, code, detail, virenschutz):
+                self._webkit_laedt = False
+
+        threading.Thread(target=_lauf, daemon=True, name="webkit-host-pruefen").start()
+
+    def _webkit_host_geschuetzt_bereitstellen(self, art: str, pfad: str) -> "tuple[str, str, str, str]":
+        """Im Faden: kopiert den Host in einen frischen Ordner, den nur Administratoren aendern koennen, und prueft die Kopie.
+
+        Der Ordner liegt unter ``<Windows>\\Temp``: Dort duerfen Anwender anlegen, aber fremde Eintraege weder loeschen noch
+        umbenennen - anders als im eigenen ``%TEMP%``, wo ein Programm des Anwenders den Ordner zwischen Pruefung und Start
+        austauschen koennte. Der Windows-Ordner kommt von Windows selbst (``authenticode.windows_ordner``), nicht aus der
+        Umgebungsvariable. ``tempfile.mkdtemp`` legt ihn (erhoeht) mit einer Rechteliste ohne Vererbung an - hier ist genau
+        das der Schutz (wie bei ``_installer_ordner``). Alte Kopien frueherer Starts werden weggeraeumt, soweit kein Host sie
+        noch benutzt.
+
+        Returns:
+            ``(kopie, urteil, code, detail)`` mit ``urteil, code, detail`` aus :func:`werkzeug_updates.webkit_host_pruefen`.
+        """
+        basis = os.path.join(authenticode.windows_ordner() or r"C:\Windows", "Temp")
+        if not os.path.isdir(basis):
+            basis = tempfile.gettempdir()
+        try:
+            for eintrag in os.scandir(basis):
+                if eintrag.is_dir(follow_symlinks=False) and eintrag.name.startswith(self._WEBKIT_HOST_KOPIE):
+                    shutil.rmtree(eintrag.path, ignore_errors=True)
+        except OSError as exc:
+            logger.debug("Alte Host-Kopien nicht pruefbar: %s", exc)
+        ordner = tempfile.mkdtemp(prefix=self._WEBKIT_HOST_KOPIE, dir=basis)
+        kopie = os.path.join(ordner, os.path.basename(pfad))
+        try:
+            shutil.copyfile(pfad, kopie)
+        except BaseException:
+            shutil.rmtree(ordner, ignore_errors=True)
+            raise
+        treffer = re.search(r"_v([0-9][0-9A-Za-z.\-]*)\.(?:exe|py)$", os.path.basename(pfad))
+        fassung = treffer.group(1) if treffer else ""
+        urteil, code, detail = werkzeug_updates.webkit_host_pruefen(art, fassung, kopie, werkzeug_updates.Netz())
+        return kopie, urteil, code, detail
+
+    def _webkit_host_prozess_starten(self, art: str, pfad: str, eltern) -> None:
+        """Startet die Host-Datei ``pfad`` in einem eigenen Fenster (ohne weitere Rueckfrage)."""
         befehl = [pfad]
         if art != "exe":
             python = self._webkit_python()
@@ -68186,11 +68685,9 @@ class PS5ConverterGUI:
                 messagebox.showerror(self._t("webkit.title"),
                                      self._t("webkit.no_python"), parent=eltern)
                 return
-            befehl = [python, pfad]
-
-        if not messagebox.askyesno(self._t("webkit.title"),
-                                   self._t("webkit.host_admin"), parent=eltern):
-            return
+            # -I: weder der Ordner des Skripts noch Umgebungsvariablen oder Benutzer-Pakete im Suchpfad - ein "socket.py"
+            # daneben wuerde sonst mit den Rechten des Hosts geladen (Gesamtpruefung 28.11.2026).
+            befehl = [python, "-I", pfad]
 
         anlauf: dict[str, Any] = {"cwd": os.path.dirname(pfad)}
         protokolldatei = ""
@@ -70487,7 +70984,10 @@ class PS5ConverterGUI:
             merk["ordner"] = ""
             merk["befund"] = None
             if not ampr_assetpakete.manifest_im_ordner(pfad):
-                _log(self._t("ampr_pack.kein_manifest"))
+                # Ein zstd-Pack hat kein ampr_assets.index - PRUEFEN und ENTPACKEN behandeln es trotzdem als Pack. Bis zum 28.11.2026
+                # stand hier "kein Asset-Pack (ampr_assets.index fehlt)" (Gesamtpruefung).
+                _log(self._t("assetpack_tool.log_zstd_gewaehlt" if ampr_zstdpack.ist_gepackt(pfad)
+                             else "ampr_pack.kein_manifest"))
                 return
             _starten(lambda: _befund_lesen(os.path.normpath(pfad)),
                      "assetpack_tool.status_reading")
@@ -72099,7 +72599,11 @@ class PS5ConverterGUI:
             # eines neu gebauten Index deren Manifest unbrauchbar. Gefragt wird
             # vor dem Schreiben, nicht erst vor dem Hochladen: Sonst laege
             # danach eine irrefuehrende Datei auf der Platte des Anwenders.
-            if any(self._ist_ampr_asset_datei(zeile[2]) for zeile in rows):
+            # Nur die Wurzel von /app0, wie lokal (_ampr_asset_pack_vorhanden) und im Strom: Die Baender liegen dort. Bis zum
+            # 28.11.2026 zaehlte jede ".pak" in jeder Tiefe - jedes Unreal-Spiel (Content/Paks/pakchunk0-ps5.pak) loeste die
+            # Frage aus, und mit dem empfohlenen "Nein" entstand kein Index (Gesamtpruefung).
+            if any(self._ist_ampr_asset_datei(zeile[2]) for zeile in rows
+                   if "/" not in str(zeile[2])[len("/app0/"):]):
                 if not self._ampr_index_neubau_erlaubt_roh(root):
                     self._append_to_log(self._t("ampr.assets_index_kept"))
                     return False, 0

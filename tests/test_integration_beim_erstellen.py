@@ -834,6 +834,157 @@ class UmhuellenderWegTests(unittest.TestCase):
         self.assertFalse(g._umhuellt_neu_packen,
                          "Der Merker vom vorigen Lauf wirkt weiter.")
 
+    def test_ein_ja_zur_empfehlung_im_lauf_fuehrt_ueber_den_dump_ordner(self):
+        """Gesamtpruefung 28.11.2026 (E2): Beim Start ohne Haken fragte niemand nach dem Weg. Ein "Ja" zur BACKPORT-Empfehlung im
+        Lauf schaltete den Einbau ein, die Weiche nahm aber das Einhuellen - das Abbild kam unveraendert in den Container."""
+        g = self._gui(ampr=False, antwort=True)
+        self.assertTrue(g._umhuellenden_weg_klaeren("pack_file", "x.exfat", "ffpfsc"))
+        self.assertEqual([], g._gefragt, "ohne Haken wird beim Start nicht gefragt")
+        g._lauf_zielformat = "ffpfsc"
+        g.backport_integrate_var = _Var(True)           # das "Ja" zur Empfehlung im Lauf
+        self.assertTrue(g._umhuellung_nach_den_rueckfragen("pack_file", "x.exfat"))
+        self.assertEqual(1, len(g._gefragt))
+        self.assertTrue(g._umhuellt_neu_packen, "der Einbau kaeme sonst nie ins Abbild")
+
+    def test_die_sammelfrage_zaehlt_als_gewaehlter_einbau(self):
+        """Runde 2: In der Sammelkonvertierung schaltet das "Ja" den Einbau nur je Spiel ein (_batch_je_spiel) - die Nachklaerung
+        sah es nicht, und das Abbild wurde unveraendert eingehuellt."""
+        g = self._gui(ampr=False, antwort=True)
+        g._batch_sources = ["x.exfat"]
+        g._detect_source_format = lambda p: "exfat"
+        g._detect_source_type = lambda p: "exfat"
+        g._selbstziel_erlaubt = lambda: False
+        g._lauf_zielformat = "ffpfsc"
+        g._batch_je_spiel = {}
+        self.assertTrue(g._umhuellung_nach_den_rueckfragen("batch_convert", "x.exfat"))
+        self.assertEqual([], g._gefragt, "ohne Einbau keine Frage")
+        g._batch_je_spiel = {"x.exfat": {"ampr_integrate_var": True}}
+        self.assertTrue(g._umhuellung_nach_den_rueckfragen("batch_convert", "x.exfat"))
+        self.assertEqual(1, len(g._gefragt))
+        self.assertTrue(g._umhuellt_neu_packen)
+
+    def test_die_sammelfrage_zaehlt_nur_fuer_ihr_spiel(self):
+        """Runde 3: Ein Ordner-Spiel mit AMPR EMU per Sammelfrage loeste die Frage auch fuer eine .exfat ohne Einbau aus."""
+        g = self._gui(ampr=False, antwort=True)
+        g._batch_sources = ["A_ordner", "B.exfat"]
+        g._detect_source_format = lambda p: "exfat" if p.endswith(".exfat") else "folder"
+        g._detect_source_type = lambda p: "exfat" if p.endswith(".exfat") else "folder"
+        g._selbstziel_erlaubt = lambda: False
+        g._lauf_zielformat = "ffpfsc"
+        g._batch_je_spiel = {"A_ordner": {"ampr_integrate_var": True}}
+        self.assertTrue(g._umhuellung_nach_den_rueckfragen("batch_convert", "A_ordner"))
+        self.assertEqual([], g._gefragt, "B.exfat bekommt nichts eingebaut - keine Frage")
+        self.assertFalse(g._umhuellt_neu_packen)
+
+    def test_die_sammelantworten_gelten_je_lauf(self):
+        import ast
+        quelle = (Path(__file__).resolve().parent.parent / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        start = next(k for k in ast.walk(ast.parse(quelle)) if isinstance(k, ast.FunctionDef) and k.name == "_launch_task")
+        text = ast.unparse(start)
+        self.assertLess(text.index("self._batch_je_spiel = {}"), text.index("_umhuellenden_weg_klaeren"))
+        # Runde 4: erst hinter den Sperren - ein abgewiesener Start leerte sonst die Tabelle eines laufenden Laufs
+        self.assertLess(text.index("self._vorgang_laeuft_noch()"), text.index("self._batch_je_spiel = {}"))
+        self.assertLess(text.index("_archiv_laeuft"), text.index("self._batch_je_spiel = {}"))
+
+    def test_die_sammelergebnisse_gelten_je_lauf(self):
+        """Runde 6: task_batch_results blieb nach einer Sammelkonvertierung stehen - "Senden nach Erfolg" bot nach einer einzelnen
+        Umwandlung die alten Sammelergebnisse an statt des neuen Ergebnisses."""
+        import ast
+        from unittest import mock
+
+        import PS5ImageConverter_Pro_FINAL_revised as APP
+        quelle = (Path(__file__).resolve().parent.parent / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        start = next(k for k in ast.walk(ast.parse(quelle)) if isinstance(k, ast.FunctionDef) and k.name == "_launch_task")
+        text = ast.unparse(start)
+        self.assertIn("self.task_batch_results = []", text)
+        # erst hinter den Sperren - ein abgewiesener Start leerte sonst die Liste eines laufenden Laufs (wie Runde 4)
+        self.assertLess(text.index("self._vorgang_laeuft_noch()"), text.index("self.task_batch_results = []"))
+        self.assertLess(text.index("_archiv_laeuft"), text.index("self.task_batch_results = []"))
+        # Mit geleerter Liste gilt das Ergebnis dieses Laufs, mit gefuellter die Sammlung.
+        g = PS5ConverterGUI.__new__(PS5ConverterGUI)
+        g._t = lambda schluessel, **werte: "%s %s" % (schluessel, werte)
+        g.task_final_output_path = os.path.join("D:" + os.sep, "Neu.ffpfsc")
+        g.task_batch_results = []
+        with mock.patch.object(APP.messagebox, "askyesno", return_value=False) as frage:
+            g._nach_erfolg_senden_fragen()
+        self.assertIn("Neu.ffpfsc", frage.call_args[0][1])
+        g.task_batch_results = [{"output": os.path.join("D:" + os.sep, "Alt.ffpfsc"), "ok": True}]
+        with mock.patch.object(APP.messagebox, "askyesno", return_value=False) as frage:
+            g._nach_erfolg_senden_fragen()
+        self.assertIn("Alt.ffpfsc", frage.call_args[0][1])
+
+    def test_das_alte_ergebnis_weicht_erst_nach_den_rueckfragen(self):
+        """Runde 3: Das vorhandene Ergebnis wurde vor den Rueckfragen geloescht - auf "Nein" war es weg und nichts Neues entstand."""
+        import ast
+        import re
+        quelle = (Path(__file__).resolve().parent.parent / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        lauf = next(k for k in ast.walk(ast.parse(quelle)) if isinstance(k, ast.FunctionDef) and k.name == "_run_engine_thread")
+        text = ast.unparse(lauf)
+        self.assertRegex(text, r"weiter = self\._umhuellung_nach_den_rueckfragen\(mode, src\)[\s\S]*?"
+                               r"if weiter and altes_ergebnis and self\.is_running:\s*"
+                               r"weiter = self\._altes_ergebnis_entfernen\(altes_ergebnis\)")
+        # Runde 5: nach ABBRECHEN in den Rueckfragen keine Umwandlung (sie raeumte das alte Ergebnis sonst anders weg)
+        self.assertRegex(text, r"if weiter and self\.is_running:\s*self\._quellbericht_ins_protokoll\(mode, src\)\s*"
+                               r"success = self\._run_flexible_conversion\(mode, src, dst\)")
+        self.assertTrue(re.search(r"elif mode in \([^)]*'universal_convert'[^)]*\):\s*altes_ergebnis = output_exists_path", text))
+
+    def test_altes_ergebnis_entfernen(self):
+        import shutil
+        import tempfile
+        g = self._gui()
+        tmp = tempfile.mkdtemp(prefix="altes_ergebnis_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        datei = os.path.join(tmp, "Spiel.ffpfsc")
+        ordner = os.path.join(tmp, "Spiel")
+        open(datei, "wb").close()
+        os.makedirs(os.path.join(ordner, "sce_sys"))
+        self.assertTrue(g._altes_ergebnis_entfernen(datei))
+        self.assertTrue(g._altes_ergebnis_entfernen(ordner))
+        self.assertFalse(os.path.exists(datei) or os.path.exists(ordner))
+        self.assertTrue(g._altes_ergebnis_entfernen(os.path.join(tmp, "gibt_es_nicht")))
+
+    def test_nein_im_lauf_ist_ein_abbruch_kein_fehlschlag(self):
+        """Runde 2: "Nein" endete im Fehlerzweig ("Konvertierung fehlgeschlagen") - die Frage verspricht ein Ende ohne Schreiben."""
+        import ast
+        quelle = (Path(__file__).resolve().parent.parent / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        baum = ast.parse(quelle)
+        muster = {
+            "_run_engine_thread": r"weiter = self\._umhuellung_nach_den_rueckfragen\(mode, src\)\s*if not weiter:\s*"
+                                  r"self\.is_running = False",
+            "_run_flexible_conversion": r"if not self\._umhuellung_nach_den_rueckfragen\(mode, src\):\s*"
+                                        r"self\._param_batch_aktiv = False\s*self\.is_running = False",
+        }
+        for name, regel in muster.items():
+            with self.subTest(methode=name):
+                methode = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == name)
+                self.assertRegex(ast.unparse(methode), regel)
+
+    def test_nein_nach_der_empfehlung_beendet_den_lauf(self):
+        g = self._gui(ampr=False, antwort=False)
+        g._lauf_zielformat = "ffpfsc"
+        g.backport_integrate_var = _Var(True)
+        self.assertFalse(g._umhuellung_nach_den_rueckfragen("pack_file", "x.exfat"))
+        self.assertFalse(g._umhuellt_neu_packen)
+
+    def test_schon_geklaert_wird_nicht_noch_einmal_gefragt(self):
+        g = self._gui(antwort=True)
+        self.assertTrue(g._umhuellenden_weg_klaeren("pack_file", "x.exfat", "ffpfsc"))
+        g._lauf_zielformat = "ffpfsc"
+        self.assertTrue(g._umhuellung_nach_den_rueckfragen("pack_file", "x.exfat"))
+        self.assertEqual(1, len(g._gefragt), "die Frage kam doppelt")
+
+    def test_die_klaerung_haengt_im_lauf_nach_den_rueckfragen(self):
+        import ast
+        quelle = (Path(__file__).resolve().parent.parent / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        baum = ast.parse(quelle)
+        for name in ("_run_engine_thread", "_run_flexible_conversion"):
+            with self.subTest(methode=name):
+                methode = next((k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == name), None)
+                self.assertIsNotNone(methode)
+                aufrufe = [k.func.attr for k in ast.walk(methode)
+                           if isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)]
+                self.assertIn("_umhuellung_nach_den_rueckfragen", aufrufe)
+
     def test_cli_neu_packen_schalter_geht_den_weg_von_ja(self):
         g = self._gui(cli=True, cli_neu_packen=True)
         self.assertTrue(g._umhuellenden_weg_klaeren("pack_file", "x.exfat", "ffpfsc"))

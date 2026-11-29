@@ -68,7 +68,8 @@ class AutoloaderSchnappschussTests(_Quelltext):
     """Kein RETR darf direkt in die Zieldatei gehen."""
 
     def test_es_wird_daneben_geschrieben(self) -> None:
-        fenster = self._methode("_show_autoloader")
+        # Seit 28.11.2026 steht der Schnappschuss in einer eigenen Methode (testbar, Pfadpruefung der Namen)
+        fenster = self._methode("_autoloader_schnappschuss")
         # Jedes open(..., "wb") in diesem Fenster muss auf einen Pfad gehen,
         # der nicht das Ziel selbst ist - erkennbar am Namen "zwischen".
         offen = [k for k in ast.walk(fenster)
@@ -86,7 +87,7 @@ class AutoloaderSchnappschussTests(_Quelltext):
                     % aufruf.lineno)
 
     def test_am_ende_wird_umbenannt(self) -> None:
-        fenster = self._methode("_show_autoloader")
+        fenster = self._methode("_autoloader_schnappschuss")
         umbenannt = [k for k in ast.walk(fenster)
                      if isinstance(k, ast.Call)
                      and getattr(k.func, "attr", "") == "replace"

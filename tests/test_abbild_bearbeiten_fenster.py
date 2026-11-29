@@ -145,6 +145,24 @@ class AufgabeStartenTests(unittest.TestCase):
             self.assertFalse(fz.aufgabe_starten(gui, "Q", "Z", "folder", lambda *a: None))
         self.assertEqual("alt-quelle", gui.source_path.get())
 
+    def test_interner_lauf_beim_start_und_am_faden(self) -> None:
+        """Gesamtpruefung 28.11.2026: Das Entpacken erbte die Haken der Hauptoberflaeche (Quelle loeschen = das Original)."""
+        gui = _AttrenGui()
+        gesehen: list = []
+        echt = gui._launch_task
+
+        def starten() -> None:
+            gesehen.append(getattr(gui, "_interner_start", False))
+            echt()
+
+        gui._launch_task = starten
+        self.assertTrue(fz.aufgabe_starten(gui, "Q", "Z", "folder", lambda *a: None))
+        self.assertEqual([True], gesehen, "waehrend _launch_task (dort faellt die Loesch-Frage) gilt der Lauf als intern")
+        self.assertFalse(gui._interner_start)
+        self.assertIs(gui._interner_faden, gui._task_thread, "die Erfolgsmeldung kommt nach dem Faden - der Merker haengt an ihm")
+        gui.beenden(True, "A")
+        gui.abarbeiten()
+
     def test_formate(self) -> None:
         self.assertEqual("ffpfsc", fz.format_der_datei("a/B.FFPFSC"))
         self.assertEqual("ffpfs", fz.format_der_datei("b.ffpfs"))
@@ -154,6 +172,57 @@ class AufgabeStartenTests(unittest.TestCase):
         self.assertEqual("", fz.format_der_datei(""))
         for schluessel, endung in fz.ENDUNG_VON.items():
             self.assertEqual(schluessel, fz.FORMATE[endung])
+
+
+class InternerLaufTests(unittest.TestCase):
+    """Die Haken nach dem Erfolg gelten nicht fuer einen internen Lauf (Hauptmodul ``_interner_lauf``)."""
+
+    def _haken(self, g) -> tuple:
+        return (g._quelle_loeschen_gewaehlt(), g._shutdown_after_success_enabled(), g._senden_nach_erfolg_enabled())
+
+    def test_haken_gelten_nicht_fuer_den_internen_lauf(self) -> None:
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        g = haupt.PS5ConverterGUI.__new__(haupt.PS5ConverterGUI)
+        g.quelle_loeschen_var = _Var(True)
+        g.shutdown_after_success = _Var(True)
+        g.senden_nach_erfolg_var = _Var(True)
+        faden = threading.Thread(target=lambda: None)
+        g._task_thread = faden
+        self.assertEqual((True, True, True), self._haken(g), "ein gewoehnlicher Lauf")
+        g._interner_faden = faden
+        self.assertEqual((False, False, False), self._haken(g), "der interne Lauf - auch nach dem Ende seines Fadens")
+        g._task_thread = threading.Thread(target=lambda: None)
+        self.assertEqual((True, True, True), self._haken(g), "die naechste gewoehnliche Aufgabe")
+        g._interner_start = True
+        self.assertEqual((False, False, False), self._haken(g), "waehrend _launch_task")
+
+    def test_der_merker_endet_mit_der_abschlusskette(self) -> None:
+        """Runde 2 (28.11.2026): Der Merker blieb stehen - Seite 7 (ohne eigenen _task_thread) und die Loesch-Frage der naechsten
+        Aufgabe (vor ihrem Faden gelesen) liessen die Haken danach still aus."""
+        import ast
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        g = haupt.PS5ConverterGUI.__new__(haupt.PS5ConverterGUI)
+        g.quelle_loeschen_var = _Var(True)
+        g.shutdown_after_success = _Var(True)
+        g.senden_nach_erfolg_var = _Var(True)
+        faden = threading.Thread(target=lambda: None)
+        g._task_thread = g._interner_faden = faden
+        g._interner_lauf_beenden(threading.Thread(target=lambda: None))
+        self.assertEqual((False, False, False), self._haken(g), "ein fremder Faden beendet den internen Lauf nicht")
+        g._interner_lauf_beenden(faden)
+        self.assertEqual((True, True, True), self._haken(g), "nach der Abschlusskette gelten die Haken wieder")
+        # Jede gewoehnliche Aufgabe setzt den Merker zu Beginn zurueck - vor der Loesch-Frage
+        baum = ast.parse(Path(haupt.__file__).read_text(encoding="utf-8"))
+        start = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == "_launch_task")
+        text = ast.unparse(start)
+        self.assertLess(text.index("self._interner_faden = None"), text.index("_quelle_loeschen_gewaehlt"))
+        lauf = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == "_run_engine_thread")
+        self.assertIn("_interner_lauf_beenden", ast.unparse(lauf))
+        # Runde 3: "Senden" vor der modalen Erfolgsmeldung lesen - waehrend sie offen ist, endet der interne Lauf
+        erfolg = next(k for k in ast.walk(lauf) if isinstance(k, ast.FunctionDef) and k.name == "_finish_success")
+        text = ast.unparse(erfolg)
+        self.assertLess(text.index("_senden = self._senden_nach_erfolg_enabled()"), text.index("messagebox.showinfo("))
+        self.assertIn("if _senden:", text)
 
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")
@@ -253,6 +322,16 @@ class FensterTests(unittest.TestCase):
         for knopf in self.f.aenderungs_knoepfe + [self.f.speichern_knopf]:
             self.assertNotEqual("disabled", str(knopf["state"]))
         self.assertEqual(".ffpfsc", self.f.format_var.get(), "vorgewaehlt ist das Format des Originals")
+
+    def test_arbeitsordner_gilt_als_in_gebrauch(self) -> None:
+        """Gesamtpruefung 28.11.2026: Das Aufraeumen nach jeder Aufgabe entfernte ``ps5conv_*`` aelter als zwoelf Stunden - auch
+        den Arbeitsordner eines offenen Fensters, dessen Zeit sich nach dem Entpacken nicht mehr aendert."""
+        self._entpacken()
+        arbeit = self.f.arbeit
+        self.assertTrue(arbeit)
+        self.assertIn(arbeit, self.app._temp_in_gebrauch())
+        self.f._arbeitsordner_leeren()
+        self.assertNotIn(arbeit, self.app._temp_in_gebrauch())
 
     def test_misslungenes_entpacken_raeumt_auf_und_meldet(self) -> None:
         self.f.bild_var.set(str(self.bild))

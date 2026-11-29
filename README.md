@@ -300,9 +300,9 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | --- | --- |
 | `--cli` | enables command-line mode (required) |
 | `--task N` | task 1–6 or 8 (task 7, PKG / FPKG, has no command line) |
-| `--source PATH` | source path; multiple only for task 5 |
+| `--source PATH` | source path; multiple only for task 5; a PS4 or PS5 package (`.pkg`) only for tasks 5 and 6 |
 | `--dest PATH` | destination folder (not used for task 8) |
-| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg` |
+| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (PS5 package, only tasks 5 and 6, not from a package) |
 | `--temp PATH` | override the working folder |
 | `--yes` | confirm prompts automatically |
 | `--quiet` | do not mirror the log to stdout |
@@ -422,7 +422,7 @@ Differences are here:
 | Area | Linux and macOS |
 | --- | --- |
 | Reading and building `.ffpkg` | Available – the program reads and writes `.ffpkg` with its own UFS2 reader and writer, without UFS2Tool. Where conversion without an intermediate folder does not apply, UFS2Tool is used: it is bundled for Windows, Linux and macOS (Intel and Apple Silicon); reading is done via `UFS2Tool extract`, building via `newfs`/`makefs`. Only mounting via the Dokan driver exists exclusively on Windows. |
-| PS4 PKG Dump & Image Converter | OrbisPkgTool exists only as a Windows program. There it unpacks PS4 packages into the dump folder and merges base, update and DLC; without that tool, ffpfsc and exFAT remain available, built directly from the packages via PS4 FFPFSC. Collection, details, update lookup and sending work everywhere. |
+| PS4 PKG Dump & Image Converter | OrbisPkgTool exists only as a Windows program. There it unpacks PS4 packages into the dump folder and merges base, update and DLC; without that tool, ffpfsc and exFAT remain available, built directly from the packages via PS4 FFPFSC – also in tasks 5 and 6, where a PS4 package therefore becomes a dump folder only on Windows. Collection, details, update lookup and sending work everywhere. |
 | OSFMount substitute paths | Not available; the native MkPFS/exFAT paths are fully present. |
 | Elevated rights | Not required. |
 | Settings | `~/.config/PS5ImageConverterPro/` or `~/Library/Application Support/PS5ImageConverterPro/` |

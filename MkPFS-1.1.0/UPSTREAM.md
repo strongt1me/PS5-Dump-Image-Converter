@@ -118,7 +118,7 @@ sonst die falsche erwischen.
 
 ## Geänderte Zeilen
 
-**Elf Stellen**, jede in einem eigenen Abschnitt unten. Alle elf sind
+**Zwölf Stellen**, jede in einem eigenen Abschnitt unten. Alle zwölf sind
 Zutaten dieses Projekts und **müssen bei jedem Fassungswechsel erneut
 nachgetragen werden**.
 
@@ -148,6 +148,7 @@ Tests laufen; keins von beidem ersetzt das andere.
 | `mkpfs/exfat_writer.py` | `iter_exfat_image_liste` und `dateireihenfolge_liste`: Abbild aus einer Dateiliste statt aus einem Ordner | `test_abbild_strom.py` |
 | `mkpfs/pfs.py` | `build_pfs_stream_from_blocks`: der Schreibteil von `build_pfs_stream_from_exfat` für einen fertigen Byte-Strom | `test_ffpfsc_strom.py` |
 | `mkpfs/pfs.py` | `build_pfs(eintraege=, reihenfolge=, progress=)`, `scan_liste`, `write_stream_to_offset`, `FileNode.opener`: flaches PFS aus einer Dateiliste | `test_ffpfs_strom.py` |
+| `mkpfs/exfat.py`, `mkpfs/pfs.py` | `unsafe_entry_name`, `_extract_target`: kein Schreiben außerhalb des Ausgabeordners, kein `RecursionError` bei Ordnern im Kreis | `test_mkpfs_pfadausbruch.py` |
 
 Nicht abweichend, sondern **weggelassen**: der ganze Ordner `mkpfs/gui/`
 (18 Dateien). Dieses Projekt bringt seine eigene Oberfläche mit; siehe
@@ -371,3 +372,21 @@ Schreibreihenfolge. `reihenfolge=` nennt die Pfade, deren Öffner zuerst gerufen
 
 Beim Fassungswechsel prüfen: Hat die Vorlage `build_pfs` oder `scan_source_tree` geändert, die Zutat erneut einbringen und
 `test_ffpfs_strom.py` laufen lassen.
+
+### Kein Schreiben außerhalb des Ausgabeordners in `mkpfs/exfat.py` und `mkpfs/pfs.py`
+
+Die Vorlage übernimmt die Namen eines exFAT-Abbilds ungeprüft (`ExfatReader._walk_directory`) und baut das Ziel beim Entpacken
+mit `output_path / rel_path` (`extract_exfat_image`, `_extract_inner_exfat`, `extract_pfs_image`). Unter Windows ergibt
+`Path(r"D:\out") / r"C:\Windows\x.dll"` aber `C:\Windows\x.dll`, und `..\..\x` löst Windows beim Öffnen nach oben auf; der
+PFS-Weg wies nur `/` im Namen ab. Dieses Programm entpackt unter Windows erhöht – ein als Spiel verteiltes Abbild hätte als
+Administrator eine beliebige Datei schreiben können (Gesamtprüfung 28.11.2026). Dazu lief ein Ordner, der auf sich selbst
+zeigt, in einen `RecursionError`, den kein Aufrufer fängt.
+
+Hier: `exfat.unsafe_entry_name` (leer, `.`, `..`, `/`, `\`, `:`, Steuerzeichen – die exFAT-Spezifikation verbietet sie
+ohnehin) lässt den Leser mit `ExfatError` abbrechen; die Ordner auf dem Weg stehen in `_walk_ancestors` am Leser (nicht als
+Parameter, das Programm überschreibt `_walk_directory` mit vier Argumenten). Vor dem ersten Schreiben prüft
+`_extract_targets_or_error` jedes Ziel mit `_extract_target` (gültige Namen und unterhalb des Ausgabeordners); ist eins
+unsicher, wird gar nichts geschrieben.
+
+Beim Fassungswechsel prüfen: Hat die Vorlage die Entpacker oder `_walk_directory` geändert, die Zutat erneut einbringen und
+`test_mkpfs_pfadausbruch.py` laufen lassen.

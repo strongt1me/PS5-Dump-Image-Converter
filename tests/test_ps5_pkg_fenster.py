@@ -883,6 +883,75 @@ class FensterTests(unittest.TestCase):
         f._abbruch = False
         self.assertFalse(f.beschaeftigt())
 
+    def test_programmende_laesst_fremde_dateien_im_ziel(self) -> None:
+        """Gesamtpruefung 28.11.2026: Beim Programmende loeschte Seite 7 jede Datei, die seit Baubeginn neu im Zielordner lag.
+
+        Dump Forge schreibt dort nie direkt hin - getroffen wurden nur fremde, etwa das Ergebnis einer parallelen Aufgabe 1.
+        Weg muss nur die eigene Kopie neben dem Ziel.
+        """
+        ziel = os.path.join(self.ordner, "ziel_fremd")
+        os.makedirs(ziel)
+        fremd = os.path.join(ziel, "X.ffpkg")
+        rest = os.path.join(ziel, "Spiel.pkg.ps5conv_neu")
+        for pfad in (fremd, rest):
+            with open(pfad, "wb") as fh:
+                fh.write(b"x")
+        fz.Ps5PkgFenster._unfertiges_wegraeumen(ziel, {"name": "Spiel.pkg", "temp": ""})
+        self.assertTrue(os.path.exists(fremd), "eine fremde Datei wurde geloescht")
+        self.assertFalse(os.path.exists(rest))
+
+    def test_programmende_laesst_ein_fertiges_ergebnis_liegen(self) -> None:
+        """Kam das Ende des Laufs (ok) noch vor dem Takt an, ist der Spielordner fertig - nicht wegraeumen."""
+        f = self.f
+        dump = os.path.join(self.ordner, "fertig_dump")
+        os.makedirs(dump)
+        with open(os.path.join(dump, "eboot.bin"), "wb") as fh:
+            fh.write(b"x")
+        f._job = {"art": "extrahieren", "ziel": dump, "info": None, "start": 0, "letzte": 0, "zeichen": None, "loeschen": False}
+        with f._sperre:
+            f._z["fertig"] = {"ok": True, "text": dump}
+        try:
+            f.programmende(warten=0)
+        finally:
+            f._job = None
+            f._abbruch = False
+            with f._sperre:
+                f._z["fertig"] = None
+        self.assertTrue(os.path.isfile(os.path.join(dump, "eboot.bin")))
+
+    def test_programmende_sieht_auch_ein_schon_abgeholtes_ende(self) -> None:
+        """Runde 2: Holt der Takt das Ende ab, waehrend das Programm schliesst, stand "fertig" schon wieder leer - programmende
+        raeumte den fertigen Spielordner trotzdem weg. Jetzt merkt der Takt das letzte Ende."""
+        f = self.f
+        dump = os.path.join(self.ordner, "fertig_dump2")
+        os.makedirs(dump)
+        with open(os.path.join(dump, "eboot.bin"), "wb") as fh:
+            fh.write(b"x")
+        f._job = {"art": "extrahieren", "ziel": dump, "info": None, "start": 0, "letzte": 0, "zeichen": None, "loeschen": False}
+        with f._sperre:
+            f._z["fertig"] = None
+            f._z["letztes_ende"] = {"ok": True, "text": dump}
+        try:
+            f.programmende(warten=0)
+        finally:
+            f._job = None
+            f._abbruch = False
+            with f._sperre:
+                f._z["letztes_ende"] = None
+        self.assertTrue(os.path.isfile(os.path.join(dump, "eboot.bin")))
+        quelle = Path(fz.__file__).read_text(encoding="utf-8")
+        self.assertIn('self._z["letztes_ende"] = fertig', quelle)
+        self.assertIn('"letztes_ende": None', quelle, "beim Start eines Auftrags zurueckgesetzt")
+
+    def test_anzeigename_ist_nie_leer(self) -> None:
+        """Leer waere ``os.path.join(ziel, "")`` = der Zielordner selbst, und "Ueberschreiben" leerte ihn ganz."""
+        for pfad in (". .pkg", " .pkg", "..pkg"):
+            with self.subTest(pfad=pfad):
+                info = wz.PaketInfo(pfad=os.path.join(self.ordner, pfad), titel="", title_id="")
+                self.assertTrue(fz.anzeigename(info).strip())
+        info = wz.PaketInfo(pfad=os.path.join(self.ordner, ". .pkg"), titel="", title_id="PPSA00001")
+        self.assertEqual("PPSA00001", fz.anzeigename(info))
+
     def test_ein_spielordner_heisst_im_protokoll_wie_ihn_aufgabe_1_benennt(self) -> None:
         """Aufgabe 1 nennt das Ergebnis nach dem Ordner ("PPSA19015 Arcade Game Zone.exfat"), nicht nach Titel und ID."""
         self._laden("alpha.pkg")

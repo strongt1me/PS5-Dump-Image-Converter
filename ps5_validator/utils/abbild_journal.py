@@ -63,6 +63,31 @@ def journal_pfad(abbild: str) -> str:
     return abbild + JOURNAL_ENDUNG
 
 
+def puffer_verwerfen(fh: Any) -> None:
+    """Schliesst einen gepufferten Griff, **ohne** seinen Puffer zu schreiben.
+
+    Nach einem Fehler mitten im Schreiben spielt ``journal_zurueckspielen`` die alten Bytes ueber einen zweiten Griff zurueck.
+    Scheiterte vorher auch das ``flush`` (voruebergehender Fehler, etwa ein Netzlaufwerk), hielt der Griff des Editors die neuen
+    Bytes noch im Puffer - ein spaeteres ``schliessen()`` oder ``seek`` schrieb sie ueber das zurueckgespielte Abbild
+    (Gesamtpruefung 28.11.2026). Erst den Rohgriff schliessen: Dann gilt der gepufferte als geschlossen, und ``close()``
+    schreibt nichts mehr.
+    """
+    innen = getattr(fh, "_fh", None)          # das Fenster eines inneren exFAT (exfat_bearbeiten._Fenster)
+    if innen is not None and innen is not fh:
+        puffer_verwerfen(innen)
+        return
+    roh = getattr(fh, "raw", None)
+    try:
+        if roh is not None:
+            roh.close()
+    except OSError:
+        pass
+    try:
+        fh.close()
+    except (OSError, ValueError):
+        pass
+
+
 def _stuecke(offset: int, laenge: int) -> "list[tuple[int, int]]":
     """Die Teile ``[von, bis)`` einer Stelle (relativ zu ihr), geschnitten an den Sektorgrenzen der DATEI - so faellt ein halb
     geschriebener Block (die Platte schreibt ganze Sektoren) immer in ganze Teile, die alt oder neu sind."""

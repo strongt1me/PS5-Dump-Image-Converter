@@ -177,6 +177,24 @@ class ZeitgrenzeUndPaketleserTests(unittest.TestCase):
         for sprache in ("de", "en", "es", "it", "fr"):
             self.assertIn("{stunden}", STRINGS["ps4ota.fehler_zeit"][sprache])
 
+    def test_auch_beim_entpacken_wird_die_zeitgrenze_gemeldet(self) -> None:
+        """Gesamtpruefung 28.11.2026: In ``entpacken`` fehlte, was am 23.11. in ``_bauergebnis`` behoben wurde."""
+        lauf = orbispkg.LaufErgebnis(rueckgabe=1, ausgabe=["[ 87%] Extracting Image0/x.bin"], fehler=[],
+                                     zeit_ueberschritten=True, dauer=14400.0)
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(orbispkg, "_laufen", return_value=lauf):
+            erg = orbispkg.entpacken(os.path.join(t, "x.pkg"), os.path.join(t, "aus"))
+        self.assertFalse(erg.ok)
+        self.assertIn("Zeitgrenze", erg.meldung)
+        self.assertIn("14400", erg.meldung)
+        # Runde 2: an der Oberflaeche nicht als deutscher Satz "vom Werkzeug", sondern als eigener, uebersetzter Fehler
+        self.assertTrue(erg.zeit_ueberschritten)
+        with self.assertRaises(au.AufgabeFehler) as f:
+            au._werkzeugfehler(erg)
+        self.assertEqual(("zeit", 4), (f.exception.schluessel, f.exception.werte["stunden"]))
+        for modul in ("ps4pkg_aufgaben.py", "ps4_abbild.py"):
+            quelle = (Path(au.__file__).parent / modul).read_text(encoding="utf-8")
+            self.assertIn("if erg.zeit_ueberschritten:", quelle, modul)
+
     def test_der_paketleser_laedt_das_paket_nicht_ganz(self) -> None:
         """Bis zum 23.11.2026 lag ein PS5-.pkg von 40-80 GB ganz im Speicher (f.read())."""
         import inspect

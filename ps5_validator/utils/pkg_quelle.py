@@ -121,7 +121,10 @@ class Paket:
     @property
     def ziele(self) -> "tuple[str, ...]":
         if self.plattform == PS4:
-            return ZIELE_PS4
+            # Den Dump-Ordner entpackt OrbisPkgTool - mitgeliefert nur fuer Windows. Bis zum 28.11.2026 bot Aufgabe 6 ihn
+            # unter Linux/macOS trotzdem an, und der Lauf scheiterte erst am fehlenden Werkzeug (Gesamtpruefung).
+            from . import orbispkg  # noqa: PLC0415 - nur hier gebraucht
+            return ZIELE_PS4 if orbispkg.verfuegbar() else tuple(z for z in ZIELE_PS4 if z != "folder")
         if self.plattform == PS5:
             return ZIELE_PS5
         return ()

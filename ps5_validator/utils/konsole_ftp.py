@@ -112,6 +112,27 @@ def bleibt_im_ziel(relativ: str) -> bool:
     return all(teil not in ("", ".", "..") for teil in text.split("/"))
 
 
+def sicherer_zielpfad(ordner: str, relativ: str) -> "str | None":
+    """Der Pfad einer Datei von der Konsole unterhalb von ``ordner`` - oder ``None``, wenn er hinausfuehrt oder sich unter
+    Windows nicht speichern laesst.
+
+    Unter FreeBSD darf ein Name ``\\`` und ``:`` enthalten; ``os.path.join(ziel, r"C:\\Windows\\x.dll")`` ergibt unter Windows
+    ``C:\\Windows\\x.dll``, und ftpsrv verlangt keine Anmeldung - jeder im Netz kann so eine Datei auf die Konsole legen
+    (Gesamtpruefung 28.11.2026, Schnappschuss des Autoloader-Fensters). Wie in :func:`ordner_holen`: :func:`bleibt_im_ziel`,
+    :func:`unter_windows_speicherbar` und zuletzt ``commonpath``.
+    """
+    if not (bleibt_im_ziel(relativ) and unter_windows_speicherbar(relativ)):
+        return None
+    basis = os.path.abspath(ordner)
+    voll = os.path.abspath(os.path.join(basis, *str(relativ).split("/")))
+    try:
+        if os.path.commonpath([basis, voll]) != basis or voll == basis:
+            return None
+    except ValueError:          # anderes Laufwerk
+        return None
+    return voll
+
+
 class FtpFehler(RuntimeError):
     """Der FTP-Zugriff ist fehlgeschlagen."""
 
@@ -972,6 +993,11 @@ def datei_holen(verbindung: ftplib.FTP, fern: str, lokal: "str | Path") -> bool:
             verbindung.retrbinary("RETR %s" % fern, schreiben)
     except ftplib.error_perm as fehler:
         _lokale_zwischendatei_loeschen(zwischen)
+        if erwartet is not None:
+            # SIZE nannte eine Groesse - die Datei gibt es. ftpsrv antwortet aber auf JEDEN Fehler mit 550 (``ftp_perror``,
+            # auch bei EIO mitten im RETR oder EACCES): Das ist ein Lesefehler, kein "gibt es nicht". Bis zum 28.11.2026
+            # hiess es False, und der AMPR-Mitschnitt ueberschrieb eine vorhandene Datei ohne Sicherung (Gesamtpruefung).
+            raise FtpFehler("%s nicht lesbar: %s" % (fern, fehler)) from fehler
         logger.debug("%s (noch) nicht auf der Konsole: %s", fern, fehler)
         return False
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit

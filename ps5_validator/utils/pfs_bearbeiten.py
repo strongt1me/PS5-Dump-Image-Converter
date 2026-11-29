@@ -39,6 +39,7 @@ from ps5_validator.utils.abbild_journal import (
     journal_schreiben,
     journal_entfernen,
     journal_zurueckspielen,
+    puffer_verwerfen,
     stellen_zusammenfassen,
 )
 
@@ -257,6 +258,15 @@ class PfsAbbild:
 
     def __exit__(self, *_a: object) -> None:
         self.schliessen()
+
+    def _griff_erneuern(self) -> None:
+        """Nach einem Schreibfehler: den Griff ohne seinen Puffer schliessen (``puffer_verwerfen``) und neu oeffnen - sonst
+        schrieb ein spaeteres ``schliessen()`` die neuen Bytes ueber das zurueckgespielte Abbild (Gesamtpruefung 28.11.2026)."""
+        puffer_verwerfen(self._fh)
+        try:
+            self._fh = open(self.pfad, "r+b")
+        except OSError:
+            pass                                                      # bleibt geschlossen: jeder weitere Zugriff scheitert laut
 
     def schliessen(self) -> None:
         try:
@@ -678,6 +688,7 @@ class PfsAbbild:
                 self._fh.flush()
             except OSError:
                 pass
+            self._griff_erneuern()                                   # Puffer nie mehr schreiben (P6)
             journal_zurueckspielen(self.pfad, eigen=True)
             raise
         journal_entfernen(journal_pfad(self.pfad))

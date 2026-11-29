@@ -211,6 +211,9 @@ class AnlageTests(unittest.TestCase):
         """
         ausnahmen = {("PS5ImageConverter_Pro_FINAL_revised.py", "_installer_ordner", "mkdtemp"),
                      ("ps5_validator/utils/ps5_appdb.py", "_app_db_laden", "TemporaryDirectory")}
+        # Mit eigenem Ort (seit 28.11.2026): die gepruefte Kopie des WebKit-Hosts unter %SystemRoot%\Temp - dort ist die enge
+        # Rechteliste der Schutz (erhoeht nur fuer Administratoren aenderbar), und der Ort ist bewusst nicht das %TEMP% des Anwenders.
+        mit_ort = {("PS5ImageConverter_Pro_FINAL_revised.py", "_webkit_host_geschuetzt_bereitstellen", "mkdtemp")}
         anlegen = ("mkdtemp", "TemporaryDirectory")
         dateien = [PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"] + sorted((PROJEKT / "ps5_validator").rglob("*.py"))
         funde = []
@@ -245,7 +248,8 @@ class AnlageTests(unittest.TestCase):
                 ohne_ort = (aufruf is not None and len(aufruf.args) < 3
                             and not any(isinstance(a, ast.Starred) for a in aufruf.args)      # *werte kann dir enthalten
                             and not any(kw.arg in ("dir", None) for kw in aufruf.keywords))
-                if not ((rel, funktion, art) in ausnahmen and ohne_ort):
+                if not (((rel, funktion, art) in ausnahmen and ohne_ort)
+                        or ((rel, funktion, art) in mit_ort and aufruf is not None)):
                     funde.append("%s:%d %s in %s" % (rel, knoten.lineno, ast.unparse(knoten), funktion or "-"))
         self.assertEqual([], funde, "Anlage mit tempfile.mkdtemp/TemporaryDirectory (Rechteliste ohne Vererbung)")
 

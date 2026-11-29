@@ -564,7 +564,10 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _ohne("ftpsrv-ng", "ftpsrv (-ng-Fork)", "ftpsrv-ps5_v*-ng*.elf", "updates.hinweis_festgelegt",
           seite=_SEITEN["github"] % "drakmor/ftpsrv"),
     _ohne("pizza-hen", "PIZZA-HEN", "PIZZA-HEN-v*.elf", "updates.hinweis_ohne_quelle"),
-    _ohne("bfpilot", "BFpilot", "bfpilot_v*.elf", "updates.hinweis_ohne_quelle"),
+    # Quelle seit 28.11.2026 belegt: ItsBlurf/BFpilot (MIT). Mitgeliefert ist eine eigene Mehrsprachfassung (de/fr/it), uebersetzt und
+    # gebaut aus der Vorabfassung 0.5.0 - nie 1:1 ersetzen (der Anhang der Freigabe ist nur englisch). Nur der Link, keine Anfrage:
+    # Die Tabelle bleibt unter der Grenze von 60 GitHub-Anfragen je Stunde (test_die_quellen_sind_je_einmal_zu_fragen).
+    _ohne("bfpilot", "BFpilot", "bfpilot_v*.elf", "updates.hinweis_angepasst", seite=_SEITEN["github"] % "ItsBlurf/BFpilot"),
     _ohne("yt-blocker", "YT-Blocker", "YT-Blocker_v*.elf", "updates.hinweis_paket",
           seite=_SEITEN["github"] % "MasterPS0/PS5HostPayloads"),
     # Keine Versionsnummer im Dateinamen; Fassung nur zur Laufzeit per GET /api/state -> "version".
@@ -1600,6 +1603,71 @@ def webkit_host_holen(art: str, fassung: str, basis: str, netz: Any, melden: "Me
                 pass
         return HostErgebnis("", HOST_OHNE_SUMME, teil.ziel)
     return HostErgebnis(ergebnis.abgelegt[0], "", "")
+
+
+#: Ergebnisse von :func:`webkit_host_pruefen`.
+HOST_GLEICH = "gleich"
+HOST_ANDERS = "anders"
+HOST_UNBEKANNT = "unbekannt"
+
+
+def webkit_host_pruefen(art: str, fassung: str, pfad: str, netz: Any) -> "tuple[str, str, str]":
+    """Vergleicht eine vorhandene Host-Datei mit dem SHA-256 der Freigabe ``v<fassung>`` - vor jedem Start.
+
+    Gesamtpruefung 28.11.2026 (Sicherheit): Der Host liegt im Update-Ordner unter ``%APPDATA%``, den jedes Programm des
+    Anwenders ohne Adminrechte aendern kann, und er wird mit Adminrechten gestartet. Geprueft wurde nur beim Laden - ein
+    ausgetauschter Host (oder eine hoehere Fassungsnummer daneben) lief danach als Administrator. Die Pruefsumme kommt deshalb
+    nicht aus einer Datei auf dem Rechner (die waere ebenso aenderbar), sondern wieder aus der Freigabe.
+
+    Antwortet GitHub, aber es fehlen Freigabe, Datei oder Pruefsumme, kann die Datei nicht von :func:`webkit_host_holen` stammen
+    (das legt nie ohne Pruefsumme ab): ``HOST_ANDERS``, nicht "unbekannt" (Runde 2 - sonst liess eine hingelegte
+    ``..._v9.9.9.exe`` nur noch die Rueckfrage zwischen sich und dem Start).
+
+    Returns:
+        ``(urteil, code, detail)``: ``urteil`` ist ``HOST_GLEICH``, ``HOST_ANDERS`` oder ``HOST_UNBEKANNT`` (Netz weg,
+        Anfragegrenze); ``code`` einer der ``HOST_*``-Gruende (die Oberflaeche uebersetzt ``webkit.dl_grund_<code>``),
+        ``detail`` der Rohtext fuer das Protokoll.
+    """
+    vorlage = WEBKIT_HOST_ANHANG.get(art)
+    if not vorlage or not _SICHER.fullmatch(fassung or ""):
+        return HOST_ANDERS, HOST_SONST, "Angabe unbrauchbar: %s %s" % (art, fassung)
+    w = werkzeug("webkit")
+    if w is None or not w.quelle:
+        return HOST_UNBEKANNT, HOST_SONST, "keine Quelle"
+    try:
+        antwort = netz.abfragen(w.quelle, anzahl=WEBKIT_HOST_FREIGABEN)
+    except Exception as exc:  # noqa: BLE001
+        return HOST_UNBEKANNT, HOST_NETZ, _kurz(exc)
+    if antwort.status == 429:
+        return HOST_UNBEKANNT, HOST_LIMIT, "HTTP 429"
+    if antwort.status != 200:
+        return HOST_UNBEKANNT, HOST_NETZ, "HTTP %s" % antwort.status
+    marke = "v%s" % fassung
+    freigabe = next((f for f in freigaben_lesen(antwort.text) if not f.entwurf and f.tag.lower() == marke.lower()),
+                    None)
+    if freigabe is None:
+        return HOST_ANDERS, HOST_KEINE_FREIGABE, marke
+    einzeln = Werkzeug(w.schluessel, w.name, w.gruppe, w.quelle, ordner=w.ordner, muster=w.muster,
+                       dateien=(Datei(vorlage, vorlage, (ORT_WEBKIT,)),))
+    teile = _teile(einzeln, freigabe, fassung)
+    if not teile:
+        return HOST_ANDERS, HOST_KEINE_DATEI, vorlage.replace("{f}", fassung)
+    try:
+        soll = _soll_summe(teile[0], netz)
+    except Exception as exc:  # noqa: BLE001 - die danebenliegende .sha256 war nicht zu holen
+        return HOST_UNBEKANNT, HOST_NETZ, _kurz(exc)
+    if not soll:
+        return HOST_ANDERS, HOST_OHNE_SUMME, teile[0].ziel
+    summe = hashlib.sha256()
+    try:
+        with open(pfad, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                summe.update(block)
+    except OSError as exc:
+        return HOST_UNBEKANNT, HOST_SONST, str(exc)
+    if summe.hexdigest().lower() != soll:
+        return HOST_ANDERS, HOST_PRUEFSUMME, "SHA-256 %s statt %s" % (summe.hexdigest()[:16], soll[:16])
+    return HOST_GLEICH, "", ""
 
 
 def holen_emu(befund: Befund, ordner: str, netz: Any) -> tuple[list[str], list[str]]:

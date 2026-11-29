@@ -388,6 +388,20 @@ class AbfrageTests(unittest.TestCase):
             self.assertEqual((True, False),
                              kd.dienst_pruefen("127.0.0.1", eintrag, zeit=0.8))
 
+    def test_8888_mit_der_seite_von_zftpd_ist_nicht_der_dateimanager(self):
+        """Gesamtpruefung 28.11.2026: Seit zftpd 1.7.0 liegt dessen Seite fest auf 8888 - die Tabelle zeigte "Web-Dateimanager
+        laeuft", ein Favorit wurde nie gestartet. Gegenprobe: eine andere Seite auf dem Port gilt weiter als der Dateimanager."""
+        import dataclasses
+        webfm = kd.dienst("webfm")
+        self.assertTrue(webfm.fremde_seite)
+        with _Webseite(titel="zftpd", groesse=100) as seite:
+            eintrag = dataclasses.replace(webfm, port=seite.port)
+            self.assertEqual((False, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+            self.assertTrue(kd.port_gehoert_fremdem("127.0.0.1", eintrag, zeit=1.0))
+        with _Webseite(titel="Web File Manager", groesse=100) as seite:
+            eintrag = dataclasses.replace(webfm, port=seite.port)
+            self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+
     def test_bereit_auch_ueber_den_payload_manager(self):
         dienste = (kd.Dienst("elfldr9021", 1, gruppe="elfldr"),
                    kd.Dienst("pldmgr", 2))

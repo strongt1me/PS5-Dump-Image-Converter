@@ -222,6 +222,25 @@ class AktionTests(unittest.TestCase):
             _schleife(0.2, beobachten=beobachten)         # der Abschluss aus ``finally`` ist dann durch
         return elfldr, start, web
 
+    def test_knopf_und_seite_senden_nie_gleichzeitig(self) -> None:
+        """Gesamtpruefung 28.11.2026: Die Knoepfe 4-8 prueften nur ihre eigene Sperre, die Seite "Konsole & Payloads" nur
+        ihre - beide Faeden luden dann gleichzeitig ueber den ELF-Loader."""
+        app = self.app
+        app._konsole_tafel_laeuft = {"aktiv": True}
+        try:
+            with mock.patch.object(APP.konsole_dienste, "pruefen", side_effect=AssertionError("gesendet")):
+                app._konsole_webdienst_oeffnen(next(iter(WEBDIENSTE)))
+            self.assertEqual("", app._konsole_webdienst_aktiv, "der Knopf lief trotz laufender Seite los")
+            self.assertTrue(any("Sendung" in str(z) for z in self.protokoll), self.protokoll)
+        finally:
+            app._konsole_tafel_laeuft = {"aktiv": False}
+        app._konsole_webdienst_aktiv = "kennung"
+        try:
+            self.assertIsNone(app._konsole_tafel_beginnen("dienste.status_starting"),
+                              "die Seite begann, waehrend ein Knopf sendete")
+        finally:
+            app._konsole_webdienst_aktiv = ""
+
     def test_laeuft_der_dienst_schon_geht_nur_die_weboberflaeche_auf(self) -> None:
         for kennung, (dienst, port, _muster) in WEBDIENSTE.items():
             with self.subTest(kennung=kennung):

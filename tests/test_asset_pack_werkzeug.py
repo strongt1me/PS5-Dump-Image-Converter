@@ -755,6 +755,20 @@ class FensterTests(unittest.TestCase):
         self.assertIn(self.app._t("assetpack_tool.msg_choose_folder"),
                       warnung.call_args[0])
 
+    def test_zstd_ordner_heisst_nicht_kein_asset_pack(self):
+        """Gesamtpruefung 28.11.2026: Ein zstd-Pack hat kein ampr_assets.index - beim Waehlen stand "kein Asset-Pack", obwohl
+        PRUEFEN und ENTPACKEN ihn als Pack behandeln."""
+        from ps5_validator.utils import ampr_zstdpack
+        fenster = self._oeffnen()
+        with tempfile.TemporaryDirectory() as ordner, \
+                mock.patch.object(ampr_zstdpack, "ist_gepackt", return_value=True), \
+                mock.patch.object(self.haupt.filedialog, "askdirectory", return_value=ordner):
+            self._knopf(fenster, "action.browse").invoke()
+            _WURZEL.update_idletasks()
+            text = self._protokoll(fenster)
+        self.assertNotIn(self.app._t("ampr_pack.kein_manifest").strip(), text)
+        self.assertIn(self.app._t("assetpack_tool.log_zstd_gewaehlt").strip(), text)
+
     def test_ordner_ohne_asset_pack_wird_abgewiesen(self):
         fenster = self._oeffnen()
         with tempfile.TemporaryDirectory() as leer:

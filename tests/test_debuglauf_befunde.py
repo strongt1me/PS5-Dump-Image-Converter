@@ -233,6 +233,25 @@ class StagingTests(_TempTest):
         self.assertFalse(os.path.exists(os.path.dirname(gestagt)),
                          "Der leere Staging-Ordner blieb liegen.")
 
+    def test_eine_gesperrte_arbeitskopie_ist_kein_fehlschlag(self) -> None:
+        """Gesamtpruefung 28.11.2026: Nach ``os.replace`` liegt das Ergebnis fertig im Ziel. Scheiterte danach nur das Loeschen der
+        Arbeitskopie, endete der Lauf als Fehler ("Verschieben fehlgeschlagen")."""
+        gestagt = self._gestagt(b"abc" * 1000)
+        ziel = os.path.join(self.basis, "ziel", "Spiel.ffpfsc")
+        self.app.is_running = True
+        echt = os.remove
+
+        def gesperrt(pfad, *a, **k):
+            if os.path.normcase(os.path.abspath(pfad)) == os.path.normcase(os.path.abspath(gestagt)):
+                raise PermissionError(32, "Die Datei wird von einem anderen Prozess verwendet")
+            return echt(pfad, *a, **k)
+
+        with mock.patch.object(APP.os, "remove", side_effect=gesperrt):
+            ergebnis = self.app._finalize_staged_pack_output(gestagt, ziel)
+        self.assertTrue(GUI._ergebnis_im_ziel(ergebnis, ziel), "ein fertiges Ergebnis galt als gescheitert")
+        with open(ziel, "rb") as fh:
+            self.assertEqual(fh.read(), b"abc" * 1000)
+
     def test_scheitern_rettet_das_ergebnis_aus_der_stufe(self) -> None:
         gestagt = self._gestagt(b"ergebnis")
         # Ein Dateiname, wo der Zielordner hin muesste: makedirs scheitert.

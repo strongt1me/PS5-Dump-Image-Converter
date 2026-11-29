@@ -33,6 +33,19 @@ class ExfatError(ValueError):
     """Raised when an exFAT image is malformed or unsupported."""
 
 
+# Zeichen, die die exFAT-Spezifikation in Namen verbietet und die beim Entpacken aus dem Zielordner fuehren koennten
+# (``\`` und ``/`` trennen Pfadteile, ``:`` macht unter Windows aus ``C:x`` einen Pfad auf einem anderen Laufwerk).
+# Gesamtpruefung 28.11.2026: Ein praepariertes Abbild schrieb mit Namen wie ``..\..\x`` oder ``C:\Windows\x.dll`` beim
+# Entpacken ausserhalb des Ausgabeordners - und das Programm laeuft unter Windows erhoeht.
+_UNSAFE_NAME_CHARS: frozenset[str] = frozenset('/\\:') | frozenset(chr(c) for c in range(0x20))
+
+
+def unsafe_entry_name(name: str) -> bool:
+    """Whether ``name`` cannot be a single path component inside an output folder (empty, ``.``, ``..``,
+    path separators, drive colons, control characters)."""
+    return name in ("", ".", "..") or any(ch in _UNSAFE_NAME_CHARS for ch in name)
+
+
 @dataclass(frozen=True)
 class ExfatGeometry:
     """Parsed exFAT volume geometry from the main boot sector.
@@ -202,6 +215,22 @@ class ExfatReader:
                 yield entry
 
     def _walk_directory(self, first_cluster: int, no_fat_chain: bool, length: int, rel_dir: str) -> list[ExfatEntry]:
+        # Die Cluster der Ordner auf dem Weg hierher stehen am Leser (nicht als Parameter: Unterklassen im Programm
+        # ueberschreiben diese Methode mit genau vier Argumenten). Ein Ordner, der auf sich selbst oder einen Vorfahren
+        # zeigt, endete sonst erst im RecursionError, den die Aufrufer nicht fangen.
+        ancestors: set[int] = self.__dict__.setdefault("_walk_ancestors", set())
+        pushed: bool = bool(first_cluster) and first_cluster not in ancestors
+        if pushed:
+            ancestors.add(first_cluster)
+        try:
+            return self._walk_directory_entries(first_cluster, no_fat_chain, length, rel_dir, ancestors)
+        finally:
+            if pushed:
+                ancestors.discard(first_cluster)
+
+    def _walk_directory_entries(
+        self, first_cluster: int, no_fat_chain: bool, length: int, rel_dir: str, ancestors: set[int]
+    ) -> list[ExfatEntry]:
         entries: list[ExfatEntry] = []
         pending: list[bytes] = list(self._read_directory_entries(first_cluster, no_fat_chain, length))
         idx: int = 0
@@ -235,6 +264,8 @@ class ExfatReader:
                 if secondary[0] == _ENTRY_FILE_NAME:
                     name_units += secondary[2:32]
             name: str = name_units.decode("utf-16-le", errors="replace")[:name_length]
+            if unsafe_entry_name(name):
+                raise ExfatError(f"invalid entry name in '{rel_dir or '/'}': {name!r}")
 
             is_dir: bool = bool(file_attrs & _ATTR_DIRECTORY)
             rel_path: str = f"{rel_dir}/{name}" if rel_dir else name
@@ -247,6 +278,8 @@ class ExfatReader:
                 no_fat_chain=child_no_fat,
             )
             if is_dir:
+                if child_cluster and child_cluster in ancestors:
+                    raise ExfatError(f"directory cycle at '{rel_path}' (cluster {child_cluster})")
                 node.children = self._walk_directory(child_cluster, child_no_fat, data_length, rel_path)
             entries.append(node)
         return entries

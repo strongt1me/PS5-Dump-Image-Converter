@@ -302,9 +302,9 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | --- | --- |
 | `--cli` | aktiviert den Kommandozeilenmodus (erforderlich) |
 | `--task N` | Aufgabe 1–6 oder 8 (Aufgabe 7, PKG / FPKG, hat keine Kommandozeile) |
-| `--source PFAD` | Quellpfad; mehrere nur bei Aufgabe 5 |
+| `--source PFAD` | Quellpfad; mehrere nur bei Aufgabe 5; ein PS4- oder PS5-Paket (`.pkg`) nur bei Aufgabe 5 und 6 |
 | `--dest PFAD` | Zielordner (entfällt bei Aufgabe 8) |
-| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg` |
+| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (PS5-Paket, nur Aufgabe 5 und 6, nicht aus einem Paket) |
 | `--temp PFAD` | Arbeitsordner überschreiben |
 | `--yes` | Rückfragen automatisch bestätigen |
 | `--quiet` | Protokoll nicht auf stdout spiegeln |
@@ -424,7 +424,7 @@ Unterschiede gibt es hier:
 | Bereich | Linux und macOS |
 | --- | --- |
 | `.ffpkg` lesen und bauen | Verfügbar – das Programm liest und schreibt `.ffpkg` mit eigenem UFS2-Leser und -Schreiber, ohne UFS2Tool. Wo die Umwandlung ohne Zwischenordner nicht greift, geht es über UFS2Tool: Es liegt für Windows, Linux und macOS (Intel und Apple Silicon) bei; gelesen wird über `UFS2Tool extract`, gebaut über `newfs`/`makefs`. Nur das Einhängen über den Dokan-Treiber gibt es ausschließlich unter Windows. |
-| PS4 PKG Dump & Image Converter | OrbisPkgTool gibt es nur als Windows-Programm. Dort entpackt es PS4-Pakete zum Dump-Ordner und führt Basis, Update und DLC zusammen; ohne das Werkzeug bleiben ffpfsc und exFAT, die über PS4 FFPFSC direkt aus den Paketen gebaut werden. Sammlung, Einzelheiten, Update-Abfrage und Senden gehen überall. |
+| PS4 PKG Dump & Image Converter | OrbisPkgTool gibt es nur als Windows-Programm. Dort entpackt es PS4-Pakete zum Dump-Ordner und führt Basis, Update und DLC zusammen; ohne das Werkzeug bleiben ffpfsc und exFAT, die über PS4 FFPFSC direkt aus den Paketen gebaut werden – auch in Aufgabe 5 und 6, wo ein PS4-Paket deshalb nur unter Windows zum Dump-Ordner wird. Sammlung, Einzelheiten, Update-Abfrage und Senden gehen überall. |
 | OSFMount-Ersatzwege | Nicht verfügbar; die nativen MkPFS-/exFAT-Wege sind vollständig vorhanden. |
 | Erhöhte Rechte | Nicht nötig. |
 | Einstellungen | `~/.config/PS5ImageConverterPro/` bzw. `~/Library/Application Support/PS5ImageConverterPro/` |

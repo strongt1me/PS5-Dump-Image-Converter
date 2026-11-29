@@ -35,7 +35,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from . import compression as comp
 from . import consts
-from .exfat import EXFAT_SIGNATURE, ExfatEntry, ExfatError, ExfatReader
+from .exfat import EXFAT_SIGNATURE, ExfatEntry, ExfatError, ExfatReader, unsafe_entry_name
 from .exfat_writer import iter_exfat_image
 from .gather import gather_files_scandir
 from .logging import info, warning
@@ -7046,6 +7046,42 @@ def _normalize_extract_selectors(selectors: list[str] | None) -> list[str] | Non
     return cleaned or None
 
 
+def _extract_target(output_path: Path, rel_path: str) -> Path:
+    """The path of an image entry below ``output_path``, or ``ValueError`` when it would leave it.
+
+    Die Namen kommen aus einem fremden Abbild. ``Path(r"D:\\out") / r"C:\\Windows\\x.dll"`` ergibt unter Windows
+    ``C:\\Windows\\x.dll``, und ``..\\..\\x`` loest Windows beim Oeffnen nach oben auf (Gesamtpruefung 28.11.2026; das
+    Programm entpackt erhoeht). Daher: jeder Pfadteil ein gueltiger Name (siehe :func:`exfat.unsafe_entry_name`) und das
+    Ergebnis unterhalb des Ausgabeordners.
+    """
+    parts: list[str] = rel_path.split("/")
+    if any(unsafe_entry_name(part) for part in parts):
+        raise ValueError(f"unsafe path in image: {rel_path!r}")
+    target: Path = output_path.joinpath(*parts)
+    base: str = os.path.normcase(os.path.abspath(output_path))
+    full: str = os.path.normcase(os.path.abspath(target))
+    try:
+        inside: bool = os.path.commonpath([base, full]) == base and full != base
+    except ValueError:  # anderes Laufwerk
+        inside = False
+    if not inside:
+        raise ValueError(f"unsafe path in image: {rel_path!r}")
+    return target
+
+
+def _extract_targets_or_error(output_path: Path, rel_paths: Iterable[str], errors: list[str]) -> dict[str, Path] | None:
+    """All targets checked with :func:`_extract_target` before anything is written; ``None`` (and the reason in
+    ``errors``) when one of them is unsafe."""
+    targets: dict[str, Path] = {}
+    for rel_path in rel_paths:
+        try:
+            targets[rel_path] = _extract_target(output_path, rel_path)
+        except ValueError as exc:
+            errors.append(str(exc))
+            return None
+    return targets
+
+
 def extract_exfat_image(
     image: Path,
     output_path: Path,
@@ -7080,6 +7116,7 @@ def extract_exfat_image(
 
     if output_path.exists() and not output_path.is_dir():
         result.errors.append(f"output path exists and is not a directory: {output_path}")
+        fh.close()
         return result
 
     selectors_norm: list[str] | None = _normalize_extract_selectors(selectors)
@@ -7098,10 +7135,17 @@ def extract_exfat_image(
     dirs = [d for d in dirs if _selected(d.rel_path)]
     files = [f for f in files if _selected(f.rel_path)]
 
+    targets: dict[str, Path] | None = _extract_targets_or_error(
+        output_path, [e.rel_path for e in dirs] + [e.rel_path for e in files], result.errors
+    )
+    if targets is None:
+        fh.close()
+        return result
+
     output_path.mkdir(parents=True, exist_ok=True)
 
     for directory in dirs:
-        (output_path / directory.rel_path).mkdir(parents=True, exist_ok=True)
+        targets[directory.rel_path].mkdir(parents=True, exist_ok=True)
         result.directories_created += 1
 
     if selectors_norm is not None:
@@ -7117,7 +7161,7 @@ def extract_exfat_image(
         progress.status(f"\nExtracting {len(files)} files from exFAT image to {output_path}...")
 
     for file_entry in files:
-        target: Path = output_path / file_entry.rel_path
+        target: Path = targets[file_entry.rel_path]
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             with target.open("wb") as out_fh:
@@ -7183,9 +7227,11 @@ def _extract_inner_exfat(
         if output_path.exists() and not output_path.is_dir():
             result.errors.append(f"output path exists and is not a directory: {output_path}")
             return result
-        output_path.mkdir(parents=True, exist_ok=True)
-
-        dirs, files = _flatten_exfat_entries(reader.root_entries())
+        try:
+            dirs, files = _flatten_exfat_entries(reader.root_entries())
+        except ExfatError as exc:
+            result.errors.append(f"failed to parse inner exFAT image: {exc}")
+            return result
 
         # Optional cherry-pick: keep only entries matching a selector (exact path
         # or directory prefix). Each selected file's parents are created in the
@@ -7206,8 +7252,15 @@ def _extract_inner_exfat(
         dirs = [d for d in dirs if _selected(d.rel_path)]
         files = [f for f in files if _selected(f.rel_path)]
 
+        targets: dict[str, Path] | None = _extract_targets_or_error(
+            output_path, [e.rel_path for e in dirs] + [e.rel_path for e in files], result.errors
+        )
+        if targets is None:
+            return result
+        output_path.mkdir(parents=True, exist_ok=True)
+
         for directory in dirs:
-            (output_path / directory.rel_path).mkdir(parents=True, exist_ok=True)
+            targets[directory.rel_path].mkdir(parents=True, exist_ok=True)
             result.directories_created += 1
 
         if selectors_norm is not None:
@@ -7222,7 +7275,7 @@ def _extract_inner_exfat(
         if progress is not None:
             progress.status(f"\nExtracting {len(files)} files from inner exFAT to {output_path}...")
         for file_entry in files:
-            target: Path = output_path / file_entry.rel_path
+            target: Path = targets[file_entry.rel_path]
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 with target.open("wb") as out_fh:
@@ -7311,16 +7364,22 @@ def extract_pfs_image(
         result.errors.append(f"output path exists and is not a directory: {output_path}")
         return result
 
-    directory_targets: list[Path] = [
-        output_path / Path(rel_dir)
+    rel_dirs: list[str] = [
+        rel_dir
         for rel_dir in sorted(
             inspection.dir_inodes.keys(),
             key=lambda value: (value.count("/"), value.lower(), value),
         )
         if rel_dir != ""
     ]
+    checked: dict[str, Path] | None = _extract_targets_or_error(
+        output_path, rel_dirs + sorted(inspection.file_inodes), result.errors
+    )
+    if checked is None:
+        return result
+    directory_targets: list[Path] = [checked[rel_dir] for rel_dir in rel_dirs]
     file_targets: list[tuple[str, Path, int]] = [
-        (rel_path, output_path / Path(rel_path), inode_num)
+        (rel_path, checked[rel_path], inode_num)
         for rel_path, inode_num in sorted(inspection.file_inodes.items())
     ]
 

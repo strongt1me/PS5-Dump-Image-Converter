@@ -96,6 +96,16 @@ class VerdrahtungTests(unittest.TestCase):
         self.assertLess(rumpf.index("klog_hinweise.hinweis_kennung(line)"), rumpf.index("_matches_filter(line)"),
                         "der Hinweis muss auch erscheinen, wenn der Filter die Zeile ausblendet")
 
+    def test_liste_und_textfeld_haben_eine_obergrenze(self) -> None:
+        """Gesamtpruefung 28.11.2026: In langen Sitzungen wuchsen Liste und Textfeld ohne Ende; jeder Tastendruck im Filter zeichnete
+        alles im Oberflaechenfaden neu."""
+        anfang = self.fenster.index("def _render_line(")
+        rumpf = self.fenster[anfang:self.fenster.index("def _reapply_filter(")]
+        self.assertIn("self._KLOG_ZEILEN_MAX", rumpf)
+        self.assertIn("del zeilen[:self._KLOG_ZEILEN_BLOCK]", rumpf)
+        self.assertIn('console.delete("1.0"', rumpf)
+        self.assertIn("_KLOG_ZEILEN_MAX = 50_000", QUELLE)
+
     def test_zeile_wird_farbig_gesetzt(self) -> None:
         anfang = self.fenster.index("def _classify(")
         rumpf = self.fenster[anfang:self.fenster.index("def _matches_filter(")]

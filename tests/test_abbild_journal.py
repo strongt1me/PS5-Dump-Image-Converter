@@ -335,11 +335,12 @@ class Ufs2FragmentOrdnerTests(unittest.TestCase):
         a = ub.Ufs2Abbild(bild)
         a.umbenennen("data/a.bin", "b.bin")
         a.hinzufuegen("x.bin", quelle)
-        a._fh = _AbsturzBeimSchreiben(a._fh, len(a._plan.daten[0][0]) + len(a._plan.bloecke) + 1)   # beim ersten Verwaltungs-write
+        a._fh = huelle = _AbsturzBeimSchreiben(a._fh, len(a._plan.daten[0][0]) + len(a._plan.bloecke) + 1)   # beim ersten Verwaltungs-write
         with mock.patch.object(ub, "journal_zurueckspielen", lambda p, **k: False):                  # harter Absturz
             with self.assertRaises(_Absturz):
                 a.speichern()
-        a._fh.fh.close()
+        huelle.fh.close()
+        a.schliessen()
         self.assertEqual(aj.ZURUECKGESPIELT, aj.zurueckspielen(bild)[0])
         self.assertFalse(os.path.exists(bild + ".undo.fremd"))
         with ub.Ufs2Abbild(bild) as a:
@@ -377,11 +378,12 @@ class ExfatNeubauGleicherLageTests(unittest.TestCase):
         Path(neu).write_bytes(b"N" * 200_000)
         a = eb.ExfatAbbild(bild)
         a.ersetzen("data/x.bin", neu)
-        a._fh = _AbsturzBeimSchreiben(a._fh, 1)
+        a._fh = huelle = _AbsturzBeimSchreiben(a._fh, 1)
         with mock.patch.object(eb, "journal_zurueckspielen", lambda p, **k: False):
             with self.assertRaises(_Absturz):
                 a.speichern()
-        a._fh.fh.close()
+        huelle.fh.close()
+        a.schliessen()
         self.assertTrue(os.path.exists(aj.journal_pfad(bild)))
         os.remove(bild)
         bauen(v2)                                                        # neu gebaut, gleicher Name, gleiche Lage
@@ -414,11 +416,12 @@ class ExfatNeubauGleicherLageTests(unittest.TestCase):
             with self.subTest(abbruch_beim_write=n):
                 a = eb.ExfatAbbild(bild)
                 a.ersetzen("data/x.bin", neu)
-                a._fh = _AbsturzBeimSchreiben(a._fh, n)
+                a._fh = huelle = _AbsturzBeimSchreiben(a._fh, n)
                 with mock.patch.object(eb, "journal_zurueckspielen", lambda p, **k: False):
                     with self.assertRaises(_Absturz):
                         a.speichern()
-                a._fh.fh.close()
+                huelle.fh.close()
+                a.schliessen()
                 self.assertNotEqual(vorher, Path(bild).read_bytes(), "Vorbedingung: es wurde schon geschrieben")
                 self.assertEqual(aj.ZURUECKGESPIELT, aj.zurueckspielen(bild)[0])
                 self.assertEqual(vorher, Path(bild).read_bytes())
@@ -453,14 +456,15 @@ class ExfatDateiendeTests(unittest.TestCase):
         while True:
             a = eb.ExfatAbbild(bild)
             a.ersetzen("data/alt.bin", neu)
-            a._fh = _AbsturzBeimSchreiben(a._fh, n)
+            a._fh = huelle = _AbsturzBeimSchreiben(a._fh, n)
             with mock.patch.object(eb, "journal_zurueckspielen", lambda p, **k: False):
                 try:
                     a.speichern()
                     fertig = True
                 except _Absturz:
                     fertig = False
-            a._fh.fh.close()
+            huelle.fh.close()
+            a.schliessen()
             if fertig:
                 break
             with self.subTest(abbruch_beim_write=n):
@@ -504,6 +508,37 @@ class PfsNeuGebautTests(unittest.TestCase):
         abbild_direkt.oeffnen(ziel).schliessen()
         self.assertEqual(neu, Path(ziel).read_bytes(), "das neue Abbild ist unveraendert")
         self.assertTrue(os.path.exists(aj.journal_pfad(ziel) + aj.FREMD_ENDUNG))
+
+
+class PufferVerwerfenTests(unittest.TestCase):
+    """Gesamtpruefung 28.11.2026 (P6): Scheiterte nach einem Schreibfehler auch das ``flush``, hielt der Griff des Editors die neuen
+    Bytes im Puffer - ein spaeteres ``schliessen()`` schrieb sie ueber das zurueckgespielte Abbild."""
+
+    def test_der_puffer_wird_nie_geschrieben(self) -> None:
+        with tempfile.TemporaryDirectory() as ordner:
+            pfad = os.path.join(ordner, "abbild.bin")
+            Path(pfad).write_bytes(b"A" * 4096)
+            fh = open(pfad, "r+b")
+            fh.seek(100)
+            fh.write(b"NEU" * 10)                    # bleibt im Puffer
+            aj.puffer_verwerfen(fh)
+            self.assertTrue(fh.closed)
+            self.assertEqual(b"A" * 4096, Path(pfad).read_bytes())
+
+    def test_alle_drei_editoren_erneuern_den_griff_vor_dem_zurueckspielen(self) -> None:
+        import ast
+        for art in ("exfat", "ufs2", "pfs"):
+            with self.subTest(art=art):
+                baum = ast.parse((PROJEKT / "ps5_validator" / "utils" / ("%s_bearbeiten.py" % art)).read_text(encoding="utf-8"))
+                zweige = [h for h in ast.walk(baum) if isinstance(h, ast.ExceptHandler)
+                          and any(isinstance(k, ast.Call) and getattr(k.func, "id", "") == "journal_zurueckspielen"
+                                  for k in ast.walk(h))]
+                self.assertTrue(zweige, "kein Zurueckspielen im Fehlerzweig gefunden")
+                for h in zweige:
+                    zeilen = {getattr(k.func, "attr", getattr(k.func, "id", "")): k.lineno for k in ast.walk(h)
+                              if isinstance(k, ast.Call)}
+                    self.assertIn("_griff_erneuern", zeilen)
+                    self.assertLess(zeilen["_griff_erneuern"], zeilen["journal_zurueckspielen"])
 
 
 if __name__ == "__main__":

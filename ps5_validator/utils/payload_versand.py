@@ -155,13 +155,18 @@ def ueber_elfldr(host: str, daten: bytes, port: int = ELFLDR_PORT,
     unterscheiden.
 
     ``timeout`` gilt je Sende- und Leseschritt, nicht fuer den ganzen
-    Versand.
+    Versand. Das Mitlesen endet ausserdem nach :data:`LESEN_HOECHSTENS_S`
+    Sekunden oder :data:`AUSGABE_HOECHSTENS` Bytes: Ein Payload, das in
+    Abstaenden unter ``timeout`` weiter schreibt, hielt den Faden und die Seite
+    "Konsole & Payloads" sonst unbegrenzt fest (Gesamtpruefung 28.11.2026).
     """
     teile: list[bytes] = []
+    menge = 0
     with socket.create_connection((host, int(port)), timeout=timeout) as verbindung:
         stueckweise_senden(verbindung, daten)
         verbindung.shutdown(socket.SHUT_WR)
-        while True:
+        ende = time.monotonic() + LESEN_HOECHSTENS_S
+        while time.monotonic() < ende and menge < AUSGABE_HOECHSTENS:
             try:
                 stueck = verbindung.recv(4096)
             except (socket.timeout, TimeoutError):
@@ -169,7 +174,13 @@ def ueber_elfldr(host: str, daten: bytes, port: int = ELFLDR_PORT,
             if not stueck:
                 break
             teile.append(stueck)
+            menge += len(stueck)
     return b"".join(teile).decode("utf-8", "replace").strip()
+
+
+#: Wie lange :func:`ueber_elfldr` die Ausgabe eines Payloads hoechstens mitliest (Sekunden) - und wie viel.
+LESEN_HOECHSTENS_S = 120.0
+AUSGABE_HOECHSTENS = 1024 * 1024
 
 
 #: Adressen, die beim Payload Manager etwas ausloesen - seit 0.6.0 nur per POST (``is_mutation_route``).

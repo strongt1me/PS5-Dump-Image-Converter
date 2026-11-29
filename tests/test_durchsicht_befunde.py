@@ -231,12 +231,52 @@ class InstallerDownloadTests(unittest.TestCase):
 
         gui = _gui()
         with tempfile.TemporaryDirectory() as ordner, \
-                mock.patch.object(APP.urllib.request, "urlopen", _oeffnen):
+                mock.patch.object(APP.urllib.request, "urlopen", _oeffnen), \
+                mock.patch.object(gui, "_installer_signatur_klaeren", lambda _p: True, create=True):
             ziel = os.path.join(ordner, "setup.exe")
             gui._installer_laden("https://example.invalid/setup.exe", ziel)
             self.assertEqual(102, os.path.getsize(ziel))
             self.assertFalse(os.path.exists(ziel + ".part"))
         self.assertTrue(gefragt.get("zeit"), "Ohne Zeitgrenze geladen.")
+
+    def test_eine_umleitung_auf_http_wird_nicht_geladen(self) -> None:
+        """Gesamtpruefung 28.11.2026: urllib folgt Umleitungen auch von https auf http."""
+        import io
+
+        class _Umgeleitet(io.BytesIO):
+            def geturl(self):
+                return "http://spiegel.example.invalid/setup.exe"
+
+        gui = _gui()
+        gui._t = lambda k, **w: k
+        with tempfile.TemporaryDirectory() as ordner, \
+                mock.patch.object(APP.urllib.request, "urlopen", lambda *a, **k: _Umgeleitet(b"MZ" + b"\0" * 100)):
+            ziel = os.path.join(ordner, "setup.exe")
+            with self.assertRaises(OSError) as fehler:
+                gui._installer_laden("https://example.invalid/setup.exe", ziel)
+            self.assertIn("installer.ohne_https", str(fehler.exception))
+            self.assertEqual([], os.listdir(ordner))
+
+    def test_ohne_gueltige_signatur_wird_gefragt_und_bei_nein_nichts_gestartet(self) -> None:
+        """Gesamtpruefung 28.11.2026: Installer liefen ungeprueft mit Adminrechten. Ohne gueltige Signatur: Frage, Vorgabe Nein."""
+        import io
+        gui = _gui()
+        gui._t = lambda k, **w: k
+        gui._append_to_log = lambda *_a: None
+        gefragt: list = []
+        gui._ask_yesno_threadsafe = lambda titel, text, default_yes=True: gefragt.append(default_yes) or False
+        with tempfile.TemporaryDirectory() as ordner, \
+                mock.patch.object(APP, "IST_WINDOWS", True), \
+                mock.patch.object(APP.authenticode, "pruefen", return_value=("NotSigned", "")), \
+                mock.patch.object(APP.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"MZ" + b"\0" * 100)):
+            ziel = os.path.join(ordner, "setup.exe")
+            with self.assertRaises(OSError):
+                gui._installer_laden("https://example.invalid/setup.exe", ziel)
+            self.assertEqual([False], gefragt, "gefragt wird mit der Vorgabe Nein")
+            self.assertEqual([], os.listdir(ordner), "der abgelehnte Installer bleibt nicht liegen")
+        with mock.patch.object(APP, "IST_WINDOWS", True), \
+                mock.patch.object(APP.authenticode, "pruefen", return_value=("Valid", "CN=Tim Kosse")):
+            self.assertTrue(gui._installer_signatur_klaeren("x.exe"))
 
     def test_ein_abgerissener_download_hinterlaesst_nichts(self) -> None:
         class _Bricht:

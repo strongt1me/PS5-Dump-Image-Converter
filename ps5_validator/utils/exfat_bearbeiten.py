@@ -42,6 +42,7 @@ from ps5_validator.utils.abbild_journal import (  # noqa: F401  (die alten Namen
     journal_schreiben,
     journal_entfernen,
     journal_zurueckspielen,
+    puffer_verwerfen,
     stellen_zusammenfassen,
 )
 
@@ -210,6 +211,18 @@ class ExfatAbbild:
 
     def __exit__(self, *_a: object) -> None:
         self.schliessen()
+
+    def _griff_erneuern(self) -> None:
+        """Nach einem Schreibfehler: den Griff ohne seinen Puffer schliessen (``puffer_verwerfen``) und neu oeffnen - sonst
+        schrieb ein spaeteres ``schliessen()`` die neuen Bytes ueber das zurueckgespielte Abbild (Gesamtpruefung 28.11.2026)."""
+        alt = self._fh
+        puffer_verwerfen(alt)
+        try:
+            datei = open(self.pfad, "r+b")
+        except OSError:
+            return                                                    # bleibt geschlossen: jeder weitere Zugriff scheitert laut
+        self._fh = (_Fenster(datei, alt._basis, alt._laenge) if isinstance(alt, _Fenster)  # type: ignore[assignment]
+                    else datei)
 
     def schliessen(self) -> None:
         try:
@@ -846,6 +859,7 @@ class ExfatAbbild:
                 self._fh.flush()
             except OSError:
                 pass
+            self._griff_erneuern()                                   # Puffer nie mehr schreiben (P6)
             journal_zurueckspielen(self.pfad, eigen=True)                            # ein Fehler mitten im Schreiben: sofort zurueck
             raise
         journal_entfernen(journal_pfad(self.pfad))                    # mit Wiederholung (Virenscanner, Gesamtpruefung 23.11.2026)

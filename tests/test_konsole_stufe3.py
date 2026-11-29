@@ -779,6 +779,23 @@ class EinzeldateiHolenTests(_StubenTest):
                       "Der RETR wurde mittendrin abgerissen.")
         self.assertIn("nicht speicherbar", str(fehler.exception))
 
+    def test_550_bei_vorhandener_datei_ist_ein_lesefehler(self):
+        """Gesamtpruefung 28.11.2026: ftpsrv antwortet auf jeden Fehler mit 550 (auch EIO mitten im RETR). Nannte SIZE eine
+        Groesse, gibt es die Datei - dann ist 550 ein Lesefehler, kein "gibt es nicht" (sonst ueberschrieb der Mitschnitt
+        ohne Sicherung)."""
+        import ftplib
+        verbindung = self._verbindung()
+
+        def retr_scheitert(*_a, **_k):
+            raise ftplib.error_perm("550 Input/output error")
+
+        verbindung.retrbinary = retr_scheitert
+        ziel = self.lokal / "zweite.bin"
+        with self.assertRaises(kf.FtpFehler):
+            kf.datei_holen(verbindung, "/PPSA01234/zweite.bin", ziel)
+        self.assertFalse(ziel.exists())
+        self.assertFalse(ziel.with_name(ziel.name + ".tmp").exists())
+
     def test_groessenabweichung_nach_der_uebertragung_ist_ein_fehler(self):
         verbindung = self._verbindung()
         echte_size = verbindung.size

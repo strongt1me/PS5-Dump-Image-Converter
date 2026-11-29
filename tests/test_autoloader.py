@@ -142,6 +142,126 @@ class LesenTests(unittest.TestCase):
         stand = _gui()._autoloader_lesen(_Kaputt())
         self.assertEqual(stand["dateien"], [])
         self.assertEqual(stand["inhalt"], "")
+        # Gesamtpruefung 28.11.2026: unlesbar heisst nicht "keine autoload.txt" - der Grund kommt mit
+        self.assertTrue(stand["fehler"])
+
+    def test_ohne_nlst_wird_die_autoload_trotzdem_gelesen(self):
+        # ftpsrv bis 0.22 kennt kein NLST; die autoload.txt laesst sich trotzdem holen
+        class _OhneNlst(_FtpNachbau):
+            def nlst(self, pfad):
+                raise OSError("502 NLST not implemented")
+
+        stand = _gui()._autoloader_lesen(_OhneNlst({"autoload.txt": b"a.elf\n", "a.elf": b"x"}))
+        self.assertEqual(stand["inhalt"], "a.elf\n")
+        self.assertTrue(stand["fehler"], "Liste unbekannt - das muss das Fenster wissen")
+
+    def test_ohne_nlst_ueber_mlsd(self):
+        class _NurMlsd(_FtpNachbau):
+            def nlst(self, pfad):
+                raise OSError("502 NLST not implemented")
+
+            def mlsd(self):
+                return iter([(n, {"type": "file", "size": str(len(d))}) for n, d in self.dateien.items()])
+
+        stand = _gui()._autoloader_lesen(_NurMlsd({"autoload.txt": b"a.elf\n", "a.elf": b"x"}))
+        self.assertEqual(stand["dateien"], ["a.elf"])
+        self.assertEqual(stand["inhalt"], "a.elf\n")
+        self.assertEqual(stand["fehler"], "")
+
+    def test_meldet_nlst_nur_nicht_eingebaut_zaehlt_der_zweite_grund(self):
+        """Runde 3: Ohne NLST (502) stand immer "not implemented" da, auch wenn LIST/MLSD aus einem echten Grund scheiterte."""
+        class _Beides(_FtpNachbau):
+            def nlst(self, pfad):
+                raise OSError("502 NLST not implemented")
+
+            def cwd(self, pfad):
+                raise OSError("550 Ordner nicht lesbar")
+
+        stand = _gui()._autoloader_lesen(_Beides({}))
+        self.assertIn("550", stand["fehler"])
+        self.assertNotIn("502", stand["fehler"])
+        # Runde 4: der rohe Grund, nicht der deutsche Satz von konsole_ftp.auflisten ("<pfad> nicht lesbar: ...")
+        self.assertNotIn("ps5_autoloader nicht lesbar", stand["fehler"])
+
+    def test_ein_abriss_ohne_text_heisst_nicht_wie_der_nlst_fehler(self):
+        """Runde 5: EOFError() traegt keinen Text - dann stand der Typname des NLST-Fehlers da ("error_perm")."""
+        import ftplib
+
+        class _Abriss(_FtpNachbau):
+            def nlst(self, pfad):
+                raise ftplib.error_perm("502 NLST not implemented")
+
+            def cwd(self, pfad):
+                raise EOFError()
+
+        stand = _gui()._autoloader_lesen(_Abriss({}))
+        self.assertEqual("EOFError", stand["fehler"])
+
+    def test_gelesene_liste_ohne_fehler(self):
+        stand = _gui()._autoloader_lesen(_FtpNachbau({"kstuff.elf": b"x"}))
+        self.assertEqual(stand["fehler"], "")
+
+
+class SchnappschussTests(unittest.TestCase):
+    """Namen von der Konsole duerfen nicht aus dem gewaehlten Ordner fuehren (Gesamtpruefung 28.11.2026).
+
+    Unter FreeBSD darf ein Dateiname ``\\`` und ``:`` enthalten; ``os.path.join(ziel, r"C:\\Windows\\x.dll")`` ergibt unter
+    Windows ``C:\\Windows\\x.dll``. ftpsrv verlangt keine Anmeldung, das Programm laeuft erhoeht.
+    """
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.tmp = tempfile.mkdtemp(prefix="autoloader_schnapp_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.ordner = str(Path(self.tmp) / "a" / "b")
+        Path(self.ordner).mkdir(parents=True)
+
+    def _alle_dateien(self):
+        import os
+        return sorted(os.path.relpath(os.path.join(w, d), self.tmp)
+                      for w, _o, ds in os.walk(self.tmp) for d in ds)
+
+    def test_gewoehnliche_dateien(self):
+        ftp = _FtpNachbau({"autoload.txt": b"a.elf\n", "a.elf": b"x"})
+        anzahl, ziel, misslungen, fehler = _gui()._autoloader_schnappschuss(ftp, self.ordner)
+        self.assertEqual((anzahl, misslungen, fehler), (2, [], ""))
+        self.assertEqual(Path(ziel, "a.elf").read_bytes(), b"x")
+
+    @unittest.skipUnless(sys.platform == "win32", "nur unter Windows fuehren \\ und : aus dem Ordner")
+    def test_boese_namen_bleiben_draussen(self):
+        ftp = _FtpNachbau({"a.elf": b"x", "..\\..\\boese.bin": b"y", "C:boese.dll": b"z",
+                           "datei:strom": b"s"})
+        anzahl, ziel, misslungen, _fehler = _gui()._autoloader_schnappschuss(ftp, self.ordner)
+        self.assertEqual(anzahl, 1)
+        self.assertEqual(sorted(misslungen), sorted(["..\\..\\boese.bin", "C:boese.dll", "datei:strom"]))
+        import os
+        self.assertEqual(self._alle_dateien(), [os.path.join("a", "b", "ps5_autoloader", "a.elf")])
+
+    def test_unlesbare_liste_wird_gemeldet(self):
+        class _Kaputt(_FtpNachbau):
+            def nlst(self, pfad):
+                raise OSError("550 keine Liste")
+
+        *_rest, fehler = _gui()._autoloader_schnappschuss(_Kaputt(), self.ordner)
+        self.assertTrue(fehler)
+
+
+class SicherePfadeTests(unittest.TestCase):
+    def test_sicherer_zielpfad(self):
+        import os
+        import tempfile
+        from ps5_validator.utils import konsole_ftp
+        basis = tempfile.gettempdir()
+        self.assertEqual(konsole_ftp.sicherer_zielpfad(basis, "a/b.elf"),
+                         os.path.join(os.path.abspath(basis), "a", "b.elf"))
+        for name in ("", ".", "..", "../x", "/abs", "a//b"):
+            with self.subTest(name=name):
+                self.assertIsNone(konsole_ftp.sicherer_zielpfad(basis, name))
+        if sys.platform == "win32":
+            for name in ("..\\x", "C:\\Windows\\x.dll", "C:x", "a:b"):
+                with self.subTest(name=name):
+                    self.assertIsNone(konsole_ftp.sicherer_zielpfad(basis, name))
 
 
 class QuelltextTests(unittest.TestCase):
@@ -274,6 +394,18 @@ class FehlschlaegeWerdenGemeldetTests(unittest.TestCase):
                 self.assertIn(schluessel, self.block,
                               "Dieser Weg verschweigt seine Fehlschlaege "
                               "wieder.")
+
+    def test_unbekannter_stand_wird_nicht_still_ueberschrieben(self) -> None:
+        # Gesamtpruefung 28.11.2026: War die Liste nicht lesbar, fragt "Schreiben" nach, und das Feld zeigt den Grund
+        self.assertIn("autoloader.overwrite_unknown_message", self.block)
+        self.assertIn("autoloader.read_failed", self.block)
+        self.assertIn("_autoloader_schnappschuss", self.block)
+        from ps5_validator.utils import i18n
+        for schluessel in ("autoloader.read_failed", "autoloader.overwrite_unknown_title",
+                           "autoloader.overwrite_unknown_message"):
+            for sprache in ("de", "en", "es", "it", "fr"):
+                with self.subTest(schluessel=schluessel, sprache=sprache):
+                    self.assertTrue(i18n.STRINGS[schluessel][sprache])
 
     def test_die_meldungen_gibt_es_in_beiden_sprachen(self) -> None:
         from ps5_validator.utils import i18n

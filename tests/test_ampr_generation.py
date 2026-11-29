@@ -316,6 +316,36 @@ class BausteineTests(unittest.TestCase):
         rumpf = QUELLE[stelle:QUELLE.index("\n    def ", stelle + 10)]
         self.assertIn("_AMPR_GEN_ANTWORT_GRENZE", rumpf)
 
+    def test_nach_der_frist_geht_der_dialog_zu(self) -> None:
+        """Gesamtpruefung 28.11.2026: Nach der Frist lieferte der Faden "", der Dialog (mit grab_set) blieb aber offen, sperrte das
+        Programm, und ein spaeter Klick bewirkte nichts mehr."""
+        import threading
+        gui = self.GUI.__new__(self.GUI)
+        geschlossen = threading.Event()
+
+        class _Dlg:
+            def winfo_exists(self) -> bool:
+                return not geschlossen.is_set()
+
+            def destroy(self) -> None:
+                geschlossen.set()
+
+        def dialog(fenster, frage, erklaerung, optionen, griff=None):  # noqa: ANN001, ANN202
+            griff["dlg"] = _Dlg()
+            geschlossen.wait(5)
+            return ""
+
+        gui._ampr_gen_dialog = dialog
+        gui._spaeter_im_fenster = lambda fenster, rueckruf, *a: threading.Thread(
+            target=rueckruf, args=a, daemon=True).start() or True
+        self.assertEqual("", gui._ampr_gen_frage(None, "f", "e", [("a", "A", "")], grenze=0.2))
+        self.assertTrue(geschlossen.wait(3), "der Dialog blieb nach der Frist offen")
+
+    def test_mitschnitt_wartet_mit_der_spielzeit(self) -> None:
+        """Die Rueckfrage "erneut holen" sagt selbst, dass das Spiel wohl noch laeuft - zehn Minuten reichen dort nicht."""
+        stelle = QUELLE.index('self._t("amprmitschnitt.q_segment_retry", title=titel)')
+        self.assertIn("grenze=self._AMPR_MITSCHNITT_SPIELZEIT_GRENZE", QUELLE[stelle:stelle + 1500])
+
 
 class _Netzstueck:
     """Traegt nur, was die Adresssuche von "self" braucht.

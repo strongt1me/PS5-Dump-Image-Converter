@@ -431,5 +431,50 @@ class AlleBaustellenTests(unittest.TestCase):
             "Neubau macht deren Manifest unbrauchbar.")
 
 
+class FtpIndexNurWurzelTests(unittest.TestCase):
+    """Gesamtpruefung 28.11.2026: ``_ampr_build_index_ftp`` zaehlte jede ``.pak`` in jeder Tiefe als Asset-Schicht.
+
+    Jedes Unreal-Spiel (``Content/Paks/pakchunk0-ps5.pak``) loeste die Frage aus; mit dem empfohlenen "Nein" entstand kein Index.
+    Lokal und im Strom wird nur die Wurzel durchsucht - jetzt auch hier.
+    """
+
+    def _lauf(self, zeilen: list) -> tuple:
+        from unittest import mock
+        g = GUI.__new__(GUI)
+        g._t = lambda k, **kw: k
+        g._append_to_log = lambda *a: None
+        g._set_status = lambda *a: None
+        g.is_running = True
+
+        class _Ftp:
+            def quit(self):
+                return None
+
+        fragen: list = []
+        tmp = tempfile.mkdtemp(prefix="ftpindex_")
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        with mock.patch.object(g, "_ampr_ftp_connect", return_value=_Ftp(), create=True), \
+                mock.patch.object(g, "_ampr_ftp_validate_app0", return_value=(True, ""), create=True), \
+                mock.patch.object(g, "_ampr_collect_ftp_rows", return_value=(1, zeilen), create=True), \
+                mock.patch.object(g, "_ampr_index_neubau_erlaubt_roh", side_effect=lambda r: fragen.append(r) or False,
+                                  create=True), \
+                mock.patch.object(g, "_ampr_write_index", return_value=(len(zeilen), 0), create=True):
+            ergebnis = g._ampr_build_index_ftp("h", 2121, "", "", "/mnt/usb0/Spiel", os.path.join(tmp, "x.index"),
+                                               upload=False)
+        return ergebnis, fragen
+
+    def test_pak_eines_unreal_spiels_loest_keine_frage_aus(self) -> None:
+        ergebnis, fragen = self._lauf([(1, 0, "/app0/eboot.bin"),
+                                       (5, 0, "/app0/Game/Content/Paks/pakchunk0-ps5.pak")])
+        self.assertEqual([], fragen)
+        self.assertEqual((True, 2), ergebnis)
+
+    def test_band_in_der_wurzel_wird_gefragt(self) -> None:
+        ergebnis, fragen = self._lauf([(1, 0, "/app0/eboot.bin"),
+                                       (5, 0, "/app0/ampr_assets-main-lane00-vol00-000.pak")])
+        self.assertEqual(1, len(fragen))
+        self.assertEqual((False, 0), ergebnis)
+
+
 if __name__ == "__main__":
     unittest.main()

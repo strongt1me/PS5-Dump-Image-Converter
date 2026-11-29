@@ -112,16 +112,23 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
     faden_vorher = getattr(gui, "_task_thread", None)
     gui._last_task_ok = False
     gui.task_final_output_path = ""
+    # Ein interner Lauf: Die Haken "Quelle nach Erfolg loeschen", "Herunterfahren" und "Senden" der Hauptoberflaeche gelten
+    # nicht (``_interner_lauf`` im Hauptmodul). Bis zum 28.11.2026 fragte das Entpacken, ob das Original-Abbild geloescht
+    # werden soll, und der Countdown zum Herunterfahren begann mitten in der Bearbeitung (Gesamtpruefung).
+    gui._interner_start = True
     try:
         gui._launch_task()
     except Exception:  # noqa: BLE001
         logger.exception("Abbild bearbeiten: Aufgabe liess sich nicht starten")
         _zuruecksetzen()
         return False
+    finally:
+        gui._interner_start = False
     faden = getattr(gui, "_task_thread", None)
     if faden is None or faden is faden_vorher:
         _zuruecksetzen()
         return False
+    gui._interner_faden = faden
 
     def _pruefen() -> None:
         if faden.is_alive() or gui._vorgang_laeuft_noch():
@@ -424,7 +431,23 @@ class BearbeitenFenster:
     def _arbeitsordner_leeren(self) -> None:
         if self.arbeit and os.path.isdir(self.arbeit):
             ordner_entfernen(self.arbeit)
+        self._arbeitsordner_melden(self.arbeit, False)
         self.arbeit = self.ordner = ""
+
+    def _arbeitsordner_melden(self, pfad: str, in_gebrauch: bool) -> None:
+        """Traegt den Arbeitsordner beim Hauptprogramm ein bzw. aus (``_temp_in_gebrauch``): Das Aufraeumen am Ende jeder Aufgabe
+        entfernt ``ps5conv_*``-Ordner, die aelter als zwoelf Stunden sind - auch diesen, solange das Fenster offen ist und seine
+        Zeit sich nicht mehr aendert (Bearbeitungen geschehen eine Ebene tiefer; Gesamtpruefung 28.11.2026)."""
+        if not pfad:
+            return
+        menge = getattr(self.g, "_werkzeug_ordner_in_gebrauch", None)
+        if menge is None:
+            menge = set()
+            self.g._werkzeug_ordner_in_gebrauch = menge
+        if in_gebrauch:
+            menge.add(pfad)
+        else:
+            menge.discard(pfad)
 
     def _entpacken(self) -> None:
         bild = self.bild_var.get().strip()
@@ -446,6 +469,7 @@ class BearbeitenFenster:
         except OSError as exc:
             messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), str(exc), parent=self.win)
             return
+        self._arbeitsordner_melden(self.arbeit, True)
         self.bild = os.path.normpath(bild)
         self.format_var.set(os.path.splitext(bild)[1].lower())
         self.beschaeftigt = True

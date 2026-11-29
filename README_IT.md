@@ -300,10 +300,10 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | --- | --- |
 | `--cli` | attiva la modalità a riga di comando (obbligatoria) |
 | `--task N` | attività 1–6 oppure 8 (l'attività 7, PKG / FPKG, non ha una riga di comando) |
-| `--source PFAD` | percorso di origine; più percorsi solo per l'attività 5 |
-| `--dest PFAD` | cartella di destinazione (non prevista per l'attività 8) |
-| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg` |
-| `--temp PFAD` | sostituire la cartella di lavoro |
+| `--source PERCORSO` | percorso di origine; più percorsi solo per l'attività 5; un pacchetto PS4 o PS5 (`.pkg`) solo per le attività 5 e 6 |
+| `--dest PERCORSO` | cartella di destinazione (non prevista per l'attività 8) |
+| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (pacchetto PS5, solo attività 5 e 6, non da un pacchetto) |
+| `--temp PERCORSO` | sostituire la cartella di lavoro |
 | `--yes` | confermare automaticamente le richieste |
 | `--quiet` | non riportare il registro su stdout |
 | `--shutdown-on-success` | spegnere dopo il completamento con successo |
@@ -422,7 +422,7 @@ Le differenze sono queste:
 | Ambito | Linux e macOS |
 | --- | --- |
 | Lettura e creazione di `.ffpkg` | Disponibile – il programma legge e scrive `.ffpkg` con un proprio lettore e scrittore UFS2, senza UFS2Tool. Dove la conversione senza cartella intermedia non si applica, si usa UFS2Tool: è incluso per Windows, Linux e macOS (Intel e Apple Silicon); la lettura avviene tramite `UFS2Tool extract`, la creazione tramite `newfs`/`makefs`. Solo il montaggio tramite il driver Dokan esiste esclusivamente su Windows. |
-| PS4 PKG Dump & Image Converter | OrbisPkgTool esiste solo come programma Windows. Lì estrae i pacchetti PS4 nella cartella dump e unisce base, aggiornamento e DLC; senza lo strumento restano ffpfsc ed exFAT, creati direttamente dai pacchetti tramite PS4 FFPFSC. Raccolta, dettagli, richiesta degli aggiornamenti e invio funzionano ovunque. |
+| PS4 PKG Dump & Image Converter | OrbisPkgTool esiste solo come programma Windows. Lì estrae i pacchetti PS4 nella cartella dump e unisce base, aggiornamento e DLC; senza lo strumento restano ffpfsc ed exFAT, creati direttamente dai pacchetti tramite PS4 FFPFSC – anche nelle attività 5 e 6, dove perciò un pacchetto PS4 diventa cartella dump solo su Windows. Raccolta, dettagli, richiesta degli aggiornamenti e invio funzionano ovunque. |
 | Alternative a OSFMount | Non disponibili; i percorsi nativi MkPFS/exFAT sono presenti per intero. |
 | Privilegi elevati | Non necessari. |
 | Impostazioni | `~/.config/PS5ImageConverterPro/` ovvero `~/Library/Application Support/PS5ImageConverterPro/` |

@@ -222,11 +222,12 @@ class AusgabestellenTests(unittest.TestCase):
         for name, format_ in erwartet.items():
             m = re.search(r"    def %s\(.*?(?=\n    def )" % name, QUELLE, re.S)
             self.assertIsNotNone(m, name)
-            self.assertRegex(m.group(0), r"self\._ausgabe_stamm\(src, .*?, %s\)" % re.escape(format_), name)
+            # Seit 28.11.2026 bildet _mode_pack_folder den Namen des Endergebnisses ueber _ergebnis_stamm (das _ausgabe_stamm fragt)
+            self.assertRegex(m.group(0), r"self\._(?:ausgabe|ergebnis)_stamm\(src, .*?, %s\)" % re.escape(format_), name)
 
     def test_die_sammelkonvertierung_und_die_vorabpruefung_fragen_sie_auch(self):
         m = re.search(r"    def _ffpkg_output_path\(.*?(?=\n    def )", QUELLE, re.S)
-        self.assertIn('self._ausgabe_stamm(src, source_name, "ffpkg")', m.group(0))
+        self.assertIn('self._ergebnis_stamm(src, source_name, "ffpkg")', m.group(0))
         # Seit 14.11.2026 rechnen Vorpruefung, Ueberschreib-Frage und Ordnerziel der Sammelkonvertierung den Namen in
         # _batch_zielname (Ordner behalten ihren ganzen Namen, Gesamtpruefung S-B).
         m = re.search(r"    def _batch_ueberschreiben_klaeren\(.*?(?=\n    def )", QUELLE, re.S)
@@ -341,6 +342,65 @@ class DialogTests(unittest.TestCase):
         with open(self.konfig, encoding="utf-8") as datei:
             self.assertNotIn("ausgabe_vorlage", json.load(datei))
         self.assertTrue(any("unsinn" in t for t in self._texte(dlg)), self._texte(dlg))
+
+
+class MehrstufigeWegeTests(unittest.TestCase):
+    """Gesamtpruefung 28.11.2026 (E1): Auf mehrstufigen Wegen kam der Name des Ergebnisses aus dem entpackten Zwischenordner (mit
+    ``param.json``), die Ueberschreibpruefung rechnete mit der Abbilddatei. Mit einer Vorlage entstand ein anderer Name als gefragt -
+    lag er schon da, wurde er ohne Rueckfrage ersetzt."""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.basis = Path(self._tmp.name)
+        self.abbild = self.basis / "Spiel_v1.ffpfs"
+        self.abbild.write_bytes(b"x")
+        self.zwischen = self.basis / "ps5conv_ffpfsc_repack_ab12" / "Spiel_v1"
+        self.zwischen.mkdir(parents=True)
+
+    def _app(self):
+        app = _app({"ausgabe_vorlage": "{title} [{title_id}]"})
+
+        def lesen(src, deep_scan=True):
+            # Nur der entpackte Ordner hat eine lesbare param.json, die Abbilddatei nicht (wie _read_game_meta)
+            return dict(SPIEL) if os.path.isdir(src) else {}
+        app._read_game_meta = lesen
+        app._lauf_quelle = str(self.abbild)
+        return app
+
+    def test_das_endergebnis_heisst_wie_die_quelle_des_laufs(self):
+        app = self._app()
+        erwartet = app._batch_zielname(str(self.abbild), "ffpfsc")
+        self.assertEqual("Spiel_v1", erwartet)
+        self.assertEqual(erwartet, app._ergebnis_stamm(str(self.zwischen), "Spiel_v1", "ffpfsc"),
+                         "das Endergebnis heisst anders, als die Ueberschreibpruefung gefragt hat")
+        # Gegenprobe: ein Ordner des Anwenders (nicht im Arbeitsordner) bekommt weiter den Namen nach der Vorlage
+        eigen = self.basis / "Mein_Dump"
+        eigen.mkdir()
+        app._lauf_quelle = str(eigen)
+        self.assertEqual("Astro Bot [PPSA01234]", app._ergebnis_stamm(str(eigen), "Mein_Dump", "ffpfsc"))
+
+    def test_der_zwischenordner_wird_auch_nach_der_vorlage_gefunden(self):
+        temp_root = self.basis / "ps5conv_x"
+        (temp_root / "PS5 Spiel_v1").mkdir(parents=True)
+        self.assertEqual(str(temp_root / "PS5 Spiel_v1"), GUI._entpackter_dump(str(temp_root), str(self.abbild)))
+        (temp_root / "Spiel_v1").mkdir()
+        self.assertEqual(str(temp_root / "Spiel_v1"), GUI._entpackter_dump(str(temp_root), str(self.abbild)))
+        leer = self.basis / "ps5conv_leer"
+        leer.mkdir()
+        self.assertEqual("", GUI._entpackter_dump(str(leer), str(self.abbild)))
+
+    def test_ffpfsc_umpacken_baut_vor_dem_packen_ein(self):
+        """E4: Ohne _integration_anwenden hielt _mode_pack_folder den Zwischenordner fuer den Ordner des Anwenders."""
+        import ast
+        baum = ast.parse(QUELLE)
+        methode = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == "_mode_ffpfsc_umpacken")
+        aufrufe = [k.func.attr for k in ast.walk(methode) if isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)]
+        self.assertIn("_integration_anwenden", aufrufe)
+        zeilen = {k.func.attr: k.lineno for k in ast.walk(methode) if isinstance(k, ast.Call) and isinstance(k.func, ast.Attribute)
+                  and k.func.attr in ("_integration_anwenden", "_mode_pack_folder")}
+        self.assertLess(zeilen["_integration_anwenden"], zeilen["_mode_pack_folder"])
 
 
 class TexteTests(unittest.TestCase):

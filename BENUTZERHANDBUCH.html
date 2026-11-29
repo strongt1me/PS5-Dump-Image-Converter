@@ -504,8 +504,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>zip</code>), Textdateien bearbeiten, Pakete installieren, per SSD-Index suchen und
   Payloads über den ELF-Loader laden; ihr Protokoll liegt unter
   <code>/data/BFpilot/log.txt</code>. Die Seite ist mehrsprachig (Deutsch, Englisch,
-  Französisch, Italienisch) und richtet sich nach der Systemsprache der
-  Konsole. BFpilot stammt von ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, MIT-Lizenz); die mitgelieferte
+  Französisch, Italienisch) und richtet sich nach der Spracheinstellung des Browsers,
+  in dem sie läuft (sonst Englisch). Fest umstellen lässt sie sich in ihrer Kopfzeile über die Auswahl
+  <em>Language</em> (auf Deutsch „Sprache“); die Wahl merkt sich der Browser. BFpilot stammt von ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, MIT-Lizenz); die mitgelieferte
   mehrsprachige Fassung ist eine Übersetzung seiner Vorabfassung 0.5.0, die laut den Notizen des Autors
   SMB-Freigaben, Pakete von SMB und einen Archivdienst mit AES-ZIP dazubringt. <strong>An der Konsole ist dieser Weg ungeprüft:</strong>
   Der Ablauf (Payload senden, Seite öffnen) entspricht dem der anderen Knöpfe und ist
@@ -1231,8 +1232,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">PS4- und PS5-Pakete (.pkg)</span>
     <p>Unter <strong>Abbilddateien</strong> lassen sich auch Pakete wählen, und ein Ordner voller Pakete steht wie ein Ordner voller Dumps für die Pakete darin. Was daraus wird, entscheidet das Paket selbst:</p>
     <ul>
-      <li><strong>PS5-Paket (FPKG):</strong> jedes Zielformat. Ohne Einbau schreibt <strong>Dump Forge</strong> das Paket direkt in das Abbild, ohne Zwischenordner. Für einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform <em>PFS im Container</em> wird es erst entpackt; dafür braucht es die .NET-10-Laufzeit.</li>
-      <li><strong>PS4-Paket:</strong> Dump-Ordner, <code>.ffpfsc</code> oder <code>.exFAT</code> – mit demselben Werkzeug wie die Seite PKG von Aufgabe 7 (OrbisPkgTool und PS4 FFPFSC). <strong>Basis und Updates desselben Spiels</strong> wählen Sie zusammen: Sie werden ein Spiel, die Updates kommen in der Reihenfolge ihrer Fassung darüber; das Protokoll nennt die Zuordnung. Einen Einbau bekommt ein PS4-Spiel nicht.</li>
+      <li><strong>PS5-Paket (FPKG):</strong> Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> – nur kein <code>.pkg</code>, aus einem Paket wird kein neues Paket. Ohne Einbau schreibt <strong>Dump Forge</strong> das Paket direkt in das Abbild, ohne Zwischenordner. Für einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform <em>PFS im Container</em> wird es erst entpackt; dafür braucht es die .NET-10-Laufzeit.</li>
+      <li><strong>PS4-Paket:</strong> Dump-Ordner (nur unter Windows), <code>.ffpfsc</code> oder <code>.exFAT</code> – mit demselben Werkzeug wie die Seite PKG von Aufgabe 7 (OrbisPkgTool und PS4 FFPFSC). Den Dump-Ordner entpackt OrbisPkgTool, das nur als Windows-Programm beiliegt; unter Linux und macOS bleiben <code>.ffpfsc</code> und <code>.exFAT</code>. <strong>Basis und Updates desselben Spiels</strong> wählen Sie zusammen: Sie werden ein Spiel, die Updates kommen in der Reihenfolge ihrer Fassung darüber; das Protokoll nennt die Zuordnung. Einen Einbau bekommt ein PS4-Spiel nicht.</li>
       <li><strong>Kein Spiel</strong> sind DLC, PS5-Updates und ein PS4-Update ohne sein Basisspiel. Sie werden mit Grund übersprungen, der Lauf geht weiter; die Schlusszeile zählt sie eigens.</li>
     </ul>
     <p>Verkaufspakete (Retail) lassen sich nicht umwandeln – sie sind an die Konsole gebunden; es geht nur mit FPKG bzw. Fake-PKG. Das Ergebnis heißt nach Titel und Kennung, etwa <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. Auch das Zielformat <code>.pkg</code> steht zur Wahl (Abschnitt 10).</p>
@@ -1263,7 +1264,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
   <div class="kasten">
     <span class="titel">Pakete als Quelle und als Ziel</span>
-    <p><strong>Ein Paket als Quelle:</strong> Aufgabe 6 nimmt genau das gewählte Paket. Ein PS5-Paket (FPKG) wird zu jedem Format, ein PS4-Paket zu Dump-Ordner, <code>.ffpfsc</code> oder <code>.exFAT</code> – die Liste ZIELFORMAT zeigt nur, was geht. Für ein PS4-Spiel mit Updates wählen Sie Basis und Updates zusammen in Aufgabe 5 (oder auf der Seite PKG von Aufgabe 7). Infobox und Seitenleiste zeigen Titel, Kennung und Titelbild aus dem Paketkopf. Für ein Abbild aus einem Paket gelten KOMPRESSION (PFS), WORKER und PRÜFUNG wie bei jeder anderen Quelle. Wie Aufgabe 5 ein Paket umwandelt und was nicht geht (Verkaufspakete, DLC, Updates allein), steht in Abschnitt 9.</p>
+    <p><strong>Ein Paket als Quelle:</strong> Aufgabe 6 nimmt genau das gewählte Paket. Ein PS5-Paket (FPKG) wird zu Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> (nicht zu <code>.pkg</code>), ein PS4-Paket zu Dump-Ordner (nur unter Windows), <code>.ffpfsc</code> oder <code>.exFAT</code> – die Liste ZIELFORMAT zeigt nur, was geht. Für ein PS4-Spiel mit Updates wählen Sie Basis und Updates zusammen in Aufgabe 5 (oder auf der Seite PKG von Aufgabe 7). Infobox und Seitenleiste zeigen Titel, Kennung und Titelbild aus dem Paketkopf. Für ein Abbild aus einem Paket gelten KOMPRESSION (PFS), WORKER und PRÜFUNG wie bei jeder anderen Quelle. Wie Aufgabe 5 ein Paket umwandelt und was nicht geht (Verkaufspakete, DLC, Updates allein), steht in Abschnitt 9.</p>
     <p><strong>Ein Paket als Ziel (<code>.pkg</code>):</strong> Aus einem PS5-Spielordner oder einem Abbild (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>) baut <strong>Dump Forge</strong> ein PS5-Debug-Paket (FPKG) – derselbe Bau wie auf der Seite FPKG von Aufgabe 7, mit deren Einstellungen im Register <em>Bau</em> der <strong>Optionen</strong> (Kompressionsstufe, vollständige Prüfung, Backport-Bibliotheken weglassen, Kerne). Ein gepacktes Spiel (LZ4 oder zstd) entpackt Dump Forge dabei. Die Kästchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht, und eine AMPR-Laufzeit legt Dump Forge nicht ins Paket – an der Konsole stellt Kraken Mount sie bereit; beides steht im Protokoll. Wer einen Einbau im Paket haben will, erstellt zuerst einen Dump-Ordner mit Einbau (Aufgabe 1) und baut daraus das Paket.</p>
     <p>Aus einem PS4-Spiel entsteht kein PS5-Paket. In Aufgabe 5 werden alle Quellen nacheinander zu Paketen; zwei Quellen mit demselben Namen ergeben nur ein Paket, die zweite wird übersprungen.</p>
   </div>
@@ -3404,7 +3405,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Betroffen</th><th>Grund</th></tr></thead>
     <tbody>
-      <tr><td>PS4-Pakete zu Dump-Ordner oder Paket umwandeln (Aufgabe 7, <strong>PKG</strong>)</td><td>Dafür braucht das Programm OrbisPkgTool, das es nur als Windows-Programm gibt. Ein <code>.ffpfsc</code>- oder <code>.exFAT</code>-Abbild aus einem PS4-Paket lässt sich auch hier bauen.</td></tr>
+      <tr><td>PS4-Pakete zu Dump-Ordner oder Paket umwandeln (Aufgabe 7, <strong>PKG</strong>; den Dump-Ordner auch in Aufgabe 5 und 6)</td><td>Dafür braucht das Programm OrbisPkgTool, das es nur als Windows-Programm gibt. Ein <code>.ffpfsc</code>- oder <code>.exFAT</code>-Abbild aus einem PS4-Paket lässt sich auch hier bauen.</td></tr>
       <tr><td>Weboberflächen der Konsole rechts im Programm</td><td>Die Anzeige im Programm (WebView2) gibt es nur unter Windows. Hier öffnet sich die Weboberfläche im Browser.</td></tr>
       <tr><td>Das Einhängen einer <code>.ffpkg</code> als Laufwerk</td><td>Dafür braucht UFS2Tool den Dokan-Treiber, den es ausschließlich für Windows gibt. <code>.ffpkg</code> lesen und erstellen – also <strong>Aufgabe 4</strong> und jedes <code>.ffpkg</code> als Zielformat – geht auch hier: Ohne Zwischenordner liest und schreibt das Programm sie selbst, sonst nimmt es das mitgelieferte UFS2Tool.</td></tr>
       <tr><td>Die Ersatzwege über OSFMount</td><td>OSFMount gibt es nur für Windows. Diese Wege greifen ohnehin nur dann, wenn der normale Weg an einem ungewöhnlichen Abbild scheitert.</td></tr>
@@ -3471,7 +3472,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Betroffen</th><th>Grund</th></tr></thead>
     <tbody>
-      <tr><td>PS4-Pakete zu Dump-Ordner oder Paket umwandeln (Aufgabe 7, <strong>PKG</strong>)</td><td>Dafür braucht das Programm OrbisPkgTool, das es nur als Windows-Programm gibt. Ein <code>.ffpfsc</code>- oder <code>.exFAT</code>-Abbild aus einem PS4-Paket lässt sich auch hier bauen.</td></tr>
+      <tr><td>PS4-Pakete zu Dump-Ordner oder Paket umwandeln (Aufgabe 7, <strong>PKG</strong>; den Dump-Ordner auch in Aufgabe 5 und 6)</td><td>Dafür braucht das Programm OrbisPkgTool, das es nur als Windows-Programm gibt. Ein <code>.ffpfsc</code>- oder <code>.exFAT</code>-Abbild aus einem PS4-Paket lässt sich auch hier bauen.</td></tr>
       <tr><td>Weboberflächen der Konsole rechts im Programm</td><td>Die Anzeige im Programm (WebView2) gibt es nur unter Windows. Hier öffnet sich die Weboberfläche im Browser.</td></tr>
       <tr><td>Das Einhängen einer <code>.ffpkg</code> als Laufwerk</td><td>Dafür braucht UFS2Tool den Dokan-Treiber, den es ausschließlich für Windows gibt. <code>.ffpkg</code> lesen und erstellen – also <strong>Aufgabe 4</strong> und jedes <code>.ffpkg</code> als Zielformat – geht auch hier: Ohne Zwischenordner liest und schreibt das Programm sie selbst, sonst nimmt es das mitgelieferte UFS2Tool.</td></tr>
       <tr><td>Die Ersatzwege über OSFMount</td><td>OSFMount gibt es nur für Windows. Diese Wege greifen ohnehin nur dann, wenn der normale Weg an einem ungewöhnlichen Abbild scheitert.</td></tr>

@@ -82,6 +82,36 @@ class ElfldrTests(unittest.TestCase):
         self.assertEqual(empfangen[0], b"ELFDATEN")
         self.assertIn("registriert", antwort)
 
+    def test_ein_payload_das_immer_weiter_schreibt_haelt_nicht_ewig_fest(self):
+        """Gesamtpruefung 28.11.2026: Gelesen wurde, bis 3 s Stille herrschte - ein Payload, das oefter schreibt, hielt den Faden
+        und die Seite "Konsole & Payloads" unbegrenzt fest."""
+        import time
+        from unittest import mock
+        lauscher = _Lauscher()
+        halt = threading.Event()
+
+        def bedienen():
+            verbindung, _ = lauscher.buchse.accept()
+            while verbindung.recv(4096):
+                pass
+            try:
+                while not halt.is_set():
+                    verbindung.sendall(b"log\n")
+                    time.sleep(0.05)
+            except OSError:
+                pass
+            verbindung.close()
+
+        threading.Thread(target=bedienen, daemon=True).start()
+        anfang = time.monotonic()
+        with mock.patch.object(pv, "LESEN_HOECHSTENS_S", 1.0):
+            antwort = pv.ueber_elfldr("127.0.0.1", b"ELF", port=lauscher.port, timeout=3.0)
+        dauer = time.monotonic() - anfang
+        halt.set()
+        lauscher.zu()
+        self.assertIn("log", antwort)
+        self.assertLess(dauer, 5.0, "das Mitlesen endete nicht")
+
 
 class AblageortTests(unittest.TestCase):
     """Der Ordnername kommt vom Dienst, nicht aus einer Vermutung."""

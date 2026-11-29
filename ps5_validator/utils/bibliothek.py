@@ -615,6 +615,8 @@ def umbenennen_planen(eintraege: Iterable[dict], form: str) -> list[dict[str, An
 
 #: Wo die Protokolle zum Rueckgaengigmachen liegen - im Einstellungsordner.
 PROTOKOLL_MUSTER = "umbenannt_%s.json"
+#: So oft bietet "Rueckgaengig" den gescheiterten Rest eines Laufs an; danach gilt das Protokoll als erledigt.
+RUECKGAENGIG_VERSUCHE = 3
 
 
 def _protokoll_schreiben(ordner: str, paare: list[tuple[str, str]]) -> str:
@@ -709,6 +711,10 @@ def rueckgaengig(protokoll: str,
     paare = [(str(a), str(n)) for a, n in (daten.get("paare") or [])]
     erledigt: list[tuple[str, str]] = []
     fehler: list[tuple[str, str]] = []
+    # Paare, die nur voruebergehend scheiterten (``OSError``, etwa WinError 32 bei einer geoeffneten Datei): Sie bleiben im
+    # Protokoll und werden beim naechsten Klick wieder angeboten. Bis zum 28.11.2026 wurde das Protokoll auch dann als erledigt
+    # abgelegt - der Rest liess sich nie mehr zurueckbenennen, und der naechste Klick bot den aelteren Lauf an (Gesamtpruefung).
+    nochmal: list[tuple[str, str]] = []
     for alt, neu in reversed(paare):
         if not os.path.exists(neu):
             fehler.append((neu, FEHLT))
@@ -721,10 +727,24 @@ def rueckgaengig(protokoll: str,
             tun(neu, alt)
         except OSError as exc:
             fehler.append((neu, str(exc)))
+            nochmal.append((alt, neu))
             continue
         erledigt.append((neu, alt))
+    # Hoechstens RUECKGAENGIG_VERSUCHE Anlaeufe: Ein dauerhaft scheiterndes Paar (schreibgeschuetzte Freigabe) hielte das Protokoll
+    # sonst fuer immer offen, und der Knopf boete nie mehr die aelteren Laeufe an (Runde 2, 28.11.2026).
+    versuche = int(daten.get("versuche") or 0) + 1
+    if nochmal and versuche >= RUECKGAENGIG_VERSUCHE:
+        nochmal = []
     try:
-        os.replace(protokoll, protokoll + ".erledigt")
+        if nochmal:
+            daten["versuche"] = versuche
+            daten["paare"] = [[alt, neu] for alt, neu in reversed(nochmal)]
+            zwischen = protokoll + ".tmp"
+            with io.open(zwischen, "w", encoding="utf-8") as datei:
+                json.dump(daten, datei, ensure_ascii=False, indent=1)
+            os.replace(zwischen, protokoll)
+        else:
+            os.replace(protokoll, protokoll + ".erledigt")
     except OSError as exc:
         log.debug("Umbenennen: Protokoll %s nicht abgelegt (%s)", protokoll, exc)
     return {"erledigt": erledigt, "fehler": fehler}
@@ -898,7 +918,9 @@ def einbauten_auf_konsole(ftp: Any, pfad: str, *,
     legt ftpsrv lahm).
 
     Returns:
-        Das Ergebnis, oder ``None``, wenn die Wurzel nicht lesbar ist.
+        Das Ergebnis, oder ``None``, wenn die Wurzel oder ein Bibliotheksordner nicht lesbar ist - leer heisst nicht "keine
+        Einbauten". Bis zum 28.11.2026 zaehlte ein unlesbarer ``fakelib`` als leerer, und die Zeile zeigte "keine Einbauten"
+        statt "nicht ermittelbar" (Gesamtpruefung).
     """
     def _namen(eintraege: list[Any]) -> list[str]:
         return [str(e[0] if isinstance(e, (tuple, list)) else e) for e in eintraege]
@@ -918,7 +940,7 @@ def einbauten_auf_konsole(ftp: Any, pfad: str, *,
             inhalt = auflisten(ftp, "%s/%s" % (pfad.rstrip("/"), name))
         except Exception as exc:  # noqa: BLE001
             log.debug("Einbauten: %s/%s nicht lesbar (%s)", pfad, name, exc)
-            continue
+            return None
         dateien.extend("%s/%s" % (name, d) for d in _namen(inhalt.get("files", [])))
         ordner.extend("%s/%s" % (name, d) for d in inhalt.get("dirs", []))
     return einbauten_bewerten(dateien, ordner=ordner, assetpack_datei=assetpack_datei)

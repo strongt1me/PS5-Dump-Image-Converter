@@ -99,11 +99,52 @@ class _Stuetze:
             rueckruf(*args)
         return True
 
-    def _ampr_gen_fassungen_dialog(self, fenster, vorrat):
+    def _ampr_gen_fassungen_dialog(self, fenster, vorrat, griff=None):
         self.dialoge.append((fenster, list(vorrat)))
         if self.fehler is not None:
             raise self.fehler
         return self.antwort
+
+
+class FristTests(unittest.TestCase):
+    """Runde 2 (28.11.2026): Nach Ablauf der Frist blieb der Fassungsdialog (mit grab_set) offen - wie A4 bei _ampr_gen_frage."""
+
+    def test_nach_der_frist_geht_der_dialog_zu(self) -> None:
+        import threading
+        geschlossen = threading.Event()
+
+        class _Dlg:
+            def winfo_exists(self) -> bool:
+                return not geschlossen.is_set()
+
+            def destroy(self) -> None:
+                geschlossen.set()
+
+        class _Langsam(_Stuetze):
+            _AMPR_GEN_ANTWORT_GRENZE = 0.2
+
+            def _spaeter_im_fenster(self, _fenster, rueckruf, *args) -> bool:
+                threading.Thread(target=rueckruf, args=args, daemon=True).start()
+                return True
+
+            def _ampr_gen_fassungen_dialog(self, fenster, vorrat, griff=None):
+                griff["dlg"] = _Dlg()
+                geschlossen.wait(5)
+                return None
+
+        a = _eintrag(AMPR, "0.4.2.1", "test-nopack")
+        b = _eintrag(AMPR, "0.4.2.2", "test-pack")
+        p = _eintrag(PLAYGO, "1.0", "")
+        self.assertIsNone(_Langsam()._ampr_gen_fassungen_waehlen(None, [a, b, p]))
+        self.assertTrue(geschlossen.wait(3), "der Fassungsdialog blieb nach der Frist offen")
+
+    def test_beide_dialoge_geben_ihren_griff_heraus(self) -> None:
+        """Die Wartestellen schliessen nur, was der Dialog in ``griff`` hinterlegt hat - die Stuetze oben ersetzt den Dialog."""
+        baum = ast.parse(Path(APP.__file__).read_text(encoding="utf-8"))
+        for name in ("_ampr_gen_fassungen_dialog", "_ampr_gen_dialog"):
+            with self.subTest(dialog=name):
+                f = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == name)
+                self.assertIn("griff['dlg'] = dlg", ast.unparse(f))
 
 
 class VermittlungTests(unittest.TestCase):

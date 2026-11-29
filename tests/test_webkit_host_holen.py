@@ -149,6 +149,53 @@ class HostHolenTests(unittest.TestCase):
                     self.assertTrue(STRINGS["webkit.dl_grund_" + code][sprache])
 
 
+class HostPruefenTests(unittest.TestCase):
+    """Gesamtpruefung 28.11.2026 (Sicherheit): Vor jedem Start mit Adminrechten wird der Host gegen den SHA-256 der Freigabe
+    geprueft - geprueft wurde sonst nur beim Laden, und der Update-Ordner ist fuer jedes Programm des Anwenders beschreibbar."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def _datei(self, name: str, daten: bytes) -> str:
+        pfad = os.path.join(self._tmp.name, name)
+        Path(pfad).write_bytes(daten)
+        return pfad
+
+    def test_die_unveraenderte_datei_passt(self) -> None:
+        name = "webkit-autoloader-host_v0.6.2.exe"
+        ergebnis = wu.webkit_host_pruefen("exe", "0.6.2", self._datei(name, _inhalt(name)), FakeNetz(FREIGABEN))
+        self.assertEqual((wu.HOST_GLEICH, "", ""), ergebnis)
+
+    def test_eine_veraenderte_datei_faellt_auf(self) -> None:
+        name = "webkit-autoloader-host_v0.6.2.py"
+        urteil, code, detail = wu.webkit_host_pruefen("py", "0.6.2", self._datei(name, b"import os  # boese"),
+                                                      FakeNetz(FREIGABEN))
+        self.assertEqual((wu.HOST_ANDERS, wu.HOST_PRUEFSUMME), (urteil, code))
+        self.assertIn("SHA-256", detail)
+
+    def test_ohne_netz_ist_es_unbekannt_nicht_gleich(self) -> None:
+        name = "webkit-autoloader-host_v0.6.2.exe"
+        urteil, code, detail = wu.webkit_host_pruefen("exe", "0.6.2", self._datei(name, _inhalt(name)),
+                                                      FakeNetz(FREIGABEN, ausfall=OSError("getaddrinfo failed")))
+        self.assertEqual((wu.HOST_UNBEKANNT, wu.HOST_NETZ), (urteil, code))
+        self.assertIn("getaddrinfo", detail)
+
+    def test_eine_hingelegte_hoehere_fassung_ist_anders_nicht_unbekannt(self) -> None:
+        """Runde 2: GitHub antwortet, die Freigabe v9.9.9 gibt es nicht - die Datei kann nicht vom Programm stammen. Bisher hiess
+        das "unbekannt", und nur noch die Rueckfrage stand zwischen ihr und dem Start mit Adminrechten."""
+        name = "webkit-autoloader-host_v9.9.9.exe"
+        urteil, code, _detail = wu.webkit_host_pruefen("exe", "9.9.9", self._datei(name, b"x"), FakeNetz(FREIGABEN))
+        self.assertEqual((wu.HOST_ANDERS, wu.HOST_KEINE_FREIGABE), (urteil, code))
+
+    def test_jeder_code_hat_einen_text(self) -> None:
+        for code in (wu.HOST_NETZ, wu.HOST_LIMIT, wu.HOST_KEINE_FREIGABE, wu.HOST_KEINE_DATEI, wu.HOST_OHNE_SUMME,
+                     wu.HOST_PRUEFSUMME, wu.HOST_SONST):
+            with self.subTest(code=code):
+                self.assertIn(code, wu.HOST_GRUENDE)
+                self.assertIn("webkit.dl_grund_" + code, STRINGS)
+
+
 class KlassenTests(unittest.TestCase):
     """Was mit dem Programm ausgeliefert wird - und was nicht."""
 

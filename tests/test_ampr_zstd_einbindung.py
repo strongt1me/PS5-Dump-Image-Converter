@@ -393,6 +393,20 @@ class BauenTests(unittest.TestCase):
         tausch.assert_not_called()
         self.assertNotIn("ampr_zstd.pack_nur_ng", g._log)
 
+    def test_nur_playgo_packt_keine_baender(self) -> None:
+        """Gesamtpruefung 28.11.2026: Ohne AMPR-Haken bleibt im gesperrten Methodenfeld "Asset-Pack" stehen - ein reiner PlayGo-Lauf
+        packte trotzdem. Gegenprobe: mit AMPR EMU wird gepackt."""
+        g = self._einbau_gui("zstd")
+        g._ampr_index_neubau_erlaubt = lambda ordner: True
+        g._build_ampr_index_local = lambda ordner, index: (1, 0)
+        g._ng_indexspeicher_warnen = lambda *a: None
+        with mock.patch.object(g, "_ampr_assetpakete_bauen", side_effect=AssertionError("gepackt")) as packen:
+            self.assertTrue(g._integration_ampr(self.spiel, nur_playgo=True))
+        packen.assert_not_called()
+        with mock.patch.object(g, "_ampr_assetpakete_bauen", return_value=True) as packen:
+            self.assertTrue(g._integration_ampr(self.spiel))
+        packen.assert_called_once()
+
     def test_lesefehler_bei_der_packpruefung_endet_mit_grund(self) -> None:
         """R6-1: Seit die Pruefung vor dem Bibliothekstausch steht, fiel ein OSError (Datei verschwindet beim Durchsuchen) als Ausnahme
         aus dem Einbau, statt mit Grund im Protokoll False zu liefern."""

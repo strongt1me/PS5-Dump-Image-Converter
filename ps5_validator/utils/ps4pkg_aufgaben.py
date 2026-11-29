@@ -656,6 +656,8 @@ def arbeit_entpacken(a: Aufgabe, paket: str, ziel: str, t: Uebersetzer, *, dump_
         raise AufgabeAbgebrochen()
     if not erg.ok:
         aufraeumen(teil)
+        if erg.zeit_ueberschritten:
+            _werkzeugfehler(erg)            # die Zeitgrenze in der Sprache der Oberflaeche (Gesamtpruefung 28.11.2026, Runde 2)
         text = erg.meldung or "; ".join(erg.fehler[:3])
         raise AufgabeFehler("werkzeug", text, grund=text)
     if dump_form:

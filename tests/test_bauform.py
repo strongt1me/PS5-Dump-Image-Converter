@@ -326,5 +326,52 @@ class RohModusTests(unittest.TestCase):
                          "Die Regel meldet den Verstoss in Zeile 1 nicht.")
 
 
+class PlatzInneresPfsTests(unittest.TestCase):
+    """Gesamtpruefung 28.11.2026 (E3): Die Bauform PFS legt das innere PFS unkomprimiert im Arbeitsordner an - die Platzpruefung
+    rechnete dafuer nur 0,15x der Quelle. Ein 50-GB-Dump mit 30 GB frei auf C: durfte starten und lief spaet voll."""
+
+    GIB = 1024 ** 3
+
+    def _gui(self, bauform: str):
+        g = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        g.bauform = bauform
+        g._quellgroesse_ermitteln = lambda src: 50 * self.GIB
+        g._estimate_unpack_space_requirement = lambda src: None
+        g._integration_gewuenscht = lambda: False
+        g._umhuellt_neu_packen = False
+        g._strom_nach_container_gewaehlt = lambda **_k: False
+        g._lz4_strom_im_voraus_ausgeschlossen = lambda src, ordner: False
+        g._dlc_nachbarn_bytes = lambda src: 0
+        return g
+
+    def test_bauform_pfs_rechnet_das_innere_pfs_zum_arbeitsordner(self) -> None:
+        with tempfile.TemporaryDirectory() as ordner:
+            exfat_temp, _z, _d = self._gui(APP.BAUFORM_EXFAT)._platzbedarf_je_quelle(ordner, "ffpfsc")
+            pfs_temp, _z, _d = self._gui(APP.BAUFORM_PFS)._platzbedarf_je_quelle(ordner, "ffpfsc")
+        self.assertGreaterEqual(pfs_temp - exfat_temp, 50 * self.GIB, "das innere PFS fehlt in der Rechnung")
+        self.assertLess(exfat_temp, 10 * self.GIB, "die Bauform exFAT braucht kein inneres PFS")
+
+    def test_ein_eingehuelltes_abbild_hat_kein_inneres_pfs(self) -> None:
+        """Runde 2: .exfat -> .ffpfsc ohne Einbau huellt nur ein (``pack file``) - kein inneres PFS, auch mit Bauform PFS."""
+        with tempfile.TemporaryDirectory() as ordner:
+            abbild = pathlib.Path(ordner) / "Spiel.exfat"
+            abbild.write_bytes(b"x")
+            temp, _z, _d = self._gui(APP.BAUFORM_PFS)._platzbedarf_je_quelle(str(abbild), "ffpfsc")
+        self.assertLess(temp, 10 * self.GIB)
+
+    def test_ein_ps5_paket_in_bauform_pfs_zaehlt_das_innere_pfs(self) -> None:
+        """Runde 2: Beim PS5-Paket blieb das innere PFS im Arbeitsordner ungezaehlt (temp 0)."""
+        import types
+        from ps5_validator.utils import pkg_quelle
+        g = self._gui(APP.BAUFORM_PFS)
+        g._pkg_quelle_lesen = lambda p: types.SimpleNamespace(brauchbar=True, grund="", plattform=pkg_quelle.PS5)
+        g._integration_gewaehlt = lambda: False
+        temp, _ziel, dump = g._platzbedarf_paket("x.pkg", 20 * self.GIB, "ffpfsc")
+        self.assertGreater(dump, 0)
+        self.assertGreaterEqual(temp, dump, "das innere PFS (so gross wie das entpackte Spiel) fehlt im Arbeitsordner")
+        g.bauform = APP.BAUFORM_EXFAT
+        self.assertEqual(0, g._platzbedarf_paket("x.pkg", 20 * self.GIB, "ffpfsc")[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

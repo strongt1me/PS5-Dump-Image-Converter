@@ -248,6 +248,48 @@ class UmbenennenTests(unittest.TestCase):
         self.assertEqual([], bib.protokolle(self.protokolle),
                          "Ein erledigtes Protokoll wird nicht noch einmal angeboten.")
 
+    def test_ein_gesperrter_rest_bleibt_zum_nochmal_versuchen(self) -> None:
+        """Gesamtpruefung 28.11.2026: Scheiterte ein Zurueckbenennen (WinError 32, Datei offen), wurde das Protokoll trotzdem als
+        erledigt abgelegt - der Rest liess sich nie mehr zurueckbenennen."""
+        a1, a2 = self._datei("elden.ffpfsc"), self._datei("astro.ffpfsc")
+        plan = bib.umbenennen_planen([_eintrag(a1), _eintrag(a2, title="Astro Bot", title_id="PPSA01234",
+                                                             content_id="EP9000-PPSA01234_00-ASTROBOT00000000")],
+                                     "kennung_titel")
+        ergebnis = bib.umbenennen_ausfuehren(plan, self.protokolle)
+        self.assertEqual(2, len(ergebnis["erledigt"]))
+        gesperrt = ergebnis["erledigt"][0][1]
+
+        def umbenennen(quelle: str, ziel: str) -> None:
+            if quelle == gesperrt:
+                raise PermissionError(32, "Datei wird verwendet")
+            os.rename(quelle, ziel)
+
+        protokoll = bib.protokolle(self.protokolle)[0]
+        zurueck = bib.rueckgaengig(protokoll, umbenennen=umbenennen)
+        self.assertEqual(1, len(zurueck["erledigt"]))
+        self.assertEqual(1, len(zurueck["fehler"]))
+        self.assertEqual([protokoll], bib.protokolle(self.protokolle), "der Rest wird wieder angeboten")
+        zurueck = bib.rueckgaengig(protokoll)
+        self.assertEqual([(gesperrt, ergebnis["erledigt"][0][0])], zurueck["erledigt"])
+        self.assertTrue(os.path.exists(a1) and os.path.exists(a2))
+        self.assertEqual([], bib.protokolle(self.protokolle))
+
+    def test_ein_dauerhaft_gesperrter_rest_blockiert_nicht_fuer_immer(self) -> None:
+        """Runde 2: Ein Paar, das immer scheitert, hielt das Protokoll fuer immer offen - aeltere Laeufe waren nie mehr erreichbar."""
+        a1 = self._datei("elden.ffpfsc")
+        plan = bib.umbenennen_planen([_eintrag(a1)], "kennung_titel")
+        bib.umbenennen_ausfuehren(plan, self.protokolle)
+        protokoll = bib.protokolle(self.protokolle)[0]
+
+        def immer_gesperrt(quelle: str, ziel: str) -> None:
+            raise PermissionError(5, "Zugriff verweigert")
+
+        for versuch in range(1, bib.RUECKGAENGIG_VERSUCHE + 1):
+            zurueck = bib.rueckgaengig(protokoll, umbenennen=immer_gesperrt)
+            self.assertEqual(1, len(zurueck["fehler"]))
+            erwartet = [] if versuch >= bib.RUECKGAENGIG_VERSUCHE else [protokoll]
+            self.assertEqual(erwartet, bib.protokolle(self.protokolle), "Versuch %d" % versuch)
+
     def test_abgewaehlte_zeilen_bleiben_wie_sie_sind(self) -> None:
         alt = self._datei("elden.ffpfsc")
         plan = bib.umbenennen_planen([_eintrag(alt)], "kennung")

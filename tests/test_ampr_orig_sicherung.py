@@ -161,6 +161,27 @@ class AblegenSichertKeinenEmulatorTests(_Ordner):
         self.assertEqual(b"\x7fELF-SONY-ORIGINAL",
                          (ziel / "libSceAmpr.sprx.orig").read_bytes())
 
+    def test_eine_halbe_sicherung_bleibt_nicht_liegen(self) -> None:
+        """Gesamtpruefung 28.11.2026: Mit ``shutil.copy2`` blieb bei voller Platte eine halbe ``.orig`` liegen - im naechsten Lauf
+        galt sie als Sicherung, und "Wiederherstellen" spielte eine abgeschnittene Datei zurueck."""
+        from unittest import mock
+        from ps5_validator.utils import sicherung as sich
+
+        echt = shutil.copyfile
+
+        def platte_voll(quelle, ziel, *a, **k):
+            if str(ziel).endswith(sich.TEIL):
+                with open(ziel, "wb") as fh:
+                    fh.write(b"\x7fEL")
+                raise OSError(28, "No space left on device")
+            return echt(quelle, ziel, *a, **k)
+
+        with mock.patch.object(sich.shutil, "copyfile", side_effect=platte_voll):
+            ziel, zeilen = self._ablegen(b"\x7fELF-SONY-ORIGINAL")
+        self.assertFalse((ziel / "libSceAmpr.sprx.orig").exists(), "eine halbe Sicherung blieb liegen")
+        self.assertEqual(b"\x7fELF-SONY-ORIGINAL", (ziel / "libSceAmpr.sprx").read_bytes(), "das Original bleibt")
+        self.assertIn("amprgen.place_failed", zeilen)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

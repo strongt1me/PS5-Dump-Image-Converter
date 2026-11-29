@@ -518,6 +518,9 @@ class EntpackErgebnis:
     dauer: float = 0.0
     abgebrochen: bool = False
     meldung: str = ""
+    #: Die Zeitgrenze des Werkzeugs beendete den Lauf - wie ``BauErgebnis.zeit_ueberschritten`` (die Aufrufer melden sie in der
+    #: Sprache der Oberflaeche, ``ps4pkg_aufgaben._werkzeugfehler``).
+    zeit_ueberschritten: bool = False
 
 
 def entpacken(paket: str, ziel: str, *, passcode: "str | None" = None,
@@ -554,7 +557,7 @@ def entpacken(paket: str, ziel: str, *, passcode: "str | None" = None,
 
     lauf = _laufen(["extract", paket, ziel, "--verbose", *_passcode(passcode)],
                    bei_zeile=_beides, **laufargs)
-    erg = EntpackErgebnis(ok=lauf.rueckgabe == 0 and not lauf.abgebrochen,
+    erg = EntpackErgebnis(ok=lauf.rueckgabe == 0 and not lauf.abgebrochen and not lauf.zeit_ueberschritten,
                           fehler=fehler_dateien, dauer=lauf.dauer,
                           abgebrochen=lauf.abgebrochen)
     for zeile in lauf.ausgabe:
@@ -562,7 +565,11 @@ def entpacken(paket: str, ziel: str, *, passcode: "str | None" = None,
         if treffer:
             erg.dateien_ok = int(treffer.group(1))
             erg.dateien_gesamt = int(treffer.group(2))
-    if not erg.ok and not erg.abgebrochen:
+    if lauf.zeit_ueberschritten and not erg.abgebrochen:
+        # Wie in _bauergebnis (23.11.2026): die Zeitgrenze nennen, nicht die letzte Werkzeugzeile (Gesamtpruefung 28.11.2026).
+        erg.zeit_ueberschritten = True
+        erg.meldung = _satz(None, "zeit", sekunden=int(lauf.dauer))
+    elif not erg.ok and not erg.abgebrochen:
         erg.meldung = lauf.letzte_fehlerzeile or lauf.text[-300:]
     return erg
 

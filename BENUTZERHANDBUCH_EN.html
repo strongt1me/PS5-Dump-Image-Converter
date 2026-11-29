@@ -503,8 +503,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>zip</code>), edit text files, install packages, search via an SSD index and
   load payloads through the ELF loader; its log is at
   <code>/data/BFpilot/log.txt</code>. The page is multilingual (German, English,
-  French, Italian) and follows the system language of the
-  console. BFpilot is by ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, MIT license); the bundled
+  French, Italian) and follows the language setting of the browser
+  it runs in (otherwise English). You can set it permanently with the <em>Language</em> selector in its header
+  bar; the browser remembers the choice. BFpilot is by ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, MIT license); the bundled
   multilingual version is a translation of its pre-release 0.5.0, which according to the author's notes adds
   SMB shares, packages from SMB and an archive service with AES ZIP. <strong>This path is untested on the console:</strong>
   The procedure (send payload, open page) matches that of the other buttons and has
@@ -1219,8 +1220,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">PS4 and PS5 packages (.pkg)</span>
     <p>Under <strong>image files</strong> you can also choose packages, and a folder full of packages stands for the packages in it, just like a folder full of dumps. What they become depends on the package itself:</p>
     <ul>
-      <li><strong>PS5 package (FPKG):</strong> any target format. Without integration, <strong>Dump Forge</strong> writes the package directly into the image, without an intermediate folder. For a dump folder, an integration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) or the layout <em>PFS inside the container</em> it is unpacked first; this needs the .NET 10 runtime.</li>
-      <li><strong>PS4 package:</strong> dump folder, <code>.ffpfsc</code> or <code>.exFAT</code> – with the same tools as the PKG page of Task 7 (OrbisPkgTool and PS4 FFPFSC). Choose <strong>base and updates of the same game</strong> together: they become one game, and the updates are applied on top in the order of their version; the log names the assignment. A PS4 game gets no integration.</li>
+      <li><strong>PS5 package (FPKG):</strong> dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> – just not <code>.pkg</code>; a package does not become a new package. Without integration, <strong>Dump Forge</strong> writes the package directly into the image, without an intermediate folder. For a dump folder, an integration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) or the layout <em>PFS inside the container</em> it is unpacked first; this needs the .NET 10 runtime.</li>
+      <li><strong>PS4 package:</strong> dump folder (Windows only), <code>.ffpfsc</code> or <code>.exFAT</code> – with the same tools as the PKG page of Task 7 (OrbisPkgTool and PS4 FFPFSC). The dump folder is unpacked by OrbisPkgTool, which is bundled only as a Windows program; on Linux and macOS, <code>.ffpfsc</code> and <code>.exFAT</code> remain. Choose <strong>base and updates of the same game</strong> together: they become one game, and the updates are applied on top in the order of their version; the log names the assignment. A PS4 game gets no integration.</li>
       <li><strong>Not a game</strong> are DLC, PS5 updates and a PS4 update without its base game. They are skipped with a reason and the run continues; the final line counts them separately.</li>
     </ul>
     <p>Retail packages cannot be converted – they are bound to the console; it only works with FPKG or fake PKG. The result is named after title and ID, for example <em>Tetris® Ultimate [CUSA00775].ffpfsc</em>. The target format <code>.pkg</code> is available too (Section 10).</p>
@@ -1251,7 +1252,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
   <div class="kasten">
     <span class="titel">Packages as source and as target</span>
-    <p><strong>A package as source:</strong> Task 6 takes exactly the chosen package. A PS5 package (FPKG) becomes any format, a PS4 package a dump folder, <code>.ffpfsc</code> or <code>.exFAT</code> – the TARGET FORMAT list only shows what works. For a PS4 game with updates, choose base and updates together in Task 5 (or on the PKG page of Task 7). The info box and the sidebar show title, ID and cover from the package header. For an image from a package, COMPRESSION (PFS), WORKERS and VERIFY apply as for any other source. How Task 5 converts a package and what does not work (retail packages, DLC, updates alone) is described in Section 9.</p>
+    <p><strong>A package as source:</strong> Task 6 takes exactly the chosen package. A PS5 package (FPKG) becomes a dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> (not <code>.pkg</code>), a PS4 package a dump folder (Windows only), <code>.ffpfsc</code> or <code>.exFAT</code> – the TARGET FORMAT list only shows what works. For a PS4 game with updates, choose base and updates together in Task 5 (or on the PKG page of Task 7). The info box and the sidebar show title, ID and cover from the package header. For an image from a package, COMPRESSION (PFS), WORKERS and VERIFY apply as for any other source. How Task 5 converts a package and what does not work (retail packages, DLC, updates alone) is described in Section 9.</p>
     <p><strong>A package as target (<code>.pkg</code>):</strong> From a PS5 game folder or an image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> builds a PS5 debug package (FPKG) – the same build as on the FPKG page of Task 7, with its settings in the <em>Build</em> tab of <strong>Options</strong> (compression level, full verification, leaving out the backport libraries, cores). A packed game (LZ4 or zstd) is unpacked by Dump Forge in the process. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes have no effect here, and Dump Forge puts no AMPR runtime into the package – on the console, Kraken Mount provides it; both are noted in the log. If you want an integration in the package, first create a dump folder with the integration (Task 1) and build the package from it.</p>
     <p>A PS4 game does not become a PS5 package. In Task 5 all sources become packages one after another; two sources with the same name result in only one package, the second is skipped.</p>
   </div>
@@ -3379,7 +3380,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Affected</th><th>Reason</th></tr></thead>
     <tbody>
-      <tr><td>Converting PS4 packages to a dump folder or package (Task 7, <strong>PKG</strong>)</td><td>For this the program needs OrbisPkgTool, which exists only as a Windows program. A <code>.ffpfsc</code> or <code>.exFAT</code> image from a PS4 package can be built here as well.</td></tr>
+      <tr><td>Converting PS4 packages to a dump folder or package (Task 7, <strong>PKG</strong>; the dump folder also in Tasks 5 and 6)</td><td>For this the program needs OrbisPkgTool, which exists only as a Windows program. A <code>.ffpfsc</code> or <code>.exFAT</code> image from a PS4 package can be built here as well.</td></tr>
       <tr><td>Web interfaces of the console on the right in the program</td><td>The display inside the program (WebView2) exists only on Windows. Here the web interface opens in the browser.</td></tr>
       <tr><td>Mounting a <code>.ffpkg</code> as a drive</td><td>UFS2Tool needs the Dokan driver for this, which exists only for Windows. Reading and creating <code>.ffpkg</code> – that is, <strong>Task 4</strong> and every <code>.ffpkg</code> as a target format – also works here: without an intermediate folder the program reads and writes it itself, otherwise it uses the bundled UFS2Tool.</td></tr>
       <tr><td>The fallback paths via OSFMount</td><td>OSFMount exists only for Windows. These paths only come into play when the normal path fails on an unusual image.</td></tr>
@@ -3446,7 +3447,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Affected</th><th>Reason</th></tr></thead>
     <tbody>
-      <tr><td>Converting PS4 packages to a dump folder or package (Task 7, <strong>PKG</strong>)</td><td>For this the program needs OrbisPkgTool, which exists only as a Windows program. A <code>.ffpfsc</code> or <code>.exFAT</code> image from a PS4 package can be built here as well.</td></tr>
+      <tr><td>Converting PS4 packages to a dump folder or package (Task 7, <strong>PKG</strong>; the dump folder also in Tasks 5 and 6)</td><td>For this the program needs OrbisPkgTool, which exists only as a Windows program. A <code>.ffpfsc</code> or <code>.exFAT</code> image from a PS4 package can be built here as well.</td></tr>
       <tr><td>Web interfaces of the console on the right in the program</td><td>The display inside the program (WebView2) exists only on Windows. Here the web interface opens in the browser.</td></tr>
       <tr><td>Mounting a <code>.ffpkg</code> as a drive</td><td>UFS2Tool needs the Dokan driver for this, which exists only for Windows. Reading and creating <code>.ffpkg</code> – that is, <strong>Task 4</strong> and every <code>.ffpkg</code> as a target format – also works here: without an intermediate folder the program reads and writes it itself, otherwise it uses the bundled UFS2Tool.</td></tr>
       <tr><td>The fallback paths via OSFMount</td><td>OSFMount exists only for Windows. These paths only come into play when the normal path fails on an unusual image.</td></tr>
