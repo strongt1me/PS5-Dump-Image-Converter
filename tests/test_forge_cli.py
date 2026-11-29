@@ -452,7 +452,7 @@ class MitgelieferteBefehlszeilenTests(unittest.TestCase):
                 "linux-x64": ("ps5-dump-forge", ("elf", 0x3E)), "linux-arm64": ("ps5-dump-forge", ("elf", 0xB7)),
                 "macos-arm64": ("ps5-dump-forge", ("macho", 0x0100000C)), "macos-x64": ("ps5-dump-forge", ("macho", 0x01000007))}
     #: Die Fassung der Freigabe, wie sie in jeder Datei steht.
-    FASSUNG = b"0.6.0"
+    FASSUNG = b"0.6.1"
 
     def _tabelle(self) -> dict:
         text = (self.ORDNER / "README.md").read_text(encoding="utf-8")

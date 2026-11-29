@@ -17,24 +17,28 @@ Der Fortschritt kommt als eine JSON-Zeile je Ereignis auf stdout (`stages`, `pro
 
 ## Fassung und Herkunft
 
-**Dump Forge v0.6.0**, Freigabe vom 26.11.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.0>).
+**Dump Forge v0.6.1**, Freigabe vom 29.11.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.1>).
 Seit 0.6.0 liefert der Autor keine Archive mehr, sondern je Betriebssystem und Architektur eine blanke Datei
 (`ps5-dump-forge-cli-<Fassung>-…`). Die Dateien hier sind diese Anhänge, unverändert und nur umbenannt. Bei allen sechs stimmt
-die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (26.11.2026).
+die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (29.11.2026).
 
 | Ordner | Datei | SHA-256 der Datei | Anhang der Freigabe |
 |---|---|---|---|
-| `win-x64/` | `ps5-dump-forge.exe` | `1b637a921d2a356e542681611f52ea38c44877381a6d5c0291b71d47071c6686` | `ps5-dump-forge-cli-0.6.0-windows-x86-64.exe` |
-| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `336f3f9385b9682841b054dc58d767bf5a9a79f55281bf82c37fe67d7e9c463e` | `ps5-dump-forge-cli-0.6.0-macos-arm64` |
-| `macos-x64/` | `ps5-dump-forge` (Intel) | `f2275e1ffa5fb2f79c643fdba6c4f13660993861ec9f04f5b65c2d3ead75b86c` | `ps5-dump-forge-cli-0.6.0-macos-x86-64` |
-| `linux-x64/` | `ps5-dump-forge` (statisch) | `6b950e280a57ac7bf4ffdc2e6d9ab9fbc6e037ba4ccebd2aacf441bd5e361fd6` | `ps5-dump-forge-cli-0.6.0-linux-x86-64` |
-| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `96159000036cd70b0d1e87533359e0c54aef0031b6701e6bf876fd5e1e4301c8` | `ps5-dump-forge-cli-0.6.0-windows-arm64.exe` |
-| `linux-arm64/` | `ps5-dump-forge` (statisch) | `2f2080fcd8472aa16961765cbbf337e3ada7da48a1b640018b8fba396f540f94` | `ps5-dump-forge-cli-0.6.0-linux-arm64` |
+| `win-x64/` | `ps5-dump-forge.exe` | `c443abc490a8b81621407c9e607f25ee40b9de277d297ec8b82707140fd70e3f` | `ps5-dump-forge-cli-0.6.1-windows-x86-64.exe` |
+| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `f72876d172fb653c1d24cfe58562313e247c6c0281e6511fc08b2a7de4e35122` | `ps5-dump-forge-cli-0.6.1-macos-arm64` |
+| `macos-x64/` | `ps5-dump-forge` (Intel) | `d7bcacc437385f3d48c85cb0d68d394f9d4662a8c24834a1efe8913f658303bd` | `ps5-dump-forge-cli-0.6.1-macos-x86-64` |
+| `linux-x64/` | `ps5-dump-forge` (statisch) | `ebd03c1b357ce34d4c98ad630fcc7ce77db875a4dba46c935d5223a323bb36c6` | `ps5-dump-forge-cli-0.6.1-linux-x86-64` |
+| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `4b538cefeac85cb8df5b081c41e1953d2d66d3cfe68e0ce3353301b4e7da9cff` | `ps5-dump-forge-cli-0.6.1-windows-arm64.exe` |
+| `linux-arm64/` | `ps5-dump-forge` (statisch) | `98c49df6adf5f1b50a43c8b433fae1f5d29f5558f6e9f47c99605bbff9e47ec6` | `ps5-dump-forge-cli-0.6.1-linux-arm64` |
 
 `LICENSE` (GPL-3.0) und `THIRD-PARTY-NOTICES.md` (die Hinweise zu den in Forge enthaltenen Fremdteilen: ps5upload-Engine,
-ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.0`.
-Gegenüber 0.5.7 ist `LICENSE` byte-gleich; die Hinweise nennen jetzt ps5upload v12.6.30 und nur noch ampr-emu-ng v0.5.1
-(das früher beiliegende ampr_emu 0.4.2.1 ist entfallen).
+ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.1`
+und sind byte-gleich mit denen der Marke `v0.6.0`. Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
+ampr-emu-ng v0.5.1 (das früher beiliegende ampr_emu 0.4.2.1 ist entfallen).
+
+**Was 0.6.1 ändert** (29.11.2026): Die Hilfetexte von 0.6.0 und 0.6.1 unterscheiden sich nur durch die neue Option
+`convert … --to pkg --dlc <Content-ID>…` (je Zusatzinhalt aus der `dlc_emu.ini` ein eigenes Paket); `inspect --json` liefert am
+Testspiel (AMPR EMU 0.3.6.6) dieselben 144 Felder mit denselben Werten. Das Programm ruft `--dlc` nicht auf.
 
 **macOS** (26.11.2026): Bis 0.5.7 gab es eine gemeinsame Datei für beide Macs (`macos-universal/`). Seit 0.6.0 gibt es je
 Architektur eine; das Programm wählt nach `platform.machine()` (`forge_cli.unterordner()`), und ins Bündel kommt nur die
@@ -47,7 +51,7 @@ x64-Python bzw. die x64-EXE `ARM64` (Python 3.14 liest die Architektur über WMI
 und jede Suche fällt darauf zurück (`forge_cli.unterordner_reihe`). `linux-arm64/` ist seit 0.6.0 wie `linux-x64/` statisch
 gebunden und lief am 26.11.2026 unter arm64-Emulation (Docker: `inspect` und Paketbau mit Rückgabe 0). `win-arm64/` wurde
 **nicht ausgeführt** (kein arm64-Rechner zur Hand): geprüft sind Herkunft, Prüfsumme, Dateikopf (PE Machine `0xAA64`) und die
-Fassung `0.6.0` in der Datei (`tests/test_forge_cli.py`, `MitgelieferteBefehlszeilenTests`).
+Fassung in der Datei (`tests/test_forge_cli.py`, `MitgelieferteBefehlszeilenTests`).
 
 **Was 0.6.0 am Paketbau ändert** (gemessen 26.11.2026 an einem Spiel mit AMPR EMU): Ein `.pkg` trägt keine AMPR-Laufzeit
 mehr; Forge lässt `fakelib/libSceAmpr.sprx` weg („a .pkg carries no AMPR runtime, the console's loader provides it“). Bis
