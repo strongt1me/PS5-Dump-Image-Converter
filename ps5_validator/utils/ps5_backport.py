@@ -2347,6 +2347,51 @@ def titel_id_aus_param(spielordner: str) -> str:
     return ""
 
 
+class Ps4Befund(NamedTuple):
+    """Ergebnis von :func:`ps4_titel_pruefen` fuer ein PS4-Spiel."""
+    #: PS4-SDK der ``eboot.bin`` (0 = nicht lesbar, etwa verschluesselt).
+    ps4_sdk: int
+    #: PS4-SDK, den die Zielfirmware fuer PS4-Spiele mitbringt (:func:`ziel_werte`).
+    ziel_ps4: int
+
+    @property
+    def noetig(self) -> bool:
+        """Verlangt das Spiel einen hoeheren PS4-Stand als die Zielfirmware? Unlesbar zaehlt nicht als noetig."""
+        return self.ps4_sdk > self.ziel_ps4
+
+
+def ps4_titel(spielordner: str) -> bool:
+    """Ist der Ordner ein PS4-Spiel? ``sce_sys/param.sfo`` ohne ``sce_sys/param.json``.
+
+    Ein PS5-Spiel traegt immer ``param.json``; ``param.sfo`` allein haben nur PS4-Spiele (Title-ID ``CUSA``). Gemessen an
+    Yu-Gi-Oh! Legacy of the Duelist Link Evolution (CUSA17678, 29.11.2026): Der BACKPORT legte einen vollen FW4-Satz
+    PS5-Ersatzbibliotheken ab, obwohl das Spiel PS4-SDK 7.00 hat und keinen Backport braucht.
+    """
+    sce = os.path.join(str(spielordner or ""), "sce_sys")
+    return os.path.isfile(os.path.join(sce, "param.sfo")) and not os.path.isfile(os.path.join(sce, "param.json"))
+
+
+def ps4_titel_pruefen(spielordner: str, firmware: int, eigene: "EigeneWerte | None" = None) -> "Ps4Befund | None":
+    """Fuer ein PS4-Spiel (:func:`ps4_titel`): dessen PS4-SDK gegen den PS4-Stand der Zielfirmware; sonst ``None``.
+
+    Der BACKPORT ist fuer PS5-Spiele gebaut: Er setzt die PS5-SDK-Angabe herab (die bei PS4-Programmen 0 ist) und legt
+    PS5-Ersatzbibliotheken ab. Fuer ein PS4-Spiel passt beides nicht - der Aufrufer legt dann nichts an und sagt, ob
+    ueberhaupt ein Backport noetig waere (:attr:`Ps4Befund.noetig`).
+    """
+    if not ps4_titel(spielordner):
+        return None
+    ziel_ps4 = ziel_werte(firmware, eigene).ps4_sdk
+    ps4_sdk = 0
+    try:
+        with open(os.path.join(str(spielordner), EBOOT_NAME), "rb") as datei:
+            daten = datei.read()
+        elf = self_zu_elf(daten) if dateityp(daten) == TYP_SELF else daten
+        _ps5, ps4_sdk = sdk_lesen(elf)
+    except (OSError, BackportFehler, SdkNichtGefunden, struct.error):
+        ps4_sdk = 0
+    return Ps4Befund(int(ps4_sdk), int(ziel_ps4))
+
+
 def backport_ordner_pfad(ausgabe: str, titel_id: str) -> str:
     """``<ausgabe>/backports/<TITLE_ID>`` - der Name ist genau die Title-ID, ohne Zusatz.
 
@@ -2430,7 +2475,8 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
         eigene: eigene Zielwerte statt der Stufentabelle, siehe :class:`EigeneWerte`.
 
     Returns:
-        ``{"ziel", "gepatcht", "nachkorrigiert", "fehler", "bibliotheken", "fehlermeldungen", "abgebrochen"}`` -
+        ``{"ziel", "gepatcht", "nachkorrigiert", "fehler", "bibliotheken", "fehlermeldungen", "abgebrochen", "ps4"}`` -
+        ``ps4`` ist bei einem PS4-Spiel der :class:`Ps4Befund`, dann ist nichts angelegt worden; sonst ``None``.
         ``nachkorrigiert`` zaehlt Dateien, deren SDK schon niedrig genug war, die aber Spielvorgaben oder libc-Flags
         nachgetragen bekamen (:data:`ERG_NACHKORRIGIERT`); sie liegen wie die gepatchten im Ergebnis.
 
@@ -2453,7 +2499,12 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
         return bool(abbruch is not None and abbruch())
 
     ergebnis: dict[str, Any] = {"ziel": ziel, "gepatcht": 0, "nachkorrigiert": 0, "fehler": 0, "bibliotheken": 0,
-                                "fehlermeldungen": [], "abgebrochen": False}
+                                "fehlermeldungen": [], "abgebrochen": False, "ps4": None}
+    # Ein PS4-Spiel bekommt nichts - weder PS5-Ersatzbibliotheken noch einen Ordner (siehe ps4_titel).
+    befund = ps4_titel_pruefen(spielordner, firmware, eigene)
+    if befund is not None:
+        ergebnis["ps4"] = befund
+        return ergebnis
     os.makedirs(ziel, exist_ok=True)
 
     def _schreiben(rel: str, daten: bytes) -> None:
@@ -2526,10 +2577,14 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
                 voll = os.path.join(quelle_ordner, eintrag)
                 if os.path.isfile(voll) and not eintrag.lower().endswith(".orig"):
                     shutil.copy2(voll, os.path.join(bib, eintrag))
-        if minimal:
-            satz = fakelib_dateien_benoetigt(fakelib_basis, firmware, kandidaten(spielordner))
-        else:
-            satz = fakelib_dateien(fakelib_basis, firmware)
+        # Wie der Lauf im Spielordner (_backport_fakelib_auswahl im Hauptmodul): zuerst gegen die Zielfirmware gemessen.
+        # Bis 29.11.2026 nahm dieser Weg immer den vollen Satz (der Haken "nur benoetigte" ist seit 21.11. aus) - samt der
+        # Audio-Ersatzdateien, die bei Anno 117 den Start abbrachen (AUTOMATIK_AUSGENOMMEN).
+        spieldateien = kandidaten(spielordner)
+        satz = fakelib_dateien_fuer_ziel(fakelib_basis, firmware, spieldateien)
+        if satz is None:
+            satz = (fakelib_dateien_benoetigt(fakelib_basis, firmware, spieldateien) if minimal
+                    else fakelib_dateien(fakelib_basis, firmware))
         for quelle in satz:
             if _halt():
                 ergebnis["abgebrochen"] = True

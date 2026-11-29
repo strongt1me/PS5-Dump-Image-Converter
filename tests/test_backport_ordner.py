@@ -326,5 +326,106 @@ class VerdrahtungTests(unittest.TestCase):
                     self.assertEqual(sollen, set(re.findall(r"\{(\w+)\}", STRINGS[schluessel][sprache])))
 
 
+class Ps4SpielTests(unittest.TestCase):
+    """PS4-Spiele bekommen keinen BACKPORT (29.11.2026).
+
+    Gemessen an Yu-Gi-Oh! Legacy of the Duelist Link Evolution (CUSA17678): Der Backport-Ordner enthielt nur einen
+    vollen FW4-Satz PS5-Ersatzbibliotheken, die Programme blieben unberuehrt (PS5-SDK 0). Das Spiel hat PS4-SDK 7.00 und
+    braucht auf PS5 4.xx gar keinen Backport.
+    """
+
+    def setUp(self) -> None:
+        self.wurzel = tempfile.mkdtemp(prefix="bp_ps4_")
+        self.addCleanup(shutil.rmtree, self.wurzel, True)
+        self.spiel = os.path.join(self.wurzel, "CUSA17678")
+        self.ausgabe = os.path.join(self.wurzel, "ausgabe")
+        os.makedirs(os.path.join(self.spiel, "sce_sys"))
+        os.makedirs(self.ausgabe)
+        with open(os.path.join(self.spiel, "sce_sys", "param.sfo"), "wb") as datei:
+            datei.write(b"\0PSF\x01\x01\0\0")
+
+    def _eboot(self, ps4_sdk: int) -> None:
+        with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
+            datei.write(baue_elf(ps5_sdk=0, ps4_sdk=ps4_sdk))
+
+    def test_erkennung_an_param_sfo_ohne_param_json(self) -> None:
+        self.assertTrue(bp.ps4_titel(self.spiel))
+        with open(os.path.join(self.spiel, "sce_sys", "param.json"), "w", encoding="utf-8") as datei:
+            json.dump(PARAM, datei)
+        self.assertFalse(bp.ps4_titel(self.spiel), "Mit param.json ist es ein PS5-Spiel.")
+        self.assertIsNone(bp.ps4_titel_pruefen(self.spiel, 4))
+
+    def test_niedriger_ps4_stand_braucht_keinen_backport(self) -> None:
+        self._eboot(0x07008001)
+        befund = bp.ps4_titel_pruefen(self.spiel, 4)
+        self.assertEqual((0x07008001, bp.ziel_werte(4, None).ps4_sdk), (befund.ps4_sdk, befund.ziel_ps4))
+        self.assertFalse(befund.noetig)
+
+    def test_hoeherer_ps4_stand_waere_noetig(self) -> None:
+        self._eboot(0x11590001)
+        self.assertTrue(bp.ps4_titel_pruefen(self.spiel, 4).noetig)
+
+    def test_unlesbare_eboot_gilt_nicht_als_noetig(self) -> None:
+        befund = bp.ps4_titel_pruefen(self.spiel, 4)
+        self.assertEqual(0, befund.ps4_sdk)
+        self.assertFalse(befund.noetig)
+
+    def test_der_ordner_bekommt_nichts(self) -> None:
+        for sdk in (0x07008001, 0x11590001):
+            with self.subTest(sdk=hex(sdk)):
+                self._eboot(sdk)
+                ziel = bp.einfuegen_ordner_pfad(self.ausgabe, "CUSA17678", 4)
+                erg = bp.backport_ordner_bauen(self.spiel, self.ausgabe, "CUSA17678", 4, BASIS, ziel_ordner=ziel)
+                self.assertIsNotNone(erg["ps4"])
+                self.assertEqual((0, 0, 0), (erg["gepatcht"], erg["bibliotheken"], erg["fehler"]))
+                self.assertFalse(os.path.exists(ziel), "Kein Ordner, keine PS5-Ersatzbibliotheken.")
+
+
+class OrdnerAuswahlTests(_Spiel):
+    """Der Backport-Ordner waehlt die Ersatzbibliotheken wie der Lauf im Spielordner: zuerst gegen die Zielfirmware
+    (``fakelib_dateien_fuer_ziel``). Bis 29.11.2026 kam hier immer der volle Satz - samt ``libSceAudioOut.sprx``, die
+    ``AUTOMATIK_AUSGENOMMEN`` ausschliesst (Anno 117: 0xa0020104)."""
+
+    def test_die_auswahl_nach_der_zielfirmware_gilt(self) -> None:
+        from unittest import mock
+        gewaehlt = [os.path.join(bp.fakelib_quelle(BASIS, 4), name) for name in ("FW4", "libSceAgc.sprx")]
+        with mock.patch.object(bp, "fakelib_dateien_fuer_ziel", return_value=gewaehlt) as auswahl:
+            erg = bp.backport_ordner_bauen(self.spiel, self.ausgabe, "PPSA01234", 4, BASIS)
+        auswahl.assert_called_once()
+        self.assertEqual({"FW4", "libSceAgc.sprx"}, set(os.listdir(os.path.join(erg["ziel"], "fakelib"))))
+
+    def test_ohne_tabelle_bleibt_der_bisherige_weg(self) -> None:
+        from unittest import mock
+        with mock.patch.object(bp, "fakelib_dateien_fuer_ziel", return_value=None):
+            erg = bp.backport_ordner_bauen(self.spiel, self.ausgabe, "PPSA01234", 4, BASIS)
+        soll = {os.path.basename(p) for p in bp.fakelib_dateien(BASIS, 4)}
+        self.assertEqual(soll, set(os.listdir(os.path.join(erg["ziel"], "fakelib"))))
+
+
+class Ps4VerdrahtungTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        with open(HAUPTDATEI, "r", encoding="utf-8") as datei:
+            cls.quelle = datei.read().replace("\r\n", "\n")
+
+    def test_beide_knoepfe_und_die_auswahl_sperren_ps4_spiele(self) -> None:
+        self.assertIn("def _backport_ps4_sperre(", self.quelle)
+        self.assertEqual(2, self.quelle.count("self._backport_ps4_sperre(ordner, "),
+                         "Start im Spielordner und Backport-Ordner")
+        auswahl = self.quelle[self.quelle.find("def _backport_fakelib_auswahl("):]
+        auswahl = auswahl[:auswahl.find("\n    def ", 10)]
+        self.assertIn("if ps5_backport.ps4_titel(ordner):\n            return []", auswahl)
+
+    def test_texte_in_allen_sprachen_mit_gleichen_platzhaltern(self) -> None:
+        import re
+        for schluessel in ("backport.ps4_titel_title", "backport.ps4_titel_nicht_noetig", "backport.ps4_titel_hoeher",
+                           "backport.ps4_titel_unlesbar"):
+            sollen = set(re.findall(r"\{(\w+)\}", STRINGS[schluessel]["de"]))
+            for sprache in ("de", "en", "es", "it", "fr"):
+                with self.subTest(schluessel=schluessel, sprache=sprache):
+                    self.assertTrue(STRINGS[schluessel].get(sprache))
+                    self.assertEqual(sollen, set(re.findall(r"\{(\w+)\}", STRINGS[schluessel][sprache])))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

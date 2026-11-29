@@ -61274,6 +61274,32 @@ class PS5ConverterGUI:
         roh = eigene if eigene is not None else self._backport_eigene_roh()
         return "; ".join(grund for _feld, grund in self._backport_eigene_gruende(roh))
 
+    def _backport_ps4_sperre(self, ordner: str, firmware: int, win: "tk.Misc | None" = None) -> bool:
+        """Ist der Ordner ein PS4-Spiel, sagt das ein Hinweis (Fenster und Protokoll), und der BACKPORT startet nicht.
+
+        BACKPORT ist fuer PS5-Spiele gebaut. Bei einem PS4-Spiel blieben die Programme unberuehrt (ihre PS5-SDK-Angabe ist
+        0), und es kaemen nur PS5-Ersatzbibliotheken dazu (Yu-Gi-Oh! Legacy of the Duelist Link Evolution, CUSA17678,
+        29.11.2026: voller FW4-Satz, obwohl das Spiel PS4-SDK 7.00 hat und gar keinen Backport braucht).
+
+        Returns:
+            ``True``, wenn gesperrt wurde (der Aufrufer bricht ab).
+        """
+        befund = ps5_backport.ps4_titel_pruefen(ordner, firmware, self._backport_eigene())
+        if befund is None:
+            return False
+        werte = dict(fw=f"{firmware}.00", sdk=ps5_backport.firmware_text(befund.ps4_sdk),
+                     ziel=ps5_backport.firmware_text(befund.ziel_ps4))
+        if not befund.ps4_sdk:
+            text = self._t("backport.ps4_titel_unlesbar")
+        elif befund.noetig:
+            text = self._t("backport.ps4_titel_hoeher", **werte)
+        else:
+            text = self._t("backport.ps4_titel_nicht_noetig", **werte)
+        self._append_to_log(text + chr(10))
+        if win is not None and not getattr(self, "_cli_mode", False):
+            messagebox.showinfo(self._t("backport.ps4_titel_title"), text, parent=win)
+        return True
+
     def _backport_fakelib_auswahl(self, basis: str, firmware: int, ordner: str) -> list[str]:
         """Welche Ersatzbibliotheken ins Spiel kommen - zuerst gegen die Zielfirmware gemessen.
 
@@ -61290,6 +61316,9 @@ class PS5ConverterGUI:
         Ohne lesbare Exporttabelle oder Importtabelle faellt die Auswahl auf das bisherige Verhalten zurueck
         (:meth:`_backport_fakelib_minimal`).
         """
+        # Nie PS5-Ersatzbibliotheken in ein PS4-Spiel (siehe _backport_ps4_sperre) - auch nicht beim Einbau waehrend des Erstellens.
+        if ps5_backport.ps4_titel(ordner):
+            return []
         spieldateien = ps5_backport.kandidaten(ordner)
         gezielt = ps5_backport.fakelib_dateien_fuer_ziel(basis, firmware, spieldateien)
         if gezielt is not None:
@@ -66348,6 +66377,8 @@ class PS5ConverterGUI:
             if not _eigene_pruefen():
                 return
             firmware = _ziel_firmware()
+            if self._backport_ps4_sperre(ordner, firmware, win):
+                return
             basis = self._backport_fakelib_basis()
             if not ps5_backport.fakelib_dateien(basis, firmware):
                 if not messagebox.askyesno(
@@ -66458,6 +66489,8 @@ class PS5ConverterGUI:
             if laeuft["aktiv"]:
                 return
             if not _eigene_pruefen():
+                return
+            if self._backport_ps4_sperre(ordner, _ziel_firmware(), win):
                 return
             tid = ps5_backport.titel_id_aus_param(ordner)
             if not tid:
