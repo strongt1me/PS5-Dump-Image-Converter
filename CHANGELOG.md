@@ -6,7 +6,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
-## v2.0.2 – 28.11.2026
+## v2.0.2 – 29.11.2026
 
 - **Behoben:** Nach einem BACKPORT für Firmware 4 bis 6 stürzten manche Spiele beim Start ab, weil eine benötigte Ersatzbibliothek fehlte; das Programm wählt jetzt auch die Bibliotheken, die andere Ersatzbibliotheken selbst brauchen (an Valheim auf FW 4.03 gemessen).
 - **Behoben:** Neuere Unity-Spiele blieben nach einem BACKPORT für Firmware 4 oder 5 ohne Fehlermeldung im schwarzen Bild hängen (an Valheim auf FW 4.03 gemessen).
@@ -18,12 +18,17 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** Pakete und Abbilder, die die Seite „PKG / FPKG“ mit Dump Forge baut, bekamen eine Rechteliste, die den angemeldeten Nutzer ausschloss; sie erben jetzt die Rechte des Zielordners.
 - **Behoben:** Ein PS4-Paket mit „PPSA“ oder „PPSS“ im Namensteil der Content-ID (etwa PPSSPP) galt als PS5-Metadatenpaket.
 - **Behoben:** Abbrechen beim Bau eines zstd-Packs greift sofort statt erst nach der laufenden Datei, und „Updates“ meldet eine nicht lesbare neuere Freigabe als unklar statt als aktuell.
+- **Behoben:** Ein fremdes Abbild mit Pfadzeichen in Dateinamen konnte beim Entpacken außerhalb des Zielordners schreiben; solche Abbilder werden jetzt abgelehnt.
+- **Behoben:** Ein vorhandenes Ergebnis wird erst nach den Rückfragen ersetzt – wer dort ablehnt oder abbricht, behält es.
+- **Behoben:** Mit Adminrechten startet der WebKit-Host nur noch als geprüfte Kopie und ein heruntergeladener Installer nur mit gültiger Signatur.
+- **Behoben:** Weitere Fehler aus einer Gesamtprüfung, unter anderem beim Lesen der Autoloader-Liste, in „ABBILD BEARBEITEN“, auf der Seite „PKG / FPKG“, beim Senden nach Erfolg und an Port 8888 (zftpd oder Web-Dateimanager).
 - **Geändert:** Ein Paket aus Dump Forge 0.6.0 trägt keine AMPR-Laufzeit mehr (Kraken Mount bringt sie mit); beim Umwandeln setzt Forge ampr-emu-ng ein, und die Rückfrage vor dem Bau sagt das.
 - **Geändert:** Ohne gewählte Fassung richtet sich AMPR EMU nach den Packs im Spiel: ohne Packs die neueste normale, bei LZ4-Packs die neueste pack-fähige, bei zstd-Pack die neueste NG-Fassung.
 - **Geändert:** Knopf 5 der KONSOLE-Leiste heißt jetzt „Cooling & System Center - Pro“.
 - **Aktualisiert:** BFpilot 0.4.4 → 0.5.0 (mehrsprachig: Deutsch, Englisch, Französisch, Italienisch) mit SMB-Freigaben und Archivdienst.
 - **Aktualisiert:** Kraken Mount 0.3.1 → 0.4.2 (hängt jetzt auch Abbilder ein), Dump Forge 0.5.7 → 0.6.0, AMPR EMU NG 0.5.0 → 0.5.1, dazu AMPR EMU 0.4.2.2 für den Pack-Bau.
-- **Aktualisiert:** PS5Upload 12.6.24 → 13.0.2, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2, PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0, Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0 und PoorDS4 rc51 → 0.2.0.
+- **Aktualisiert:** PS5Upload 12.6.24 → 13.0.5, Payload Manager 0.6.3 → 0.6.4, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2 und PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0.
+- **Aktualisiert:** Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0, PoorDS4 rc51 → 0.2.0 und WebKit Autoloader 0.6.0 von einer Vorabfassung auf die Freigabe.
 - **Entfernt:** Die ältere ftpsrv-ps5 1.15-ng liegt nicht mehr bei.
 ---
 

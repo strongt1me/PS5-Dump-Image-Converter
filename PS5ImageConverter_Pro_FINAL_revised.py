@@ -34549,11 +34549,6 @@ class PS5ConverterGUI:
                 self._hauptfaden_planen(
                     self._maybe_shutdown_after_task, ms=max(PROGRESS_POLL_MS * 3, 300) + 500,
                 )
-                # Danach gilt ein interner Lauf ("Abbild bearbeiten") als beendet: Erfolgsmeldung, Senden und Herunterfahren
-                # haben ihn dann gesehen. Bis zum 28.11.2026 (Runde 2) blieb der Merker stehen, und Seite 7 und die naechste
-                # Aufgabe liessen "Quelle loeschen", "Herunterfahren" und "Senden" still aus.
-                self._hauptfaden_planen(self._interner_lauf_beenden, threading.current_thread(),
-                                        ms=max(PROGRESS_POLL_MS * 3, 300) + 1000)
             except Exception as exc:
                 logger.debug("Herunterfahr-Prüfung nicht einplanbar: %s", exc)
             # Metadaten nachholen, die waehrend des Laufs uebersprungen wurden.
@@ -34563,6 +34558,14 @@ class PS5ConverterGUI:
                 self._hauptfaden_planen(self._nachholen_zurueckgestellte_metadaten, ms=400)
             except Exception as exc:
                 logger.debug("Metadaten-Nachholung nicht einplanbar: %s", exc)
+            # Nach der Herunterfahr-Pruefung (+500 ms) gilt ein interner Lauf ("Abbild bearbeiten") als beendet: Erfolgsmeldung,
+            # Senden und Herunterfahren haben ihn dann gesehen. Bis zum 28.11.2026 (Runde 2) blieb der Merker stehen, und Seite 7
+            # und die naechste Aufgabe liessen "Quelle loeschen", "Herunterfahren" und "Senden" still aus.
+            try:
+                self._hauptfaden_planen(self._interner_lauf_beenden, threading.current_thread(),
+                                        ms=max(PROGRESS_POLL_MS * 3, 300) + 1000)
+            except Exception as exc:
+                logger.debug("Ende des internen Laufs nicht einplanbar: %s", exc)
 
     # ------------------------------------------------------------------
     # Einzelne Konvertierungsmodi

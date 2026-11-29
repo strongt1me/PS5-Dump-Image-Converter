@@ -13,7 +13,8 @@
 
 - BFpilot 0.4.4 → 0.5.0 (multilingual: German, English, French, Italian) with SMB shares and an archive service.
 - Kraken Mount 0.3.1 → 0.4.2 (now also mounts images), Dump Forge 0.5.7 → 0.6.0, AMPR EMU NG 0.5.0 → 0.5.1, plus AMPR EMU 0.4.2.2 for the pack build.
-- PS5Upload 12.6.24 → 13.0.2, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2, PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0, Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0 and PoorDS4 rc51 → 0.2.0.
+- PS5Upload 12.6.24 → 13.0.5, Payload Manager 0.6.3 → 0.6.4, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2 and PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0.
+- Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0, PoorDS4 rc51 → 0.2.0 and WebKit Autoloader 0.6.0 from a pre-release to the release.
 
 ## Fixed
 
@@ -24,6 +25,10 @@
 - Packages and images built by the “PKG / FPKG” page with Dump Forge got a permission list that excluded the signed-in user; they now inherit the permissions of the target folder.
 - A PS4 package with “PPSA” or “PPSS” in the label part of its content ID (such as PPSSPP) was taken for a PS5 metadata package.
 - Cancelling while a zstd pack is built takes effect at once instead of after the current file, and “Updates” reports an unreadable newer release as unclear instead of up to date.
+- A foreign image with path characters in file names could write outside the target folder when unpacked; such images are now refused.
+- An existing result is only replaced after the questions – whoever declines or cancels there keeps it.
+- With administrator rights, the WebKit host now only starts as a verified copy, and a downloaded installer only with a valid signature.
+- Further bugs from a full review, among them reading the autoloader list, in “EDIT IMAGE”, on the “PKG / FPKG” page, when sending after success and on port 8888 (zftpd or web file manager).
 
 ## Removed
 
@@ -55,7 +60,8 @@
 
 - BFpilot 0.4.4 → 0.5.0 (mehrsprachig: Deutsch, Englisch, Französisch, Italienisch) mit SMB-Freigaben und Archivdienst.
 - Kraken Mount 0.3.1 → 0.4.2 (hängt jetzt auch Abbilder ein), Dump Forge 0.5.7 → 0.6.0, AMPR EMU NG 0.5.0 → 0.5.1, dazu AMPR EMU 0.4.2.2 für den Pack-Bau.
-- PS5Upload 12.6.24 → 13.0.2, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2, PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0, Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0 und PoorDS4 rc51 → 0.2.0.
+- PS5Upload 12.6.24 → 13.0.5, Payload Manager 0.6.3 → 0.6.4, zftpd 1.7.0 → 1.7.1, garlic-savemgr 2.0 → 2.0.2 und PS5 Cooling & System Center – Pro 1.92.0 → 1.99.0.
+- Web File Manager 1.14 → 1.15, Linux Flasher 1.6.4 → 1.6.5, Home Hider 2.0.0 → 2.1.0, PoorDS4 rc51 → 0.2.0 und WebKit Autoloader 0.6.0 von einer Vorabfassung auf die Freigabe.
 
 ## Behoben
 
@@ -66,6 +72,10 @@
 - Pakete und Abbilder, die die Seite „PKG / FPKG“ mit Dump Forge baut, bekamen eine Rechteliste, die den angemeldeten Nutzer ausschloss; sie erben jetzt die Rechte des Zielordners.
 - Ein PS4-Paket mit „PPSA“ oder „PPSS“ im Namensteil der Content-ID (etwa PPSSPP) galt als PS5-Metadatenpaket.
 - Abbrechen beim Bau eines zstd-Packs greift sofort statt erst nach der laufenden Datei, und „Updates“ meldet eine nicht lesbare neuere Freigabe als unklar statt als aktuell.
+- Ein fremdes Abbild mit Pfadzeichen in Dateinamen konnte beim Entpacken außerhalb des Zielordners schreiben; solche Abbilder werden jetzt abgelehnt.
+- Ein vorhandenes Ergebnis wird erst nach den Rückfragen ersetzt – wer dort ablehnt oder abbricht, behält es.
+- Mit Adminrechten startet der WebKit-Host nur noch als geprüfte Kopie und ein heruntergeladener Installer nur mit gültiger Signatur.
+- Weitere Fehler aus einer Gesamtprüfung, unter anderem beim Lesen der Autoloader-Liste, in „ABBILD BEARBEITEN“, auf der Seite „PKG / FPKG“, beim Senden nach Erfolg und an Port 8888 (zftpd oder Web-Dateimanager).
 
 ## Entfernt
 

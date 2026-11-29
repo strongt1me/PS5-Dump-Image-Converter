@@ -448,7 +448,10 @@ class SeitenTests(unittest.TestCase):
             def wait(self, timeout=None):
                 raise APP.subprocess.TimeoutExpired("x", timeout)
 
+        # Ohne Adminrechte: Im erhoehten Volllauf nahm der Test sonst den geprueften Weg - ohne Netz-Ersatz und ohne Umlenkung
+        # des Windows-Ordners; die Kopie landete echt unter C:\Windows\Temp und kein Start kam zustande (Volllauf 29.11.2026).
         with mock.patch.object(APP.subprocess, "Popen", _Prozess), \
+                mock.patch.object(APP, "_is_admin", lambda: False), \
                 mock.patch.object(APP.messagebox, "askyesno", lambda *a, **k: True), \
                 mock.patch.object(APP.messagebox, "showerror", lambda *a, **k: None), \
                 mock.patch.object(self.app, "_append_to_log", lambda _t: None):
