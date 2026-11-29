@@ -29300,6 +29300,12 @@ class PS5ConverterGUI:
             logger.debug("Arbeitskopie-Einstellung nicht lesbar: %s", exc)
             return False
 
+    #: Setzt "Abbild bearbeiten" (ps5_validator/ui/abbild_bearbeiten_fenster.py) von aussen: ``_interner_start`` waehrend
+    #: ``_launch_task`` eines internen Laufs, ``_werkzeug_ordner_in_gebrauch`` die Arbeitsordner offener Werkzeugfenster
+    #: (``_temp_in_gebrauch``). Die Vorgaben hier halten das Hauptmodul fuer sich lesbar (test_verwaiste_attribute).
+    _interner_start: bool = False
+    _werkzeug_ordner_in_gebrauch: "set[str] | None" = None
+
     def _interner_lauf(self) -> bool:
         """Laeuft (oder lief zuletzt) eine Aufgabe, die ein Werkzeug intern startet - etwa das Entpacken in "Abbild bearbeiten"?
 

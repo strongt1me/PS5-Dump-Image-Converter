@@ -46,7 +46,7 @@ except Exception:  # noqa: BLE001
 
 KLASSE = APP.PS5ConverterGUI
 #: Die Fassungen im Ordner (neueste zuerst). Am 04.10.2026 hat der Nutzer mehrere nebeneinander verlangt; 0.5.0 ist
-#: seit 07.10.2026 heraus (Dateien defekt), 0.6.0 ist die Vorabfassung 4488577, 0.6.1 kam am 09.10.2026 dazu, 0.6.2 am 28.10.2026, 0.7.1 am 08.11.2026,
+#: seit 07.10.2026 heraus (Dateien defekt), 0.6.0 ist seit 29.11.2026 die Freigabe (vorher Vorabfassung 4488577), 0.6.1 kam am 09.10.2026 dazu, 0.6.2 am 28.10.2026, 0.7.1 am 08.11.2026,
 #: 0.8.2 und 0.8.3 am 22.11.2026 (0.8.0 und 0.8.1 bewusst nicht: Nutzerwunsch "0.8.3 ... auch 0.8.2"), 0.8.4 am 23.11.2026.
 FASSUNGEN = ["0.8.4", "0.8.3", "0.8.2", "0.7.1", "0.6.2", "0.6.1", "0.6.0", "0.5.2", "0.5.1", "0.4.0"]
 DATEINAMEN = {"exe": "webkit-autoloader-host_v%s.exe",

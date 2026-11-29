@@ -149,6 +149,13 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     # quelle_loeschen.loeschen: shutil.rmtree ist nur der Rueckfall ohne Rueckruf - das Programm reicht immer _rmtree_force herein
     # und schreibt vorher "Quelle wird geloescht" ins Protokoll und die Statuszeile (_quelle_nach_erfolg_loeschen).
     ("quelle_loeschen.py", "loeschen", "shutil.rmtree"),
+    # WebKit-Host mit Adminrechten (Gesamtpruefung 28.11.2026): Beide raeumen nur den eigenen Kopie-Ordner unter <Windows>\Temp
+    # weg, der genau eine Host-Datei enthaelt. Gemessen am 29.11.2026: 16,8 MB (.exe) 1,1-1,2 ms, 3,1 MB (.py) 0,4 ms (je drei
+    # Laeufe). ``_fertig`` (in _webkit_host_ausfuehren) laeuft nach der Meldung "webkit.host_nicht_gestartet" in der Zeile der
+    # Seite; ``_webkit_host_geschuetzt_bereitstellen`` entfernt alte Kopien vor dem Anlegen und die halbe Kopie nach einem
+    # gescheiterten Kopieren - der Aufrufer meldet "webkit.host_pruefe".
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_fertig", "shutil.rmtree"),
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_webkit_host_geschuetzt_bereitstellen", "shutil.rmtree"),
 }
 
 

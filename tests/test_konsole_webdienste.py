@@ -228,8 +228,9 @@ class AktionTests(unittest.TestCase):
         app = self.app
         app._konsole_tafel_laeuft = {"aktiv": True}
         try:
-            with mock.patch.object(APP.konsole_dienste, "pruefen", side_effect=AssertionError("gesendet")):
+            with mock.patch.object(APP.konsole_dienste, "pruefen", side_effect=AssertionError("gesendet")) as pruefen:
                 app._konsole_webdienst_oeffnen(next(iter(WEBDIENSTE)))
+            pruefen.assert_not_called()
             self.assertEqual("", app._konsole_webdienst_aktiv, "der Knopf lief trotz laufender Seite los")
             self.assertTrue(any("Sendung" in str(z) for z in self.protokoll), self.protokoll)
         finally:
