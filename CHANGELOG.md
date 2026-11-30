@@ -2,8 +2,16 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.2):** Sammel- und AIO-Konvertierung nehmen jetzt PS4- und PS5-Pakete, BACKPORT bringt neuere Unity-Spiele auf Firmware 4 bis 6 zum Laufen, und FileZilla nimmt wieder hineingezogene Dateien an.
+> **Kurz zum aktuellen Stand (v2.0.3):** Neue Fassungen von Kraken Mount, Dump Forge und fünf weiteren Payloads, und BACKPORT legt bei PS4-Spielen keine PS5-Ersatzbibliotheken mehr an.
 
+---
+
+## v2.0.3 – 30.11.2026
+
+- **Behoben:** BACKPORT legt bei einem PS4-Spiel keine PS5-Ersatzbibliotheken mehr an und sagt stattdessen, ob für die Zielfirmware überhaupt ein Backport nötig wäre.
+- **Behoben:** Der Backport-Ordner bekommt nur noch die Ersatzbibliotheken, die die gewählte Zielfirmware braucht, statt immer den vollen Satz.
+- **Aktualisiert:** Kraken Mount 0.4.2 → 0.4.3 (mit Lüftersteuerung) und Dump Forge 0.6.0 → 0.6.1 samt Befehlszeile (baut auf Wunsch je Zusatzinhalt ein eigenes Paket).
+- **Aktualisiert:** PS5Upload 13.0.5 → 13.0.13, Payload Manager 0.6.4 → 0.6.5, PS5 Cooling & System Center – Pro 1.99.0 → 2.3.0, PS5 Cleanup 1.3 → 1.4 und ps5debug-NG 1.3.2 → 1.3.3.
 ---
 
 ## v2.0.2 – 29.11.2026
