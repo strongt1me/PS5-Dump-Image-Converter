@@ -136,5 +136,34 @@ class HauptdateiTests(unittest.TestCase):
         self.assertTrue(methoden, "Keine einzige Funktion gefunden.")
 
 
+class VeralteteZeitaufrufeTests(unittest.TestCase):
+    """``datetime.utcnow()`` und ``utcfromtimestamp()`` sind seit Python 3.12 als veraltet gemeldet und fallen kuenftig weg.
+
+    Die volle Testreihe vom 01.12.2026 meldete genau eine Warnung: den Zeitstempel der OSFMount-Merkliste
+    (``datetime.utcnow()``). Ersatz ist ``datetime.now(datetime.timezone.utc)``; wo der Stempel ohne Zonenangabe und mit
+    "Z" geschrieben wird, bleibt die Schreibweise mit ``.replace(tzinfo=None)`` gleich.
+    """
+
+    def test_kein_programmteil_ruft_sie_auf(self) -> None:
+        treffer = []
+        dateien = [HAUPTDATEI] + sorted((PROJEKT / "ps5_validator").rglob("*.py")) + sorted((PROJEKT / "scripts").glob("*.py"))
+        for datei in dateien:
+            baum = ast.parse(datei.read_text(encoding="utf-8"))
+            for knoten in ast.walk(baum):
+                if isinstance(knoten, ast.Attribute) and knoten.attr in ("utcnow", "utcfromtimestamp"):
+                    treffer.append("%s:%d %s" % (datei.relative_to(PROJEKT), knoten.lineno, knoten.attr))
+        self.assertEqual([], treffer)
+
+    def test_der_stempel_behaelt_seine_schreibweise(self) -> None:
+        import datetime
+        import re
+        stempel = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+        self.assertRegex(stempel, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        quelle = HAUPTDATEI.read_text(encoding="utf-8")
+        self.assertEqual(1, len(re.findall(
+            r'"ts": datetime\.datetime\.now\(datetime\.timezone\.utc\)\.replace\(microsecond=0, tzinfo=None\)\.isoformat\(\) \+ "Z"',
+            quelle)), "Der Stempel der OSFMount-Merkliste soll UTC ohne Zonenangabe mit Z bleiben.")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

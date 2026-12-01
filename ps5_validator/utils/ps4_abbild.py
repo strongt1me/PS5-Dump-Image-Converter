@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from ps5_validator.utils import orbispkg, ps4_fortschritt, ps4_werkzeug
+from ps5_validator.utils import orbispkg, param_check, ps4_fortschritt, ps4_werkzeug
 from ps5_validator.utils import ps4pkg_aufgaben as au
 from ps5_validator.utils import ps4pkg_bibliothek as bib
 
@@ -415,6 +415,49 @@ def dump_bereitstellen(a: au.Aufgabe, spiel: Spiel, ziel: str, t, *, von: float 
     return ziel
 
 
+def param_json_fuer_den_loader(schreiben: Callable[[str], None], spielordner: str, t) -> bool:
+    """Gibt dem frisch entpackten Dump-Ordner die ``param.json``, die ein PS4-Spiel zum Starten braucht.
+
+    Ohne ``param.json`` erkennt ShadowMount+ ein PS4-Spiel an der ``param.sfo``, das System bricht den Start aber ab
+    (an der Konsole gemessen am 01.12.2026, ``param_check.pruefe_ps4``). Und neuere PS4-Spiele bringen eine eigene
+    ``sce_sys/param.json`` mit, die nur ``gameIntent`` traegt - ShadowMount+ liest sie vor der ``param.sfo`` und findet
+    keine ``titleId`` (Aufgabe 8 liess den eigenen Dump-Ordner durchfallen). Im Abbildweg legt PS4 FFPFSC die Datei
+    selbst an bzw. ergaenzt sie; hier geschieht dasselbe mit denselben Bytes (``param_check.ps4_param_json_ergaenzt``),
+    damit Ordner und Abbild desselben Spiels dieselbe Datei tragen.
+
+    Ohne Sicherung daneben: Der Ordner ist eben erst entstanden, das Original steckt im Paket. Eine ``param.json``, die
+    sich nicht lesen laesst oder eine andere Title-ID nennt, bleibt hier unangetastet - das meldet danach der Bau oder
+    Aufgabe 8 und bietet an, sie zu ersetzen. Scheitert das Anlegen oder Ergaenzen, steht es im Protokoll; der
+    Dump-Ordner bleibt, wie er entpackt wurde.
+
+    Gerufen fuer beide Wege vom PS4-Paket zum Dump-Ordner: :func:`arbeit_dump` (OrbisPkgTool) und das Fenster des
+    bisherigen Entpackers (``ps4_pkg_extract``, unter Linux und macOS der einzige Weg) - auch der liefert die Datei
+    des Spiels unveraendert (gemessen am 01.12.2026; Gegenpruefung, B1).
+
+    Args:
+        schreiben: Nimmt die Protokollzeile (``Aufgabe.schreiben`` oder das Protokoll des Fensters).
+        spielordner: Der Ordner mit ``sce_sys`` - gelesen und geschrieben wird in der Schreibweise fuer lange Pfade
+            (``ps4pkg_aufgaben._lang``), in der auch :func:`dump_bereitstellen` den Ordner anlegt (B3).
+
+    Returns:
+        True, wenn die Datei angelegt oder ergaenzt wurde.
+    """
+    spielordner = au._lang(spielordner)
+    try:
+        if not os.path.isfile(os.path.join(spielordner, "eboot.bin")):
+            return False        # ein Zusatzinhalt ohne Programm (der bisherige Entpacker nimmt auch DLC) - kein Spiel
+        abhilfe = param_check.pruefe_ps4(spielordner).json_abhilfe
+        if abhilfe not in (param_check.ABHILFE_ANLEGEN, param_check.ABHILFE_ERGAENZEN):
+            return False
+        param_check.ps4_param_json_ergaenzen(spielordner, sicherung=False)
+    except (OSError, ValueError) as exc:
+        schreiben(t("ps4dib.log_param_json_nicht_ergaenzt", grund=exc))
+        return False
+    schreiben(t("ps4dib.log_param_json_angelegt" if abhilfe == param_check.ABHILFE_ANLEGEN
+                else "ps4dib.log_param_json_ergaenzt"))
+    return True
+
+
 def arbeit_dump(a: au.Aufgabe, spiel: Spiel, ziel: str, t, *, passcode: "str | None" = None,
                 mit_dlc: bool = False) -> None:
     """Aufgabe „Dump-Ordner“: Basis und Updates entpackt und eingespielt nach ``ziel``."""
@@ -423,8 +466,10 @@ def arbeit_dump(a: au.Aufgabe, spiel: Spiel, ziel: str, t, *, passcode: "str | N
     noetig_arbeit, noetig_ziel = platz_noetig(spiel, FORMAT_DUMP, mit_dlc)
     _platz_pruefen(os.path.dirname(os.path.abspath(ziel)) or ".", noetig_ziel)
     au.reste_wegraeumen(os.path.dirname(os.path.abspath(ziel)) or ".")    # Reste eines frueheren Abbruchs
+    dumper = mit_dlc and bool(spiel.zusaetze)
     dump_bereitstellen(a, spiel, ziel, t, passcode=passcode, mit_dlc=mit_dlc,
-                       dumper_aufbau=mit_dlc and bool(spiel.zusaetze), im_hintergrund=True)
+                       dumper_aufbau=dumper, im_hintergrund=True)
+    param_json_fuer_den_loader(a.schreiben, os.path.join(ziel, "app") if dumper else ziel, t)
     a.ergebnis = ziel
     a.melden(t("ps4dib.status_dump_fertig", ziel=ziel), 100)
     a.schreiben(t("ps4ota.log_entpackt", ziel=ziel))

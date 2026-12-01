@@ -2382,8 +2382,10 @@ def ps4_titel(spielordner: str) -> bool:
     PS5-Ersatzbibliotheken ab, obwohl das Spiel PS4-SDK 7.00 hat und keinen Backport braucht.
 
     Liegt neben ``param.sfo`` doch eine ``param.json``, kann sie das Programm selbst angelegt haben
-    (``_ensure_param_json`` bot das bis zum 01.12.2026 vor jedem Bau an, Vorgabe Ja; seitdem legt es fuer ein PS4-Spiel
-    keine mehr an) oder ein anderes Werkzeug (PS4 FFPFSC). Dann entscheidet das Programm: ``eboot.bin`` mit
+    (``_ensure_param_json`` bot bis zum 01.12.2026 vor jedem Bau eine PS5-Datei mit Platzhaltern an, Vorgabe Ja; seitdem
+    legt es fuer ein PS4-Spiel eine knappe an - Title-ID und Titel aus der ``param.sfo``, ``param_check.pruefe_ps4``),
+    ein anderes Werkzeug (PS4 FFPFSC) oder das Spiel selbst (neuere Pakete bringen eine mit). Auch eine ``param.json``
+    trifft hier also auf ein PS4-Spiel; die Erkennung haengt nicht an ihr. Dann entscheidet das Programm: ``eboot.bin`` mit
     PS5-SDK 0 und PS4-SDK ungleich 0 ist PS4. Ist sie nicht lesbar (etwa verschluesselt), entscheidet die Title-ID der
     ``param.json`` (``CUSA``/``PUSA``), ohne eine solche die der ``param.sfo``. Im Zweifel gilt PS5 - sonst bekaeme ein PS5-Spiel keinen Backport mehr
     (Gesamtpruefung 01.12.2026, B1).

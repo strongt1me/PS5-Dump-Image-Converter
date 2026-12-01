@@ -7385,7 +7385,9 @@ class PS5ConverterGUI:
                 "drive": letter,
                 "osf_exe": str(osf_exe or "").strip(),
                 "source": str(source_path or "").strip(),
-                "ts": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+                # now(UTC) statt utcnow(): Das ist seit Python 3.12 als veraltet gemeldet und faellt kuenftig weg; die
+                # Schreibweise des Stempels bleibt gleich (UTC ohne Zonenangabe, dahinter "Z").
+                "ts": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0, tzinfo=None).isoformat() + "Z",
                 "pid": str(os.getpid()),
                 "pid_start": pid_start,
             }
@@ -10006,10 +10008,12 @@ class PS5ConverterGUI:
         "sce_sys/pfs-version.dat",
     )
 
-    #: Dasselbe fuer ein PS4-Spiel: Seine Kenndatei ist die param.sfo (dump_validator.CRITICAL_FILES_PS4).
+    #: Dasselbe fuer ein PS4-Spiel: Seine Kenndatei ist die param.sfo, zum Starten braucht es dazu die param.json
+    #: (dump_validator.CRITICAL_FILES_PS4).
     _CRITICAL_DUMP_FILES_PS4: tuple[str, ...] = (
         "eboot.bin",
         "sce_sys/param.sfo",
+        "sce_sys/param.json",
     )
 
     @classmethod
@@ -10018,7 +10022,7 @@ class PS5ConverterGUI:
 
         Bevorzugt die Liste des Validators, damit Preflight und Aufgabe 8
         nicht auseinanderlaufen. ``ps4=True`` liefert die Liste fuer ein
-        PS4-Spiel (``param.sfo`` statt ``param.json``, seit 01.12.2026).
+        PS4-Spiel (``param.sfo`` und ``param.json``, kein PFS-Version-Marker).
         """
         try:
             from ps5_validator.modules.dump_validator import (
@@ -10046,8 +10050,8 @@ class PS5ConverterGUI:
         """
         if mode == "dump_validator" or not src or not os.path.isdir(src):
             return []
-        # Ein PS4-Spiel wird an seiner param.sfo gemessen. Bis zum 01.12.2026 warnte der Start bei jedem PS4-Dump
-        # "sce_sys/param.json fehlt" (Gesamtpruefung, Auftrag des Nutzers).
+        # Ein PS4-Spiel hat seine eigene Liste: param.sfo und param.json, aber nicht den PFS-Version-Marker der
+        # PS5-Dumper (01.12.2026).
         try:
             ps4 = ps5_backport.ps4_titel(src)
         except Exception as exc:  # noqa: BLE001 - die Einstufung darf die Warnung nie verhindern
@@ -48362,8 +48366,8 @@ class PS5ConverterGUI:
         """
         pfad = os.path.join(quellordner, "sce_sys", "param.json")
         if ps5_backport.ps4_titel(quellordner):
-            # Ein PS4-Spiel: Hier wird keine param.json angelegt - seine Kenndatei ist die param.sfo
-            # (_ps4_kenndateien_pruefen). Das Urteil faellt danach der Validator.
+            # Ein PS4-Spiel: Kenndatei ist die param.sfo, dazu die param.json fuer den Start - beides prueft
+            # _ps4_kenndateien_pruefen und bietet an, die param.json zu richten. Das Urteil faellt danach der Validator.
             self._append_to_log(self._t('validator.ps4_kenndateien_heading'))
             self._ps4_kenndateien_pruefen(quellordner, melden=False)
             return
@@ -48417,9 +48421,10 @@ class PS5ConverterGUI:
           Fassung wird vorher danebengelegt.
 
         Ein **PS4**-Spiel geht einen eigenen Weg (:meth:`_ps4_kenndateien_pruefen`):
-        Seine Kenndatei ist ``sce_sys/param.sfo``. Bis zum 01.12.2026 galt es
-        hier ohne ``param.json`` als unvollstaendig, und das Programm bot an,
-        eine PS5-``param.json`` in den Quellordner zu schreiben.
+        Seine Kenndatei ist ``sce_sys/param.sfo``, und zum Starten braucht es
+        eine ``param.json`` mit derselben Title-ID. Bis zum 01.12.2026 bot das
+        Programm dafuer eine PS5-``param.json`` an; jetzt entsteht sie im
+        Zuschnitt von PS4 FFPFSC aus der ``param.sfo``.
 
         Returns:
             True, wenn der Bau fortgesetzt werden darf.
@@ -48457,18 +48462,20 @@ class PS5ConverterGUI:
         return False
 
     def _ps4_kenndateien_pruefen(self, quellordner: str, *, melden: bool = True) -> bool:
-        """Prueft die Kenndateien eines PS4-Spiels: ``sce_sys/param.sfo`` statt der ``param.json`` der PS5.
+        """Prueft die Kenndateien eines PS4-Spiels: ``sce_sys/param.sfo`` und die ``param.json``, die es zum Starten braucht.
 
-        Was der Loader mit einem PS4-Spiel tut, steht in :func:`param_check.pruefe_ps4` (ShadowMount+ 1.7beta12, am
-        Quelltext gelesen): Er erkennt es an der ``param.sfo``; eine ``param.json`` daneben liest er **zuerst**, und ist
-        sie unbrauchbar, erkennt er das Spiel nicht. Daraus folgt:
+        Was der Loader mit einem PS4-Spiel tut und was an der Konsole gemessen ist, steht in
+        :func:`param_check.pruefe_ps4`: ShadowMount+ **erkennt** das Spiel an der ``param.sfo``; eine ``param.json``
+        daneben liest er zuerst. **Gestartet** wird es aber nur mit einer ``param.json``, die dieselbe Title-ID nennt -
+        ohne sie bricht das System den Start ab (``0x80551618``, gemessen am 01.12.2026). Daraus folgt:
 
-        * **Keine** ``param.json`` wird angelegt oder verlangt. Eine PS5-Datei mit erfundenen Angaben (Platzhalter fuer die
-          Content-ID, ``applicationCategoryType``) gehoert nicht in ein PS4-Spiel und nicht in den Quellordner.
         * Die ``param.sfo`` muss lesbar sein und eine gueltige ``TITLE_ID`` tragen. Ist sie es nicht, endet der Bau - eine
           ``param.sfo`` schreibt das Programm nicht, sie kommt aus dem Spiel.
-        * Liegt eine ``param.json`` daneben, die der Loader nicht annimmt oder die eine andere Title-ID nennt, bietet das
-          Programm an, sie **beiseitezulegen** (umbenannt, nichts geht verloren) - dann gilt die ``param.sfo``.
+        * Die ``param.json`` muss da sein und passen. Fehlt sie, traegt sie keine gueltige Title-ID oder ist sie
+          unbrauchbar, bietet das Programm an, sie anzulegen, zu ergaenzen oder zu ersetzen
+          (:meth:`_ps4_param_json_richten`) - im Zuschnitt von PS4 FFPFSC aus der ``param.sfo``, **nicht** als PS5-Datei
+          mit erfundenen Angaben (Platzhalter fuer die Content-ID, ``applicationCategoryType``), wie es bis zum 01.12.2026
+          geschah.
 
         Args:
             melden: ``False`` in Aufgabe 8 - dort berichtet danach der Validator; hier erscheint kein Fehlerfenster.
@@ -48484,7 +48491,8 @@ class PS5ConverterGUI:
             self._append_to_log(self._t('log.ps4_kenndatei_zeile', v0=zeile))
         if befund.ok:
             return True
-        if befund.json_stoert and not befund.sfo_fehlerhaft and self._ps4_param_json_beiseite(quellordner, befund):
+        # Eine Abhilfe nennt der Befund nur, wenn die param.sfo traegt - aus ihr kommen Kennung und Titel.
+        if befund.json_abhilfe and self._ps4_param_json_richten(quellordner, befund):
             nachher = param_check.pruefe_ps4(quellordner, texte=self._param_check_texte())
             self._append_to_log(self._t('log.ps4_kenndatei_befund', v0=nachher.zusammenfassung(texte=texte)))
             if nachher.ok:
@@ -48495,36 +48503,54 @@ class PS5ConverterGUI:
             self.root.after(0, lambda: messagebox.showerror(title, message))
         return False
 
-    def _ps4_param_json_beiseite(self, quellordner: str, befund) -> bool:
-        """Bietet an, die ``param.json`` eines PS4-Spiels beiseitezulegen, wenn der Loader sie nicht annimmt.
+    #: Je Abhilfe (``param_check.ABHILFE_*``): Fenstertitel, Rueckfrage, Protokollzeile nach dem Erfolg. Jede Abhilfe hat
+    #: ihren eigenen Fenstertitel: Im Stapellauf merkt sich "fuer alle" die Antwort je Titel (_param_frage_fuer_alle) - ein
+    #: Ja zum Anlegen soll nicht nebenbei eine vorhandene Datei ersetzen, und keines davon gilt fuer die PS5-Reparatur.
+    _PS4_PARAM_JSON_TEXTE: dict[str, tuple[str, str, str]] = {
+        param_check.ABHILFE_ANLEGEN: (
+            "dialog.title.ps4_param_json_anlegen", "dialog.msg.ps4_param_json_anlegen", "log.ps4_param_json_angelegt"),
+        param_check.ABHILFE_ERGAENZEN: (
+            "dialog.title.ps4_param_json_ergaenzen", "dialog.msg.ps4_param_json_ergaenzen", "log.ps4_param_json_ergaenzt"),
+        param_check.ABHILFE_ERSETZEN: (
+            "dialog.title.ps4_param_json_ersetzen", "dialog.msg.ps4_param_json_ersetzen", "log.ps4_param_json_ersetzt"),
+    }
 
-        Umbenannt wird in ``param.json.alt`` (oder den naechsten freien Namen ``.alt2``, ``.alt3`` ...): Nichts geht
-        verloren, und der Loader liest danach die ``param.sfo``. Im Weg ohne Zwischenordner ist ``quellordner`` der
-        Ueberlagerungsordner - dort zaehlt die fehlende Datei als entfernt (``abbild_strom.Ansicht``), die Quelle bleibt
-        unberuehrt.
+    def _ps4_param_json_richten(self, quellordner: str, befund) -> bool:
+        """Bietet an, die ``param.json`` eines PS4-Spiels in Ordnung zu bringen: anlegen, ergaenzen oder ersetzen.
+
+        Was zu tun ist, nennt ``befund.json_abhilfe`` (:func:`param_check.pruefe_ps4`):
+
+        * **anlegen** - die Datei fehlt. Erkannt wuerde das Spiel an der ``param.sfo``, gestartet wird es ohne
+          ``param.json`` nicht (an der Konsole gemessen, 01.12.2026).
+        * **ergaenzen** - das Spiel bringt eine eigene ``param.json`` mit, die lesbar ist, aber keine gueltige ``titleId``
+          nennt (neuere PS4-Spiele: nur ``gameIntent``). Alle Angaben bleiben, Title-ID und Titel kommen dazu.
+        * **ersetzen** - die Datei laesst sich nicht lesen oder nennt eine andere Title-ID. Sie wird beiseitegelegt
+          (umbenannt, nichts geht verloren), eine neue entsteht aus der ``param.sfo``.
+
+        In allen drei Faellen schreibt ``param_check.ps4_param_json_ergaenzt`` dieselben Bytes, die PS4 FFPFSC beim
+        Abbildbau aus einem Paket schreibt - Ordner und Abbild desselben Spiels tragen dieselbe Datei. Eine bisherige
+        Fassung bleibt daneben liegen (``param.json.alt``, sonst der naechste freie Name). Im Weg ohne Zwischenordner ist
+        ``quellordner`` der Ueberlagerungsordner - die Quelle bleibt unberuehrt.
+
+        Lehnt der Nutzer ab, endet es hier (auf der Kommandozeile entscheidet ``--param-json-reparieren``).
 
         Returns:
-            True, wenn die Datei jetzt beiseite liegt.
+            True, wenn die Datei jetzt angelegt, ergaenzt oder ersetzt ist.
         """
-        pfad = os.path.join(quellordner, "sce_sys", "param.json")
-        ziel, nummer = pfad + ".alt", 2
-        while os.path.lexists(ziel):
-            ziel = "%s.alt%d" % (pfad, nummer)
-            nummer += 1
+        abhilfe = befund.json_abhilfe
+        titel, frage, erfolg = self._PS4_PARAM_JSON_TEXTE[abhilfe]
+        sicherung = ("" if abhilfe == param_check.ABHILFE_ANLEGEN
+                     else os.path.basename(param_check.ps4_param_json_sicherungspfad(quellordner)))
         auflistung = "\n".join(befund.als_text(mit_hinweisen=False)[:12])
-        # Eigener Fenstertitel: Im Stapellauf merkt sich "fuer alle" die Antwort je Titel (_param_frage_fuer_alle) - ein
-        # "Ja, fuer alle" zur Reparatur einer PS5-param.json soll nicht nebenbei PS4-Dateien beiseitelegen.
-        if not self._param_frage(
-                self._t("dialog.title.ps4_param_json"),
-                self._t("dialog.msg.ps4_param_json_beiseite", v0=auflistung, v1=os.path.basename(ziel))):
+        if not self._param_frage(self._t(titel), self._t(frage, v0=auflistung, v1=sicherung)):
             self._append_to_log(self._t('log.ps4_param_json_bleibt'))
             return False
         try:
-            os.rename(pfad, ziel)
-        except OSError as exc:
-            self._append_to_log(self._t('log.ps4_param_json_beiseite_fehler', v0=exc))
+            sicherung = param_check.ps4_param_json_richten(quellordner, abhilfe)
+        except (OSError, ValueError) as exc:
+            self._append_to_log(self._t('log.ps4_param_json_fehler', v0=exc))
             return False
-        self._append_to_log(self._t('log.ps4_param_json_beiseite', v0=os.path.basename(ziel)))
+        self._append_to_log(self._t(erfolg, v0=sicherung))
         return True
 
     def _log_param_befund(self, befund) -> None:
@@ -60260,6 +60286,10 @@ class PS5ConverterGUI:
                         abbruch=lambda: laeuft["abbruch"])
                     grund = erg.get("grund", "")
                     if erg.get("ok"):
+                        # Wie beim Dump-Ordner der Seite "PS4 PKG" (ps4_abbild.arbeit_dump): Bringt das Spiel eine eigene
+                        # param.json ohne titleId mit, wird sie ergaenzt - sonst erkennt ShadowMount+ den Ordner nicht.
+                        # Auch dieser Entpacker liefert die Datei unveraendert (gemessen 01.12.2026; Gegenpruefung B1).
+                        ps4_abbild.param_json_fuer_den_loader(_protokoll, erg["ziel"], self._t)
                         stand["fertig"] = erg["ziel"]
                         stand["pct"] = 100.0
                         stand["status"] = self._t(
@@ -77349,7 +77379,7 @@ def _register_license_runtime() -> tuple[bool, str]:
         try:
             registered_at = datetime.datetime.now(datetime.UTC).isoformat()
         except Exception:
-            registered_at = datetime.datetime.utcnow().isoformat() + "Z"
+            registered_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).isoformat() + "Z"
 
         key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, reg_path)
         try:
@@ -77475,9 +77505,10 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         "--param-json-reparieren", action="store_true",
         help="Eine beanstandete sce_sys/param.json ohne Rückfrage reparieren "
              "bzw. eine fehlende anlegen. Bei einem PS4-Spiel (Kenndatei "
-             "sce_sys/param.sfo) wird nichts angelegt; eine param.json daneben, "
-             "die der Loader nicht annimmt oder die eine andere Title-ID nennt als "
-             "die param.sfo, wird beiseitegelegt (param.json.alt). "
+             "sce_sys/param.sfo) entsteht die param.json aus der param.sfo: "
+             "eine fehlende wird angelegt, eine eigene des Spiels ohne gültige "
+             "Title-ID ergänzt, eine unlesbare oder eine mit anderer Title-ID "
+             "ersetzt (die bisherige Datei bleibt als param.json.alt). "
              "Ohne diesen Schalter bricht der Lauf bei einem Befund ab.",
     )
     param.add_argument(

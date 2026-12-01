@@ -66,11 +66,12 @@ KRITISCHE_DATEIEN = (
     "sce_sys/param.json",
 )
 
-#: Dasselbe fuer ein PS4-Spiel (``dump_validator.CRITICAL_FILES_PS4``): Seine Kenndatei ist die ``param.sfo``. Bis zum
-#: 01.12.2026 nannte der Bericht auch bei einem PS4-Dump die ``param.json`` als fehlend (Gesamtpruefung, A2).
+#: Dasselbe fuer ein PS4-Spiel (``dump_validator.CRITICAL_FILES_PS4``): Seine Kenndatei ist die ``param.sfo``; zum
+#: Starten braucht es dazu die ``param.json`` (an der Konsole gemessen am 01.12.2026).
 KRITISCHE_DATEIEN_PS4 = (
     "eboot.bin",
     "sce_sys/param.sfo",
+    "sce_sys/param.json",
 )
 
 _TRENNLINIE = "=" * 60

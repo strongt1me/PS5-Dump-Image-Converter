@@ -434,6 +434,141 @@ class DumpTests(unittest.TestCase):
         self.assertEqual(100.0, a.prozent)
         self.assertTrue((ziel / "eboot.bin").is_file())
 
+    # -- Die eigene param.json des Spiels (nur gameIntent) -----------------------------------------------------------
+
+    #: So bringt ein neueres PS4-Spiel die Datei im Paket mit - ohne ``titleId`` (gemessen am 01.12.2026).
+    _SPIEL_PARAM = '{"gameIntent": {"permittedIntents": [{"intentType": "joinSession"}]}}'
+
+    def _mit_kenndateien(self, *, param_json: "str | None") -> None:
+        """Basispaket mit echter ``param.sfo`` (die Attrappe schreibt Text - das Format bleibt dabei bytegleich)."""
+        sfo = _sfo({"TITLE": "Testspiel", "TITLE_ID": "CUSA00001"})
+        self.assertEqual(sfo, sfo.decode("latin-1").encode("utf-8"), "Die Attrappe darf die param.sfo nicht veraendern.")
+        self.spiel.updates.clear()
+        self.inhalt["basis.pkg"]["Sc0/param.sfo"] = sfo.decode("latin-1")
+        if param_json is not None:
+            self.inhalt["basis.pkg"]["Sc0/param.json"] = param_json
+
+    def test_arbeit_dump_ergaenzt_die_eigene_param_json_des_spiels(self) -> None:
+        """Bis zum 01.12.2026 kam der Ordner mit der Datei des Spiels an - Aufgabe 8 liess ihn durchfallen."""
+        import json
+        from ps5_validator.utils import param_check
+        self._mit_kenndateien(param_json=self._SPIEL_PARAM)
+        a = _aufgabe()
+        ziel = self.tmp / "ziel" / "CUSA00001"
+        ab.arbeit_dump(a, self.spiel, str(ziel), _t)
+        neu = json.loads((ziel / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        self.assertEqual("CUSA00001", neu["titleId"])
+        self.assertEqual("Testspiel", neu["titleName"])
+        self.assertIn("gameIntent", neu)
+        self.assertEqual(["param.json", "param.sfo"], sorted(os.listdir(ziel / "sce_sys")),
+                         "Keine Sicherung im frisch entpackten Ordner - das Original steckt im Paket.")
+        self.assertTrue(param_check.pruefe_ps4(str(ziel)).ok)
+        self.assertIn(_t("ps4dib.log_param_json_ergaenzt"), a.protokoll)
+
+    def test_arbeit_dump_im_dumper_aufbau_ergaenzt_unter_app(self) -> None:
+        import json
+        self._mit_kenndateien(param_json=self._SPIEL_PARAM)
+        a = _aufgabe()
+        ziel = self.tmp / "ziel" / "CUSA00001"
+        ab.arbeit_dump(a, self.spiel, str(ziel), _t, mit_dlc=True)
+        neu = json.loads((ziel / "app" / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        self.assertEqual("CUSA00001", neu["titleId"])
+        self.assertIn(_t("ps4dib.log_param_json_ergaenzt"), a.protokoll)
+
+    def test_arbeit_dump_legt_die_param_json_an_wenn_das_paket_keine_mitbringt(self) -> None:
+        """An der Konsole gemessen (01.12.2026): ohne param.json wird ein PS4-Spiel erkannt, aber nicht gestartet.
+
+        Am Mittag desselben Tages blieb der Ordner hier ohne param.json ("dort liest der Loader die param.sfo").
+        """
+        import json
+        from ps5_validator.utils import param_check
+        self._mit_kenndateien(param_json=None)
+        a = _aufgabe()
+        ziel = self.tmp / "ziel" / "ohne"
+        ab.arbeit_dump(a, self.spiel, str(ziel), _t)
+        self.assertEqual(["param.json", "param.sfo"], sorted(os.listdir(ziel / "sce_sys")))
+        neu = json.loads((ziel / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        self.assertEqual({"localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": "Testspiel"}},
+                          "titleId": "CUSA00001", "titleName": "Testspiel"}, neu,
+                         "Der Zuschnitt des PS4-Werkzeugs - keine PS5-Felder.")
+        self.assertTrue(param_check.pruefe_ps4(str(ziel)).ok)
+        self.assertIn(_t("ps4dib.log_param_json_angelegt"), a.protokoll)
+        self.assertNotIn(_t("ps4dib.log_param_json_ergaenzt"), a.protokoll)
+
+    def test_arbeit_dump_laesst_eine_stimmige_und_eine_unbrauchbare_param_json(self) -> None:
+        """Eine stimmige Datei bleibt, wie sie ist; eine unlesbare oder eine mit anderer Title-ID fasst der frisch
+        entpackte Ordner nicht an - das meldet danach der Bau oder Aufgabe 8 und bietet an, sie zu ersetzen."""
+        for name, inhalt in (("stimmig", '{"titleId": "CUSA00001", "eigen": 1}'), ("unlesbar", "{ kaputt"),
+                             ("andere", '{"titleId": "CUSA99999"}')):
+            with self.subTest(fall=name):
+                self._mit_kenndateien(param_json=inhalt)
+                a = _aufgabe()
+                ziel = self.tmp / "ziel" / name
+                ab.arbeit_dump(a, self.spiel, str(ziel), _t)
+                self.assertEqual(inhalt, (ziel / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+                self.assertEqual(["param.json", "param.sfo"], sorted(os.listdir(ziel / "sce_sys")))
+                for schluessel in ("ps4dib.log_param_json_ergaenzt", "ps4dib.log_param_json_angelegt"):
+                    self.assertNotIn(_t(schluessel), a.protokoll)
+
+    def test_ein_ordner_ohne_programm_bekommt_keine_param_json(self) -> None:
+        """Der bisherige Entpacker nimmt auch Zusatzinhalte (DLC) - das ist kein Spiel, das gestartet wuerde."""
+        ordner = self.tmp / "dlc"
+        (ordner / "sce_sys").mkdir(parents=True)
+        (ordner / "sce_sys" / "param.sfo").write_bytes(_sfo({"TITLE": "Zusatz", "TITLE_ID": "CUSA00001"}))
+        zeilen: list[str] = []
+        self.assertFalse(ab.param_json_fuer_den_loader(zeilen.append, str(ordner), _t))
+        self.assertEqual(["param.sfo"], sorted(os.listdir(ordner / "sce_sys")))
+        self.assertEqual([], zeilen)
+        (ordner / "eboot.bin").write_bytes(b"x")
+        self.assertTrue(ab.param_json_fuer_den_loader(zeilen.append, str(ordner), _t), "Gegenprobe: mit Programm schon.")
+        self.assertEqual([_t("ps4dib.log_param_json_angelegt")], zeilen)
+
+    def test_scheitert_das_ergaenzen_steht_es_im_protokoll_und_der_ordner_bleibt(self) -> None:
+        from ps5_validator.utils import param_check
+        self._mit_kenndateien(param_json=self._SPIEL_PARAM)
+        a = _aufgabe()
+        ziel = self.tmp / "ziel" / "CUSA00001"
+        with mock.patch.object(param_check, "ps4_param_json_ergaenzen", side_effect=OSError("schreibgeschuetzt")):
+            ab.arbeit_dump(a, self.spiel, str(ziel), _t)
+        self.assertEqual(self._SPIEL_PARAM, (ziel / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+        self.assertIn(_t("ps4dib.log_param_json_nicht_ergaenzt", grund="schreibgeschuetzt"), a.protokoll)
+        self.assertEqual(str(ziel), a.ergebnis, "Der Dump-Ordner ist trotzdem fertig.")
+
+    def test_gelesen_und_geschrieben_wird_in_der_schreibweise_fuer_lange_pfade(self) -> None:
+        """Gegenpruefung, B3: ``dump_bereitstellen`` legt den Ordner ueber ``_lang`` an - dann muss er auch so gelesen werden.
+
+        Ob ein langer Pfad ohne die Schreibweise lesbar ist, haengt vom Rechner ab; darum fuehrt hier ``_lang`` in einen
+        anderen Ordner, und nur dort darf ergaenzt werden.
+        """
+        import json
+        self._mit_kenndateien(param_json=self._SPIEL_PARAM)
+        ziel = self.tmp / "ziel" / "CUSA00001"
+        ab.dump_bereitstellen(_aufgabe(), self.spiel, str(ziel), _t)
+        zeilen: list[str] = []
+        genannt = str(self.tmp / "ein-anderer-name")
+        with mock.patch.object(au, "_lang", side_effect=lambda pfad: str(ziel) if pfad == genannt else pfad) as lang:
+            self.assertTrue(ab.param_json_fuer_den_loader(zeilen.append, genannt, _t))
+        lang.assert_any_call(genannt)
+        self.assertEqual("CUSA00001", json.loads((ziel / "sce_sys" / "param.json").read_text(encoding="utf-8"))["titleId"])
+        self.assertEqual([_t("ps4dib.log_param_json_ergaenzt")], zeilen)
+
+    def test_auch_der_bisherige_entpacker_ergaenzt_die_datei(self) -> None:
+        """Gegenpruefung, B1: Unter Linux und macOS ist das Fenster "PS4 PKG -> Dump Ordner" der einzige Weg zum Dump-Ordner.
+
+        Gemessen am 01.12.2026: ``ps4_pkg_extract`` liefert die ``param.json`` des Spiels unveraendert (117 Bytes, ohne
+        ``titleId``). Der Arbeitsfaden des Fensters ist eine innere Funktion - geprueft wird am Quelltext, dass er nach
+        dem Entpacken denselben Schritt ruft wie ``arbeit_dump``, und zwar nur im Erfolgsfall.
+        """
+        text = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        anfang = text.index("    def _show_pkg_entpacken(self)")
+        quelle = text[anfang:text.index("\n    def ", anfang + 10)]      # bis zur naechsten Methode der Klasse
+        entpackt = quelle.index("pkg_entpacken.entpacken(")
+        erfolg = quelle.index('if erg.get("ok"):', entpackt)
+        schritt = quelle.index('ps4_abbild.param_json_fuer_den_loader(_protokoll, erg["ziel"], self._t)', erfolg)
+        self.assertLess(schritt, quelle.index('stand["fertig"] = erg["ziel"]', erfolg),
+                        "Ergaenzt wird, bevor das Fenster den Ordner als fertig meldet.")
+        self.assertEqual(1, quelle.count("param_json_fuer_den_loader("))
+
 
 class _Schnell(ab._Groessenwaechter):
     """Der Waechter mit kurzem Takt, damit der Test nicht Sekunden wartet."""

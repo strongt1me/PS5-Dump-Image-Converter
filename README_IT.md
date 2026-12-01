@@ -317,7 +317,7 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--umhuellt-als-ordner` | seguendo lo stesso percorso, creare invece solo la cartella dump |
 | `--ampr-index-trotz-assets` | ricreare `ampr_emu.index` anche se è già presente un Asset Pack |
 | `--ampr-originale-weglassen` | con l'Asset Pack, rimuovere dalla copia di lavoro gli originali impacchettati (ha senso solo dopo un test sulla console superato; con AMPR EMU NG e zstd sempre, senza chiedere; lo stesso con LZ4 finché si impacchetta senza cartella intermedia) |
-| `--param-json-reparieren` | riparare senza richiesta un `param.json` difettoso (gioco PS4: mettere da parte un `param.json` che il loader non accetta o che indica un Title-ID diverso da quello di `param.sfo`) |
+| `--param-json-reparieren` | riparare senza richiesta un `param.json` difettoso (gioco PS4: il `param.json` viene creato da `param.sfo`: crearne uno mancante, completare quello proprio del gioco senza Title-ID valido, sostituirne uno illeggibile o con un altro Title-ID) |
 | `--param-json-online` | cercare in rete titolo e Content ID a tale scopo |
 | `--quelle-loeschen` | eliminare definitivamente l'origine dopo un'esecuzione verificata con successo (niente cestino, nessuna richiesta); resta se il risultato manca, se l'origine è cambiata durante l'esecuzione o se il risultato l'ha sostituita |
 

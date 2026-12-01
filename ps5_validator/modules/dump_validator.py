@@ -41,12 +41,14 @@ RECOMMENDED_FILES = [
     "sce_sys/pfs-version.dat",      # PFS-Version-Marker
 ]
 
-# Ein PS4-Spiel (01.12.2026): Seine Kenndatei ist sce_sys/param.sfo, nicht die param.json der PS5 - ShadowMount+ liest
-# sie seit 1.7beta8 direkt (sm_gameinfo.c, resolve_game_param). Bis dahin meldete Aufgabe 8 fuer jeden PS4-Dump
-# "Kritische Datei fehlt: sce_sys/param.json" und damit FAILED. Den PFS-Version-Marker der PS5-Dumper gibt es dort nicht.
+# Ein PS4-Spiel (01.12.2026): Seine Kenndatei ist sce_sys/param.sfo - ShadowMount+ erkennt es seit 1.7beta8 daran
+# (sm_gameinfo.c, resolve_game_param). Zum STARTEN braucht es dazu eine param.json mit derselben Title-ID: An der Konsole
+# gemessen (FW 12.00, ShadowMount+ 1.7beta12) bricht das System den Start eines Abbilds ohne sie ab (0x80551618,
+# param_check.pruefe_ps4). Den PFS-Version-Marker der PS5-Dumper gibt es dort nicht.
 CRITICAL_FILES_PS4 = [
     "eboot.bin",                    # PS4 Game Executable
     "sce_sys/param.sfo",            # Game Metadaten im PS4-Format
+    "sce_sys/param.json",           # fuer den Start unter ShadowMount+ (Title-ID wie in der param.sfo)
 ]
 RECOMMENDED_FILES_PS4: list[str] = []
 
@@ -162,8 +164,9 @@ class DumpValidator(BaseValidator):
                 result.summary["missing"].append(str(root / req))
 
         # ── PS4 oder PS5? ───────────────────────────────────────────────────
-        # Ein PS4-Spiel wird an seiner param.sfo gemessen, nicht an der
-        # param.json der PS5 (siehe CRITICAL_FILES_PS4).
+        # Ein PS4-Spiel wird an seiner param.sfo gemessen und an der
+        # param.json, die es zum Starten braucht (siehe CRITICAL_FILES_PS4) -
+        # nicht an den Pflichtfeldern einer PS5-param.json.
         ps4 = _ist_ps4_spiel(root)
         if ps4:
             result.summary["plattform"] = "PS4"
@@ -175,7 +178,10 @@ class DumpValidator(BaseValidator):
             crit_path = root / crit_file
             if not crit_path.exists():
                 missing_critical.append(crit_file)
-                result.add_error(self._text("dump_kritisch_fehlt", datei=crit_file))
+                # Die fehlende param.json eines PS4-Spiels meldet weiter unten param_check.pruefe_ps4 - mit dem Grund
+                # (erkannt, aber kein Start). Zwei Zeilen zur selben Datei waeren eine zu viel.
+                if not (ps4 and crit_file == "sce_sys/param.json"):
+                    result.add_error(self._text("dump_kritisch_fehlt", datei=crit_file))
                 result.summary["missing"].append(str(crit_path))
 
         # Wenn kritische Dateien fehlen → Dump wahrscheinlich beschädigt oder unvollständig
@@ -206,8 +212,8 @@ class DumpValidator(BaseValidator):
         param_fehlerhaft = False
         param_pfad = root / "sce_sys" / "param.json"
         if ps4:
-            # PS4: die param.sfo - und eine param.json daneben nur, soweit der
-            # Loader sie liest (param_check.pruefe_ps4).
+            # PS4: die param.sfo und die param.json daneben - sie muss da sein
+            # und dieselbe Title-ID nennen (param_check.pruefe_ps4).
             befund = param_check.pruefe_ps4(str(root), texte=self._param_texte)
             result.summary["param_sfo"] = {
                 "zusammenfassung": befund.zusammenfassung(),

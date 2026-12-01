@@ -173,7 +173,7 @@ MELDUNGEN: dict[str, str] = {
     "eboot_umbenennen":
         " Gefunden: {dateien} - diese Datei muesste eboot.bin heissen.",
     "param_sfo_statt_json":
-        "Der Ordner traegt eine PS4-param.sfo statt einer param.json. "
+        "Der Ordner gehört zu einem PS4-Spiel (sce_sys/param.sfo). "
         "Dieser Weg braucht die PS5-Fassung.",
     "param_json_fehlt": "sce_sys/param.json fehlt.",
 }
@@ -332,9 +332,14 @@ def pruefen(ordner: str,
         return None, [_satz(texte, "eboot_fehlt", zusatz=zusatz)], hinweise
 
     param_pfad = os.path.join(ordner, "sce_sys", "param.json")
-    if not os.path.isfile(param_pfad):
-        if os.path.isfile(os.path.join(ordner, "sce_sys", "param.sfo")):
+    # Ein PS4-Spiel traegt neben der param.sfo inzwischen auch eine param.json (sie braucht es zum Starten unter
+    # ShadowMount+) - die Abweisung haengt deshalb nicht mehr an ihrem Fehlen, sondern an der Erkennung als PS4-Spiel
+    # (Gegenpruefung 01.12.2026, B-1).
+    if os.path.isfile(os.path.join(ordner, "sce_sys", "param.sfo")):
+        from ps5_validator.utils import ps5_backport
+        if ps5_backport.ps4_titel(ordner):
             return None, [_satz(texte, "param_sfo_statt_json")], hinweise
+    if not os.path.isfile(param_pfad):
         return None, [_satz(texte, "param_json_fehlt")], hinweise
 
     param = param_lesen(param_pfad)

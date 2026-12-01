@@ -11,7 +11,9 @@ Gemessen am 30.10.2026 an 49 Paketen auf den Platten des Nutzers (36 mit ``\\x7f
 * Ausnahme: ein ``\\x7fCNT``-Paket nur mit Metadaten fuer die PS5 hat ``param.json`` und kein ``param.sfo``, oder eine
   PS5-Titelkennung (``PPSA``/``PPSS``) in der Content-ID - das ist PS5.
 
-Ordner: ``sce_sys/param.json`` heisst PS5-Spielordner, ``sce_sys/param.sfo`` (ohne JSON) entpacktes PS4-Spiel; ein Ordner
+Ordner: ``sce_sys/param.json`` heisst PS5-Spielordner, ``sce_sys/param.sfo`` (ohne JSON) entpacktes PS4-Spiel; **liegen beide
+da, entscheidet ``ps5_backport.ps4_titel``** (SDK der ``eboot.bin``, ersatzweise die Title-ID) - ein PS4-Spiel traegt neben
+der ``param.sfo`` eine knappe ``param.json``, die es zum Starten braucht; ein Ordner
 mit ``.pkg``-Dateien (eine Ebene tief, wie die Seiten der Pakete selbst suchen) wird nach seinen Dateien entschieden:
 alle gleich - diese Plattform; **gemischt - PS4** (die Liste "Gefundene Spiele" des PS4-Bereichs hat eine Spalte
 "Konsole" und nimmt beide), mit Hinweis im Ergebnis.
@@ -161,6 +163,15 @@ def ordner_plattform(ordner: str) -> "tuple[str | None, str]":
         return None, "kein sce_sys-Ordner"
     hat_json = os.path.isfile(os.path.join(sce, "param.json"))
     hat_sfo = os.path.isfile(os.path.join(sce, "param.sfo"))
+    if hat_json and hat_sfo:
+        # Beides kommt bei einem PS4-Spiel vor: Das Programm legt fuer ein PS4-Spiel eine knappe param.json an (sie
+        # braucht es zum Starten - an der Konsole gemessen am 01.12.2026), PS4 FFPFSC tut es, und neuere PS4-Pakete
+        # bringen eine mit. Dann entscheidet dasselbe wie sonst im Programm: das SDK der eboot.bin, ersatzweise die
+        # Title-ID; im Zweifel PS5 (Gegenpruefung 01.12.2026, B-1).
+        from ps5_validator.utils import ps5_backport
+        if ps5_backport.ps4_titel(ordner):
+            return PS4, "sce_sys/param.sfo und param.json, eboot.bin/Title-ID sagen PS4"
+        return PS5, "sce_sys/param.json"
     if hat_json:
         return PS5, "sce_sys/param.json"
     if hat_sfo:

@@ -582,7 +582,22 @@ class Metadatenleser:
                 # dastehen.
                 if not isinstance(data, dict):
                     raise ValueError("param.json enthaelt kein Objekt")
-                meta.update(self._meta_from_param_json_payload(data))
+                json_meta = self._meta_from_param_json_payload(data)
+                # Ein PS4-Spiel traegt neben der param.sfo eine knappe param.json (sie braucht es zum Starten): Dann
+                # kommen Fassung, Firmware, Kategorie und Region aus der param.sfo, die Datei fuellt nur Luecken
+                # (Gegenpruefung 01.12.2026, B-2; die Content-ID kennt dieser Weg nicht - ``_meta_aus_sfo`` liefert sie
+                # nicht, wie schon beim reinen param.sfo-Rueckfall). Ein PS5-Spiel hat keine param.sfo - dort aendert
+                # sich nichts.
+                sfo_neben = os.path.join(os.path.dirname(json_path), "param.sfo")
+                if os.path.isfile(sfo_neben):
+                    try:
+                        with open(sfo_neben, "rb") as fh:
+                            sfo = self._sfo_leser(fh.read())
+                        if sfo:
+                            json_meta = self._meta_mischen(json_meta, self._meta_aus_sfo(sfo))
+                    except Exception as exc:
+                        logger.debug("param.sfo neben der param.json nicht lesbar: %s", exc)
+                meta.update(json_meta)
                 return meta
             except Exception:
                 pass  # Fallback auf SFO
@@ -993,6 +1008,33 @@ class Metadatenleser:
         meta["content_id"] = content_id
         return meta
 
+    #: Was in den Metadaten als "nicht bekannt" gilt.
+    _META_LEER = frozenset({"", "-", "–", "Unbekannt", "�"})
+
+    def _meta_mischen(self, aus_json: dict[str, str], aus_sfo: dict[str, str]) -> dict[str, str]:
+        """Verbindet die Angaben einer ``param.json`` mit denen der ``param.sfo`` desselben Spiels.
+
+        Ein **PS4**-Spiel (Title-ID ``CUSA``/``PUSA``): Seine Angaben stehen in der ``param.sfo``, die ``param.json`` ist
+        die knappe Datei, die das Programm bzw. PS4 FFPFSC fuer den Start unter ShadowMount+ anlegt (Title-ID, Titel,
+        Sprachtitel). Deshalb gilt die ``param.sfo``, und die Datei fuellt nur, was die ``param.sfo`` nicht nennt. Ohne
+        das zeigte die Anzeige Fassung, Firmware, Kategorie und Content-ID als unbekannt und riet die Region aus der
+        Title-ID (``USA`` fuer ein europaeisches Spiel; Gegenpruefung 01.12.2026, B-2).
+
+        Jedes andere Spiel: die ``param.json`` gilt, die ``param.sfo`` fuellt Luecken.
+        """
+        from ps5_validator.utils import ps4_werkzeug
+        # PS4, wenn die param.sfo es sagt UND die param.json nicht widerspricht: Nennt sie eine PS5-Kennung, ist es ein
+        # PS5-Spiel mit einer zufaelligen param.sfo daneben - dann gilt weiter die param.json (Gegenpruefung, P-1).
+        ps4 = (ps4_werkzeug.plattform(aus_sfo.get("title_id", "")) == "ps4"
+               and ps4_werkzeug.plattform(aus_json.get("title_id", "")) != "ps5")
+        gemischt = dict(aus_json)
+        for schluessel, wert in aus_sfo.items():
+            if str(wert).strip() in self._META_LEER:
+                continue
+            if ps4 or str(gemischt.get(schluessel, "")).strip() in self._META_LEER:
+                gemischt[schluessel] = wert
+        return gemischt
+
     def _meta_from_param_sfo_bytes(self, sfo_data: bytes) -> dict[str, str]:
         """Normalisiert Metadaten direkt aus rohen param.sfo-Bytes."""
         meta: dict[str, str] = {
@@ -1102,13 +1144,7 @@ class Metadatenleser:
                 logger.debug("Virtuelles exFAT-param.json konnte nicht gelesen werden: %s", exc)
         if param_sfo_blob:
             try:
-                sfo_meta = self._meta_from_param_sfo_bytes(param_sfo_blob)
-                for key, value in sfo_meta.items():
-                    if (
-                        str(meta.get(key, "")).strip() in {"", "-", "–", "Unbekannt", "�"}
-                        and str(value).strip() not in {"", "-", "–", "Unbekannt", "�"}
-                    ):
-                        meta[key] = value
+                meta = self._meta_mischen(meta, self._meta_from_param_sfo_bytes(param_sfo_blob))
             except Exception as exc:
                 logger.debug("Virtuelles exFAT-param.sfo konnte nicht gelesen werden: %s", exc)
 

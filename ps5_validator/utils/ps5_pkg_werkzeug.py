@@ -464,8 +464,16 @@ def lesen(werkzeug: str, paket: str, arbeitsordner: str | None = None, *, passco
 
 
 def ordner_ist_spiel(ordner: str) -> bool:
-    """Liegt in ``ordner`` ein Spiel (``sce_sys/param.json``)?"""
-    return os.path.isfile(os.path.join(ordner, "sce_sys", "param.json"))
+    """Liegt in ``ordner`` ein **PS5**-Spiel (``sce_sys/param.json``)?
+
+    Ein PS4-Spiel traegt neben der ``param.sfo`` inzwischen auch eine ``param.json`` (das Programm legt sie an - sie
+    braucht es zum Starten unter ShadowMount+); es gehoert nicht in dieses Fenster. Entschieden wird wie sonst im
+    Programm (``ps5_backport.ps4_titel``: SDK der ``eboot.bin``, ersatzweise Title-ID), Gegenpruefung 01.12.2026, B-1.
+    """
+    if not os.path.isfile(os.path.join(ordner, "sce_sys", "param.json")):
+        return False
+    from ps5_validator.utils import ps5_backport
+    return not ps5_backport.ps4_titel(ordner)
 
 
 #: Die Bilder in ``sce_sys``, die ein Paket als Eintraege traegt (die ``.dds`` daneben sind Rohdaten, kein PNG).

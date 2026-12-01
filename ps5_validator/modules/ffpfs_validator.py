@@ -406,14 +406,14 @@ class FfpfsValidator(BaseValidator):
         Vergleich ohne Rücksicht auf Groß-/Kleinschreibung, weil PFS Namen
         unabhängig davon ablegen kann.
 
-        Ein **PS4-Spiel** wird an ``sce_sys/param.sfo`` erkannt und daran
-        gemessen: Seit dem 01.12.2026 legt das Programm für PS4-Spiele keine
-        ``param.json`` mehr an, und bis zur Gesamtprüfung desselben Tages (A1)
-        meldete Aufgabe 8 den daraus gebauten Container als FAILED
-        ("Pflichtdateien fehlen: sce_sys/param.json"), den Ordner aber als in
-        Ordnung. Hier gibt es nur die Namensliste, nicht das Programm selbst;
-        deshalb entscheidet die ``param.sfo`` allein (PS5-Dumps tragen keine:
-        0 von 37 gemessenen, 21.11.2026).
+        Ein **PS4-Spiel** wird an ``sce_sys/param.sfo`` erkannt und an seiner
+        eigenen Liste gemessen (``param.sfo`` und ``param.json``, kein
+        PFS-Version-Marker). Die ``param.json`` gehört dazu: Ohne sie erkennt
+        ShadowMount+ das Spiel, das System bricht den Start aber ab (an der
+        Konsole gemessen am 01.12.2026, ``param_check.pruefe_ps4``). Hier gibt
+        es nur die Namensliste, nicht das Programm selbst; deshalb entscheidet
+        die ``param.sfo`` allein über PS4 (PS5-Dumps tragen keine: 0 von 37
+        gemessenen, 21.11.2026).
         """
         try:
             from ps5_validator.modules.dump_validator import (

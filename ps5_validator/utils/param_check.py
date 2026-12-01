@@ -48,10 +48,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from collections import OrderedDict
 from typing import Any
 
 from ps5_validator.utils.param_manifest import APPLICATION_DRM_TYPES
+from ps5_validator.utils.sicherung import sicherung_anlegen
 
 # ---------------------------------------------------------------------------
 # Wertelisten (Quelle: LibProsperoPKG 2.5)
@@ -316,10 +318,11 @@ MELDUNGEN: dict[str, str] = {
     "rep_aenderung_17": "{name} von {wert!r} auf {zahl!r} umgeschrieben",
     "rep_aenderung_18": "{name} von {wert!r} auf {ersatz!r} gesetzt",
     "rep_aenderung_19": "{name} von {wert!r} auf '0x0000000000000000' gesetzt",
-    # PS4-Spiele (pruefe_ps4, 01.12.2026): Die Kenndatei ist sce_sys/param.sfo; eine param.json daneben zaehlt nur, soweit
-    # der Loader sie liest.
-    "ps4_in_ordnung": "param.sfo in Ordnung (PS4-Spiel {title_id})",
-    "ps4_befunde": "param.sfo (PS4-Spiel): {teile}",
+    # PS4-Spiele (pruefe_ps4, 01.12.2026): Die Kenndatei ist sce_sys/param.sfo; dazu braucht es fuer den Start eine
+    # param.json mit derselben Title-ID (an der Konsole gemessen, siehe pruefe_ps4).
+    "ps4_in_ordnung": "param.sfo und param.json in Ordnung (PS4-Spiel {title_id})",
+    "ps4_befunde": "Kenndateien (PS4-Spiel): {teile}",
+    "ps4_json_fehlt": "sce_sys/param.json fehlt - ShadowMount+ erkennt das PS4-Spiel zwar an der param.sfo, das System bricht den Start ohne sie aber ab (Fehler 0x80551618)",
     "ps4_sfo_fehlt": "sce_sys/param.sfo fehlt",
     "ps4_sfo_unlesbar": "sce_sys/param.sfo nicht lesbar: {exc}",
     "ps4_sfo_kein_sfo": "sce_sys/param.sfo ist keine SFO-Datei (die Kennung PSF am Anfang fehlt)",
@@ -329,8 +332,8 @@ MELDUNGEN: dict[str, str] = {
     "ps4_sfo_title_id_form": "TITLE_ID {title_id!r} der param.sfo passt nicht auf das Muster AAAA99999 (z. B. CUSA12345)",
     "ps4_json_unlesbar": "sce_sys/param.json neben der param.sfo ist nicht lesbar ({grund}) - ShadowMount+ liest sie vor der param.sfo und erkennt das Spiel dann nicht",
     "ps4_json_title_id": "sce_sys/param.json neben der param.sfo nennt keine gültige titleId ({wert!r}) - ShadowMount+ liest sie vor der param.sfo und erkennt das Spiel dann nicht",
+    "ps4_json_ohne_title_id": "sce_sys/param.json neben der param.sfo nennt keine titleId - ShadowMount+ liest sie vor der param.sfo und erkennt das Spiel dann nicht",
     "ps4_json_andere_id": "sce_sys/param.json nennt die Title-ID '{json_id}', die param.sfo aber '{sfo_id}' - ShadowMount+ liest die param.json zuerst und meldet das Spiel unter der falschen Kennung an",
-    "ps4_json_hinweis": "sce_sys/param.json liegt neben der param.sfo und nennt dieselbe Title-ID - ShadowMount+ liest sie zuerst; nötig ist sie für ein PS4-Spiel seit ShadowMount+ 1.7beta8 nicht mehr",
 }
 
 
@@ -377,9 +380,16 @@ class Befund:
         self.fehlt = False
         #: Erkannter Typ: "base", "patch" oder "disc"; "ps4" bei :func:`pruefe_ps4`.
         self.art = ""
-        #: Nur :func:`pruefe_ps4`: True, wenn (auch) die ``param.json`` neben der ``param.sfo`` beanstandet ist - sie laesst
-        #: sich beiseitelegen, dann liest der Loader die ``param.sfo``.
+        #: Nur :func:`pruefe_ps4`: True, wenn eine **vorhandene** ``param.json`` neben der ``param.sfo`` beanstandet ist
+        #: (unlesbar, ohne gueltige oder mit anderer Title-ID).
         self.json_stoert = False
+        #: Nur :func:`pruefe_ps4`: True, wenn die ``param.json`` fehlt - das Spiel wird dann erkannt, startet aber nicht.
+        self.json_fehlt = False
+        #: Nur :func:`pruefe_ps4`: Was die ``param.json`` in Ordnung bringt - :data:`ABHILFE_ANLEGEN` (sie fehlt),
+        #: :data:`ABHILFE_ERGAENZEN` (lesbar, nur ohne gueltige ``titleId`` - so sehen die eigenen ``param.json`` neuerer
+        #: PS4-Spiele aus) oder :data:`ABHILFE_ERSETZEN` (unlesbar oder andere Title-ID). Leer, wenn nichts zu tun ist
+        #: oder die ``param.sfo`` nicht traegt, aus der die Angaben kaemen (:func:`ps4_param_json_richten`).
+        self.json_abhilfe = ""
         #: Nur :func:`pruefe_ps4`: True, wenn die ``param.sfo`` selbst beanstandet ist - das laesst sich hier nicht beheben.
         self.sfo_fehlerhaft = False
 
@@ -1068,6 +1078,11 @@ LOADER_MAX_TITLE_NAME = 256
 #: ``\d`` (das auch andere Ziffern als 0-9 annimmt) - ``'CUSA17678\n'`` galt sonst als gueltig (Gesamtpruefung, A3).
 _RE_LOADER_TITLE_ID = re.compile(r"[A-Z]{4}[0-9]{5}")
 
+#: Was die ``param.json`` eines PS4-Spiels in Ordnung bringt (``Befund.json_abhilfe``, :func:`ps4_param_json_richten`).
+ABHILFE_ANLEGEN = "anlegen"
+ABHILFE_ERGAENZEN = "ergaenzen"
+ABHILFE_ERSETZEN = "ersetzen"
+
 #: Warum :func:`sfo_wie_der_loader` eine ``param.sfo`` abweist - die Kennungen der Saetze ``ps4_sfo_<grund>``.
 SFO_KEIN_SFO = "kein_sfo"
 SFO_TABELLE = "tabelle"
@@ -1212,15 +1227,31 @@ def _kenndatei_groesse(pfad: str) -> "int | None":
 
 
 def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befund:
-    """Prueft die Kenndateien eines **PS4**-Spiels: ``sce_sys/param.sfo`` - und eine ``param.json`` nur, soweit der Loader sie liest.
+    """Prueft die Kenndateien eines **PS4**-Spiels: ``sce_sys/param.sfo`` und die ``param.json``, die es zum Starten braucht.
 
-    Ein PS4-Spiel traegt seine Angaben in der ``param.sfo``; die ``param.json`` ist das Format der PS5. Bis zum 01.12.2026 hielt
-    das Programm jeden Ordner ohne ``param.json`` fuer unvollstaendig und bot an, eine PS5-``param.json`` anzulegen - auch fuer
-    ein PS4-Spiel, und Aufgabe 8 meldete dort "Kritische Datei fehlt". Das stammte aus der Zeit, als ShadowMount+ ein Spiel nur
-    an der ``param.json`` erkannte (bis 1.7beta7, ``get_game_info``; am 01.12.2026 an den Freigaben nachgezaehlt: 1.7beta7
-    nennt ``param.sfo`` in ``sm_gameinfo.c`` nicht, 1.7beta8 schon).
+    Ein PS4-Spiel traegt seine Angaben in der ``param.sfo``; die ``param.json`` ist das Format der PS5. Bis zum 01.12.2026
+    bot das Programm fuer ein PS4-Spiel ohne ``param.json`` an, eine **PS5**-``param.json`` anzulegen (mit Platzhalter fuer
+    die Content-ID und ``applicationCategoryType``) - das war die falsche Datei. Am 01.12.2026 mittags galt hier dann kurz
+    "ein PS4-Spiel braucht keine ``param.json``", weil ShadowMount+ es seit 1.7beta8 an der ``param.sfo`` erkennt (an den
+    Freigaben nachgezaehlt: 1.7beta7 nennt ``param.sfo`` in ``sm_gameinfo.c`` nicht, 1.7beta8 schon). Das stimmt fuer das
+    **Erkennen**, nicht fuer den **Start**:
 
-    Was der Loader heute tut (ShadowMount+ 1.7beta12, ``sm_gameinfo.c`` und ``include/sm_limits.h``, gelesen am 01.12.2026):
+    **An der Konsole gemessen (01.12.2026, FW 12.00, ShadowMount+ 1.7beta12, CUSA46987, je frisch angemeldet):**
+
+    * Abbild nur mit ``param.sfo``: erkannt und installiert; beim Start meldet das System
+      ``PS::sceNpTrophyVshPromote() error ret = [80551618]`` -> ``trophyInstall()`` -> ``prepareBigMiniAppLaunch()`` ->
+      ``launchApp: 0x80551618`` - kein Spielprozess (zweimal, Kernel-Protokoll).
+    * Dasselbe Abbild mit ``param.json`` (Title-ID und Titel aus der ``param.sfo``, sonst bytegleich): ``EXEC
+      /app0/eboot.bin ... abi=ps4``, ``libSceSaveData init`` - das Spiel laeuft. (Die Trophaeenmeldung kommt dann zur
+      Laufzeit und ist nicht toedlich.)
+
+    Ohne ``param.json`` meldet ShadowMount+ den Titel aus ``/user/app/<ID>/sce_sys`` als reinen PS4-Titel an, und das
+    System geht beim Start den PS4-Weg der Trophaeeninstallation, der fuer ein Abbild scheitert. Darum gilt: **Die
+    ``param.json`` fehlt = Fehler** (``json_fehlt``), und das Programm legt sie an - nicht als PS5-Datei, sondern im
+    Zuschnitt von PS4 FFPFSC aus der ``param.sfo`` (:func:`ps4_param_json_ergaenzt`). Nicht gemessen ist ein PS4-Titel
+    ohne Trophaeendaten.
+
+    Was der Loader tut (ShadowMount+ 1.7beta12, ``sm_gameinfo.c`` und ``include/sm_limits.h``, gelesen am 01.12.2026):
 
     * ``resolve_game_param`` nimmt ``sce_sys/param.json``, **sonst** ``sce_sys/param.sfo`` - jeweils nur eine regulaere
       Datei, die nicht leer und hoechstens 1 MiB gross ist. Ein PS4-Spiel nur mit ``param.sfo`` wird also erkannt
@@ -1232,10 +1263,10 @@ def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befun
 
     Deshalb gilt hier: Die ``param.sfo`` muss der Loader annehmen - auch dann, wenn eine brauchbare ``param.json`` daneben
     liegt und er selbst die ``param.sfo`` gar nicht laese (strenger als der Loader, aber die Konsole braucht die
-    ``param.sfo`` eines PS4-Spiels). Eine ``param.json`` daneben ist nicht noetig; liegt eine da, muss der Loader sie
-    annehmen und sie muss dieselbe Title-ID nennen - sonst erkennt er das Spiel nicht oder meldet es unter einer anderen
-    Kennung an, als die ``param.sfo`` sagt. Die PS5-Pflichtfelder (:data:`HARTE_PFLICHTFELDER`) gelten fuer sie **nicht**:
-    Der Loader liest daraus nur Kennung und Titel.
+    ``param.sfo`` eines PS4-Spiels). Die ``param.json`` daneben muss da sein, der Loader muss sie annehmen, und sie muss
+    dieselbe Title-ID nennen - sonst startet das Spiel nicht, der Loader erkennt es nicht oder meldet es unter einer
+    anderen Kennung an, als die ``param.sfo`` sagt. Die PS5-Pflichtfelder (:data:`HARTE_PFLICHTFELDER`) gelten fuer sie
+    **nicht**: Der Loader liest daraus nur Kennung und Titel.
 
     **Nicht nachgebildet** sind drei Feinheiten des JSON-Lesers im Loader (json-c), die fuer echte Dateien ohne Belang
     sind: die Grenze von 32 Schachtelungsebenen; Seitenvorschub und Vertikaltabulator nach dem Objekt (der Loader
@@ -1246,7 +1277,8 @@ def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befun
         texte: Uebersetzte Vorlagen (:data:`MELDUNGEN`).
 
     Returns:
-        Befund mit ``art == "ps4"``; ``sfo_fehlerhaft`` und ``json_stoert`` sagen, an welcher Datei es liegt.
+        Befund mit ``art == "ps4"``; ``sfo_fehlerhaft``, ``json_fehlt`` und ``json_stoert`` sagen, woran es liegt, und
+        ``json_abhilfe``, was die ``param.json`` in Ordnung bringt (:func:`ps4_param_json_richten`).
     """
     sce_sys = os.path.join(str(spielordner or ""), "sce_sys")
     sfo_pfad = os.path.join(sce_sys, "param.sfo")
@@ -1254,6 +1286,7 @@ def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befun
     befund.art = "ps4"
     befund.info["Art"] = "PS4"
     sfo_id = ""
+    roh = b""
     try:
         with open(sfo_pfad, "rb") as datei:
             roh = datei.read(LOADER_MAX_KENNDATEI + 1)
@@ -1279,39 +1312,366 @@ def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befun
                 befund.info["Titel"] = titel
     befund.info["titleId"] = sfo_id or "-"
 
-    # Die param.json daneben - nur eine regulaere Datei zaehlt (resolve_game_param: S_ISREG).
+    # Die param.json daneben - nur eine regulaere Datei zaehlt (resolve_game_param: S_ISREG). Abhilfe gibt es nur, wenn
+    # die param.sfo traegt: Aus ihr kommen Kennung und Titel.
     json_pfad = os.path.join(sce_sys, "param.json")
-    if os.path.isfile(json_pfad):
-        groesse = _kenndatei_groesse(json_pfad)
-        if groesse is not None and (groesse == 0 or groesse > LOADER_MAX_KENNDATEI):
-            befund.json_stoert = True
-            befund.fehler_melden(befund.satz("ps4_groesse", datei="sce_sys/param.json", groesse=groesse))
-            return befund
-        neben = Befund(json_pfad, texte=texte)
-        daten = laden(json_pfad, neben)
-        if daten is None or neben.fehler:
-            # Auch ein BOM allein: ``laden`` liest dann weiter, der Loader (strenges JSON) nicht.
-            befund.json_stoert = True
-            befund.fehler_melden(befund.satz(
-                "ps4_json_unlesbar", grund=(neben.fehler[0] if neben.fehler else befund.satz("grund_unbekannt"))))
+    if not os.path.isfile(json_pfad):
+        # Erkannt wuerde das Spiel an der param.sfo - gestartet wird es ohne param.json nicht (siehe oben, gemessen).
+        befund.json_fehlt = True
+        # Anlegen geht nur, wo kein anderer Eintrag den Namen belegt: Unter ``param.json`` ein Ordner (oder ein Verweis
+        # ins Leere) zaehlt fuer den Loader zwar als fehlend (``S_ISREG``), laesst sich aber nicht ueberschreiben - dort
+        # bleibt es beim Befund (Gegenpruefung 01.12.2026, A-2).
+        befund.json_abhilfe = ABHILFE_ANLEGEN if sfo_id and not os.path.lexists(json_pfad) else ""
+        befund.fehler_melden(befund.satz("ps4_json_fehlt"))
+        return befund
+    groesse = _kenndatei_groesse(json_pfad)
+    if groesse is not None and (groesse == 0 or groesse > LOADER_MAX_KENNDATEI):
+        befund.json_stoert = True
+        befund.json_abhilfe = ABHILFE_ERSETZEN if sfo_id else ""
+        befund.fehler_melden(befund.satz("ps4_groesse", datei="sce_sys/param.json", groesse=groesse))
+        return befund
+    neben = Befund(json_pfad, texte=texte)
+    daten = laden(json_pfad, neben)
+    if daten is None or neben.fehler:
+        # Auch ein BOM allein: ``laden`` liest dann weiter, der Loader (strenges JSON) nicht.
+        befund.json_stoert = True
+        befund.json_abhilfe = ABHILFE_ERSETZEN if sfo_id else ""
+        befund.fehler_melden(befund.satz(
+            "ps4_json_unlesbar", grund=(neben.fehler[0] if neben.fehler else befund.satz("grund_unbekannt"))))
+        return befund
+    # Wie im Loader: titleId, wenn extract_json_string es annimmt - sonst title_id. Nimmt er titleId an, gilt es auch
+    # dann, wenn es keine gueltige Kennung ist (kein zweiter Versuch mit title_id).
+    json_id = _json_text_wie_der_loader(daten, "titleId", LOADER_MAX_TITLE_ID)
+    if json_id is None:
+        json_id = _json_text_wie_der_loader(daten, "title_id", LOADER_MAX_TITLE_ID)
+    if not title_id_vom_loader_angenommen(json_id):
+        # Lesbar, nur ohne brauchbare Kennung: Das laesst sich ergaenzen, alle uebrigen Angaben bleiben - wenn es
+        # wirklich geht. ``laden`` nimmt mehr an, als sich als strenges JSON wieder schreiben laesst (``NaN``), und der
+        # Einzug blaeht eine tief geschachtelte Datei ueber die Grenze des Loaders auf; dann hilft nur Ersetzen. Darum
+        # wird das Ergaenzen hier probehalber gerechnet (rein und billig) - sonst frage das Programm "ergaenzen?", und
+        # auf "Ja" folgte eine Fehlerzeile (Gegenpruefung 01.12.2026, A-1).
+        befund.json_stoert = True
+        befund.json_abhilfe = ""
+        if sfo_id:
+            befund.json_abhilfe = ABHILFE_ERGAENZEN
+            try:
+                ps4_param_json_ergaenzt(_kenndatei_lesen(sce_sys, "param.json"), roh)
+            except (OSError, ValueError, RecursionError):
+                befund.json_abhilfe = ABHILFE_ERSETZEN
+        if "titleId" not in daten and "title_id" not in daten:
+            # Der haeufige Fall: die eigene param.json eines neueren PS4-Spiels, die nur ``gameIntent`` traegt.
+            befund.fehler_melden(befund.satz("ps4_json_ohne_title_id"))
         else:
-            # Wie im Loader: titleId, wenn extract_json_string es annimmt - sonst title_id. Nimmt er titleId an, gilt
-            # es auch dann, wenn es keine gueltige Kennung ist (kein zweiter Versuch mit title_id).
-            json_id = _json_text_wie_der_loader(daten, "titleId", LOADER_MAX_TITLE_ID)
-            if json_id is None:
-                json_id = _json_text_wie_der_loader(daten, "title_id", LOADER_MAX_TITLE_ID)
-            if not title_id_vom_loader_angenommen(json_id):
-                befund.json_stoert = True
-                gezeigt = json_id if json_id is not None else daten.get("titleId", daten.get("title_id"))
-                befund.fehler_melden(befund.satz("ps4_json_title_id", wert=_gekuerzt(gezeigt)))
-            elif sfo_id and json_id != sfo_id:
-                befund.json_stoert = True
-                befund.fehler_melden(befund.satz("ps4_json_andere_id", json_id=json_id, sfo_id=sfo_id))
-            elif sfo_id:
-                # Nur wenn wirklich verglichen wurde: Ist die param.sfo abgewiesen, gibt es keine Kennung, mit der die
-                # param.json uebereinstimmen koennte - der Satz "nennt dieselbe Title-ID" waere dann erfunden.
-                befund.hinweis(befund.satz("ps4_json_hinweis"))
+            gezeigt = json_id if json_id is not None else daten.get("titleId", daten.get("title_id"))
+            befund.fehler_melden(befund.satz(
+                "ps4_json_title_id", wert=_Gezeigt("null") if gezeigt is None else _gekuerzt(gezeigt)))
+    elif sfo_id and json_id != sfo_id:
+        # Eine gueltige, aber andere Kennung: Die Datei gehoert womoeglich zu einem anderen Spiel - dann stimmen auch
+        # ihre uebrigen Angaben nicht. Sie wird nicht ueberschrieben, sondern beiseitegelegt und neu angelegt.
+        befund.json_stoert = True
+        befund.json_abhilfe = ABHILFE_ERSETZEN
+        befund.fehler_melden(befund.satz("ps4_json_andere_id", json_id=json_id, sfo_id=sfo_id))
     return befund
+
+
+#: Die Sprachen der Felder ``TITLE_00`` bis ``TITLE_29`` einer ``param.sfo`` in der Schreibung der ``param.json``
+#: (Reihenfolge der Systemsprachen; aus PS4 FFPFSC 0.2.9, ``ps4ffpsc/sfo.py``: ``SFO_TITLE_LOCALES``, GPL-3.0-or-later).
+SFO_TITEL_SPRACHEN = (
+    "ja-JP", "en-US", "fr-FR", "es-ES", "de-DE", "it-IT", "nl-NL", "pt-PT", "ru-RU", "ko-KR", "zh-Hant", "zh-Hans",
+    "fi-FI", "sv-SE", "da-DK", "no-NO", "pl-PL", "pt-BR", "en-GB", "tr-TR", "es-419", "ar-AE", "fr-CA", "cs-CZ",
+    "hu-HU", "el-GR", "ro-RO", "th-TH", "vi-VN", "id-ID",
+)
+
+
+def sfo_werte(roh: bytes) -> "dict[str, Any]":
+    """Die Text- und Zahlenfelder einer ``param.sfo``: Text als ``str``, Zahlen als ``int`` mit Vorzeichen.
+
+    Fuer :func:`ps4_param_json_ergaenzt`. Gelesen wird wie in PS4 FFPFSC (``parse_sfo_bytes``): Text (``0x0204``) ohne
+    das abschliessende Nullbyte, Zahlen (``0x0404``) als 32 Bit mit Vorzeichen; bei doppelten Namen gilt der letzte -
+    auch ein binaerer (``0x0004``), der einen frueheren Text desselben Namens verdraengt. Zwei Abweichungen:
+
+    * Dieser Leser wirft nicht - ein Eintrag, der nicht in die Datei passt, fehlt im Ergebnis. Ob der Loader die Datei
+      annimmt, entscheidet :func:`sfo_wie_der_loader`, nicht diese Funktion.
+    * Ein Text endet am **ersten** Nullbyte. Das Werkzeug nimmt nur das letzte Byte weg und liesse weitere Nullbytes
+      im Titel stehen (``"Spiel\\0\\0\\0\\0"``) - einen solchen ``titleName`` weist der Loader ab
+      (``extract_json_string``). Echte ``param.sfo`` tragen genau ein abschliessendes Nullbyte; dort gibt es keinen
+      Unterschied (Gegenpruefung 01.12.2026, A-3).
+    """
+    werte: "dict[str, Any]" = {}
+    groesse = len(roh)
+    if groesse < 20 or roh[:4] != b"\x00PSF":
+        return werte
+
+    def zahl(stelle: int, breite: int = 4) -> int:
+        return int.from_bytes(roh[stelle:stelle + breite], "little")
+
+    schluessel, daten, anzahl = zahl(8), zahl(12), zahl(16)
+    if anzahl > (groesse - 20) // 16 or not 20 + anzahl * 16 <= schluessel <= daten <= groesse:
+        return werte
+    for nummer in range(anzahl):
+        eintrag = 20 + nummer * 16
+        name_ab, fmt, laenge, wert_ab = zahl(eintrag, 2), zahl(eintrag + 2, 2), zahl(eintrag + 4), zahl(eintrag + 12)
+        name_start, wert_start = schluessel + name_ab, daten + wert_ab
+        name_ende = roh.find(b"\x00", name_start, daten)
+        if name_start >= daten or name_ende < 0 or wert_start + laenge > groesse:
+            continue
+        name = roh[name_start:name_ende].decode("utf-8", "replace")
+        wert = roh[wert_start:wert_start + laenge]
+        if fmt == 0x0204:
+            werte[name] = wert.split(b"\x00", 1)[0].decode("utf-8", "replace")
+        elif fmt == 0x0404 and laenge == 4:
+            werte[name] = int.from_bytes(wert, "little", signed=True)
+        else:
+            # Auch hier gilt der letzte: Ein Eintrag anderer Art (binaer) verdraengt einen frueheren Text desselben
+            # Namens - im Werkzeug steht dann kein ``str`` mehr unter dem Namen, und der Titel entfaellt (A-4).
+            werte.pop(name, None)
+    return werte
+
+
+def _ps4_titel_waehlen(werte: "dict[str, Any]") -> str:
+    """Der Titel fuer ``titleName`` - gewaehlt wie in PS4 FFPFSC (``choose_title``): ``TITLE``, sonst der englische."""
+    for name in ("TITLE", "TITLE_01", *("TITLE_%02d" % nummer for nummer in range(30) if nummer != 1),
+                 "CONTENT_ID", "TITLE_ID"):
+        wert = werte.get(name)
+        if isinstance(wert, str) and wert.strip():
+            return wert.strip()
+    return "Unknown Game"
+
+
+def ps4_param_json_ergaenzt(roh_json: "bytes | None", roh_sfo: bytes) -> bytes:
+    """Die ``param.json`` eines PS4-Spiels, ergaenzt um das, was der Loader darin sucht - der neue Inhalt der Datei.
+
+    ``roh_json=None`` legt sie neu an (aus der ``param.sfo`` allein): Ohne ``param.json`` wird ein PS4-Spiel erkannt,
+    startet aber nicht (:func:`pruefe_ps4`, an der Konsole gemessen). Auch PS4 FFPFSC legt dann eine an - dieselbe.
+
+    Neuere PS4-Spiele bringen eine eigene ``sce_sys/param.json`` mit, die nur ``gameIntent`` traegt (gemessen am
+    01.12.2026 an einem Paket mit SDK 11.00: 117 Bytes, keine ``titleId``). ShadowMount+ liest eine ``param.json`` vor
+    der ``param.sfo`` und verlangt darin die ``titleId`` (:func:`pruefe_ps4`) - mit der Datei des Spiels, wie sie ist,
+    erkennt er es nicht. PS4 FFPFSC ergaenzt sie deshalb beim Abbildbau (``build_param_json`` in ``ps4ffpsc/sfo.py``,
+    Betriebsart ``current-smp``, GPL-3.0-or-later). Diese Funktion tut dasselbe fuer einen Dump-Ordner und liefert fuer
+    dieselben Eingaben dieselben Bytes - ``tests/test_ps4_kenndateien.py`` haelt beide gegeneinander (Ausnahmen: ein
+    Titel mit eingebetteten Nullbytes, siehe :func:`sfo_werte`, und ein Ergebnis ueber der Groessengrenze des Loaders):
+
+    * alle vorhandenen Angaben bleiben (``gameIntent`` und was das Spiel sonst mitbringt);
+    * ``titleId`` und ``titleName`` kommen aus der ``param.sfo``;
+    * ``localizedParameters`` erhaelt je Sprache den Titel aus ``TITLE_00`` bis ``TITLE_29``, immer ``en-US`` (dort
+      sucht der Loader den Titel zuerst, ``extract_title_name``) und ``defaultLanguage``, wenn keine gueltige dasteht;
+    * ``userDefinedParam1`` bis ``4`` werden gespiegelt, wenn die ``param.sfo`` dort eine Zahl ungleich 0 traegt.
+
+    Geschrieben wird wie dort: UTF-8 ohne BOM, Schluessel sortiert, zwei Leerzeichen Einzug, Zeilenende am Schluss.
+
+    Raises:
+        ValueError: Die ``param.sfo`` nimmt der Loader nicht an; oder die ``param.json`` ist kein JSON-Objekt in UTF-8
+            ohne BOM; oder sie traegt Werte, die sich nicht als strenges JSON schreiben lassen (``NaN``); oder das
+            Ergebnis waere groesser, als der Loader eine Kenndatei liest (:data:`LOADER_MAX_KENNDATEI`).
+    """
+    grund, title_id, _titel = sfo_wie_der_loader(roh_sfo)
+    if grund:
+        raise ValueError("param.sfo: %s" % grund)
+    if roh_json is None:
+        daten = {}
+    else:
+        if roh_json.startswith(b"\xef\xbb\xbf"):
+            # json.loads wiese den BOM ohnehin ab - so steht der Grund im Klartext in der Meldung.
+            raise ValueError("param.json: BOM")
+        daten = json.loads(roh_json.decode("utf-8"))    # UnicodeDecodeError und JSONDecodeError sind ValueError
+        if not isinstance(daten, dict):
+            raise ValueError("param.json: no JSON object")
+    werte = sfo_werte(roh_sfo)
+    titel = _ps4_titel_waehlen(werte)
+
+    sprachen = daten.get("localizedParameters")
+    if not isinstance(sprachen, dict):
+        sprachen = {}
+    for nummer, sprache in enumerate(SFO_TITEL_SPRACHEN):
+        wert = werte.get("TITLE_%02d" % nummer)
+        if not isinstance(wert, str) or not wert.strip():
+            continue
+        eintrag = sprachen.get(sprache)
+        if not isinstance(eintrag, dict):
+            eintrag = {}
+        eintrag["titleName"] = wert.strip()
+        sprachen[sprache] = eintrag
+    englisch = sprachen.get("en-US")
+    if not isinstance(englisch, dict):
+        englisch = {}
+    titel_englisch = werte.get("TITLE_01")
+    englisch["titleName"] = (titel_englisch.strip() if isinstance(titel_englisch, str) and titel_englisch.strip()
+                             else titel)
+    sprachen["en-US"] = englisch
+    vorgabe = sprachen.get("defaultLanguage")
+    if not (isinstance(vorgabe, str) and isinstance(sprachen.get(vorgabe), dict)):
+        sprachen["defaultLanguage"] = "en-US"
+
+    daten["localizedParameters"] = sprachen
+    daten["titleId"] = title_id
+    daten["titleName"] = titel
+    for nummer in range(1, 5):
+        wert = werte.get("USER_DEFINED_PARAM_%d" % nummer)
+        if isinstance(wert, int) and wert != 0:
+            daten["userDefinedParam%d" % nummer] = wert
+    neu = (json.dumps(daten, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    if len(neu) > LOADER_MAX_KENNDATEI:
+        # Der Einzug blaeht eine dicht geschriebene Datei auf: 300 KB wurden in der Gegenpruefung zu 1,05 MiB - die
+        # der Loader ihrer Groesse wegen nicht mehr liest (A-2). Dann lieber gar nicht ergaenzen.
+        raise ValueError("param.json: > %d bytes" % LOADER_MAX_KENNDATEI)
+    return neu
+
+
+def _rest_entfernen(pfad: str) -> None:
+    """Entfernt eine Datei, die nicht liegen bleiben soll - auch eine mit mitkopiertem Schreibschutz (A-1)."""
+    try:
+        os.remove(pfad)
+    except OSError:
+        try:
+            os.chmod(pfad, stat.S_IREAD | stat.S_IWRITE)
+            os.remove(pfad)
+        except OSError:
+            pass
+
+
+def ps4_param_json_sicherungspfad(spielordner: str) -> str:
+    """Der naechste freie Name fuer die bisherige ``param.json``: ``param.json.alt``, sonst ``.alt2``, ``.alt3`` ..."""
+    pfad = os.path.join(str(spielordner or ""), "sce_sys", "param.json")
+    ziel, nummer = pfad + ".alt", 2
+    while os.path.lexists(ziel):
+        ziel = "%s.alt%d" % (pfad, nummer)
+        nummer += 1
+    return ziel
+
+
+def _kenndatei_lesen(sce_sys: str, name: str) -> bytes:
+    """Eine Kenndatei ganz - oder ``ValueError``, wenn sie groesser ist, als der Loader sie liest."""
+    with open(os.path.join(sce_sys, name), "rb") as datei:
+        inhalt = datei.read(LOADER_MAX_KENNDATEI + 1)
+    if len(inhalt) > LOADER_MAX_KENNDATEI:
+        raise ValueError("%s: > %d bytes" % (name, LOADER_MAX_KENNDATEI))
+    return inhalt
+
+
+def ps4_param_json_ergaenzen(spielordner: str, *, sicherung: bool = True) -> str:
+    """Ergaenzt die ``param.json`` im Ordner eines PS4-Spiels oder legt sie an, wenn sie fehlt, und schreibt sie.
+
+    Der Inhalt kommt aus :func:`ps4_param_json_ergaenzt`. Die neue Fassung entsteht unter einem Zwischennamen und
+    erhaelt ihren Namen erst, wenn sie vollstaendig auf dem Datentraeger steht - eine halbe ``param.json`` liesse den
+    Loader das Spiel nicht mehr erkennen.
+
+    Args:
+        sicherung: ``True`` legt die bisherige Fassung vorher daneben (:func:`ps4_param_json_sicherungspfad`): Der
+            Eingriff geht in den Ordner des Nutzers. ``False`` fuer einen Ordner, den das Programm gerade selbst aus
+            einem Paket entpackt hat - dort steckt das Original im Paket. Ohne bisherige Datei gibt es nichts zu sichern.
+
+    Returns:
+        Der Dateiname der Sicherung (ohne Pfad); leer ohne Sicherung.
+
+    Raises:
+        ValueError: siehe :func:`ps4_param_json_ergaenzt`; auch bei einer Kenndatei ueber der Groessengrenze des Loaders.
+        OSError: Lesen, Sichern oder Schreiben scheiterte. Die bisherige ``param.json`` steht dann unveraendert da -
+            Inhalt wie Schreibschutz -, und weder Zwischendatei noch Sicherung bleiben liegen.
+    """
+    sce_sys = os.path.join(str(spielordner or ""), "sce_sys")
+    pfad = os.path.join(sce_sys, "param.json")
+    vorhanden = os.path.lexists(pfad)
+    roh_json = _kenndatei_lesen(sce_sys, "param.json") if vorhanden else None
+    neu = ps4_param_json_ergaenzt(roh_json, _kenndatei_lesen(sce_sys, "param.sfo"))
+
+    ablage = ps4_param_json_sicherungspfad(spielordner) if sicherung and vorhanden else ""
+    if ablage:
+        sicherung_anlegen(pfad, ablage)                 # ganz oder gar nicht
+    teil = pfad + ".teil"
+    try:
+        with open(teil, "wb") as datei:
+            datei.write(neu)
+            datei.flush()
+            os.fsync(datei.fileno())
+        try:
+            os.replace(teil, pfad)
+        except PermissionError:
+            # Eine schreibgeschuetzte param.json (etwa die Kopie von einem Datentraeger) laesst sich unter Windows nicht
+            # ersetzen. Dem Ersetzen ist zugestimmt - den Schreibschutz nehmen und noch einmal. Liegt es an etwas
+            # anderem (Datei geoeffnet, Ordner gesperrt), bleibt es beim Fehler.
+            if os.access(pfad, os.W_OK):
+                raise
+            rechte = os.stat(pfad).st_mode
+            os.chmod(pfad, stat.S_IREAD | stat.S_IWRITE)
+            try:
+                os.replace(teil, pfad)
+            except BaseException:
+                # Auch der zweite Versuch scheiterte (die Datei ist zusaetzlich geoeffnet): Dann soll sie auch ihren
+                # Schreibschutz behalten - sonst waere sie veraendert, ohne ergaenzt zu sein (Gegenpruefung, R2-1).
+                try:
+                    os.chmod(pfad, rechte)
+                except OSError:
+                    pass
+                raise
+    except BaseException:
+        # Nichts liegen lassen, was im Abbild landen wuerde: weder die halbe Datei noch eine Sicherung ohne Anlass.
+        # Die Sicherung traegt den Schreibschutz ihres Originals mit (``copystat``) - ein blosses ``os.remove`` liesse
+        # sie dann liegen (Gegenpruefung 01.12.2026, A-1).
+        for rest in (teil, ablage):
+            if rest and os.path.lexists(rest):
+                _rest_entfernen(rest)
+        raise
+    return os.path.basename(ablage)
+
+
+def ps4_param_json_ersetzen(spielordner: str) -> str:
+    """Legt die bisherige ``param.json`` eines PS4-Spiels beiseite und eine neue aus der ``param.sfo`` an.
+
+    Fuer eine Datei, die sich nicht lesen laesst oder eine andere gueltige Title-ID nennt - dort gibt es nichts, was
+    sich uebernehmen liesse (:data:`ABHILFE_ERSETZEN`). Die bisherige Datei wird **umbenannt** (nichts geht verloren,
+    :func:`ps4_param_json_sicherungspfad`); nur beiseitelegen genuegte nicht, denn ohne ``param.json`` startet das Spiel
+    nicht (:func:`pruefe_ps4`).
+
+    Returns:
+        Der Dateiname, unter dem die bisherige Datei jetzt liegt (ohne Pfad).
+
+    Raises:
+        ValueError: Die ``param.sfo`` nimmt der Loader nicht an (dann wurde nichts angefasst).
+        OSError: Umbenennen oder Schreiben scheiterte. Die bisherige ``param.json`` liegt dann wieder unter ihrem Namen.
+    """
+    sce_sys = os.path.join(str(spielordner or ""), "sce_sys")
+    pfad = os.path.join(sce_sys, "param.json")
+    neu = ps4_param_json_ergaenzt(None, _kenndatei_lesen(sce_sys, "param.sfo"))      # erst rechnen, dann anfassen
+    ablage = ps4_param_json_sicherungspfad(spielordner)
+    os.rename(pfad, ablage)
+    teil = pfad + ".teil"
+    try:
+        with open(teil, "wb") as datei:
+            datei.write(neu)
+            datei.flush()
+            os.fsync(datei.fileno())
+        os.replace(teil, pfad)
+    except BaseException:
+        if os.path.lexists(teil):
+            _rest_entfernen(teil)
+        if not os.path.lexists(pfad):
+            try:
+                os.rename(ablage, pfad)                 # zurueck an ihren Platz - lieber die alte als gar keine
+            except OSError:
+                pass
+        raise
+    return os.path.basename(ablage)
+
+
+def ps4_param_json_richten(spielordner: str, abhilfe: str, *, sicherung: bool = True) -> str:
+    """Bringt die ``param.json`` eines PS4-Spiels in Ordnung - so, wie ``Befund.json_abhilfe`` es nennt.
+
+    :data:`ABHILFE_ANLEGEN` und :data:`ABHILFE_ERGAENZEN` -> :func:`ps4_param_json_ergaenzen`,
+    :data:`ABHILFE_ERSETZEN` -> :func:`ps4_param_json_ersetzen`.
+
+    Returns:
+        Der Dateiname der Sicherung bzw. der beiseitegelegten Datei; leer, wenn es keine gibt (neu angelegt).
+
+    Raises:
+        ValueError: unbekannte Abhilfe - oder siehe die beiden Funktionen.
+        OSError: siehe die beiden Funktionen.
+    """
+    if abhilfe in (ABHILFE_ANLEGEN, ABHILFE_ERGAENZEN):
+        return ps4_param_json_ergaenzen(spielordner, sicherung=sicherung)
+    if abhilfe == ABHILFE_ERSETZEN:
+        return ps4_param_json_ersetzen(spielordner)
+    raise ValueError("unknown remedy: %r" % (abhilfe,))
 
 
 def _inhalt_pruefen(befund: Befund, daten: dict, pfad: str,
