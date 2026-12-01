@@ -72,6 +72,22 @@ class PaletteTests(unittest.TestCase):
         self.assertIn('self._load_setting_static("theme", "dunkel")', quelle)
         self.assertIn('_THEMES["dunkel"])', quelle)
 
+    def test_ein_unsinniger_typ_faellt_auf_dunkel_zurueck(self) -> None:
+        """Gesamtpruefung 01.12.2026 (T9): ``"theme": []`` in der Einstellungsdatei warf beim Start TypeError (``[] in dict``),
+        und das Programm startete nicht. Gemessen am echten Block aus ``__init__``, ausgefuehrt mit einer Attrappe."""
+        import textwrap
+        import types
+        quelle = HAUPTDATEI.read_text(encoding="utf-8")
+        anfang = quelle.index('        _saved_theme = self._load_setting_static("theme", "dunkel")')
+        ende = quelle.index("\n", quelle.index("self._current_theme: str = str(_saved_theme)", anfang))
+        block = textwrap.dedent(quelle[anfang:ende])
+        for wert, soll in (([], "dunkel"), ({"a": 1}, "dunkel"), (7, "dunkel"), ("hell", "hell"), ("gibtsnicht", "dunkel")):
+            with self.subTest(wert=wert):
+                attrappe = types.SimpleNamespace(_THEMES=self.klasse._THEMES,
+                                                 _load_setting_static=lambda _k, _d, w=wert: w)
+                exec(block, {"self": attrappe})
+                self.assertEqual(soll, attrappe._current_theme)
+
     def test_farbschwaeche_kennt_die_neuen_designs(self) -> None:
         for satz in (self.klasse._FARBSCHWAECHE_ROTGRUEN, self.klasse._FARBSCHWAECHE_ACHROMAT):
             for name in NEUE:

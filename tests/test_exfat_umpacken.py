@@ -53,7 +53,8 @@ class SelbstzielRegelTests(unittest.TestCase):
     erstellen"* und *"für PlayGo gilt natürlich das selbe"*.
 
     Also: Quelle und Ziel dürfen dasselbe Format haben, sobald beim Bauen
-    **etwas hineinkommt** — Asset-Pack, PlayGo oder BACKPORT. Ohne Einbau
+    **etwas hineinkommt** — jeder Einbau (seit 01.12.2026 auch AMPR EMU in der
+    Methode Normal; zuvor Asset-Pack, PlayGo, BACKPORT, DLC EMU, Fake-Signatur). Ohne Einbau
     bleibt es gesperrt: Dann wäre der Lauf eine Kopie derselben Datei,
     Stunden Rechenzeit für nichts.
 
@@ -149,6 +150,10 @@ class SelbstzielRegelTests(unittest.TestCase):
         for pack, ampr, playgo, backport, erwartet in (
             (False, False, False, False, False),
             (True, True, False, False, True),      # Asset-Pack
+            # Seit 01.12.2026 zaehlt AMPR EMU auch in der normalen Methode: Sie legt libSceAmpr.sprx in fakelib und baut
+            # den Index - der Inhalt aendert sich wie beim PlayGo-Stub. Bis dahin galt hier False (ein Ueberbleibsel von
+            # "nur mit Asset-Pack"), waehrend Dump-Ordner, .exFAT, .ffpkg und die Sammelfrage damit neu bauten.
+            (False, True, False, False, True),
             (False, True, True, False, True),      # PlayGo mit AMPR EMU
             # Seit v1.9.83 (nur_playgo) baut PlayGo auch ohne AMPR EMU den Stub ein
             # (_integration_ampr(nur_playgo=True)) - bis dahin galt hier False
@@ -162,6 +167,7 @@ class SelbstzielRegelTests(unittest.TestCase):
                      "ampr_playgo_var": playgo,
                      "backport_integrate_var": backport}
             p._tk_wert = lambda name, vorgabe=None, _w=werte: _w.get(name, vorgabe)
+            p._integration_gewaehlt = G._integration_gewaehlt.__get__(p)
             p._selbstziel_erlaubt = G._selbstziel_erlaubt.__get__(p)
             with self.subTest(pack=pack, ampr=ampr, playgo=playgo, backport=backport):
                 self.assertIs(threading.current_thread(),
@@ -183,9 +189,12 @@ class SelbstzielRegelTests(unittest.TestCase):
             raise AssertionError("Tk-Auswahl im Aufgabenfaden gelesen")
 
         p._assetpack_gewaehlt = _verboten
+        p._integration_gewaehlt = _verboten
         p._tk_wert = _verboten
         p._umhuellt_neu_packen = True
         p._selbstziel_erlaubt = G._selbstziel_erlaubt.__get__(p)
+        # Im Faden gilt der Merker ueber _neu_packen_fuer_diese_quelle (Runde 2, B2-2); ohne Sammelfrage je Spiel der Merker.
+        p._neu_packen_fuer_diese_quelle = G._neu_packen_fuer_diese_quelle.__get__(p)
 
         ergebnis: list = []
         faden = threading.Thread(

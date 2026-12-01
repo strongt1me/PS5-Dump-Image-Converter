@@ -142,6 +142,14 @@ class FensterTestBasis(unittest.TestCase):
             time.sleep(0.01)
         self.fail("Die Arbeit des Fensters ist nach %d s nicht fertig" % sekunden)
 
+    def speicher_altern(self) -> None:
+        """Rueckt jede gespeicherte Antwort um mehr als eine Stunde zurueck - die naechste Pruefung fragt dann wieder (U2-1)."""
+        speicher = wu.speicher_lesen(self.basis)
+        self.assertTrue(speicher)
+        for eintrag in speicher.values():
+            eintrag["zeit"] = int(eintrag["zeit"]) - wu.FRISCH_SEKUNDEN - 1
+        self.assertTrue(wu.speicher_schreiben(self.basis, speicher))
+
     @staticmethod
     def zeile(fenster, schluessel: str) -> dict:
         werte = fenster.liste.item(schluessel, "values")
@@ -213,20 +221,56 @@ class PruefenImFensterTests(FensterTestBasis):
         self.assertTrue(os.path.isfile(os.path.join(self.basis, wu.UNTERORDNER, wu.SPEICHER_DATEI)))
 
     def test_eine_zweite_pruefung_nutzt_den_etag(self) -> None:
+        # Erst nach einer Stunde - davor fragt sie gar nicht (test_eine_zweite_pruefung_binnen_einer_stunde_fragt_nicht).
         f = self.oeffnen()
         self.warten()
         erste = len(self.netz.gefragt)
+        self.speicher_altern()
         f.pruefen_starten()
         self.warten()
         zweite = self.netz.gefragt[erste:]
         self.assertEqual(erste, len(zweite))
         self.assertTrue(all(etag for _q, etag in zweite), "Die zweite Pruefung fragt bedingt (If-None-Match)")
 
+    def test_eine_zweite_pruefung_binnen_einer_stunde_fragt_nicht_und_sagt_es(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 2 (U2-1): GitHub zaehlt ohne Anmeldung auch eine 304 gegen die 60 Anfragen je
+        Stunde - die zweite Pruefung lief trotz ETag nach zwei Quellen in die Grenze. Jetzt fragt sie nicht, und das Protokoll
+        sagt es in einer Zeile; der Balken laeuft trotzdem voll."""
+        f = self.oeffnen()
+        self.warten()
+        erste = len(self.netz.gefragt)
+        vorher = {s: self.zeile(f, s)["status"] for s in ("elfldr", "ftpsrv", "7zip")}
+        # Der Takt setzt den Balken am Ende auf 0 zurueck - gezaehlt wird deshalb, was im Postfach ankommt.
+        fortschritt: list = []
+        echt = f._post.melden
+
+        def _mitschreiben(art, **werte):
+            if art == "pruefe":
+                fortschritt.append((werte["fertig"], werte["gesamt"]))
+            echt(art, **werte)
+
+        with mock.patch.object(f._post, "melden", side_effect=_mitschreiben):
+            f.pruefen_starten()
+            self.warten()
+        self.assertEqual(erste, len(self.netz.gefragt), "Keine Anfrage binnen einer Stunde")
+        self.assertEqual(vorher, {s: self.zeile(f, s)["status"] for s in vorher}, "Kein 'Stand vom', kein Fehler")
+        gesamt = len(wu.quellen(wu.WERKZEUGE))
+        self.assertEqual((gesamt, gesamt), fortschritt[-1], "Der Balken laeuft voll")
+        text = f.protokoll.get("1.0", "end")
+        zeilen = [z for z in text.splitlines() if "der letzten Stunde schon abgefragt" in z]
+        self.assertEqual(1, len(zeilen), text)
+        self.assertIn("%d von %d Quellen" % (gesamt, gesamt), zeilen[0])
+        # Runde 3: Die Zeile davor nannte die Zahl der Werkzeuge ("Pruefe 74 Quellen"), nicht die der Quellen.
+        self.assertIn("Prüfe %d Quellen" % gesamt, text)
+        self.assertNotEqual(gesamt, len(wu.WERKZEUGE), "sonst misst diese Pruefung nichts")
+        self.assertRegex(zeilen[0], r"zuletzt \d\d:\d\d\)")
+        self.assertIn("60 Anfragen je Stunde", zeilen[0])
+
     def test_das_protokoll_nennt_die_pruefung(self) -> None:
         f = self.oeffnen()
         self.warten()
         text = f.protokoll.get("1.0", "end")
-        self.assertIn("[Updates] Prüfe %d Quellen" % len(wu.WERKZEUGE), text)
+        self.assertIn("[Updates] Prüfe %d Quellen" % len(wu.quellen(wu.WERKZEUGE)), text)   # Quellen, nicht Werkzeuge
 
     def test_ein_netzfehler_steht_in_der_zeile_und_in_den_einzelheiten(self) -> None:
         self.netz.ausfaelle["ps5-payload-dev/gdbsrv"] = wu.Antwort(429, "", "", 1760000000)
@@ -248,6 +292,7 @@ class PruefenImFensterTests(FensterTestBasis):
         f = self.oeffnen()
         self.warten()
         self.netz.ausfaelle["ps5-payload-dev/elfldr"] = OSError("weg")
+        self.speicher_altern()
         f.pruefen_starten()
         self.warten()
         status = self.zeile(f, "elfldr")["status"]

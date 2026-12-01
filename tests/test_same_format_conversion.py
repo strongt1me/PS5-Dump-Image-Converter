@@ -38,7 +38,7 @@ class SelbstZielTests(unittest.TestCase):
         """Ohne Einbau waere der Lauf eine Kopie derselben Datei.
 
         Die Attrappe hat nichts angehakt, also greift die Sperre. Seit
-        v1.9.35 gibt ein Asset-Pack, PlayGo oder BACKPORT sie frei
+        v1.9.35 gibt ein Einbau sie frei (seit 01.12.2026 jeder)
         (_selbstziel_erlaubt) - geprueft wird das in
         test_exfat_umpacken.SelbstzielRegelTests.
         """
@@ -71,6 +71,24 @@ class SelbstZielTests(unittest.TestCase):
     def test_die_auswahlliste_bietet_den_weg_ueberhaupt_an(self):
         """Die Sperre muss zu dem passen, was die Oberfläche anbietet."""
         self.assertIn("ffpkg", PS5ConverterGUI._MODE_TARGET_OPTIONS["ffpkg_to_ffpfsc"])
+
+    def test_sammelfrage_je_spiel_sperrt_selbstziel_ohne_einbau(self):
+        """Runde 2, B2-2: Im Arbeitsfaden galt der laufweite Merker - eine Quelle ohne Einbau wurde unveraendert neu gebaut."""
+        import threading
+        self.gui._umhuellt_neu_packen = True
+        self.gui._batch_je_spiel = {"A.ffpfsc": {"ampr_integrate_var": True}}
+        ergebnis = {}
+        for name, mit_einbau in (("A", True), ("B", False)):
+            # Wie _batch_emu_anwenden: der Stand dieses Spiels.
+            self.gui._integration_gewaehlt = lambda an=mit_einbau: an
+
+            def _pruefen(name=name):
+                ergebnis[name] = self.gui._conversion_block_reason("ffpfsc", "ffpfsc", "batch_convert")
+            faden = threading.Thread(target=_pruefen)
+            faden.start()
+            faden.join(10)
+        self.assertEqual("", ergebnis["A"])
+        self.assertIn("identisch", ergebnis["B"])
 
     def test_unbekannter_quelltyp_wird_weiterhin_abgelehnt(self):
         self.assertIn("Quelltyp", self.gui._conversion_block_reason("", "ffpfsc", "pack_folder"))

@@ -416,7 +416,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Area</th><th>Significato</th></tr></thead>
     <tbody>
       <tr><td><strong>ORIGINE</strong></td><td>Il file o la cartella da elaborare. È possibile anche <strong>trascinarlo da Esplora file nel campo</strong> (drag &amp; drop) – vale allo stesso modo per CARTELLA DI DESTINAZIONE e CARTELLA TEMPORANEA, anche quando il programma è eseguito come amministratore. Finché un campo è vuoto, vi compare un suggerimento grigio su cosa inserire (a seconda dell'attività, una cartella dump o un file specifico).</td></tr>
-      <tr><td><strong>FORMATO DI DESTINAZIONE</strong></td><td>Stabilisce se deve essere creata una cartella dump, un file <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>. Compare solo quando serve.</td></tr>
+      <tr><td><strong>FORMATO DI DESTINAZIONE</strong></td><td>Stabilisce se deve essere creata una cartella dump, un file <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> o (nelle attività&nbsp;5 e 6) <code>.pkg</code>. Compare solo quando serve.</td></tr>
       <tr><td><strong>COMPRESSIONE (PFS)</strong></td><td>Quanto si comprime – 1 è la più veloce, 9 la più piccola. Per iniziare basta “6 – Equilibrata”. Il campo è utilizzabile solo se come formato di destinazione è selezionato <code>.ffpfsc</code>; gli altri formati non vengono compressi.</td></tr>
       <tr><td><strong>WORKERS</strong></td><td>Quanti processi di lavoro vengono eseguiti contemporaneamente. Un core resta sempre libero; le immagini molto grandi vengono inoltre limitate. Dalla v1.8.92 il valore si imposta con una <strong>manopola</strong>: ruotare tenendo premuto il pulsante del mouse, modificare di uno con la <strong>rotellina del mouse</strong> o con i <strong>tasti freccia</strong>, tornare al valore predefinito con un <strong>doppio clic</strong>. Il numero impostato è al centro della manopola. Passando con il mouse sopra la manopola, viene mostrato cosa comporta concretamente l'impostazione.</td></tr>
       <tr><td><strong>VERIFICA</strong></td><td>Se l'immagine finita viene verificata dopo l'impacchettamento. “Rapida” verifica la struttura e un campione dei blocchi (circa l'1 %, al massimo 1 GiB), “Completa” rilegge inoltre tutto e richiede molto più tempo, “Disattivato” verifica solo la struttura. L'<a href="#k13">attività 8</a> verifica anche in un secondo momento, in qualsiasi momento.</td></tr>
@@ -425,6 +425,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td><strong>Cartella dump nella cartella di lavoro</strong></td><td>Casella di controllo nella scheda del percorso; compare solo insieme al campo <em>CARTELLA TEMPORANEA</em>, cioè solo dove il programma crea una cartella intermedia. Se nel ripacchettamento (ad es. da <code>.ffpfsc</code> &rarr; <code>.ffpkg</code>) il programma estrae prima l'origine in una cartella dump temporanea, questa di fabbrica si trova presso la <em>destinazione</em>; se la casella è spuntata, passa nella cartella di lavoro &ndash; sull'unità di destinazione resta allora solo il risultato finito. A tal fine la cartella di lavoro deve poter contenere il dump completo. Le attività di sola estrazione non sono interessate: lì la cartella dump <em>è</em> il risultato.</td></tr>
       <tr><td><strong>Cartella dump: crea prima una copia di lavoro</strong></td><td>Casella di controllo sotto la precedente. Se in una cartella dump esistente deve essere integrato qualcosa (BACKPORT, AMPR EMU, Asset Pack, PlayGo), il programma crea senza chiedere conferma una copia di lavoro (nell'attività&nbsp;1 un backup nella cartella di destinazione) e lavora al suo interno &ndash; l'originale resta invariato e l'esecuzione non deve attendere un “Sì”. Senza la spunta viene chiesta conferma, come prima.</td></tr>
       <tr><td><strong>Spegni il computer</strong></td><td>Casella di controllo nella scheda del percorso. Se è spuntata, il computer si spegne da solo dopo un'esecuzione <em>riuscita</em> – vedere la <a href="#k3">sezione 3.2</a>.</td></tr>
+      <tr><td><strong>Invia il risultato alla PS5 dopo il completamento con successo</strong></td><td>Casella di controllo sotto. Se è spuntata, dopo un'esecuzione <em>riuscita</em> il programma chiede se inviare il risultato alla PS5 (con una selezione se i risultati sono più d'uno). Se è spuntata anche <em>Spegni il computer</em>, non viene inviato nulla.</td></tr>
       <tr><td><strong>AVVIA</strong></td><td>Avvia l'attività selezionata non appena sono presenti tutti i dati richiesti.</td></tr>
       <tr><td><strong>ANNULLA</strong></td><td>Richiede un annullamento controllato. Poi attendere finché il programma conferma l'annullamento.</td></tr>
       <tr><td><strong>Indicatore live</strong></td><td>A destra, sotto il registro, durante un'esecuzione compare una volta al secondo il carico: “CPU: 42% | RAM: 9.00 GB libera (15.00 GB / 24.00 GB) | Temp: …”. All'inizio c'è la <strong>memoria libera</strong>, poi quella occupata e quella totale. Se scende sotto 1&nbsp;GB, compare “RAM: solo … libera” &ndash; con 0,8&nbsp;GB il 20/09/2026 una creazione si è interrotta con <code>MemoryError</code>. In tal caso aiuta ridurre il numero di worker o chiudere altri programmi; se durante l'impacchettamento la memoria si esaurisce, il programma riavvia da sé l'esecuzione con meno core.</td></tr>
@@ -701,9 +702,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   finisce, come nell'aggiornamento esistente di AMPR&nbsp;EMU, nella
   cartella <em>AMPR EMU updates</em> accanto al programma. <em>Apri cartella</em> mostra la
   cartella di destinazione; i file scaricati possono essere eliminati lì in qualsiasi momento.</p>
-  <p>GitHub consente 60 richieste all'ora senza accesso, una verifica completa ne richiede circa cinquanta. Il programma memorizza ogni risposta insieme
-  all'ETag; una seconda verifica chiede solo se qualcosa è cambiato, e
-  tali richieste non vengono conteggiate. Se il limite è raggiunto, la finestra indica
+  <p>GitHub consente 60 richieste all'ora senza accesso; conta anche una risposta «invariato». Una verifica completa invia una richiesta per ogni fonte GitHub e consuma così quasi tutta la quota. Il programma memorizza ogni risposta:
+  un'ulteriore verifica entro un'ora non interroga di nuovo una fonte che ha già risposto, ma ne mostra lo stato salvato e lo indica nel registro della finestra.
+  Su Windows anche ogni avvio dell'host WebKit interroga GitHub una volta. Se il limite è raggiunto, la finestra indica
   l'ora a partire dalla quale sarà di nuovo possibile e mostra per le altre fonti
   l'ultimo stato memorizzato con la data.</p>
   <h4>Libreria</h4>
@@ -1264,8 +1265,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Costruire di nuovo lo stesso formato – con integrazione
     (dalla v1.9.35)</span>
-    <p>Si ha un'immagine pronta e si vuole inserirvi a posteriori un
-    <strong>asset pack AMPR EMU</strong>, lo <strong>stub PlayGo</strong>,
+    <p>Si ha un'immagine pronta e si vuole inserirvi a posteriori
+    <strong>AMPR EMU</strong> (metodo Normale o asset pack), lo <strong>stub PlayGo</strong>,
     <strong>BACKPORT</strong>, <strong>DLC EMU</strong> o la <strong>firma finta</strong>? Scegliere lo stesso file come origine e
     <strong>lo stesso formato anche come destinazione</strong>,
     spuntare ciò che deve entrare e avviare.</p>
@@ -1279,7 +1280,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <thead><tr><th>Formato</th><th>Origine e destinazione uguali?</th></tr></thead>
       <tbody>
       <tr><td><code>.ffpfsc</code> / <code>.ffpfs</code></td>
-        <td>con asset pack, PlayGo, BACKPORT, DLC EMU o firma finta</td></tr>
+        <td>con AMPR EMU (entrambi i metodi), PlayGo, BACKPORT, DLC EMU o firma finta</td></tr>
       <tr><td><code>.exFAT</code></td>
         <td><strong>sempre</strong> – nell'elenco come
         «.exFAT (ricostruire)»</td></tr>
@@ -2321,6 +2322,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <li>Fare clic su AVVIA.</li>
     <li>Leggere il messaggio finale e tenere conto di eventuali avvisi.</li>
   </ol>
+  <p><strong>Quando il controllo fallisce:</strong> per una cartella di dump l’esito è <em>fallito</em> (nel registro <code>FAILED</code>) se manca un file indispensabile (<code>eboot.bin</code>, <code>sce_sys/param.json</code>), se un file non è leggibile o se la <code>param.json</code> contiene un errore – un difetto con cui le attività da 1 a 6 non creano il gioco. Prima dell’esecuzione il programma propone di riparare tale <code>param.json</code>. Avvisi e note non cambiano l’esito. Un <strong>gioco PS4</strong> viene valutato in base alla sua <code>sce_sys/param.sfo</code>; non ha bisogno di una <code>param.json</code>.</p>
   <div class="kasten tipp">
     <span class="titel">Un buon primo passo</span>
     <p>Se non si conosce ancora un’origine, iniziare con l’attività 8. Un controllo riuscito è una buona base – ma non sostituisce una copia di sicurezza personale.</p>
@@ -2540,7 +2542,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>La classificazione segue il contrassegno nella finestra Informazioni sul gioco: la versione lì indicata con una stella come la più recente vale come <strong>aggiornamento</strong>, ogni versione precedente come <strong>patch</strong>. Se non è possibile stabilirlo, il file viene trattato come aggiornamento. Se in seguito un file si trova nella cartella sbagliata, il pulsante <strong>Sposta</strong> lo sposta con un clic nell’altra cartella.</p>
 
   <h4>Mettere in pausa e riprendere</h4>
-  <p><strong>Annulla</strong> ferma il download selezionato. <strong>Riprova</strong> lo riprende esattamente dal punto in cui si era fermato, invece di ricominciare da capo – anche dopo un riavvio del programma.</p>
+  <p><strong>Annulla</strong> ferma il download selezionato. <strong>Riprova</strong> lo riprende esattamente dal punto in cui si era fermato, invece di ricominciare da capo – anche dopo un riavvio del programma, ma solo se il file iniziato appartiene alla stessa fonte. I file parziali di versioni precedenti del programma ricominciano da capo.</p>
   <p>Il download avviene in un file con l’estensione <code>.teil</code>. Il nome definitivo lo riceve solo quando la dimensione corrisponde. Un file scaricato a metà non può quindi mai essere scambiato per completo per errore.</p>
   <p><strong>Elimina file parziale.</strong> Chi non vuole più un download avviato lo seleziona e preme <strong>Elimina file parziale</strong>: dopo una conferma il file parziale (con il suo registro di ripresa) viene rimosso dal disco e la riga dall'elenco. I file completati e i download in corso non vengono toccati. La finestra mostra anche i download avviati di esecuzioni precedenti come <em>incompleto</em>; incollando di nuovo lo stesso indirizzo si riprendono. Lo stesso è possibile nella finestra di caricamento dei pacchetti di aggiornamento (dopo un annullamento o un errore) e in <em>Info gioco</em> con <strong>Elimina download avviati</strong> per il gioco mostrato.</p>
 
@@ -2554,7 +2556,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>scaricamento…</td><td>In corso; la colonna <em>Avanzamento</em> mostra la percentuale.</td></tr>
       <tr><td>riprende da …</td><td>È stato trovato un file già iniziato, si riprende da lì.</td></tr>
       <tr><td>completato</td><td>Scaricato per intero e rinominato.</td></tr>
-      <tr><td>già presente</td><td>Era già sul disco, non c’è nulla da fare.</td></tr>
+      <tr><td>già presente</td><td>Era già sul disco, non c’è nulla da fare. Se il file con questo nome ha una dimensione diversa da quello dietro l’indirizzo, compare invece <em>Errore: un'altra versione ha già questo nome</em>; il file esistente non viene toccato.</td></tr>
       <tr><td>annullato</td><td>Fermato; <strong>Riprova</strong> riprende il download.</td></tr>
       <tr><td>Errore: …</td><td>Il motivo segue, per esempio nessuna connessione.</td></tr>
       <tr><td>incompleto (…)</td><td>Resto di un'esecuzione precedente; incollare di nuovo l'indirizzo lo riprende, <strong>Elimina file parziale</strong> lo rimuove.</td></tr>
@@ -2563,7 +2565,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>14.6 BACKPORT – Abbassare i giochi a un firmware precedente</h3>
-  <p>Un gioco PS5 memorizza con quale pacchetto di sviluppo (SDK) è stato compilato. All’avvio la console lo confronta con il proprio firmware e non avvia nulla che sia troppo recente. Se un gioco richiede il firmware 9.00 mentre la console è al 4.50, toccandolo semplicemente non succede nulla. <strong>BACKPORT</strong> abbassa questa indicazione.</p>
+  <p>Un gioco PS5 memorizza con quale pacchetto di sviluppo (SDK) è stato compilato. All’avvio la console lo confronta con il proprio firmware e non avvia nulla che sia troppo recente. Se un gioco richiede il firmware 9.00 mentre la console è al 4.50, toccandolo semplicemente non succede nulla. <strong>BACKPORT</strong> abbassa questa indicazione. Per un gioco PS4 il BACKPORT non crea nulla: un avviso indica, se leggibile, il software di sistema PS4 richiesto dal gioco e quello incluso nel firmware scelto. Vale anche per l’integrazione durante la creazione (l’avviso compare allora nel registro) e per <em>Crea solo la cartella backport</em>.</p>
   <p><strong>Dove si trova:</strong> ALTRI STRUMENTI → BACKPORT. Poi scegliere la cartella del gioco.</p>
 
   <h4>La procedura</h4>
@@ -2581,7 +2583,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Passo</th><th>Significato</th></tr></thead>
     <tbody>
       <tr><td><strong>Backup</strong></td><td>Prima del primo accesso crea accanto una copia completa della cartella con data e ora. Se lo spazio non basta, il programma chiede se proseguire senza backup.</td></tr>
-      <tr><td><strong>Librerie sostitutive</strong></td><td>Quelle adatte al firmware di destinazione vengono collocate in una cartella <code>fakelib</code> accanto al gioco (senza di esse il gioco si aspetta funzioni che sul firmware precedente non esistono). Per le versioni fornite 4–7 la tabella delle esportazioni del firmware di destinazione decide quali servono davvero al gioco; senza di essa si usa l’intero set.</td></tr>
+      <tr><td><strong>Librerie sostitutive</strong></td><td>Quelle adatte al firmware di destinazione vengono collocate in una cartella <code>fakelib</code> nella cartella del gioco (senza di esse il gioco si aspetta funzioni che sul firmware precedente non esistono). Per le versioni fornite 4–7 la tabella delle esportazioni del firmware di destinazione decide quali servono davvero al gioco; senza di essa si usa l’intero set.</td></tr>
       <tr><td><strong>Adattamento di libc</strong></td><td>Segue il firmware di destinazione.</td></tr>
       <tr><td><strong>Compensare le funzioni mancanti (stub)</strong></td><td>Se al firmware di destinazione manca una funzione richiesta dal gioco e nessuna libreria sostitutiva può fornirla, il gioco si interrompe alla prima chiamata. BACKPORT sostituisce la chiamata nel gioco stesso con un valore di ritorno vuoto: il gioco continua – <strong>se poi funzioni correttamente, è incerto</strong>. Se il firmware di destinazione ha comunque la funzione, questa resta in uso (misurato solo su una console con firmware 12.00). Nessuna garanzia. Richiede la tabella delle esportazioni del firmware di destinazione (fornita per 4–7). Vale anche per l’integrazione durante la creazione e per <em>Crea solo la cartella backport</em>. Il registro riporta ogni punto modificato.</td></tr>
       <tr><td><strong>Profilo di correzione del gioco (se presente)</strong></td><td>Alcuni giochi, oltre alle funzioni mancanti, richiedono altre correzioni di byte nel file del programma. Un profilo vale per <strong>una sola versione</strong> di un titolo: viene applicato solo se la somma SHA-256 del file originale non modificato corrisponde e in ogni punto si trovano i byte previsti – altrimenti tutto resta invariato, e una seconda esecuzione riconosce “già adattato”. I profili si trovano come JSON per Title-ID nella cartella <code>Backport_Fakelibs/Korrekturprofile</code>; ne è fornito uno per Anno 117 (firmware 4.xx). Le sue correzioni agiscono sempre, anche dove il firmware di destinazione ha la funzione: così sono state misurate sulla console. Nessuna garanzia. Vale anche per l’integrazione durante la creazione.</td></tr>
@@ -2890,7 +2892,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten warnung">
     <span class="titel">L'Host richiede i diritti di amministratore</span>
     <p>Occupa DNS (UDP&nbsp;53) e HTTPS (TCP&nbsp;443). Windows assegna entrambe le porte
-    solo a un processo con privilegi elevati. Se l'avvio non riesce,
+    solo a un processo con privilegi elevati; lì il programma gira comunque con i
+    diritti di amministratore. Se l'avvio non riesce su Linux o macOS,
     riavviare il programma come amministratore. L'Host resta
     nella sua finestra finché non viene chiusa; nel frattempo impostare
     il DNS della console sull'indirizzo che l'Host mostra.</p>
@@ -2918,26 +2921,35 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h4>Aggiungere una versione più recente</h4>
-  <p>L'Installer di ogni versione si trova nella cartella <code>PS5 WebKit
-  Autoloader</code> accanto al programma:
+  <p>L'Installer di ogni versione si trova nella cartella fornita <code>PS5 WebKit
+  Autoloader</code>:
   <code>webkit-autoloader-installer_v<em>X.Y.Z</em>.elf</code>. I due
   Host (<code>webkit-autoloader-host_v<em>X.Y.Z</em>.exe</code> e
   <code>.py</code>) non sono forniti con il programma: al primo clic su
   <strong>Avvia Host</strong> il programma scarica l'Host della versione scelta
   dalla release dell'autore (con indicatore di avanzamento; lo SHA-256 viene
   verificato) nella cartella delle impostazioni e lo avvia subito; ogni clic
-  successivo avvia il file salvato. Se dopo il file risulta sparito,
+  successivo avvia il file salvato. Su Windows il programma lo verifica prima di
+  ogni avvio rispetto alla release dell'autore (SHA-256 dalla release GitHub) e
+  avvia una copia verificata. Se la verifica non è possibile (per esempio senza
+  rete o al limite di richieste di GitHub), chiede conferma; la risposta
+  predefinita è <em>No</em>. Se il checksum non corrisponde o la release non esiste,
+  l'Host non viene avviato. Se dopo il file risulta sparito,
   di solito l'ha rimosso l'antivirus &ndash; consentirlo lì se
-  lo si ritiene affidabile. Quando compare una nuova versione, il suo Installer va inserito
-  <strong>in aggiunta</strong>
-  nella cartella; le versioni più vecchie restano e restano selezionabili. Il
-  programma legge la cartella quando la pagina viene costruita: la nuova versione
+  lo si ritiene affidabile. Quando compare una nuova versione, il pulsante
+  <strong>Aggiornamenti</strong> scarica i suoi file in
+  <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> nella cartella delle
+  impostazioni (su Windows <code>%APPDATA%\PS5ImageConverterPro</code>); un
+  Installer si può anche inserire da sé <strong>in aggiunta</strong>. Le versioni
+  più vecchie restano e restano selezionabili. Il
+  programma legge entrambe le cartelle quando la pagina viene costruita: la nuova versione
   compare quindi nella selezione, la più recente in testa (ordinata
   secondo i numeri nel nome: <em>0.10.0</em> viene dopo <em>0.9.0</em>). Non occorre
   modificare nulla. Senza numero nel nome un file non compare nella selezione;
   viene usato solo se non esiste alcuna versione con numero.
-  Alla compilazione successiva il contenuto della cartella passa invariato nel
-  programma finito.</p>
+  Una cartella <code>PS5 WebKit Autoloader</code> accanto al programma viene
+  letta solo all'avvio dal codice sorgente; alla compilazione successiva il suo
+  contenuto passa invariato nel programma finito.</p>
 
   <h3>14.11 Invia unjail &ndash; sollevare le homebrew dalla sandbox</h3>
   <p>Le applicazioni homebrew girano sulla console in una cartella propria e
@@ -3062,7 +3074,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <ol>
     <li><strong>Scegliere l'immagine ed estrarla.</strong> Il programma la estrae con il task 6 (destinazione
     cartella dump) in una cartella di lavoro &ndash; con tutte le verifiche e le richieste di questo task;
-    avanzamento e registro compaiono come d'abitudine nella finestra principale.</li>
+    avanzamento e registro compaiono come d'abitudine nella finestra principale. Le caselle <em>Elimina l'origine dopo il successo</em>,
+    <em>Invia il risultato alla PS5 dopo il completamento con successo</em> e <em>Spegni il computer dopo il completamento
+    con successo</em> della finestra principale qui non valgono.</li>
     <li><strong>Modificare.</strong> Selezionare una voce nell'albero: <em>Rinomina</em>,
     <em>Elimina</em>, <em>Sostituisci&nbsp;&hellip;</em> (il contenuto del file viene sostituito da un altro,
     nome e posizione restano), <em>Aggiungi&nbsp;&hellip;</em> (nuovi file nella cartella selezionata)
@@ -3279,7 +3293,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>L’antivirus segnala o rimuove l’EXE</td><td>I programmi creati con PyInstaller vengono talvolta segnalati per errore. Il programma non inserisce da solo eccezioni nell’antivirus e non installa certificati. Scaricare l’EXE solo dalla pagina delle release del progetto; se la fonte è corretta, è possibile aggiungere l’EXE come eccezione nel proprio antivirus.</td></tr>
       <tr><td>AVVIA non parte, ma mostra un messaggio (per esempio «Indicare un percorso di origine.» o «Indicare una directory di destinazione.»)</td><td>Scegliere origine e cartella di destinazione; la cartella temporanea può restare vuota. Per l’attività 8 non serve alcuna cartella di destinazione. AVVIA è bloccato solo mentre un’operazione è in corso – e, per l’attività 7 (PKG / FPKG), finché non è stato scelto un gioco e il calcolo delle dimensioni e la verifica non sono terminati.</td></tr>
       <tr><td>L’origine viene rifiutata</td><td>Verificare che l’attività scelta corrisponda al tipo di file. Se necessario, usare l’attività 6 oppure controllare l’origine con l’attività 8.</td></tr>
-      <tr><td>«sce_sys/param.json mancante» con richiesta Sì/No</td><td>Il gioco è incompleto. Con <strong>Sì</strong> il programma crea una <code>param.json</code> valida e la creazione prosegue; il Title-ID proviene da <code>sce_sys/nptitle.dat</code> oppure, in alternativa, dall’<code>eboot.bin</code> o dal nome della cartella. Se nelle impostazioni è attivata l’opzione <em>Cercare online i metadati mancanti</em> (per impostazione predefinita su Windows e Linux), titolo e Content-ID vengono cercati subito. Con <strong>No</strong> la creazione si interrompe – in tal caso conviene creare un nuovo backup dall’originale.</td></tr>
+      <tr><td>«sce_sys/param.json mancante» con richiesta Sì/No</td><td>Il gioco è incompleto. Con <strong>Sì</strong> il programma crea una <code>param.json</code> valida e la creazione prosegue; il Title-ID proviene da <code>sce_sys/nptitle.dat</code> oppure, in alternativa, dall’<code>eboot.bin</code> o dal nome della cartella. Se nelle impostazioni è attivata l’opzione <em>Cercare online i metadati mancanti</em> (per impostazione predefinita su Windows e Linux), titolo e Content-ID vengono cercati subito. Con <strong>No</strong> la creazione si interrompe – in tal caso conviene creare un nuovo backup dall’originale. Per un <strong>gioco PS4</strong> (file di metadati <code>sce_sys/param.sfo</code>) il programma non chiede nulla e non crea alcuna <code>param.json</code> – ShadowMount+ legge <code>param.sfo</code> direttamente dalla 1.7beta8. Se lì si trova comunque una <code>param.json</code> che ShadowMount+ non accetta o che indica un Title-ID diverso da quello di <code>param.sfo</code>, il programma propone di metterla da parte (rinominata in <code>param.json.alt</code>): ShadowMount+ legge una <code>param.json</code> prima di <code>param.sfo</code>.</td></tr>
       <tr><td>Content-ID nella <code>param.json</code> («param.json has no Content ID»)</td><td>Il Content-ID non si trova in <strong>nessun</strong> file di un backup – nemmeno nell’<code>eboot.bin</code>. In locale si trovano il Title-ID e il titolo (nel contenitore dei trofei). Con l’opzione <em>Cercare online i metadati mancanti</em> nelle impostazioni il programma cerca il Content-ID – e il titolo, se manca in locale; in questo caso viene inviato a prosperopatches.com esclusivamente il Title-ID. Senza l’opzione, senza Internet o se il sito non risponde, il file riceve un <strong>segnaposto</strong> come Content-ID (<code>UP0000-&lt;Title-ID&gt;_00-…</code>) – senza Content-ID gli strumenti che da esso costruiscono un PKG si interrompono. Se manca in una <code>param.json</code> esistente, il programma offre di inserire il segnaposto; il vecchio file resta come <code>param.json.alt</code>. Per aggiornamenti e DLC occorre inserire il vero Content-ID.</td></tr>
       <tr><td>Spazio libero insufficiente</td><td>Liberare spazio oppure scegliere un’altra cartella di destinazione o temporanea. Ripetere l’operazione solo dopo.</td></tr>
       <tr><td>L’operazione richiede molto tempo</td><td>Osservare la barra di avanzamento, la riga di stato e il registro. I file di grandi dimensioni richiedono fasi di scrittura e di verifica più lunghe.</td></tr>

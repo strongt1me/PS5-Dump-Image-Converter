@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import struct
+import zlib
 from typing import Any, NamedTuple
 
 # --------------------------------------------------------------------------
@@ -1507,7 +1508,9 @@ def firmware_exporte_laden(basis: str, firmware: int) -> "dict[str, set] | None"
             daten = json.loads(datei.read().decode("utf-8"))
         exporte = daten["exporte"]
         tabelle = {str(lib): set(nids) for lib, nids in exporte.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    # EOFError: abgeschnittene .json.gz; zlib.error: verfaelschter Datenstrom - beides "nicht lesbar" (bis 01.12.2026
+    # flog die Ausnahme bis in den Aufrufer, Gesamtpruefung B4).
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError, zlib.error):
         return None
     return tabelle or None
 
@@ -2351,7 +2354,7 @@ class Ps4Befund(NamedTuple):
     """Ergebnis von :func:`ps4_titel_pruefen` fuer ein PS4-Spiel."""
     #: PS4-SDK der ``eboot.bin`` (0 = nicht lesbar, etwa verschluesselt).
     ps4_sdk: int
-    #: PS4-SDK, den die Zielfirmware fuer PS4-Spiele mitbringt (:func:`ziel_werte`).
+    #: PS4-SDK, den die Zielfirmware fuer PS4-Spiele mitbringt (fester Wert aus :func:`sdk_paar`, kein eigener Wert).
     ziel_ps4: int
 
     @property
@@ -2360,15 +2363,48 @@ class Ps4Befund(NamedTuple):
         return self.ps4_sdk > self.ziel_ps4
 
 
+def _eboot_sdk(spielordner: str) -> "tuple[int, int] | None":
+    """(PS5-SDK, PS4-SDK) der ``eboot.bin`` im Spielordner, oder ``None``, wenn sie fehlt oder nicht lesbar ist."""
+    try:
+        with open(os.path.join(str(spielordner), EBOOT_NAME), "rb") as datei:
+            daten = datei.read()
+        elf = self_zu_elf(daten) if dateityp(daten) == TYP_SELF else daten
+        return sdk_lesen(elf)
+    except (OSError, BackportFehler, SdkNichtGefunden, struct.error):
+        return None
+
+
 def ps4_titel(spielordner: str) -> bool:
     """Ist der Ordner ein PS4-Spiel? ``sce_sys/param.sfo`` ohne ``sce_sys/param.json``.
 
     Ein PS5-Spiel traegt immer ``param.json``; ``param.sfo`` allein haben nur PS4-Spiele (Title-ID ``CUSA``). Gemessen an
     Yu-Gi-Oh! Legacy of the Duelist Link Evolution (CUSA17678, 29.11.2026): Der BACKPORT legte einen vollen FW4-Satz
     PS5-Ersatzbibliotheken ab, obwohl das Spiel PS4-SDK 7.00 hat und keinen Backport braucht.
+
+    Liegt neben ``param.sfo`` doch eine ``param.json``, kann sie das Programm selbst angelegt haben
+    (``_ensure_param_json`` bot das bis zum 01.12.2026 vor jedem Bau an, Vorgabe Ja; seitdem legt es fuer ein PS4-Spiel
+    keine mehr an) oder ein anderes Werkzeug (PS4 FFPFSC). Dann entscheidet das Programm: ``eboot.bin`` mit
+    PS5-SDK 0 und PS4-SDK ungleich 0 ist PS4. Ist sie nicht lesbar (etwa verschluesselt), entscheidet die Title-ID der
+    ``param.json`` (``CUSA``/``PUSA``), ohne eine solche die der ``param.sfo``. Im Zweifel gilt PS5 - sonst bekaeme ein PS5-Spiel keinen Backport mehr
+    (Gesamtpruefung 01.12.2026, B1).
     """
     sce = os.path.join(str(spielordner or ""), "sce_sys")
-    return os.path.isfile(os.path.join(sce, "param.sfo")) and not os.path.isfile(os.path.join(sce, "param.json"))
+    if not os.path.isfile(os.path.join(sce, "param.sfo")):
+        return False
+    if not os.path.isfile(os.path.join(sce, "param.json")):
+        return True
+    sdk = _eboot_sdk(spielordner)
+    if sdk is not None:
+        ps5_sdk, ps4_sdk = sdk
+        return ps5_sdk == 0 and ps4_sdk != 0
+    from ps5_validator.utils import ps4_werkzeug
+    plattform = ps4_werkzeug.plattform(titel_id_aus_param(spielordner))
+    if not plattform:
+        # Eine vom Programm angelegte param.json kann ohne ``titleId`` sein; in der param.sfo ist die TITLE_ID Pflicht
+        # (Runde 2, B2-3). Sagt auch sie nichts, bleibt es bei PS5.
+        from ps5_validator.utils import ampr_assetpakete
+        plattform = ps4_werkzeug.plattform(ampr_assetpakete.title_id_aus_sfo(spielordner))
+    return plattform == "ps4"
 
 
 def ps4_titel_pruefen(spielordner: str, firmware: int, eigene: "EigeneWerte | None" = None) -> "Ps4Befund | None":
@@ -2380,15 +2416,11 @@ def ps4_titel_pruefen(spielordner: str, firmware: int, eigene: "EigeneWerte | No
     """
     if not ps4_titel(spielordner):
         return None
-    ziel_ps4 = ziel_werte(firmware, eigene).ps4_sdk
-    ps4_sdk = 0
-    try:
-        with open(os.path.join(str(spielordner), EBOOT_NAME), "rb") as datei:
-            daten = datei.read()
-        elf = self_zu_elf(daten) if dateityp(daten) == TYP_SELF else daten
-        _ps5, ps4_sdk = sdk_lesen(elf)
-    except (OSError, BackportFehler, SdkNichtGefunden, struct.error):
-        ps4_sdk = 0
+    # Was die Firmware mitbringt, ist ihr fester Wert - ein eigener PS4-SDK aus den Einstellungen (``eigene``) ist das, was
+    # der BACKPORT in PS5-Spiele schreibt, nicht der Stand der Konsole (Gesamtpruefung 01.12.2026, B3).
+    ziel_ps4 = sdk_paar(firmware)[1]
+    sdk = _eboot_sdk(spielordner)
+    ps4_sdk = sdk[1] if sdk is not None else 0
     return Ps4Befund(int(ps4_sdk), int(ziel_ps4))
 
 

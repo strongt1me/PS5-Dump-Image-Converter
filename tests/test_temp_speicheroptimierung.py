@@ -52,7 +52,8 @@ class DatumTests(unittest.TestCase):
         gui._kopieren_mit_fortschritt(self.quelle, ziel, 200)
 
     def test_arbeitskopie_im_verwalteten_temp_bekommt_frisches_datum(self) -> None:
-        ziel = os.path.join(self.basis, "ps5conv_integration_test", "Quelle")
+        # Muster der Anlage (Runde 2, S2-1; vorher "ps5conv_integration_test")
+        ziel = os.path.join(self.basis, "ps5conv_integration_1a2b3c4d", "Quelle")
         self._kopieren(ziel)
         for name in ("eboot.bin", os.path.join("data", "a.bin")):
             with self.subTest(name=name):

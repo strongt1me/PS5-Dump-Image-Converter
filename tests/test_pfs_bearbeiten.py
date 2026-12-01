@@ -170,6 +170,20 @@ class FrischTests(_Grundlage):
             a.speichern()
         self.assertEqual(vorher, Path(self.bild).read_bytes())
 
+    def test_unplausible_inode_tabelle_ist_ein_fehler(self) -> None:
+        """Gesamtpruefung 01.12.2026, L4: ein riesiges ``inode_bloecke`` und eine abgeschnittene Tabelle sind
+        ``PfsBearbeitenFehler`` - kein ungebremstes Lesen, kein ``struct.error``."""
+        gut = Path(self.bild).read_bytes()
+        kaputt = bytearray(gut)
+        struct.pack_into("<q", kaputt, 0x40, 1 << 40)                 # inode_bloecke
+        struct.pack_into("<q", kaputt, 0x30, 1 << 40)                 # inode_anzahl passend dazu
+        Path(self.bild).write_bytes(bytes(kaputt))
+        with self.assertRaises(pb.PfsBearbeitenFehler):
+            pb.PfsAbbild(self.bild)
+        Path(self.bild).write_bytes(gut[:self.bs + 100])                # die Inode-Tabelle bricht nach 100 Bytes ab
+        with self.assertRaises(pb.PfsBearbeitenFehler):
+            pb.PfsAbbild(self.bild)
+
     def test_kein_pfs(self) -> None:
         anderes = self.datei("x.ffpfs", bytes(100_000))
         self.assertFalse(pb.ist_pfs(anderes))
@@ -263,6 +277,30 @@ class AenderungenTests(_Grundlage):
                               "data/klein.cfg": b""})
         self.zeugen()
 
+    def test_hinzufuegen_und_wieder_loeschen_laesst_das_abbild_nicht_wachsen(self) -> None:
+        """L2 (Gesamtpruefung 01.12.2026): Eine vorgemerkte, nie geschriebene Reservierung am Ende wird zurueckgenommen."""
+        laenge = os.path.getsize(self.bild)
+        with pb.PfsAbbild(self.bild) as a:
+            a.hinzufuegen("data/wieder_weg.bin", self.datei("ww.bin", _zufall(3_000_000, 41)))
+            a.loeschen("data/wieder_weg.bin")
+            a.umbenennen("data/klein.cfg", "klein2.cfg")
+            a.speichern()
+        self.erwartet["data/klein2.cfg"] = self.erwartet.pop("data/klein.cfg")
+        self.assertEqual(laenge, os.path.getsize(self.bild), "Nichts kam hinzu: Das Abbild waechst nicht um Leerraum")
+        self.zeugen()
+
+    def test_zweimal_ersetzen_haengt_nur_den_letzten_inhalt_an(self) -> None:
+        laenge = os.path.getsize(self.bild)
+        zwei = _zufall(2_500_000, 43)
+        with pb.PfsAbbild(self.bild) as a:
+            a.ersetzen("data/gross.bin", self.datei("e1.bin", _zufall(2_000_000, 42)))
+            a.ersetzen("data/gross.bin", self.datei("e2.bin", zwei))
+            a.speichern()
+        self.erwartet["data/gross.bin"] = zwei
+        bloecke = -(-len(zwei) // self.bs)
+        self.assertLessEqual(os.path.getsize(self.bild), laenge + bloecke * self.bs, "Der erste Ersatz hinterlaesst keinen Leerraum")
+        self.zeugen()
+
     def test_freier_platz_aus_dem_letzten_lauf_wird_wieder_benutzt(self) -> None:
         with pb.PfsAbbild(self.bild) as a:
             a.loeschen("data/gross.bin")
@@ -352,6 +390,59 @@ class FremdesLayoutTests(_Grundlage):
         self.assertIsNone(pb.huelle_um_exfat(huelle))
         with self.assertRaises(pb.PfsBearbeitenFehler):
             pb.oeffnen(huelle)
+
+    def _uroot_riesig(self, bild: str) -> None:
+        """``ndblock`` im Kopf und ``uroot`` (Groesse, Bloecke) auf 1 TiB - ``_lage_pruefen`` laesst das durch."""
+        with open(bild, "rb") as fh:
+            kopf = pb._kopf_lesen(fh)
+            uroot = pb._superroot(fh, kopf)["uroot"]
+        riesig = 1 << 40
+        with open(bild, "r+b") as fh:
+            fh.seek(0x38)
+            fh.write(struct.pack("<q", riesig))
+        self._inode_aendern(bild, uroot, 0x08, "<q", riesig)
+        self._inode_aendern(bild, uroot, 0x60, "<I", riesig // kopf.bs)
+
+    def test_riesiger_ordnerinhalt_ist_ein_fehler_kein_memoryerror(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 2, D2-4: ``fh.read(groesse)`` war nur gegen ``ndblock`` begrenzt."""
+        self._uroot_riesig(self.bild)
+        self.assertTrue(pb.ist_pfs(self.bild), "der Kopf allein bleibt ein PFS")
+        with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+            pb.PfsAbbild(self.bild)
+        gut = self.bauen(SPIEL)
+        Path(gut).write_bytes(Path(gut).read_bytes()[:self.bs * 3])  # abgeschnitten: weiter als PFS erkannt
+        self.assertTrue(pb.ist_pfs(gut))
+
+    def test_negative_groesse_liest_nicht_die_ganze_datei(self) -> None:
+        """Das Groessenfeld ist vorzeichenbehaftet, und ``read(-1)`` liest bis zum Dateiende - ``_lage_pruefen`` laesst eine
+        negative Groesse durch (Gesamtpruefung 01.12.2026, Runde 2)."""
+        with open(self.bild, "rb") as fh:
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+                pb._bis_dateiende_lesen(fh, 0, -1)
+            self.assertEqual(b"", pb._bis_dateiende_lesen(fh, 0, 0))
+            # Runde 3: Das Dateiende allein genuegt nicht - in einem Abbild von 40 GB bestaende auch eine Groesse von 20 GB.
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+                pb._bis_dateiende_lesen(fh, 0, pb.ORDNER_GRENZE + 1)
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "Ende des Abbilds"):
+                pb._bis_dateiende_lesen(fh, 0, os.path.getsize(self.bild) + 1)
+
+    def test_huelle_mit_riesigem_ordnerinhalt_ist_keine_huelle(self) -> None:
+        quelle = os.path.join(self.tmp, "q")
+        for rel, daten in {"eboot.bin": b"\x7fELF" + bytes(3000), "sce_sys/param.json": b"{}"}.items():
+            p = os.path.join(quelle, *rel.split("/"))
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            Path(p).write_bytes(daten)
+        exfat = os.path.join(self.tmp, "innen.exfat")
+        with open(exfat, "wb") as fh:
+            for stueck in iter_exfat_image(Path(quelle)):
+                fh.write(stueck)
+        huelle = os.path.join(self.tmp, "huelle.ffpfs")
+        mp.build_pfs_stream_single_file(source_file=Path(exfat), output_path=Path(huelle), block_size=65536,
+                                        pfs_version=consts.PFS_VERSION_PS5, case_insensitive=True, zlib_level=6, threshold_gain=0,
+                                        min_file_gain=0, min_compress_size=0, cpu_count=1, compress=False)
+        self.assertIsNotNone(pb.huelle_um_exfat(huelle))
+        self._uroot_riesig(huelle)
+        self.assertIsNone(pb.huelle_um_exfat(huelle))
 
 
 class JournalTests(_Grundlage):

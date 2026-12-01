@@ -141,6 +141,13 @@ class WsdTests(unittest.TestCase):
         self.assertEqual([], gs.wsd_antwort_lesen(b"", ""))
         self.assertEqual([], gs.wsd_antwort_lesen(b"<a><b/></a>", "1.2.3.4"))
 
+    def test_ein_unbekanntes_encoding_bricht_die_suche_nicht_ab(self) -> None:
+        """Gesamtpruefung 01.12.2026: ``encoding="…"`` mit unbekanntem Namen warf LookupError (utf-32: ValueError)."""
+        for encoding in ("gibt-es-nicht", "utf-32"):
+            with self.subTest(encoding=encoding):
+                daten = ('<?xml version="1.0" encoding="%s"?><a/>' % encoding).encode()
+                self.assertEqual([], gs.wsd_antwort_lesen(daten, "1.2.3.4"))
+
 
 class UncTests(unittest.TestCase):
     def test_unc_anfang(self) -> None:

@@ -11,13 +11,16 @@ den lokalen Langsam-Server (``langsamserver``).
 """
 from __future__ import annotations
 
+import io
 import re
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 PROJEKT = Path(__file__).resolve().parent.parent
 if str(PROJEKT) not in sys.path:
@@ -29,6 +32,7 @@ pruefumgebung.umlenken("download_fenster")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from langsamserver import DATEN, GRENZE, _Server            # noqa: E402
+from ps5_validator.utils import ps5_downloads as dl         # noqa: E402
 
 
 class _Baum:
@@ -160,6 +164,106 @@ class DownloadFensterTests(unittest.TestCase):
         stueck = quelle[i:i + 900]
         self.assertIn('eintrag["abbrechen"] = True', stueck)
         self.assertIn("downloads.state_cancelling", stueck)
+
+
+#: Zwei Fassungen desselben Pakets: gleicher Dateiname, anderer Pfadabschnitt f_<hash> (Gesamtpruefung 01.12.2026, W1).
+_NAME = "UP8016-PPSA19015_00-0489895718491618.pkg"
+_FASSUNG_A = ("http://gst.prod.dl.playstation.net/gst/prod/00/PPSA19015_00/app/pkg/5/f_" + "a" * 64 + "/" + _NAME)
+_FASSUNG_B = ("http://gst.prod.dl.playstation.net/gst/prod/00/PPSA19015_00/app/pkg/6/f_" + "b" * 64 + "/" + _NAME)
+
+
+class _Antwort(io.BytesIO):
+    """Eine urllib-Antwort ohne Netz: Status, Kopfzeilen, Inhalt."""
+
+    def __init__(self, daten: bytes, status: int = 200, kopf: "dict | None" = None) -> None:
+        super().__init__(daten)
+        self.status = status
+        self.headers = {"Content-Length": str(len(daten)), **(kopf or {})}
+
+
+class FassungUndFortsetzenTests(unittest.TestCase):
+    """Fortsetzen nur bei derselben Fassung (W1), vollstaendige Teildatei nach gescheitertem Umbenennen (W2)."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory(prefix="dlfassung_")
+        self.addCleanup(self.td.cleanup)
+        self.gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        self.gui._current_language = "de"
+        self.gui.protokoll = []
+        self.gui._append_to_log = self.gui.protokoll.append
+        self.gui._hauptfaden_planen = lambda f, *a, **k: f(*a)
+        self.baum = _Baum()
+        self.gui._downloads_tree = self.baum
+        self.ziel = str(Path(self.td.name) / _NAME)
+        self.eintrag = {"url": _FASSUNG_B, "pfad": self.ziel, "dateiname": _NAME, "title_id": "PPSA19015",
+                        "art": "update", "status": "queued", "abbrechen": False}
+        self.gui._downloads = {"i1": self.eintrag}
+        self.anfragen: list = []
+
+    def _laufen(self, antworten: list) -> None:
+        def _urlopen(anfrage, timeout=None):
+            self.anfragen.append(dict(anfrage.header_items()))
+            antwort = antworten.pop(0)
+            if isinstance(antwort, BaseException):
+                raise antwort
+            return antwort
+        with mock.patch.object(APP.urllib.request, "urlopen", _urlopen):
+            self.gui._download_worker("i1")
+
+    def _teil_anlegen(self, daten: bytes, url: "str | None", gesamt: int = 0) -> None:
+        Path(self.ziel + ".teil").write_bytes(daten)
+        if url is not None:
+            dl.quelle_merken(self.ziel, url, gesamt)
+
+    def test_teildatei_einer_anderen_fassung_wird_nicht_fortgesetzt(self) -> None:
+        self._teil_anlegen(b"A" * 100, _FASSUNG_A, 300)
+        self._laufen([_Antwort(b"B" * 300)])
+        self.assertNotIn("Range", self.anfragen[0], "die Teildatei der Fassung A wurde mit Fassung B fortgesetzt")
+        self.assertEqual("done", self.eintrag["status"])
+        self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
+        self.assertFalse(Path(dl.merkdatei(self.ziel)).exists(), "die Merkdatei bleibt nach dem Abschluss liegen")
+
+    def test_teildatei_ohne_merkdatei_beginnt_von_vorn(self) -> None:
+        self._teil_anlegen(b"A" * 100, None)
+        self._laufen([_Antwort(b"B" * 300)])
+        self.assertNotIn("Range", self.anfragen[0])
+        self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
+
+    def test_dieselbe_fassung_wird_per_range_fortgesetzt(self) -> None:
+        self._teil_anlegen(b"B" * 100, _FASSUNG_B, 300)
+        self._laufen([_Antwort(b"B" * 200, status=206)])
+        self.assertEqual("bytes=100-", self.anfragen[0].get("Range"))
+        self.assertEqual("done", self.eintrag["status"])
+        self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
+
+    def test_vollstaendige_teildatei_wird_ohne_netz_abgeschlossen(self) -> None:
+        """W2: Vorher fragte "Erneut" bytes=<volle Groesse>- an, bekam 416 und blieb dauerhaft "fehlgeschlagen"."""
+        self._teil_anlegen(b"B" * 300, _FASSUNG_B, 300)
+        self._laufen([urllib.error.HTTPError(_FASSUNG_B, 416, "Range Not Satisfiable", {}, None)])
+        self.assertEqual("done", self.eintrag["status"], self.eintrag.get("fehler"))
+        self.assertEqual([], self.anfragen)
+        self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
+
+    def test_416_mit_passender_gesamtgroesse_schliesst_ab(self) -> None:
+        """W2 ohne gemerkte Groesse: Content-Range */<gesamt> entscheidet wie in ps5_updates.datei_laden."""
+        self._teil_anlegen(b"B" * 300, _FASSUNG_B, 0)
+        fehler = urllib.error.HTTPError(_FASSUNG_B, 416, "Range Not Satisfiable", {"Content-Range": "bytes */300"}, None)
+        self._laufen([fehler])
+        self.assertEqual("done", self.eintrag["status"], self.eintrag.get("fehler"))
+        self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
+
+    def test_andere_fassung_unter_demselben_namen_wird_gemeldet_nicht_als_vorhanden(self) -> None:
+        Path(self.ziel).write_bytes(b"A" * 100)
+        self._laufen([_Antwort(b"B" * 300)])
+        self.assertEqual("failed", self.eintrag["status"])
+        self.assertEqual(self.gui._t("downloads.other_version"), self.eintrag["fehler"])
+        self.assertEqual(b"A" * 100, Path(self.ziel).read_bytes(), "die vorhandene Datei wurde angefasst")
+        self.assertTrue(any(_NAME in zeile for zeile in self.gui.protokoll), self.gui.protokoll)
+
+    def test_gleiche_groesse_bleibt_vorhanden(self) -> None:
+        Path(self.ziel).write_bytes(b"B" * 300)
+        self._laufen([_Antwort(b"B" * 300)])
+        self.assertEqual("present", self.eintrag["status"])
 
 
 if __name__ == "__main__":

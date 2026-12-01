@@ -78,6 +78,15 @@ def _dirsiz(namlen: int) -> int:
     return (8 + namlen + 1 + 3) & ~3
 
 
+_ASCII_GROSS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+
+def _ascii_gross(name: str) -> str:
+    """``name`` mit Grossbuchstaben nur fuer a-z. ``str.upper`` (wie ``casefold``) macht aus ``"straße"`` ``"STRASSE"`` - so
+    galt ``strasse.bin`` als schon vergeben und ``_finde`` traf ``straße.bin`` (Gesamtpruefung 01.12.2026, Runde 2, D2-3)."""
+    return name.translate(_ASCII_GROSS)
+
+
 def _popcount(daten: "bytes | bytearray") -> int:
     return int.from_bytes(daten, "little").bit_count()
 
@@ -147,7 +156,7 @@ class Ufs2Abbild:
 
     # -- Aufbau ---------------------------------------------------------------------------------------------------------
     def _lesen(self, offset: int, laenge: int) -> bytes:
-        if offset < 0 or offset + laenge > self._ende:
+        if offset < 0 or laenge < 0 or offset + laenge > self._ende:    # laenge < 0: beschaedigtes cssize/cgsize (L4)
             raise Ufs2BearbeitenFehler("Zugriff hinter dem Ende des Abbilds (Offset %d, %d Bytes)" % (offset, laenge))
         self._fh.seek(offset)
         daten = self._fh.read(laenge)
@@ -618,7 +627,13 @@ class Ufs2Abbild:
             if reclen < 8 or reclen % 4 or pos + reclen > len(v.roh) or (pos % DIRBLKSIZ) + reclen > DIRBLKSIZ:
                 raise Ufs2BearbeitenFehler("Ordner %s beschaedigt (Eintragslaenge %d bei %d)" % (v.rel or "/", reclen, pos))
             if ino and namlen:
-                name = bytes(v.roh[pos + 8:pos + 8 + namlen]).decode("ascii", "replace")
+                # Wie der Leser (``ufs2_dateisystem``): UTF-8. Ungueltige Bytes als ``\xNN`` - so bleiben zwei Namen
+                # unterscheidbar (mit "replace" wurden aus "ä.bin" und "ö.bin" zweimal "??.bin": doppelte Baum-iid, L5).
+                roh_name = bytes(v.roh[pos + 8:pos + 8 + namlen])
+                try:
+                    name = roh_name.decode("utf-8")
+                except UnicodeDecodeError:
+                    name = roh_name.decode("utf-8", "backslashreplace")
                 liste.append(_Eintrag(pos, ino, reclen, typ, name))
             pos += reclen
         return liste
@@ -638,29 +653,29 @@ class Ufs2Abbild:
         return v
 
     def _finde(self, v: _Verzeichnis, name: str) -> "_Eintrag | None":
-        """Der Eintrag ``name``: genau so geschrieben - sonst der eine, der sich nur in Gross/Klein unterscheidet.
+        """Der Eintrag ``name``: genau so geschrieben - sonst der eine, der sich nur in Gross/Klein (ASCII) unterscheidet.
 
         Gesamtpruefung 14.11.2026 (U1): Bis dahin gewann der erste Eintrag, dessen Name in Grossbuchstaben passte. UFS2 und der
         Schreiber erlauben ``Foo.bin`` neben ``foo.bin``; Loeschen oder Ersetzen von ``foo.bin`` traf dann ``Foo.bin``. Passen
         mehrere nur ohne Ruecksicht auf die Schreibung, ist der Name mehrdeutig - dann wird nichts geraten.
         """
-        schluessel = name.upper()
+        schluessel = _ascii_gross(name)
         aehnlich: "list[_Eintrag]" = []
         for e in self._eintraege(v):
             if e.name in (".", ".."):
                 continue
             if e.name == name:
                 return e
-            if e.name.upper() == schluessel:
+            if _ascii_gross(e.name) == schluessel:
                 aehnlich.append(e)
         if len(aehnlich) > 1:
             raise Ufs2BearbeitenFehler("Mehrdeutiger Name (mehrere Eintraege unterscheiden sich nur in Gross/Klein): %s" % name)
         return aehnlich[0] if aehnlich else None
 
     def _vergeben(self, v: _Verzeichnis, name: str) -> "list[_Eintrag]":
-        """Alle Eintraege, die ``name`` ohne Ruecksicht auf Gross/Klein tragen - fuer "der Name ist schon vergeben"."""
-        schluessel = name.upper()
-        return [e for e in self._eintraege(v) if e.name not in (".", "..") and e.name.upper() == schluessel]
+        """Alle Eintraege, die ``name`` ohne Ruecksicht auf Gross/Klein (ASCII) tragen - fuer "der Name ist schon vergeben"."""
+        schluessel = _ascii_gross(name)
+        return [e for e in self._eintraege(v) if e.name not in (".", "..") and _ascii_gross(e.name) == schluessel]
 
     def _block_markieren(self, v: _Verzeichnis, pos: int, laenge: int) -> None:
         for lbn in range(pos // self.bs, (pos + max(1, laenge) - 1) // self.bs + 1):

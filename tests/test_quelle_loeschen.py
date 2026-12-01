@@ -152,7 +152,11 @@ class JunctionTests(_Ablage):
     def test_junction_wird_nicht_geloescht(self) -> None:
         ziel = self.spiel()
         link = self.wurzel / "junction"
-        erg = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), ziel], capture_output=True, text=True)
+        # encoding="oem": mklink meldet in der Codepage der Konsole ("Verbindung erstellt für ..." mit 0x81 in 850) - mit
+        # der Windows-Codepage scheiterte das Dekodieren, und der Test fiel statt zu laufen (01.12.2026, wie in
+        # test_pfadvergleich).
+        erg = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), ziel], capture_output=True, text=True,
+                             encoding="oem", errors="replace")
         if erg.returncode != 0 or not link.exists():
             self.skipTest("Junction nicht anlegbar: %s" % (erg.stdout or erg.stderr)[-200:])
         ergebnis = self.datei("aus/e.exfat", b"e")

@@ -192,8 +192,18 @@ def _inodes_lesen(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "list[_Inode]":
     je_block = kopf.bs // INODE_GROESSE
     if kopf.inode_anzahl > kopf.inode_bloecke * je_block:
         raise PfsBearbeitenFehler("Inode-Zahl passt nicht in die Inode-Tabelle")
+    # Gebraucht wird die Tabelle bis zum letzten Inode; sie muss im Abbild liegen. Sonst liest ein beschaedigter Kopf (riesiges
+    # ``inode_bloecke``) ungebremst in den Speicher oder eine abgeschnittene Tabelle endet im ``struct.error`` (Gesamtpruefung
+    # 01.12.2026, L4).
+    letzter = kopf.inode_anzahl - 1
+    gebraucht = (letzter // je_block) * kopf.bs + (letzter % je_block + 1) * INODE_GROESSE
+    fh.seek(0, 2)
+    if basis + kopf.bs + gebraucht > fh.tell():
+        raise PfsBearbeitenFehler("Die Inode-Tabelle reicht ueber das Ende des Abbilds hinaus")
     fh.seek(basis + kopf.bs)
-    tabelle = fh.read(kopf.inode_bloecke * kopf.bs)
+    tabelle = fh.read(gebraucht)
+    if len(tabelle) < gebraucht:
+        raise PfsBearbeitenFehler("Die Inode-Tabelle ist abgeschnitten")
     inodes = []
     for i in range(kopf.inode_anzahl):
         off = (i // je_block) * kopf.bs + (i % je_block) * INODE_GROESSE
@@ -201,11 +211,32 @@ def _inodes_lesen(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "list[_Inode]":
     return inodes
 
 
+#: Mehr Ordnerinhalt (Verzeichniseintraege eines einzigen Ordners) liest der Editor nicht in den Speicher. Ein Eintrag
+#: belegt mindestens 24 Bytes - 256 MiB waeren ueber zehn Millionen Dateien in EINEM Ordner.
+ORDNER_GRENZE = 256 * 1024 * 1024
+
+
+def _bis_dateiende_lesen(fh: BinaryIO, start: int, groesse: int) -> bytes:
+    """Ordnerinhalt: ``groesse`` Bytes ab ``start`` - vorher gegen das Dateiende und gegen :data:`ORDNER_GRENZE` geprueft.
+
+    ``ndblock`` im Kopf wird nicht gegen die Dateigroesse geprueft (ein abgeschnittenes Abbild bleibt ein PFS); ein
+    beschaedigtes ``groesse`` endete sonst im ``MemoryError`` (Gesamtpruefung 01.12.2026, Runde 2, D2-4). Das Dateiende allein
+    genuegt nicht: In einem Abbild von 40 GB bestaende auch eine beschaedigte Groesse von 20 GB (Runde 3).
+    """
+    # Das Groessenfeld ist vorzeichenbehaftet: ``read(-1)`` laese den ganzen Rest der Datei in den Speicher.
+    if groesse < 0 or groesse > ORDNER_GRENZE:
+        raise PfsBearbeitenFehler("unplausible Groesse eines Ordners im Abbild (%d Bytes)" % groesse)
+    fh.seek(0, 2)
+    if start < 0 or start + groesse > fh.tell():
+        raise PfsBearbeitenFehler("Inhalt reicht ueber das Ende des Abbilds hinaus")
+    fh.seek(start)
+    return fh.read(groesse)
+
+
 def _inhalt(fh: BinaryIO, kopf: _Kopf, inode: _Inode, basis: int = 0) -> bytes:
     if inode.bloecke <= 0 or inode.groesse <= 0:
         return b""
-    fh.seek(basis + inode.erster * kopf.bs)
-    daten = fh.read(inode.groesse)
+    daten = _bis_dateiende_lesen(fh, basis + inode.erster * kopf.bs, inode.groesse)
     if len(daten) != inode.groesse:
         raise PfsBearbeitenFehler("Inhalt abgeschnitten")
     return daten
@@ -350,6 +381,7 @@ class PfsAbbild:
         if pos < kopf.ndblock:
             self._luecken.append((pos, kopf.ndblock - pos))
         self._ende = max(pos, kopf.ndblock)                          # erster Block hinter allem (dort wird angehaengt)
+        self._ende_geladen = self._ende                               # bis hierher reicht die Datei schon; darunter wird nie gekuerzt
         self._geaendert = False
         self._fh.seek(0, 2)
         self._laenge_platte = self._fh.tell()
@@ -367,6 +399,26 @@ class PfsAbbild:
         anfang = self._ende
         self._ende += anzahl
         return anfang
+
+    def _freigeben(self, lage: "tuple[int, int]") -> None:
+        """Gibt einen in dieser Sitzung vergebenen, nie geschriebenen Bereich zurueck. Liegt er (mit anschliessenden Luecken) am Ende
+        des Angehaengten, wird die Reservierung zurueckgenommen - sonst wuechse das Abbild beim Speichern um Leerraum (Gesamtpruefung
+        01.12.2026, L2). Unter die geladene Laenge geht es nie: Dort bleiben die Luecken, wie sie sind."""
+        luecken = sorted(self._luecken + [lage])
+        zusammen: "list[tuple[int, int]]" = []
+        for anfang, n in luecken:
+            if zusammen and zusammen[-1][0] + zusammen[-1][1] >= anfang:
+                vorn, vorn_n = zusammen[-1]
+                zusammen[-1] = (vorn, max(vorn_n, anfang + n - vorn))
+            else:
+                zusammen.append((anfang, n))
+        if zusammen and zusammen[-1][0] + zusammen[-1][1] == self._ende and self._ende > self._ende_geladen:
+            anfang, n = zusammen.pop()
+            grenze = max(anfang, self._ende_geladen)
+            if grenze > anfang:
+                zusammen.append((anfang, grenze - anfang))
+            self._ende = grenze
+        self._luecken = zusammen
 
     # -- Baum -----------------------------------------------------------------------------------------------------------
     def _knoten(self, rel: str) -> _Knoten:
@@ -445,8 +497,16 @@ class PfsAbbild:
             k = v.kinder.pop(name.upper(), None)
             if k is None:
                 raise PfsBearbeitenFehler("Nicht gefunden: %s" % rel)
+            self._vorgemerkte_freigeben(k)
             self._geaendert = True
             return self._groesse_im_abbild(k)
+
+    def _vorgemerkte_freigeben(self, k: _Knoten) -> None:
+        """Die vorgemerkten (noch nicht geschriebenen) Bereiche eines geloeschten Knotens samt Kindern wieder frei."""
+        if k.neu_lage is not None:
+            self._freigeben(k.neu_lage)
+        for kind in k.kinder.values():
+            self._vorgemerkte_freigeben(kind)
 
     def _groesse_im_abbild(self, k: _Knoten) -> int:
         eigen = (k.neu_lage[1] if k.neu_lage else k.inode.bloecke) * self.bs
@@ -490,8 +550,7 @@ class PfsAbbild:
         groesse = os.path.getsize(quelle)                              # zuerst: scheitert es, ist noch nichts geaendert
         bloecke = max(1, _ceil(groesse, self.bs))
         if k.neu_lage is not None:
-            self._luecken.append(k.neu_lage)                         # in dieser Sitzung vergeben und nie geschrieben: wieder frei
-            self._luecken.sort()
+            self._freigeben(k.neu_lage)                              # in dieser Sitzung vergeben und nie geschrieben: wieder frei
         k.neu_lage = (self._bereich(bloecke), bloecke)
         k.quelle = quelle
         struct.pack_into("<I", k.inode.roh, 4, k.inode.flags & ~FLAG_KOMPRIMIERT)   # der neue Inhalt ist unkomprimiert
@@ -749,8 +808,8 @@ def huelle_um_exfat(pfad: str) -> "tuple[int, int] | None":
                 uroot = inodes[sr["uroot"]]
                 if _lage_pruefen(uroot, kopf):
                     return None
-                fh.seek(basis + uroot.erster * kopf.bs)
-                eintraege = [e for e in dirents_lesen(fh.read(uroot.groesse)) if e[2] not in (".", "..")]
+                roh = _bis_dateiende_lesen(fh, basis + uroot.erster * kopf.bs, uroot.groesse)
+                eintraege = [e for e in dirents_lesen(roh) if e[2] not in (".", "..")]
                 if len(eintraege) != 1 or eintraege[0][1] != DIRENT_DATEI:
                     return None
                 inner = inodes[eintraege[0][0]]

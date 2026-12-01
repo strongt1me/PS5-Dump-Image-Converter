@@ -77,11 +77,17 @@ class Aufgabe:
     protokoll: list[str] = field(default_factory=list)
     abbruch: threading.Event = field(default_factory=threading.Event, repr=False)
     prozess_ablage: dict = field(default_factory=dict, repr=False)
+    #: Wie viele Zeilen je geschrieben wurden - ``protokoll`` behaelt nur die letzten 500. Das Fenster zaehlte bis
+    #: Runde 2 (K2-4) ueber ``len(protokoll)``; die blieb nach dem Kuerzen bei 500 stehen, und es kam nichts Neues mehr.
+    zeilen_gesamt: int = 0
+    _sperre: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # Die Ablage kennt den Abbruch: Wer seinen Prozess erst nach dem Abbruch anmeldet (``ps4_werkzeug.lauf``),
         # sieht ihn dort und beendet ihn sofort, statt einen Lauf zu starten, den niemand mehr abbricht.
         self.prozess_ablage.setdefault("abbruch", self.abbruch)
+        # Mit fertigem Protokoll angelegt (Attrappen): dessen Zeilen sind geschrieben.
+        self.zeilen_gesamt = max(self.zeilen_gesamt, len(self.protokoll))
 
     @property
     def abbruch_verlangt(self) -> bool:
@@ -95,8 +101,19 @@ class Aufgabe:
 
     def schreiben(self, zeile: str) -> None:
         """Haengt eine Zeile an das Protokoll der Aufgabe."""
-        self.protokoll.append(zeile)
-        del self.protokoll[:-500]
+        with self._sperre:
+            self.protokoll.append(zeile)
+            del self.protokoll[:-500]
+            self.zeilen_gesamt += 1
+
+    def neue_zeilen(self, gesehen: int) -> list[str]:
+        """Die Zeilen nach den ersten ``gesehen`` je geschriebenen (``zeilen_gesamt``).
+
+        Kamen seither mehr als 500, fehlen die aeltesten - doppelt kommt keine.
+        """
+        with self._sperre:
+            gekuerzt = self.zeilen_gesamt - len(self.protokoll)
+            return self.protokoll[max(0, gesehen - gekuerzt):]
 
     def pruefen_abbruch(self) -> None:
         if self.abbruch.is_set():
@@ -108,10 +125,12 @@ class Aufgabe:
         Ein verlangter Abbruch bleibt sichtbar (``abbruch_verlangt``): Solange die Aufgabe noch aufraeumt, zeigt das
         Fenster damit "wird abgebrochen" statt des gewohnten Fortschritts.
         """
+        with self._sperre:                      # Protokoll und Zaehler aus einem Guss
+            protokoll, gesamt = list(self.protokoll), self.zeilen_gesamt
         k = Aufgabe(kennung=self.kennung, art=self.art, titel=self.titel, quelle=self.quelle,
                     ziel=self.ziel, status=self.status, prozent=self.prozent, text=self.text,
                     ergebnis=self.ergebnis, fehler=self.fehler, beginn=self.beginn, ende=self.ende,
-                    protokoll=list(self.protokoll))
+                    protokoll=protokoll, zeilen_gesamt=gesamt)
         if self.abbruch.is_set():
             k.abbruch.set()
         return k

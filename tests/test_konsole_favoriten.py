@@ -94,7 +94,7 @@ class _Konsole:
         return kd.Uebersicht(host, [kd.Stand(d, d.schluessel in self.laufend, d.schluessel in self.stumm)
                                     for d in kd.KATALOG])
 
-    def sicherstellen(self, ip, uebersicht, texte):
+    def sicherstellen(self, ip, uebersicht, texte, melden=None):
         """Ersetzt ``_konsole_elfldr_sicherstellen``: oeffnet Port 9021 - oder auch nicht."""
         self.aufrufe.append("loader")
         if self.loader_oeffnet:

@@ -1116,8 +1116,13 @@ class PruefenTests(unittest.TestCase):
         self.werkzeuge = [wu.werkzeug("elfldr"), wu.werkzeug("ftpsrv"), wu.werkzeug("ps5upload"), OHNE_FREIGABE,
                           wu.werkzeug("cooling")]
 
-    def _pruefen(self, netz, speicher=None, **opt):
-        return wu.pruefen(self.werkzeuge, self.bestand, netz, speicher, heute="2026-10-10", **opt)
+    #: Die Uhr der Tests: ``pruefen`` haengt nie von der echten Zeit ab.
+    JETZT = 1764590400
+    #: Mehr als eine Stunde spaeter - dann ist jede gespeicherte Antwort zu alt und wird wieder gefragt.
+    SPAETER = JETZT + wu.FRISCH_SEKUNDEN + 1
+
+    def _pruefen(self, netz, speicher=None, jetzt=JETZT, **opt):
+        return wu.pruefen(self.werkzeuge, self.bestand, netz, speicher, heute="2026-10-10", jetzt=jetzt, **opt)
 
     def test_jede_quelle_wird_einmal_gefragt(self) -> None:
         netz = FakeNetz()
@@ -1136,13 +1141,14 @@ class PruefenTests(unittest.TestCase):
             self.assertTrue(eintrag["etag"].startswith('W/"'), quelle)
             self.assertEqual("2026-10-10", eintrag["stand"])
         zweite = FakeNetz()
-        befunde2, speicher2 = self._pruefen(zweite, speicher)
+        befunde2, speicher2 = self._pruefen(zweite, speicher, jetzt=self.SPAETER)
         self.assertTrue(all(etag for _q, etag in zweite.gefragt), "Alle Anfragen tragen den ETag")
         # Das Urteil ist dasselbe, der Zwischenspeicher bleibt, nur der Stand wird erneuert.
         self.assertEqual([b.status for b in self._pruefen(FakeNetz())[0]], [b.status for b in befunde2])
         for quelle in speicher:
             self.assertEqual(speicher[quelle]["etag"], speicher2[quelle]["etag"])
             self.assertEqual(speicher[quelle]["freigaben"], speicher2[quelle]["freigaben"])
+            self.assertEqual(self.SPAETER, speicher2[quelle]["zeit"], "Auch die 304 setzt die Zeit der Abfrage")
         # Frisch bestaetigt: kein Stand, keine Meldung - ausser dem Grund eines "unklar" (DPI v2 hat keine Freigabe).
         self.assertTrue(all(b.stand == "" for b in befunde2))
         self.assertTrue(all(b.meldung == "" for b in befunde2 if b.status != wu.STATUS_UNKLAR))
@@ -1155,7 +1161,8 @@ class PruefenTests(unittest.TestCase):
     def test_die_anfragegrenze_wird_gemeldet_und_der_gespeicherte_stand_gilt(self) -> None:
         _b, speicher = self._pruefen(FakeNetz())
         gesperrt = FakeNetz(ausfaelle={q: wu.Antwort(429, "", "", 1760000000) for q in wu.quellen(self.werkzeuge)})
-        befunde, _neu = self._pruefen(gesperrt, {q: {**e, "stand": "2026-10-09"} for q, e in speicher.items()})
+        befunde, _neu = self._pruefen(gesperrt, {q: {**e, "stand": "2026-10-09"} for q, e in speicher.items()},
+                                      jetzt=self.SPAETER)
         for b in befunde:
             if b.werkzeug.schluessel == "dpiv2":
                 continue
@@ -1183,18 +1190,96 @@ class PruefenTests(unittest.TestCase):
         elfldr = self._pruefen(netz)[0][0]
         self.assertEqual((wu.STATUS_FEHLER, wu.MELDUNG_NETZ, "403"), (elfldr.status, elfldr.meldung, elfldr.detail))
 
+    # -- Frische Antworten (Gesamtpruefung 01.12.2026, Runde 2, U2-1) -------------------------------------------------
+    # Gemessen: GitHub zaehlt ohne Anmeldung auch eine 304 gegen die 60 Anfragen je Stunde. Eine zweite Pruefung binnen einer
+    # Stunde stellte trotz ETag wieder eine Anfrage je Quelle und lief nach zwei Quellen in die Grenze.
+
+    def test_eine_frische_antwort_wird_nicht_erneut_gefragt(self) -> None:
+        befunde, speicher = self._pruefen(FakeNetz())
+        for quelle, eintrag in speicher.items():
+            self.assertEqual(self.JETZT, eintrag["zeit"], quelle)
+        zweite = FakeNetz()
+        gemeldet: list = []
+        befunde2, speicher2 = self._pruefen(zweite, speicher, jetzt=self.JETZT + 60,
+                                            melden=lambda art, **w: gemeldet.append((art, w)))
+        self.assertEqual([], zweite.gefragt, "Binnen einer Stunde keine Anfrage - auch keine bedingte")
+        self.assertEqual([b.status for b in befunde], [b.status for b in befunde2])
+        self.assertTrue(all(b.stand == "" for b in befunde2), "Kein 'Stand vom' - die Quelle ist nicht unerreichbar")
+        self.assertTrue(all(b.meldung == "" for b in befunde2 if b.status != wu.STATUS_UNKLAR))
+        self.assertEqual(speicher, speicher2, "Die Zeit der letzten Abfrage bleibt")
+        # Keine stille Aktion: einmal "frisch", und der Fortschritt laeuft trotzdem bis zum Ende.
+        gesamt = len(wu.quellen(self.werkzeuge))
+        self.assertEqual([("frisch", {"anzahl": gesamt, "gesamt": gesamt, "zuletzt": self.JETZT})],
+                         [g for g in gemeldet if g[0] == "frisch"])
+        self.assertEqual(list(range(1, gesamt + 1)), [w["fertig"] for a, w in gemeldet if a == "pruefe"])
+        self.assertTrue(all(w["gesamt"] == gesamt for a, w in gemeldet if a == "pruefe"))
+
+    def test_mit_frist_null_wird_jede_quelle_gefragt(self) -> None:
+        """Runde 3: Wer angemeldet fragt (der Tagescheck des Projekts, 5000 Anfragen je Stunde) und kein ``melden`` hat,
+        berichtete beim zweiten Lauf binnen einer Stunde sonst still den gespeicherten Stand."""
+        _b, speicher = self._pruefen(FakeNetz())
+        netz = FakeNetz()
+        gemeldet: list = []
+        self._pruefen(netz, speicher, jetzt=self.JETZT + 60, frisch_sekunden=0,
+                      melden=lambda art, **w: gemeldet.append(art))
+        self.assertEqual(len(wu.quellen(self.werkzeuge)), len(netz.gefragt))
+        self.assertNotIn("frisch", gemeldet)
+
+    def test_nach_einer_stunde_wird_wieder_gefragt(self) -> None:
+        _b, speicher = self._pruefen(FakeNetz())
+        knapp = FakeNetz()
+        self._pruefen(knapp, speicher, jetzt=self.JETZT + wu.FRISCH_SEKUNDEN - 1)
+        self.assertEqual([], knapp.gefragt)
+        gemeldet: list = []
+        genau = FakeNetz()
+        self._pruefen(genau, speicher, jetzt=self.JETZT + wu.FRISCH_SEKUNDEN,
+                      melden=lambda art, **w: gemeldet.append(art))
+        self.assertEqual(len(wu.quellen(self.werkzeuge)), len(genau.gefragt))
+        self.assertNotIn("frisch", gemeldet, "Nichts uebersprungen - nichts zu sagen")
+
+    def test_ohne_zeit_mit_zeit_in_der_zukunft_oder_ohne_freigaben_wird_gefragt(self) -> None:
+        _b, speicher = self._pruefen(FakeNetz())
+        elfldr, ftpsrv, upload = "ps5-payload-dev/elfldr", "ps5-payload-dev/ftpsrv", "phantomptr/ps5upload"
+        alt = {q: dict(e) for q, e in speicher.items()}
+        del alt[elfldr]["zeit"]                                  # Zwischenspeicher einer frueheren Fassung
+        alt[ftpsrv]["zeit"] = self.JETZT + 7200                  # Uhr verstellt
+        alt[upload]["freigaben"] = None                          # unbrauchbar
+        netz = FakeNetz()
+        self._pruefen(netz, alt, jetzt=self.JETZT + 60)
+        self.assertEqual(sorted([elfldr, ftpsrv, upload]), sorted(q for q, _e in netz.gefragt))
+
+    def test_eine_gescheiterte_quelle_behaelt_ihre_alte_zeit_und_wird_wieder_gefragt(self) -> None:
+        _b, speicher = self._pruefen(FakeNetz())
+        elfldr = "ps5-payload-dev/elfldr"
+        gesperrt = FakeNetz(ausfaelle={elfldr: wu.Antwort(429, "", "", 0)})
+        _b2, speicher2 = self._pruefen(gesperrt, speicher, jetzt=self.SPAETER)
+        self.assertEqual(self.JETZT, speicher2[elfldr]["zeit"], "Die gescheiterte Abfrage erneuert die Zeit nicht")
+        self.assertTrue(all(e["zeit"] == self.SPAETER for q, e in speicher2.items() if q != elfldr))
+        dritte = FakeNetz()
+        befunde3, _s3 = self._pruefen(dritte, speicher2, jetzt=self.SPAETER + 60)
+        self.assertEqual([elfldr], [q for q, _e in dritte.gefragt], "Nur die gescheiterte Quelle wird wieder gefragt")
+        self.assertEqual("", befunde3[0].meldung)
+
+    def test_eine_vollstaendige_pruefung_passt_in_die_anfragegrenze(self) -> None:
+        github = [q for q in wu.quellen(wu.WERKZEUGE) if wu.quelle_zerlegen(q)[0] == "github"]
+        self.assertLess(len(github), 60,
+                        "GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde, und auch eine bedingte Anfrage (304) zaehlt mit: "
+                        "Eine vollstaendige Pruefung stellt eine Anfrage je GitHub-Quelle und muss in diese Stunde passen "
+                        "(%d Quellen)." % len(github))
+
     def test_der_zwischenspeicher_wird_auf_die_gefragten_quellen_beschnitten(self) -> None:
         _b, speicher = self._pruefen(FakeNetz())
         mit_altlast = {**speicher, "frueher/gefragt": {"etag": 'W/"x"', "stand": "2026-01-01", "freigaben": []}}
-        _b2, neu = self._pruefen(FakeNetz(), mit_altlast)
+        _b2, neu = self._pruefen(FakeNetz(), mit_altlast, jetzt=self.SPAETER)
         self.assertEqual(sorted(speicher), sorted(neu), "Was nicht mehr gefragt wird, bleibt nicht liegen")
         self.assertIn("frueher/gefragt", mit_altlast, "Der Speicher des Aufrufers bleibt unveraendert")
 
     def test_eine_gesperrte_quelle_behaelt_ihren_eintrag_im_zwischenspeicher(self) -> None:
         _b, speicher = self._pruefen(FakeNetz())
         gesperrt = FakeNetz(ausfaelle={q: wu.Antwort(429, "", "", 0) for q in wu.quellen(self.werkzeuge)})
-        _b2, neu = self._pruefen(gesperrt, speicher)
-        self.assertEqual(speicher, neu, "Eine Sperre loescht den gemerkten Stand nicht")
+        _b2, neu = self._pruefen(gesperrt, speicher, jetzt=self.SPAETER)
+        self.assertEqual(len(wu.quellen(self.werkzeuge)), len(gesperrt.gefragt))
+        self.assertEqual(speicher, neu, "Eine Sperre loescht den gemerkten Stand nicht (auch nicht seine Zeit)")
 
     def test_netzfehler_und_andere_antworten(self) -> None:
         netz = FakeNetz(ausfaelle={"ps5-payload-dev/elfldr": OSError("Name or service not known"),

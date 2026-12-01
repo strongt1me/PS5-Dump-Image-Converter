@@ -32,9 +32,13 @@ ActRemoteLink), und Dateien ohne Fassung im Namen (unjail) zeigen das Urteil und
 herunterladen laesst sich dort nichts, weil das Einbauen Handarbeit mit Gegenprobe ist
 (``references/werkzeug-updates.md`` des Projekt-Skills).
 
-**Anfragegrenze:** GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde und Adresse; die Pruefung braucht rund 50. Jede
-Antwort wird mit ihrem ETag zwischengespeichert; eine zweite Pruefung fragt mit ``If-None-Match`` nach, und eine
-Antwort 304 zaehlt nicht mit. Scheitert eine Quelle (Netz weg, Grenze erreicht), gilt ihr letzter gespeicherter Stand
+**Anfragegrenze:** GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde und Adresse; eine vollstaendige Pruefung
+braucht eine je GitHub-Quelle (``test_werkzeug_updates`` haelt die Zahl unter 60). Jede Antwort wird mit ihrem ETag und
+dem Zeitpunkt der Abfrage (``zeit``) zwischengespeichert. Eine Antwort 304 auf eine bedingte Anfrage (``If-None-Match``)
+zaehlt **ohne Anmeldung sehr wohl mit** (gemessen 01.12.2026: ``X-RateLimit-Remaining`` 41 -> 40 -> 39 bei zwei 304) -
+der ETag spart nur die Daten, nicht die Anfrage. Deshalb fragt :func:`pruefen` eine Quelle, deren gespeicherte Antwort
+juenger als :data:`FRISCH_SEKUNDEN` ist, gar nicht erst; es gilt ihr gespeicherter Stand, und der Aufrufer erfaehrt das
+ueber ``melden("frisch", ...)``. Scheitert eine Quelle (Netz weg, Grenze erreicht), gilt ihr letzter gespeicherter Stand
 - mit dem Datum dazu.
 """
 from __future__ import annotations
@@ -120,6 +124,9 @@ WEBKIT_HOST_FREIGABEN = 100
 GRENZE_BYTES = 200 * 1024 * 1024
 #: Frist je Anfrage und je Block beim Laden, in Sekunden.
 FRIST = 20
+#: So lange gilt eine gespeicherte Antwort als frisch und wird nicht erneut gefragt (Sekunden). GitHub zaehlt ohne Anmeldung
+#: auch eine 304 gegen die 60 Anfragen je Stunde (gemessen 01.12.2026) - eine Stunde passt zu dieser Grenze.
+FRISCH_SEKUNDEN = 3600
 
 _ADRESSEN = {
     "github": "https://api.github.com/repos/%s/releases?per_page=%d",
@@ -1069,7 +1076,11 @@ def zusammenfassung(befunde: Sequence[Befund]) -> dict[str, int]:
 # Zwischenspeicher
 # ---------------------------------------------------------------------------
 def speicher_lesen(basis: str) -> dict[str, Any]:
-    """Der Zwischenspeicher ``{quelle: {etag, stand, freigaben}}``; leer, wenn es ihn nicht gibt oder er kaputt ist."""
+    """Der Zwischenspeicher ``{quelle: {etag, stand, zeit, freigaben}}``; leer, wenn es ihn nicht gibt oder er kaputt ist.
+
+    ``zeit`` ist der Zeitpunkt der letzten beantworteten Abfrage (Unix-Sekunden, bei 200 und 304); Eintraege frueherer
+    Fassungen haben keinen und werden beim naechsten Mal gefragt (:func:`_frisch`).
+    """
     pfad = os.path.join(update_ordner(basis), SPEICHER_DATEI)
     try:
         with open(pfad, "r", encoding="utf-8") as handle:
@@ -1117,7 +1128,11 @@ class Netz:
     AGENT = "PS5DumpImageConverter"
 
     def abfragen(self, quelle: str, etag: str = "", anzahl: int = FREIGABEN_JE_QUELLE) -> Antwort:
-        """Die Freigaben einer Quelle. Mit ``etag`` fragt es bedingt nach (Antwort 304 = unveraendert)."""
+        """Die Freigaben einer Quelle. Mit ``etag`` fragt es bedingt nach (Antwort 304 = unveraendert).
+
+        Auch die bedingte Anfrage zaehlt bei GitHub ohne Anmeldung gegen die Grenze (gemessen 01.12.2026) - wie oft gefragt
+        wird, regelt :func:`pruefen` ueber :data:`FRISCH_SEKUNDEN`, nicht der ETag.
+        """
         adresse = adresse_der_quelle(quelle, anzahl)
         if not adresse:
             raise ValueError("Quelle ohne Adresse: %r" % quelle)
@@ -1245,30 +1260,76 @@ def _aus_speicher(speicher: dict, quelle: str) -> tuple["list[Freigabe] | None",
     return None, ""
 
 
+def _frisch(eintrag: Any, jetzt: float, grenze: float = FRISCH_SEKUNDEN) -> "int | None":
+    """Die Zeit der gespeicherten Antwort, wenn sie juenger als ``grenze`` Sekunden ist und Freigaben traegt; sonst ``None``.
+
+    Ohne ``zeit`` (Zwischenspeicher frueherer Fassungen), mit einer Zeit in der Zukunft (Uhr verstellt) oder ohne
+    Freigabenliste wird die Quelle gefragt. Mit ``grenze`` 0 ist nichts frisch.
+    """
+    if not isinstance(eintrag, dict) or not isinstance(eintrag.get("freigaben"), list):
+        return None
+    zeit = eintrag.get("zeit")
+    if isinstance(zeit, bool) or not isinstance(zeit, (int, float)):
+        return None
+    alter = jetzt - zeit
+    return int(zeit) if 0 <= alter < grenze else None
+
+
 def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher: "dict | None" = None,
             melden: "Melder | None" = None, abbruch: "threading.Event | None" = None,
             ampr_vorhanden: "Callable[[], list[tuple[str, str]]] | None" = None, ampr_ordner: str = "",
-            parallel: int = 6, heute: str = "") -> tuple[list[Befund], dict]:
+            parallel: int = 6, heute: str = "", jetzt: "float | None" = None,
+            frisch_sekunden: "float | None" = None) -> tuple[list[Befund], dict]:
     """Fragt jede Quelle einmal ab und urteilt ueber jedes Werkzeug.
+
+    Eine Quelle, deren gespeicherte Antwort juenger als :data:`FRISCH_SEKUNDEN` ist, wird nicht gefragt: GitHub zaehlt
+    ohne Anmeldung auch die bedingte Anfrage (304) gegen die 60 je Stunde. Fuer sie gilt der gespeicherte Stand - ohne
+    Meldung und ohne "Stand vom" (der ist fuer nicht erreichbare Quellen). Gesagt wird es trotzdem: einmal
+    ``melden("frisch", anzahl=n, gesamt=m, zuletzt=unixzeit)`` vor den Anfragen, und der Fortschritt zaehlt diese Quellen
+    mit.
 
     Args:
         netz: Ein :class:`Netz` (oder eine Nachbildung mit ``abfragen(quelle, etag)``).
         speicher: Der Zwischenspeicher (:func:`speicher_lesen`); er wird nicht veraendert.
-        melden: Rueckruf ``melden("pruefe", name=quelle, fertig=n, gesamt=m)`` nach jeder Quelle - aus einem
-            Arbeitsfaden, die Oberflaeche darf dort kein Widget anfassen.
+        melden: Rueckruf ``melden("pruefe", name=quelle, fertig=n, gesamt=m)`` nach jeder Quelle (auch jeder nicht
+            gefragten) und ``melden("frisch", anzahl=n, gesamt=m, zuletzt=unixzeit)`` - aus einem Arbeitsfaden, die
+            Oberflaeche darf dort kein Widget anfassen.
+        frisch_sekunden: Eigene Frist statt :data:`FRISCH_SEKUNDEN`; 0 fragt jede Quelle. Fuer Aufrufer, die angemeldet
+            fragen (der Tagescheck des Projekts mit Token: 5000 Anfragen je Stunde) und ohne ``melden`` sonst still den
+            gespeicherten Stand berichteten (Gesamtpruefung 01.12.2026, Runde 3).
         abbruch: Wird sie gesetzt, werden keine weiteren Quellen gefragt; fuer sie gilt der Zwischenspeicher.
         ampr_vorhanden: Rueckruf fuer die Paare ``(Fassung, Variante)`` im AMPR-Bestand.
         ampr_ordner: Der Ordner "AMPR EMU updates".
         heute: Nur fuer Tests - das Datum, das als Stand gespeichert wird.
+        jetzt: Nur fuer Tests - die Unix-Zeit, gegen die das Alter der gespeicherten Antworten gemessen und die als
+            ``zeit`` gespeichert wird.
 
     Returns:
         ``(Befunde in Tabellenreihenfolge, neuer Zwischenspeicher)``.
     """
     heute = heute or datetime.date.today().isoformat()
-    zu_fragen = quellen(werkzeuge)
-    # Nur, was heute gefragt wird: Eine Quelle, die aus der Tabelle verschwunden ist, bleibt nicht im Speicher liegen.
-    neuer = {q: v for q, v in (speicher or {}).items() if q in zu_fragen}
+    jetzt = time.time() if jetzt is None else jetzt
+    alle = quellen(werkzeuge)
+    # Nur, was heute in der Tabelle steht: Eine Quelle, die aus der Tabelle verschwunden ist, bleibt nicht im Speicher liegen.
+    neuer = {q: v for q, v in (speicher or {}).items() if q in alle}
     antworten: dict[str, tuple["list[Freigabe] | None", str, str]] = {}
+
+    # Was in der letzten Stunde schon beantwortet wurde, wird nicht noch einmal gefragt (siehe oben).
+    grenze = FRISCH_SEKUNDEN if frisch_sekunden is None else frisch_sekunden
+    frisch: dict[str, int] = {}
+    for quelle in alle:
+        zeit = _frisch(neuer.get(quelle), jetzt, grenze)
+        if zeit is not None:
+            frisch[quelle] = zeit
+            antworten[quelle] = (_aus_speicher(neuer, quelle)[0], "", "")
+    zu_fragen = [q for q in alle if q not in frisch]
+    fertig = 0
+    if frisch and melden is not None:
+        melden("frisch", anzahl=len(frisch), gesamt=len(alle), zuletzt=max(frisch.values()))
+    for quelle in frisch:
+        fertig += 1
+        if melden is not None:
+            melden("pruefe", name=quelle, fertig=fertig, gesamt=len(alle))
 
     # Vorher gelesen: Die Faeden fassen den Zwischenspeicher nicht an, nur der Sammler unten schreibt hinein.
     etags = {q: str((neuer.get(q) or {}).get("etag") or "") for q in zu_fragen}
@@ -1281,7 +1342,6 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
         except Exception as exc:  # noqa: BLE001
             return quelle, None, _kurz(exc)
 
-    fertig = 0
     if zu_fragen:
         with ThreadPoolExecutor(max_workers=max(1, min(parallel, len(zu_fragen)))) as pool:
             laufend = [pool.submit(_fragen, q) for q in zu_fragen]
@@ -1293,7 +1353,7 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
                     if antwort.status == 200:
                         if _ist_liste(antwort.text):
                             freigaben = freigaben_lesen(antwort.text)
-                            neuer[quelle] = {"etag": antwort.etag, "stand": heute,
+                            neuer[quelle] = {"etag": antwort.etag, "stand": heute, "zeit": int(jetzt),
                                              "freigaben": freigaben_als_daten(freigaben)}
                         else:
                             meldung = MELDUNG_ANTWORT
@@ -1302,7 +1362,7 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
                         if freigaben is None:
                             meldung = MELDUNG_ANTWORT
                         else:
-                            neuer[quelle] = {**neuer[quelle], "stand": heute}
+                            neuer[quelle] = {**neuer[quelle], "stand": heute, "zeit": int(jetzt)}
                     elif antwort.status == 429:
                         meldung = MELDUNG_LIMIT + (":%d" % antwort.zuruecksetzen if antwort.zuruecksetzen else "")
                     elif antwort.status == 404:
@@ -1315,7 +1375,7 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
                 antworten[quelle] = (freigaben, meldung, stand if meldung else "")
                 fertig += 1
                 if melden is not None:
-                    melden("pruefe", name=quelle, fertig=fertig, gesamt=len(zu_fragen))
+                    melden("pruefe", name=quelle, fertig=fertig, gesamt=len(alle))
 
     amprs = list(ampr_vorhanden() if ampr_vorhanden is not None else [])
     befunde: list[Befund] = []

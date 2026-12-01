@@ -67,6 +67,29 @@ _TITLE_ID_PATTERN = (r"PPSA\d{5}|PPUS\d{5}|PPJP\d{5}|CUSA\d{5}|PUSA\d{5}"
                      r"|PCJS\d{5}|PCAS\d{5}|ECAS\d{5}")
 _TITLE_ID_RE = re.compile(rf"(?<![A-Z0-9])({_TITLE_ID_PATTERN})(?![A-Z0-9])")
 
+#: Groesste sce_sys-Datei (param.json, param.sfo, icon0.png), die zur Vorschau
+#: gelesen wird. Echte sind wenige KiB bis gut 1 MiB; ein beschaedigtes Abbild
+#: mit riesiger Laenge darf den Speicher nicht fuellen (Gesamtpruefung
+#: 01.12.2026, L6).
+_SCE_SYS_GRENZE = 16 * 1024 * 1024
+
+
+def _sce_sys_lesen(reader: Any, entry: Any) -> bytes:
+    """Liest eine sce_sys-Datei ganz - oder ``b""`` (wie fehlend), wenn sie
+    groesser als :data:`_SCE_SYS_GRENZE` ist."""
+    if int(getattr(entry, "length", 0) or 0) > _SCE_SYS_GRENZE:
+        logger.debug("sce_sys-Datei zu gross, uebergangen: %s", getattr(entry, "rel_path", ""))
+        return b""
+    teile: list[bytes] = []
+    gelesen = 0
+    for stueck in reader.read_file(entry):
+        gelesen += len(stueck)
+        if gelesen > _SCE_SYS_GRENZE:
+            logger.debug("sce_sys-Datei zu gross, uebergangen: %s", getattr(entry, "rel_path", ""))
+            return b""
+        teile.append(stueck)
+    return b"".join(teile)
+
 
 def ps4_fassung(sfo: dict) -> str:
     """Die Fassung eines PS4-Titels aus seiner param.sfo - die hoehere von APP_VER und VERSION.
@@ -1047,11 +1070,11 @@ class Metadatenleser:
             if "sce_sys/" not in rel:
                 continue
             if rel.endswith("/param.json") and param_json_blob is None:
-                param_json_blob = b"".join(reader.read_file(entry))
+                param_json_blob = _sce_sys_lesen(reader, entry)
             elif rel.endswith("/param.sfo") and param_sfo_blob is None:
-                param_sfo_blob = b"".join(reader.read_file(entry))
+                param_sfo_blob = _sce_sys_lesen(reader, entry)
             elif rel.endswith("/icon0.png") and icon_blob is None:
-                icon_blob = b"".join(reader.read_file(entry))
+                icon_blob = _sce_sys_lesen(reader, entry)
             # Abgekuerzt wird nur, wenn alle drei Zieldateien da sind - also
             # praktisch nur bei Titeln mit param.json UND param.sfo. Ein
             # PS5-Titel hat keine param.sfo und laeuft ganz durch.

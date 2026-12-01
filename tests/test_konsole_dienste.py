@@ -1168,7 +1168,7 @@ class ProsperoMgrHinweisTests(unittest.TestCase):
     def test_hinweis_erscheint_nur_beim_wirklichen_senden_und_schliesst_sich(self):
         app = self.app
 
-        def _elfldr_ersatz(_ip, _uebersicht, _texte):
+        def _elfldr_ersatz(_ip, _uebersicht, _texte, melden=None):
             time.sleep(0.3)  # haelt den Arbeitsfaden kurz an, wie ein echter Versand
             return self._uebersicht(True)
 

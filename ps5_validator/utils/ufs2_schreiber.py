@@ -548,10 +548,18 @@ def _inodes_je_gruppe(profil: Ufs2Profil, gesamt_bytes: int) -> int:
 
 def abbildgroesse(eintraege: "Iterable[tuple[str, int, Oeffner]]", ordner: Iterable[str] = (),
                   profil: "Ufs2Profil | None" = None) -> int:
-    """Die Groesse, die ``UFS2Tool newfs -D`` fuer diese Dateien anlegt (ohne etwas zu planen)."""
+    """Die Groesse, die ``UFS2Tool newfs -D`` fuer diese Dateien anlegt (ohne etwas zu planen) - samt der Verwaltung einer zu kleinen
+    letzten Zylindergruppe (:func:`_dateilaenge`), also so lang, wie die Datei wird."""
     profil = profil or Ufs2Profil()
     profil.pruefen()
-    return _abbildgroesse(_baum_bauen(eintraege, ordner), profil)
+    return _dateilaenge(_Geometrie(profil, _abbildgroesse(_baum_bauen(eintraege, ordner), profil)))
+
+
+def _dateilaenge(g: "_Geometrie") -> int:
+    """Die Laenge der Abbilddatei. Ist die letzte Zylindergruppe kleiner als ihr Verwaltungsteil, liegen ihr Kopf und ihre
+    Inode-Tabelle hinter dem Ende des Dateisystems (Aufbau wie UFS2Tool, ``Ufs2ImageCreator.cs``; bewusst nicht geaendert, der
+    Superblock bleibt) - die Datei wird beim Schreiben so lang (Gesamtpruefung 01.12.2026, L7)."""
+    return max(g.gesamt_bytes, ((g.ncg - 1) * g.fpg + g.iblkno) * g.fs + g.ipg * INODE_GROESSE)
 
 
 def _abbildgroesse(wurzel: _Knoten, profil: Ufs2Profil) -> int:
@@ -875,7 +883,7 @@ class _Planer:
             zuteilung=zuteilung, tiefe=0))
 
         zaehler = self._gruppen_schreiben()
-        gesamt_bytes = g.gesamt_bytes
+        gesamt_bytes = _dateilaenge(g)                               # so lang wird die Datei (L7), nicht nur das Dateisystem
         dateien_bytes = sum(d[1] for d in self.dateiliste)
         return Ufs2Plan(profil=self.profil, groesse=gesamt_bytes, dateien_bytes=dateien_bytes, dateien=self.dateiliste,
                         _regionen=self.regionen, inodes_belegt=self.naechster_inode, verzeichnisse=self.verzeichnisse + 1,

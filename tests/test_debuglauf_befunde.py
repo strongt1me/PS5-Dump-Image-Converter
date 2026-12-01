@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import ast
 import calendar
+import contextlib
 import ftplib
+import json
 import os
 import re
 import shutil
@@ -152,12 +154,94 @@ class ExitAufraeumenTests(_TempTest):
     def test_echte_reste_werden_weiter_entfernt(self) -> None:
         """Gegenprobe: Das Aufraeumen darf nicht einfach abgeschaltet sein."""
         arbeit = self._arbeitsordner("arbeit")
-        rest = os.path.join(arbeit, "ps5conv_rest_abc")
+        rest = os.path.join(arbeit, "ps5conv_exfat_1a2b3c4d")     # bis Runde 2 (S2-1) "ps5conv_rest_abc"
         _schreiben(os.path.join(rest, "halb.bin"))
         self.app.task_final_output_path = rest
         self.app._cleanup_exit_temp_targets()
         self.assertFalse(os.path.exists(rest),
                          "Ein echter ps5conv_-Rest blieb liegen.")
+
+    def test_ziel_unter_ps5conv_ordner_des_anwenders_ueberlebt(self) -> None:
+        """Gesamtpruefung 01.12.2026 (T1): Ein Ziel wie D:\\PS5Conv_Ergebnisse galt am Namen als Arbeitsordner - Beenden,
+        CLI-Ende, Herunterfahren und Design-Neustart loeschten das Ergebnis, die Sammelkonvertierung den ganzen Zielordner."""
+        self._arbeitsordner("arbeit")
+        ziel = os.path.join(self.basis, "PS5Conv_Ergebnisse")
+        ergebnis = _schreiben(os.path.join(ziel, "Spiel.ffpfsc"))
+        anderes = _schreiben(os.path.join(ziel, "anderes_spiel.ffpkg"))
+        for wert in (ergebnis, ziel):
+            with self.subTest(wert=wert):
+                self.app.task_final_output_path = wert
+                self.app._cleanup_exit_temp_targets()
+                self.assertTrue(os.path.isfile(ergebnis), "Das fertige Ergebnis wurde beim Beenden geloescht.")
+                self.assertTrue(os.path.isfile(anderes), "Fremde Dateien im Ziel sind weg.")
+
+    def test_ziel_im_arbeitsordner_mit_aehnlichem_namen_ueberlebt(self) -> None:
+        """Runde 2 (S2-1): Lag ein solcher Ordner DIREKT im Arbeitsordner (TEMP-ORDNER ``D:\\PS5``, ZIEL
+        ``D:\\PS5\\PS5Conv_Ergebnisse``), galt er weiter als Rest eines frueheren Laufs - Beenden und CLI-Ende loeschten ihn."""
+        arbeit = self._arbeitsordner("arbeit")
+        for name in ("PS5Conv_Ergebnisse", "ps5conv_backup", "PS5Conv_2026"):
+            ziel = os.path.join(arbeit, name)
+            ergebnis = _schreiben(os.path.join(ziel, "Spiel.ffpfsc"))
+            anderes = _schreiben(os.path.join(ziel, "anderes_spiel.ffpkg"))
+            for wert in (ergebnis, ziel):
+                with self.subTest(wert=wert):
+                    self.app.task_final_output_path = wert
+                    self.app._cleanup_exit_temp_targets()
+                    self.assertTrue(os.path.isfile(ergebnis), "Das fertige Ergebnis wurde beim Beenden geloescht.")
+                    self.assertTrue(os.path.isfile(anderes), "Fremde Dateien im Ziel sind weg.")
+
+    def test_ergebnis_in_vorgemerktem_ordner_geht_weiter_weg(self) -> None:
+        """Gegenprobe: Eine Zwischendatei in einem selbst angelegten Ordner ausserhalb des Arbeitsordners (ps5conv_stage_*
+        im Ziel) bleibt raeumbar."""
+        self._arbeitsordner("arbeit")
+        stage = os.path.join(self.basis, "ziel", "ps5conv_stage_1a2b3c4d")    # bis Runde 2 (S2-1) "ps5conv_stage_abc"
+        zwischen = _schreiben(os.path.join(stage, "Spiel.ffpfsc"))
+        with self.app._exit_cleanup_lock:
+            self.app._session_exit_cleanup_paths.add(os.path.abspath(stage))
+        self.addCleanup(self.app._forget_exit_cleanup_path, stage)
+        self.app.task_final_output_path = zwischen
+        self.app._cleanup_exit_temp_targets()
+        self.assertFalse(os.path.exists(zwischen))
+
+
+@unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
+class StartAufraeumenTests(_TempTest):
+    """Gesamtpruefung 01.12.2026 (T6): Das Aufraeumen beim Start durchsuchte auch das Arbeitsverzeichnis des Prozesses
+    (Start aus D:\\ -> D:\\PS5Conv_Ergebnisse galt nach 24 h als Rest) und loeschte %TEMP%\\ps5conv_pruefung."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.app = _app()
+        alt = time.time() - 48 * 3600
+        self.anwender = os.path.join(self.basis, "PS5Conv_Ergebnisse")
+        self.pruefung = os.path.join(self.basis, "ps5conv_pruefung")
+        self.rest = os.path.join(self.basis, "ps5conv_exfat_1a2b3c4d")   # bis Runde 2 (S2-1) "ps5conv_exfat_alt"
+        for ordner in (self.anwender, self.pruefung, self.rest):
+            _schreiben(os.path.join(ordner, "x.bin"))
+            os.utime(ordner, (alt, alt))
+
+    def _kandidaten(self, wurzeln: list) -> set:
+        def _wurzeln(_p=None, mit_arbeitsverzeichnis=True):
+            return list(wurzeln) + ([self.basis] if mit_arbeitsverzeichnis else [])
+        with mock.patch.object(self.app, "_temp_fallback_candidates", _wurzeln), \
+                mock.patch.object(self.app, "_checkpoint_file_path", lambda: os.path.join(self.basis, "fehlt.json")):
+            gewaehlt, _schluessel = self.app._collect_stale_temp_cleanup_candidates(24.0)
+        return {os.path.normcase(i["path"]) for i in gewaehlt}
+
+    def test_das_arbeitsverzeichnis_wird_nicht_durchsucht(self) -> None:
+        self.assertEqual(set(), self._kandidaten([]), "ein Ordner im Arbeitsverzeichnis galt als Rest")
+
+    def test_die_testumlenkung_ist_kein_rest(self) -> None:
+        gefunden = self._kandidaten([self.basis])
+        self.assertNotIn(os.path.normcase(self.pruefung), gefunden)
+        self.assertIn(os.path.normcase(self.rest), gefunden, "Gegenprobe: echte Reste werden weiter gefunden")
+
+    def test_ordner_des_anwenders_in_einer_wurzel_ist_kein_rest(self) -> None:
+        """Runde 2 (S2-1): Auch in einer Wurzel aus ``_temp_fallback_candidates`` (Arbeitsordner, Temp des Systems) galt
+        jeder Name mit dem Anfang ``ps5conv_`` als Rest - ``PS5Conv_Ergebnisse`` war nach 24 h weg."""
+        gefunden = self._kandidaten([self.basis])
+        self.assertNotIn(os.path.normcase(self.anwender), gefunden)
+        self.assertIn(os.path.normcase(self.rest), gefunden, "Gegenprobe: echte Reste werden weiter gefunden")
 
 
 class PfadLiegtInTests(unittest.TestCase):
@@ -2936,6 +3020,322 @@ class Aufgabe2WiederaufnahmeTests(_TempTest):
         self.assertEqual(gesehen.get("mkpfs"), [],
                          "mkpfs unpack laeuft in den halb gefuellten Ordner.")
 
+    def test_die_wiederaufnahme_ab_schritt2_traegt_ihre_stufe_wieder_ein(self) -> None:
+        """Gesamtpruefung 01.12.2026, T2: "task2_start" und "task2_step1_done" ersetzten die Stufe. Endete auch dieser Lauf in
+        Schritt 3, galt Schritt 1 als Stand - dessen inneres Abbild es nach Schritt 2 nicht mehr gibt, und der fertige Dump
+        wurde beim naechsten Start ohne Frage geloescht."""
+        spiel = os.path.join(self.tmp, "_ebene_1")
+        _schreiben(os.path.join(spiel, "eboot.bin"))
+        quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"\0" * 4096)
+        ziel = os.path.join(self.basis, "ziel")
+        stufen: list = []
+        gerufen: list = []
+        vorher = getattr(self.app, "_active_resume_checkpoint", None)
+        self.addCleanup(setattr, self.app, "_active_resume_checkpoint", vorher)
+        # So steht der Punkt nach einem Abbruch in Schritt 3 in der Datei
+        self.app._active_resume_checkpoint = {"stage": "aborted", "resume_stage": "task2_step2_done",
+                                              "tmp_dir": self.tmp, "game_dump_dir": spiel}
+        laeuft = self.app.is_running
+        self.addCleanup(setattr, self.app, "is_running", laeuft)
+        self.app.is_running = True
+        with mock.patch.object(self.app, "_execute_mkpfs", lambda *_a, **_k: gerufen.append("mkpfs") or False), \
+                mock.patch.object(self.app, "_entpacke_container_ebenen", lambda *_a, **_k: gerufen.append("ebenen")), \
+                mock.patch.object(self.app, "_append_to_log", lambda *_a: None), \
+                mock.patch.object(self.app, "_pruefe_dump_vollstaendig", lambda *_a, **_k: True), \
+                mock.patch.object(self.app, "_integration_anwenden", lambda ordner, **_k: ordner), \
+                mock.patch.object(self.app, "_seed_preview_cache_from_dir", lambda *_a, **_k: None), \
+                mock.patch.object(self.app, "_create_exfat_from_folder", lambda **_k: False), \
+                mock.patch.object(self.app, "_save_runtime_checkpoint",
+                                  lambda **k: stufen.append((k.get("extra") or {}).get("stage"))):
+            self.assertFalse(self.app._mode_unpack_to_exfat(quelle, ziel))   # endet in Schritt 3 (Bau der .exfat)
+        _WURZEL.update()
+        self.assertEqual(gerufen, [], "Schritt 1 oder 2 lief erneut.")
+        self.assertEqual(stufen[-1], "task2_step2_done", stufen)
+        self.assertTrue(os.path.isdir(spiel), "Ein Fehler in Schritt 3 bleibt fortsetzbar - der Dump muss bleiben.")
+        # Runde 3: "task2_step1_done" setzte die Stufe fuer einen Augenblick auf Schritt 1 zurueck - ein hartes Programmende
+        # genau dann, und der fertige Dump galt als unbrauchbar und wurde beim naechsten Start ohne Frage geloescht.
+        self.assertNotIn("task2_step1_done", stufen)
+
+    def test_nach_bestandener_pruefung_zaehlt_die_wiederaufnahme_nicht_noch_einmal(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 3: Der Einbau kann den Dump aendern (Asset-Pack mit "Originale weglassen": weniger
+        Dateien als im Container). Zaehlte die Wiederaufnahme danach noch einmal gegen die Sollwerte, galt der vollstaendige
+        Dump als unvollstaendig - "ein Fortsetzen hilft hier nicht", und er wurde geloescht."""
+        spiel = os.path.join(self.tmp, "_ebene_1")
+        _schreiben(os.path.join(spiel, "eboot.bin"))
+        quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"\0" * 4096)
+        ziel = os.path.join(self.basis, "ziel")
+        vorher = getattr(self.app, "_active_resume_checkpoint", None)
+        self.addCleanup(setattr, self.app, "_active_resume_checkpoint", vorher)
+        laeuft = self.app.is_running
+        self.addCleanup(setattr, self.app, "is_running", laeuft)
+
+        def _lauf(stand: dict, pruefung) -> tuple:
+            ablauf: list = []
+            protokoll: list = []
+            self.app._active_resume_checkpoint = dict({"stage": "aborted", "resume_stage": "task2_step2_done",
+                                                       "tmp_dir": self.tmp, "game_dump_dir": spiel}, **stand)
+            self.app.is_running = True
+            with mock.patch.object(self.app, "_execute_mkpfs", side_effect=AssertionError("Schritt 1 lief")) as schritt1, \
+                    mock.patch.object(self.app, "_entpacke_container_ebenen",
+                                      side_effect=AssertionError("Schritt 2 lief")) as schritt2, \
+                    mock.patch.object(self.app, "_append_to_log", protokoll.append), \
+                    mock.patch.object(self.app, "_pruefe_dump_vollstaendig",
+                                      lambda _o, erwartet: ablauf.append(("pruefung", erwartet)) or pruefung), \
+                    mock.patch.object(self.app, "_integration_anwenden", lambda _o: ablauf.append(("einbau",)) or ""), \
+                    mock.patch.object(self.app, "_save_runtime_checkpoint",
+                                      lambda **k: ablauf.append(("stand", (k.get("extra") or {}).get("vollstaendig"),
+                                                                 bool(k.get("nicht_fortsetzbar"))))):
+                self.assertFalse(self.app._mode_unpack_to_exfat(quelle, ziel))      # endet am (gescheiterten) Einbau
+            _WURZEL.update()
+            schritt1.assert_not_called()
+            schritt2.assert_not_called()
+            return ablauf, "".join(protokoll)
+
+        # Der unterbrochene Lauf hatte die Pruefung bestanden: keine zweite Zaehlung, der Dump bleibt, es wird eingebaut.
+        ablauf, protokoll = _lauf({"erwartet": [7, 123456], "vollstaendig": True}, pruefung=False)
+        self.assertNotIn("pruefung", [a[0] for a in ablauf], ablauf)
+        self.assertIn(("einbau",), ablauf)
+        self.assertIn(("stand", True, False), ablauf, "Die Wiederaufnahme muss das Merkmal weitertragen.")
+        self.assertIn(self.app._t("task2.vollstaendig_schon_geprueft"), protokoll)
+        self.assertTrue(os.path.isdir(spiel))
+        # Noch nicht geprueft (hartes Ende gleich nach Schritt 2): Es wird gezaehlt, und das Bestehen steht im Zwischenstand,
+        # BEVOR der Einbau den Dump aendert.
+        ablauf, _protokoll = _lauf({"erwartet": [7, 123456]}, pruefung=True)
+        self.assertIn(("pruefung", (7, 123456)), ablauf)
+        self.assertLess(ablauf.index(("stand", True, False)), ablauf.index(("einbau",)), ablauf)
+        # Runde 4: Ohne Sollwerte zaehlt _pruefe_dump_vollstaendig gar nicht (nur ein Hinweis) - dann darf auch nicht
+        # "bestanden" im Zwischenstand stehen, sonst hiesse es beim Fortsetzen "wurde schon geprueft".
+        ablauf, _protokoll = _lauf({}, pruefung=True)
+        self.assertIn(("pruefung", None), ablauf)
+        self.assertNotIn(("stand", True, False), ablauf, ablauf)
+        self.assertIn(("einbau",), ablauf)
+
+    def test_ein_gescheiterter_einbau_bleibt_fortsetzbar(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 3: Runde 2 behandelte "Einbau gescheitert" als nicht heilbar und loeschte den Dump
+        sofort - oft behebt ihn aber eine andere Einstellung (NG-Fassung fuer ein zstd-Pack, andere Zielfirmware), und das zeigt
+        sich bei einem Container erst nach den langen Schritten 1 und 2."""
+        gespeichert, protokoll, _g = self._wiederaufnahme_schritt3(
+            {}, pruefung=lambda *_a: True, _integration_anwenden=lambda _o: "")
+        self.assertFalse([k for k in gespeichert if k.get("nicht_fortsetzbar")], gespeichert)
+        self.assertTrue(os.path.isdir(self.tmp), "Der Dump muss fuer das Fortsetzen liegen bleiben.")
+        self.assertIn(self.app._t('log.auto.0282', v0=self.tmp), protokoll)
+
+    def test_nur_ein_eigener_arbeitsordner_wird_fortgesetzt(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 3: Der Arbeitsordner aus der Zwischenstandsdatei wird beim Fortsetzen geleert und
+        am Ende geloescht - geprueft wurde nur, ob es ihn gibt. Jetzt muss er einen Namen tragen, den das Programm vergibt,
+        frei von Verknuepfungen sein, und der entpackte Stand muss darin liegen."""
+        fremd = os.path.join(self.basis, "PS5Conv_Ergebnisse")
+        self._abbild(os.path.join(fremd, "inner.img"))
+        self.assertFalse(self.app._checkpoint_supports_resume(
+            "unpack_to_exfat", {"stage": "task2_step1_done", "tmp_dir": fremd}))
+        self._abbild(os.path.join(self.tmp, "inner.img"))
+        self.assertTrue(self._angebot("task2_step1_done"), "Gegenprobe: der eigene Ordner wird angeboten")
+        with mock.patch.object(self.app, "_verweis_im_eigenen_teil", lambda _p: True):
+            self.assertFalse(self._angebot("task2_step1_done"), "eine Verknuepfung im Pfad")
+        draussen = os.path.join(self.basis, "woanders")
+        os.makedirs(draussen)
+        self.assertFalse(self._angebot("task2_step2_done", game_dump_dir=draussen),
+                         "der entpackte Stand liegt nicht im Arbeitsordner")
+
+    def _wiederaufnahme_schritt3(self, cp_weiter: dict, **flicken) -> tuple:
+        """Wiederaufnahme ab "task2_step2_done"; gibt (gespeicherte Aufrufe, Protokoll, Sollwerte der Pruefung) zurueck."""
+        spiel = os.path.join(self.tmp, "_ebene_1")
+        _schreiben(os.path.join(spiel, "eboot.bin"))
+        quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"\0" * 4096)
+        ziel = os.path.join(self.basis, "ziel")
+        gespeichert: list = []
+        protokoll: list = []
+        gepruefte: list = []
+        vorher = getattr(self.app, "_active_resume_checkpoint", None)
+        self.addCleanup(setattr, self.app, "_active_resume_checkpoint", vorher)
+        self.app._active_resume_checkpoint = dict({"stage": "mode_failed", "resume_stage": "task2_step2_done",
+                                                   "tmp_dir": self.tmp, "game_dump_dir": spiel}, **cp_weiter)
+        laeuft = self.app.is_running
+        self.addCleanup(setattr, self.app, "is_running", laeuft)
+        self.app.is_running = True
+        pruefung = flicken.pop("pruefung", lambda _o, erwartet: gepruefte.append(erwartet) or False)
+        with contextlib.ExitStack() as stapel:
+            schritt1 = stapel.enter_context(mock.patch.object(self.app, "_execute_mkpfs",
+                                                              side_effect=AssertionError("Schritt 1 lief")))
+            schritt2 = stapel.enter_context(mock.patch.object(self.app, "_entpacke_container_ebenen",
+                                                              side_effect=AssertionError("Schritt 2 lief")))
+            stapel.enter_context(mock.patch.object(self.app, "_append_to_log", protokoll.append))
+            stapel.enter_context(mock.patch.object(self.app, "_pruefe_dump_vollstaendig", pruefung))
+            stapel.enter_context(mock.patch.object(self.app, "_seed_preview_cache_from_dir", lambda *_a, **_k: None))
+            stapel.enter_context(mock.patch.object(self.app, "_save_runtime_checkpoint",
+                                                   lambda **k: gespeichert.append(k)))
+            for name, ersatz in flicken.items():
+                stapel.enter_context(mock.patch.object(self.app, name, ersatz))
+            self.assertFalse(self.app._mode_unpack_to_exfat(quelle, ziel))
+        _WURZEL.update()
+        schritt1.assert_not_called()
+        schritt2.assert_not_called()
+        return gespeichert, protokoll, gepruefte
+
+    def test_die_wiederaufnahme_prueft_mit_den_gespeicherten_sollwerten(self) -> None:
+        """Runde 2, S2-2: Auf dem Wiederaufnahmeweg war ``erwartet`` None - _pruefe_dump_vollstaendig gab nur einen Hinweis
+        und True, ein unvollstaendiges Spiel wurde gebaut und als Erfolg gemeldet."""
+        gespeichert, _protokoll, gepruefte = self._wiederaufnahme_schritt3({"erwartet": [7, 123456]})
+        self.assertEqual([(7, 123456)], gepruefte)
+        wieder = [k for k in gespeichert if (k.get("extra") or {}).get("stage") == "task2_step2_done"]
+        self.assertEqual([[7, 123456]], [k["extra"]["erwartet"] for k in wieder])
+        # Staende frueherer Fassungen ohne das Feld: wie bisher (nur Hinweis)
+        shutil.rmtree(self.tmp, True)
+        os.makedirs(self.tmp)
+        _gespeichert, _protokoll, gepruefte = self._wiederaufnahme_schritt3({})
+        self.assertEqual([None], gepruefte)
+
+    def test_schritt2_legt_die_sollwerte_im_zwischenstand_ab(self) -> None:
+        """Runde 2, S2-2: Die Sollwerte aus Schritt 2 muessen JSON-tauglich im Zwischenstand stehen."""
+        quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"\0" * 4096)
+        ziel = os.path.join(self.basis, "ziel")
+        spiel = os.path.join(self.tmp, "_ebene_1")
+        gespeichert: list = []
+        vorher = getattr(self.app, "_active_resume_checkpoint", None)
+        self.addCleanup(setattr, self.app, "_active_resume_checkpoint", vorher)
+        self.app._active_resume_checkpoint = None
+        laeuft = self.app.is_running
+        self.addCleanup(setattr, self.app, "is_running", laeuft)
+        self.app.is_running = True
+        with mock.patch.object(self.app, "_mkdtemp", lambda **_k: self.tmp), \
+                mock.patch.object(self.app, "_strom_weg_gewaehlt", lambda: False), \
+                mock.patch.object(self.app, "_execute_mkpfs", lambda *_a, **_k: True), \
+                mock.patch.object(self.app, "_entpacke_container_ebenen", lambda *_a, **_k: (spiel, (3, 4096))), \
+                mock.patch.object(self.app, "_append_to_log", lambda *_a: None), \
+                mock.patch.object(self.app, "_pruefe_dump_vollstaendig", lambda *_a, **_k: False), \
+                mock.patch.object(self.app, "_save_runtime_checkpoint", lambda **k: gespeichert.append(k)):
+            self.assertFalse(self.app._mode_unpack_to_exfat(quelle, ziel))
+        _WURZEL.update()
+        stufe2 = [k["extra"] for k in gespeichert if (k.get("extra") or {}).get("stage") == "task2_step2_done"]
+        self.assertEqual([[3, 4096]], [e.get("erwartet") for e in stufe2])
+        json.dumps(stufe2)
+
+    def test_nach_einem_nicht_heilbaren_fehlschlag_wird_nichts_angeboten(self) -> None:
+        """Runde 2, S2-2: Unvollstaendig oder eboot.bin fehlt - ein Fortsetzen scheiterte jedes Mal wieder. Der Stand verliert
+        seine Stufe, der Arbeitsordner geht, und das Protokoll sagt nicht mehr "behalten fuer Resume". (Ein gescheiterter Einbau
+        gehoert seit Runde 3 nicht mehr dazu, siehe test_ein_gescheiterter_einbau_bleibt_fortsetzbar.)"""
+        behalten = self.app._t('log.auto.0282', v0=self.tmp)
+        faelle = {
+            "unvollstaendig": {},
+            "eboot": {"pruefung": lambda *_a: True,
+                      "_integration_anwenden": lambda o: os.remove(os.path.join(o, "eboot.bin")) or o},
+        }
+        for fall, flicken in faelle.items():
+            with self.subTest(fall=fall):
+                os.makedirs(self.tmp, exist_ok=True)
+                gespeichert, protokoll, _g = self._wiederaufnahme_schritt3({}, **dict(flicken))
+                self.assertTrue([k for k in gespeichert if k.get("nicht_fortsetzbar")], gespeichert)
+                self.assertFalse(os.path.exists(self.tmp), "Der nicht fortsetzbare Stand blieb liegen.")
+                self.assertNotIn(behalten, protokoll)
+
+    def test_ein_abbruch_im_einbau_bleibt_fortsetzbar(self) -> None:
+        """Runde 2, S2-2: Bricht der Anwender ab, bleibt der Stand fortsetzbar."""
+        def _einbau(_o):
+            self.app.is_running = False
+            return ""
+        gespeichert, protokoll, _g = self._wiederaufnahme_schritt3(
+            {}, pruefung=lambda *_a: True, _integration_anwenden=_einbau)
+        self.assertFalse([k for k in gespeichert if k.get("nicht_fortsetzbar")])
+        self.assertTrue(os.path.isdir(self.tmp))
+        self.assertIn(self.app._t('log.auto.0282', v0=self.tmp), protokoll)
+
+
+class _StartAngehalten(Exception):
+    """Haelt ``_launch_task`` an der ersten Zeile hinter den Rueckfragen an."""
+
+
+@unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
+class FortsetzenFrageTests(_TempTest):
+    """Runde 2, S2-5/S2-7: die Frage "Fortsetzen?" am echten ``_launch_task``."""
+
+    def _starten(self, antwort: bool, platz: bool) -> dict:
+        app = _app()
+        quelle = _schreiben(os.path.join(self.basis, "Spiel.ffpfsc"), b"\0" * 4096)
+        ziel = os.path.join(self.basis, "ziel")
+        os.makedirs(ziel)
+        stand = {"state": "failed", "stage": "mode_failed", "resume_stage": "task2_step2_done",
+                 "tmp_dir": os.path.join(self.basis, "ps5conv_exfat_alt"), "task_progress": 40.0}
+        vorher = (app.current_mode.get(), app.source_path.get(), app.dest_path.get(),
+                  getattr(app, "_checkpoint_reste", None), app._active_resume_checkpoint, app.run_btn)
+
+        def _zurueck():
+            app.current_mode.set(vorher[0])
+            app.source_path.set(vorher[1])
+            app.dest_path.set(vorher[2])
+            app._checkpoint_reste, app._active_resume_checkpoint, app.run_btn = vorher[3:]
+        self.addCleanup(_zurueck)
+        app.current_mode.set("unpack_to_exfat")
+        app.source_path.set(quelle)
+        app.dest_path.set(ziel)
+        app._checkpoint_reste = None
+        app.run_btn = mock.Mock(config=mock.Mock(side_effect=_StartAngehalten))
+        ergebnis: dict = {"fragen": [], "entfernt": []}
+
+        def _frage(_titel, text):
+            ergebnis["fragen"].append(text)
+            return antwort
+
+        flicken = {
+            "_validate_source_path": lambda *_a, **_k: "",
+            "_validate_requested_conversion": lambda *_a, **_k: "",
+            "_umhuellenden_weg_klaeren": lambda *_a, **_k: True,
+            "_ampr_originale_klaeren": lambda *_a, **_k: None,
+            "_ruckler_rueckfrage": lambda *_a, **_k: ("weiter", None),
+            "_archiv_einbauten_klaeren": lambda *_a, **_k: None,
+            "_run_preflight_checks": lambda *_a, **_k: ([], []),
+            "_load_runtime_checkpoint": lambda *_a, **_k: dict(stand),
+            "_checkpoint_supports_resume": lambda *_a, **_k: True,
+            "_platz_klaeren": lambda *_a, **_k: platz,
+            "_quelle_loeschen_gewaehlt": lambda: False,
+            "_remove_runtime_checkpoint_jobs": ergebnis["entfernt"].append,
+        }
+        with contextlib.ExitStack() as stapel:
+            box = stapel.enter_context(mock.patch.object(APP, "messagebox"))
+            box.askyesno.side_effect = _frage
+            for name, ersatz in flicken.items():
+                stapel.enter_context(mock.patch.object(app, name, ersatz))
+            try:
+                app._launch_task()
+                ergebnis["gestartet"] = False
+            except _StartAngehalten:
+                ergebnis["gestartet"] = True
+        ergebnis["reste"] = app._checkpoint_reste
+        ergebnis["fortsetzen"] = app._active_resume_checkpoint
+        ergebnis["schluessel"] = app._checkpoint_key("unpack_to_exfat", quelle, ziel)
+        ergebnis["app"] = app
+        return ergebnis
+
+    def test_die_frage_nennt_die_stufe_an_der_es_weitergeht(self) -> None:
+        """S2-5: Die Frage zeigte "Fehlgeschlagen" aus ``stage`` statt der Stufe, an der es weitergeht."""
+        ergebnis = self._starten(antwort=True, platz=False)
+        app = ergebnis["app"]
+        self.assertEqual(1, len(ergebnis["fragen"]))
+        self.assertIn(app._checkpoint_stage_label("task2_step2_done"), ergebnis["fragen"][0])
+        self.assertNotIn(app._checkpoint_stage_label("mode_failed"), ergebnis["fragen"][0])
+
+    def test_nein_raeumt_den_alten_stand_beim_start(self) -> None:
+        """S2-7: Nach "Nein" blieb der alte Arbeitsordner (bis 2x Spielgroesse) liegen - bis zum Beenden oder 12/24 h."""
+        ergebnis = self._starten(antwort=False, platz=True)
+        self.assertTrue(ergebnis["gestartet"])
+        self.assertEqual([{ergebnis["schluessel"]}], ergebnis["entfernt"])
+        self.assertEqual(os.path.join(self.basis, "ps5conv_exfat_alt"), (ergebnis["reste"] or {}).get("tmp_dir"))
+        self.assertIsNone(ergebnis["fortsetzen"])
+
+    def test_nein_ohne_start_laesst_den_stand_stehen(self) -> None:
+        """S2-7: Startet der Lauf nach "Nein" doch nicht (Platzfrage verneint), geht nichts verloren - der Stand wird beim
+        naechsten Mal wieder angeboten."""
+        ergebnis = self._starten(antwort=False, platz=False)
+        self.assertFalse(ergebnis["gestartet"])
+        self.assertEqual([], ergebnis["entfernt"])
+        self.assertIsNone(ergebnis["reste"])
+
+    def test_ja_laesst_den_stand_stehen(self) -> None:
+        ergebnis = self._starten(antwort=True, platz=True)
+        self.assertTrue(ergebnis["gestartet"])
+        self.assertEqual([], ergebnis["entfernt"])
+        self.assertIsNone(ergebnis["reste"])
+        self.assertEqual("task2_step2_done", (ergebnis["fortsetzen"] or {}).get("resume_stage"))
+
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
 class DiagnoseAbschnitteTests(unittest.TestCase):
@@ -3249,6 +3649,37 @@ class KommandozeileZielordnerTests(_TempTest):
 
     def test_ein_fehlender_zielordner_ist_ein_argumentfehler(self) -> None:
         self.assertEqual(self._lauf(dest=os.path.join(self.basis, "gibts_nicht")), 2)
+
+    def test_ein_unbrauchbarer_arbeitsordner_ist_ein_argumentfehler(self) -> None:
+        """Gesamtpruefung 01.12.2026, G4: --temp fiel still auf den Temp-Ordner des Systems zurueck (und wurde gespeichert)."""
+        datei = os.path.join(self.basis, "keine_mappe.txt")
+        _schreiben(datei)
+        ziel = os.path.join(self.basis, "ziel")
+        os.makedirs(ziel)
+        self.assertEqual(self._lauf(dest=ziel, temp=os.path.join(datei, "temp")), 2)
+        self.assertEqual(self._lauf(dest=ziel, temp=datei), 2)
+
+    def test_ein_noch_fehlender_arbeitsordner_unter_einem_vorhandenen_bleibt_erlaubt(self) -> None:
+        ziel = os.path.join(self.basis, "ziel")
+        os.makedirs(ziel)
+        with self.assertRaisesRegex(AssertionError, "Fenster gebaut"):
+            self._lauf(dest=ziel, temp=os.path.join(self.basis, "neu", "temp"))
+
+    def test_schalter_des_ampr_managers_ausserhalb_sind_ein_argumentfehler(self) -> None:
+        """Gesamtpruefung 01.12.2026, G5: Nur --ampr-action wurde abgewiesen, die uebrigen --ampr-* still uebergangen."""
+        ziel = os.path.join(self.basis, "ziel")
+        os.makedirs(ziel)
+        for schalter in ({"ampr_store": self.basis}, {"ampr_version": "0.4.2.1"}, {"ampr_no_index": True}):
+            with self.subTest(schalter=schalter):
+                self.assertEqual(self._lauf(dest=ziel, **schalter), 2)
+
+    def test_aufgabe7_mit_fehlendem_zielordner_ist_ein_argumentfehler(self) -> None:
+        """Gesamtpruefung 01.12.2026, G8: Ein angegebenes, aber fehlendes --dest endete in Aufgabe 7 mit 1 statt 2 (README)."""
+        abbild = os.path.join(self.basis, "Spiel.ffpfsc")
+        _schreiben(abbild)
+        self.assertEqual(self._lauf(mode="ampr_manager", ampr_action="ampr_index", source=[abbild],
+                                    dest=os.path.join(self.basis, "gibts_nicht"), ampr_host="",
+                                    ampr_remote_path="", ampr_no_upload=False), 2)
 
     def test_der_rueckgabewert_4_ist_dokumentiert(self) -> None:
         readme = (PROJEKT / "README_DE.md").read_text(encoding="utf-8")

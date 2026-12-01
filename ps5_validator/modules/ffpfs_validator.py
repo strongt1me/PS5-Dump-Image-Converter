@@ -398,20 +398,34 @@ class FfpfsValidator(BaseValidator):
         return False
 
     def _check_critical_files(self, inner_files: dict, result: ValidationResult) -> None:
-        """Prüft, ob die Pflichtdateien eines PS5-Dumps im Container liegen.
+        """Prüft, ob die Pflichtdateien eines Dumps im Container liegen.
 
-        Verwendet dieselbe Liste wie die Ordnerprüfung
-        (``dump_validator.CRITICAL_FILES``), damit ein Ordner und der daraus
-        gebaute Container zum selben Urteil kommen. Vergleich ohne Rücksicht
-        auf Groß-/Kleinschreibung, weil PFS Namen unabhängig davon ablegen kann.
+        Verwendet dieselben Listen wie die Ordnerprüfung
+        (``dump_validator.CRITICAL_FILES`` bzw. ``CRITICAL_FILES_PS4``), damit
+        ein Ordner und der daraus gebaute Container zum selben Urteil kommen.
+        Vergleich ohne Rücksicht auf Groß-/Kleinschreibung, weil PFS Namen
+        unabhängig davon ablegen kann.
+
+        Ein **PS4-Spiel** wird an ``sce_sys/param.sfo`` erkannt und daran
+        gemessen: Seit dem 01.12.2026 legt das Programm für PS4-Spiele keine
+        ``param.json`` mehr an, und bis zur Gesamtprüfung desselben Tages (A1)
+        meldete Aufgabe 8 den daraus gebauten Container als FAILED
+        ("Pflichtdateien fehlen: sce_sys/param.json"), den Ordner aber als in
+        Ordnung. Hier gibt es nur die Namensliste, nicht das Programm selbst;
+        deshalb entscheidet die ``param.sfo`` allein (PS5-Dumps tragen keine:
+        0 von 37 gemessenen, 21.11.2026).
         """
         try:
-            from ps5_validator.modules.dump_validator import CRITICAL_FILES, RECOMMENDED_FILES
+            from ps5_validator.modules.dump_validator import (
+                CRITICAL_FILES, CRITICAL_FILES_PS4, RECOMMENDED_FILES, RECOMMENDED_FILES_PS4)
         except Exception as exc:  # pragma: no cover - nur bei kaputter Installation
             self._log.info(f"Kritische Dateiliste nicht ladbar: {exc}")
             return
 
         vorhanden = {name.replace("\\", "/").lower() for name in inner_files}
+        if "sce_sys/param.sfo" in vorhanden:
+            result.summary["plattform"] = "PS4"
+            CRITICAL_FILES, RECOMMENDED_FILES = CRITICAL_FILES_PS4, RECOMMENDED_FILES_PS4
 
         def _fehlend(liste) -> list[str]:
             return [eintrag for eintrag in liste

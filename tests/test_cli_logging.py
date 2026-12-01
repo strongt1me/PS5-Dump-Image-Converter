@@ -157,6 +157,25 @@ class RechtepruefungTests(unittest.TestCase):
         self.assertLess(cli_teil.index("_prepare_cli_streams()"),
                         cli_teil.index("[FEHLER]"))
 
+    def test_eine_gescheiterte_erhoehung_endet_nicht_stumm_mit_null(self) -> None:
+        """Gesamtpruefung 01.12.2026 (T8): ShellExecuteW wirft nicht, es meldet ein Scheitern (auch die abgelehnte
+        UAC-Abfrage) mit einem Wert <= 32. Der wurde nicht gelesen - das Programm endete ohne Wort mit 0."""
+        import ctypes  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+        import PS5ImageConverter_Pro_FINAL_revised as APP  # noqa: PLC0415
+        if not hasattr(ctypes, "windll"):
+            self.skipTest("nur unter Windows")
+        for rueckgabe, erwartet, gemeldet in ((5, False, 1), (0, False, 1), (42, True, 0)):
+            with self.subTest(rueckgabe=rueckgabe), \
+                    mock.patch.object(ctypes.windll.shell32, "ShellExecuteW", return_value=rueckgabe), \
+                    mock.patch("tkinter.Tk"), \
+                    mock.patch("tkinter.messagebox.showerror") as fehler:
+                self.assertIs(erwartet, APP._request_elevation())
+                self.assertEqual(gemeldet, fehler.call_count)
+        block = self._rechteblock()
+        self.assertIn("if not _request_elevation():", block)
+        self.assertIn("sys.exit(1)", block[block.index("if not _request_elevation():"):])
+
 
 class CliRueckfragenTests(unittest.TestCase):
     """Jede Rueckfrage des Systems, die das Programm stellt, bekommt im CLI-Modus eine Antwort.

@@ -322,6 +322,26 @@ class FakelibAuswahlTransitiv(unittest.TestCase):
             self.assertEqual(namen, {"FW4", "libSceAmpr.sprx", "libSceBar.sprx"})
 
 
+class FirmwareExporteLaden(unittest.TestCase):
+    """``firmware_exporte_laden`` -- eine kaputte Tabelle heisst ``None`` (Gesamtpruefung 01.12.2026, B4)."""
+
+    def test_abgeschnittene_oder_verfaelschte_tabelle_gibt_none(self):
+        with tempfile.TemporaryDirectory() as t:
+            basis = Path(t)
+            pfad = basis / "4" / b.FIRMWARE_EXPORTE_DATEI
+            pfad.parent.mkdir(parents=True)
+            # Kopf genau 10 Bytes (ohne Dateinamen), damit Byte 10 der erste Block des Datenstroms ist.
+            heil = gzip.compress(json.dumps({"exporte": {"libkernel": ["KKKKKKKKKKK"]}}).encode("utf-8"), mtime=0)
+            pfad.write_bytes(heil)
+            self.assertIsNotNone(b.firmware_exporte_laden(str(basis), 4))
+            # Abgeschnitten -> EOFError; Blocktyp 11 (reserviert) im Datenstrom -> zlib.error.
+            verfaelscht = heil[:10] + bytes([0x07]) + heil[11:]
+            for name, roh in (("abgeschnitten", heil[: len(heil) // 2]), ("verfaelscht", verfaelscht)):
+                with self.subTest(name):
+                    pfad.write_bytes(roh)
+                    self.assertIsNone(b.firmware_exporte_laden(str(basis), 4))
+
+
 class LueckenOhneErsatz(unittest.TestCase):
     """``luecken_ohne_ersatz`` -- was nach dem Einbau noch fehlt."""
 

@@ -360,6 +360,16 @@ class KommandozeilePruefungTests(unittest.TestCase):
                     "", self.APP._validate_ampr_args(
                         self._args(ampr_variant=variante)))
 
+    def test_fehlendes_packwerkzeug_steht_uebersetzt_da(self):
+        """Gesamtpruefung 01.12.2026, G6: Der Grund ist ein Uebersetzungsschluessel - wie im Fenster uebersetzen."""
+        from unittest import mock
+        from ps5_validator.utils import ampr_assetpakete
+        with mock.patch.object(ampr_assetpakete, "einsatzbereit", return_value=(False, "ampr_pack.lz4_fehlt")):
+            fehler = self.APP._validate_ampr_args(self._args(ampr_variant="test-pack"))
+        self.assertTrue(fehler)
+        self.assertNotIn("ampr_pack.lz4_fehlt", fehler)
+        self.assertNotIn("assetpack_werkzeug_fehlt", fehler)
+
     def test_variante_darf_in_der_version_stehen(self):
         """Die Klappliste zeigt "0.4.2.1 test-pack" in einem Stueck."""
         self.assertEqual(

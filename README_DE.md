@@ -175,8 +175,8 @@ Unter macOS legt `Erste Installation.command` die App ab und entfernt die Quaran
 - **Windows 10/11**, eine aktuelle Linux-Distribution oder **macOS** (getestet unter macOS 15; ältere Versionen sind ungetestet)
 - Genug freier Speicherplatz für Quelle, Zwischenstand und Ausgabe
 - **Windows:** Die fertige EXE fragt beim Start nach Administratorrechten (UAC). Auch beim Start des Fensters aus dem Quelltext
-  fragt das Programm danach (nicht bei `--doktor` und `--werkzeuge-pruefen`); gebraucht werden sie aber nur für den Weg über UFS2Tool
-  und für das Einhängen mit OSFMount – ein `.ffpkg` ohne Zwischenordner entsteht auch ohne sie
+  fragt das Programm danach (nicht bei `--doktor` und `--werkzeuge-pruefen`). Ohne sie startet das Fenster nicht: Wird die
+  UAC-Abfrage abgelehnt, meldet das Programm das und endet; `--cli` ohne Adminrechte endet mit dem Rückgabewert 3
 - **Kein OSFMount nötig:** `.exFAT`-Abbilder liest das Programm mit seinem eingebetteten exFAT-Leser, ohne
   etwas einzuhängen – auf jedem System. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   ist nur der Rückfall für ungewöhnliche Abbilder unter Windows; wird er gebraucht, sagt das Programm es
@@ -319,7 +319,7 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--umhuellt-als-ordner` | auf demselben Weg stattdessen nur den Dump-Ordner bauen |
 | `--ampr-index-trotz-assets` | `ampr_emu.index` auch bei vorhandenem Asset-Pack neu bauen |
 | `--ampr-originale-weglassen` | beim Asset-Pack die gepackten Originale aus der Arbeitskopie entfernen (nur nach bestandenem Konsolentest sinnvoll; bei AMPR EMU NG mit zstd immer, ohne Rückfrage; ebenso mit LZ4, solange ohne Zwischenordner gepackt wird) |
-| `--param-json-reparieren` | fehlerhafte `param.json` ohne Rückfrage reparieren |
+| `--param-json-reparieren` | fehlerhafte `param.json` ohne Rückfrage reparieren (PS4-Spiel: eine `param.json`, die der Loader nicht annimmt oder die eine andere Title-ID nennt als die `param.sfo`, beiseitelegen) |
 | `--param-json-online` | Titel und Content-ID dafür im Netz nachschlagen |
 | `--quelle-loeschen` | die Quelle nach einem erfolgreich geprüften Lauf endgültig löschen (kein Papierkorb, keine Rückfrage); sie bleibt, wenn das Ergebnis fehlt, die Quelle sich während des Laufs geändert hat oder das Ergebnis sie ersetzt hat |
 

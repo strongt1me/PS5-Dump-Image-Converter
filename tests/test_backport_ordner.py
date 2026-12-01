@@ -355,6 +355,59 @@ class Ps4SpielTests(unittest.TestCase):
         self.assertFalse(bp.ps4_titel(self.spiel), "Mit param.json ist es ein PS5-Spiel.")
         self.assertIsNone(bp.ps4_titel_pruefen(self.spiel, 4))
 
+    def _param_json(self, titel_id: str) -> None:
+        with open(os.path.join(self.spiel, "sce_sys", "param.json"), "w", encoding="utf-8") as datei:
+            json.dump({"titleId": titel_id}, datei)
+
+    def test_selbst_angelegte_param_json_macht_kein_ps5_spiel(self) -> None:
+        """B1 (01.12.2026): ``_ensure_param_json`` legt vor dem Bau eine param.json an - das PS4-Programm entscheidet."""
+        self._eboot(0x07008001)
+        for titel_id in ("CUSA17678", "PPSA01234"):
+            with self.subTest(titel_id=titel_id):
+                self._param_json(titel_id)
+                self.assertTrue(bp.ps4_titel(self.spiel))
+                self.assertEqual(0x07008001, bp.ps4_titel_pruefen(self.spiel, 4).ps4_sdk)
+
+    def test_ps5_programm_bleibt_ps5_spiel(self) -> None:
+        """Im Zweifel PS5: ein PS5-Programm (PS5-SDK ungleich 0) gilt nie als PS4, auch mit param.sfo und CUSA-Kennung."""
+        with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
+            datei.write(baue_elf(ps5_sdk=0x09000040, ps4_sdk=0x07008001))
+        self._param_json("CUSA17678")
+        self.assertFalse(bp.ps4_titel(self.spiel))
+        self.assertIsNone(bp.ps4_titel_pruefen(self.spiel, 4))
+
+    def test_unlesbare_eboot_entscheidet_die_title_id(self) -> None:
+        with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
+            datei.write(b"\x00" * 64)
+        self._param_json("CUSA17678")
+        self.assertTrue(bp.ps4_titel(self.spiel))
+        self._param_json("PPSA01234")
+        self.assertFalse(bp.ps4_titel(self.spiel), "Im Zweifel PS5.")
+
+    def test_param_json_ohne_title_id_laesst_die_param_sfo_entscheiden(self) -> None:
+        """Runde 2, B2-3: Unlesbare eboot.bin und eine param.json ohne ``titleId`` - die TITLE_ID der param.sfo zaehlt."""
+        from test_ps4pkg_bibliothek import sfo_bauen
+        with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
+            datei.write(b"\x00" * 64)
+        with open(os.path.join(self.spiel, "sce_sys", "param.json"), "w", encoding="utf-8") as datei:
+            json.dump({"titleName": "Yu-Gi-Oh!"}, datei)
+        sfo = os.path.join(self.spiel, "sce_sys", "param.sfo")
+        Path(sfo).write_bytes(sfo_bauen({"TITLE_ID": "CUSA17678", "CATEGORY": "gd"}))
+        self.assertTrue(bp.ps4_titel(self.spiel))
+        Path(sfo).write_bytes(sfo_bauen({"TITLE_ID": "PPSA01234"}))
+        self.assertFalse(bp.ps4_titel(self.spiel))
+        Path(sfo).write_bytes(b"\0PSF\x01\x01\0\0")
+        self.assertFalse(bp.ps4_titel(self.spiel), "Im Zweifel PS5.")
+
+    def test_eigener_ps4_wert_ist_nicht_der_stand_der_firmware(self) -> None:
+        """B3 (01.12.2026): Verglichen wird mit dem festen PS4-Stand der Firmware, nicht mit dem eigenen Wert."""
+        self._eboot(0x07008001)
+        eigene = bp.EigeneWerte(ps4_sdk="0x01000000")
+        self.assertNotEqual(bp.sdk_paar(4)[1], bp.ziel_werte(4, eigene).ps4_sdk)
+        befund = bp.ps4_titel_pruefen(self.spiel, 4, eigene)
+        self.assertEqual(bp.sdk_paar(4)[1], befund.ziel_ps4)
+        self.assertFalse(befund.noetig)
+
     def test_niedriger_ps4_stand_braucht_keinen_backport(self) -> None:
         self._eboot(0x07008001)
         befund = bp.ps4_titel_pruefen(self.spiel, 4)
@@ -410,8 +463,8 @@ class Ps4VerdrahtungTests(unittest.TestCase):
 
     def test_beide_knoepfe_und_die_auswahl_sperren_ps4_spiele(self) -> None:
         self.assertIn("def _backport_ps4_sperre(", self.quelle)
-        self.assertEqual(2, self.quelle.count("self._backport_ps4_sperre(ordner, "),
-                         "Start im Spielordner und Backport-Ordner")
+        self.assertEqual(3, self.quelle.count("self._backport_ps4_sperre(ordner, "),
+                         "Start im Spielordner, Backport-Ordner und Einbau beim Erstellen")
         auswahl = self.quelle[self.quelle.find("def _backport_fakelib_auswahl("):]
         auswahl = auswahl[:auswahl.find("\n    def ", 10)]
         self.assertIn("if ps5_backport.ps4_titel(ordner):\n            return []", auswahl)

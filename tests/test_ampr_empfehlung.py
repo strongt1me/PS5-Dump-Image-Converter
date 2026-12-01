@@ -365,7 +365,8 @@ class NgWahlTests(unittest.TestCase):
         g = _Stand.gui(ng="0.4.2.1 NG", wahl="normal")
         g._ampr_vor_dem_lauf_klaeren("pack_folder", "C:/x")
         g._ask_yesno_threadsafe.assert_not_called()
-        g._ampr_einschalten.assert_called_once_with()
+        # Ausdruecklich die normale Methode - nicht die vom Start (Gesamtpruefung 01.12.2026, G2).
+        g._ampr_einschalten.assert_called_once_with(verfahren="normal")
         self.assertEqual(["main.ampr_eingeschaltet"], g._log)
 
     def test_die_wahl_zstd_schaltet_ng_mit_zstd_packs_ein(self) -> None:
@@ -874,6 +875,14 @@ class EinschaltenTests(unittest.TestCase):
         g._ampr_einschalten(ng_label="0.4.2.1 NG")
         g.ampr_version_var.set.assert_not_called()
 
+    def test_normal_setzt_die_normale_methode_fuer_lauf_und_fenster(self) -> None:
+        g = self._gui()
+        g._lauf_variablen = {"_ampr_methode": "assetpack"}
+        g._ampr_einschalten(verfahren="normal")
+        self.assertEqual("normal", g._lauf_variablen["_ampr_methode"])
+        g._save_setting.assert_any_call("integrate_ampr_methode", "normal")
+        g.ampr_methode_var.set.assert_called_once_with("ampr_pack.methode_normal")
+
     def test_ein_unbekanntes_verfahren_aendert_die_methode_nicht(self) -> None:
         g = self._gui()
         g._ampr_einschalten(verfahren="brotli")
@@ -893,6 +902,65 @@ class EinschaltenTests(unittest.TestCase):
         verzoegert()
         g.ampr_integrate_var.set.assert_called_once_with(True)
         g._on_integration_changed.assert_called_once_with()
+
+
+class RueckfrageImLaufstandTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026, G2: Die Rueckfrage im Lauf setzt die Methode und holt die Frage nach den Originalen nach.
+
+    Echt im Arbeitsfaden, mit dem echten ``_ampr_einschalten`` und dem Stand vom Start (``_lauf_variablen``): Beim Start stand
+    die Methode auf Asset-Pack, AMPR EMU war aus.
+    """
+
+    @staticmethod
+    def _gui(wahl: str):
+        g = _Stand.gui(ng="0.4.2.1 NG", wahl=wahl)
+        del g._tk_wert                                   # der echte: im Arbeitsfaden aus dem Stand des Laufs
+        del g._ampr_einschalten
+        g._lauf_variablen = {"ampr_integrate_var": False, "ampr_version_var": "0.3.5", "_ampr_methode": "assetpack"}
+        g._ampr_auswahl_beim_start = lambda: {"0.4.2.1 NG": {"variant": "ng"}, "0.3.5": {"variant": "no debug"}}
+        g._load_setting = lambda _schluessel, vorgabe=None: vorgabe
+        g._lauf_zielformat = "ffpfsc"
+        g.root = None                                    # das Fenster nachzuziehen scheitert still (kein Tk im Test)
+        g._ampr_originale_weglassen = False
+        g._ampr_weglassen_auto_lz4 = False
+        return g
+
+    @staticmethod
+    def _im_faden(aufruf) -> None:
+        faden = threading.Thread(target=aufruf)
+        faden.start()
+        faden.join(10)
+
+    def test_die_wahl_normal_baut_keine_baender(self) -> None:
+        g = self._gui("normal")
+        ergebnis = []
+        self._im_faden(lambda: (g._ampr_vor_dem_lauf_klaeren("pack_folder", "C:/x"),
+                                ergebnis.append(g._assetpack_gewaehlt())))
+        self.assertEqual("normal", g._lauf_variablen["_ampr_methode"])
+        self.assertEqual([False], ergebnis)
+        self.assertIs(True, g._lauf_variablen["ampr_integrate_var"])
+
+    def test_nach_ng_mit_zstd_fallen_die_originale_weg(self) -> None:
+        g = self._gui("zstd")
+        self._im_faden(lambda: g._ampr_vor_dem_lauf_klaeren("pack_folder", "C:/x"))
+        self.assertIs(True, g._ampr_originale_weglassen)
+        self.assertEqual((True, False), g._ampr_weglassen_lauf, "gilt fuer den ganzen Lauf")
+        g._ask_yesno_threadsafe.assert_not_called()
+
+    def test_die_sammelfrage_holt_die_originale_ebenso_nach(self) -> None:
+        g = BatchEmulatorenTests._gui({"C:/A": BatchEmulatorenTests._f(ampr=True)})
+        del g._tk_wert
+        g._lauf_variablen = {"ampr_integrate_var": False, "dlc_integrate_var": False, "ampr_playgo_var": False,
+                             "backport_integrate_var": False, "ampr_version_var": "0.4.2.1 NG",
+                             "_ampr_methode": "assetpack", "_ampr_pack_verfahren": "zstd"}
+        g._lauf_zielformat = "ffpfsc"
+        g._load_setting = lambda _schluessel, vorgabe=None: vorgabe
+        g._ampr_originale_weglassen = False
+        g._ampr_weglassen_auto_lz4 = False
+        self._im_faden(lambda: g._batch_emulatoren_klaeren(["C:/A"]))
+        self.assertEqual({"C:/A": {"ampr_integrate_var": True}}, g._batch_je_spiel)
+        self.assertEqual((True, False), g._ampr_weglassen_lauf)
+        self.assertIs(False, g._lauf_variablen["ampr_integrate_var"], "eingeschaltet wird nur je Spiel")
 
 
 class PackVerfahrenTests(unittest.TestCase):

@@ -580,9 +580,16 @@ def arbeit_abbild(a: au.Aufgabe, spiel: Spiel, ziel: str, format_: str, t, *, la
     mit_orbis = orbispkg.verfuegbar() if engine_orbis is None else engine_orbis
     aufraeumen = au._aufraeumer(a, t)
     noetig_arbeit, noetig_ziel = platz_noetig(spiel, format_, mit_dlc)
-    if mit_orbis and not spiel.dump_ordner:
-        _platz_pruefen(arbeitsordner, noetig_arbeit)
-    _platz_pruefen(ziel, noetig_ziel)
+    # Entpackter Dump (Arbeitsordner) und fertiges Abbild (Ziel) liegen gleichzeitig auf der Platte; auf demselben Laufwerk -
+    # so die Vorgabe des Fensters - zaehlt die Summe (wie ps4pkg_aufgaben.arbeit_zusammenfuehren). Das gilt auch ohne
+    # OrbisPkgTool: Dann entpackt PS4 FFPFSC die Pakete selbst nach ``--unpacked-dir`` (``lauf_ordner/unpacked``, im
+    # Arbeitsordner) - bis Runde 2 (K2-3) wurde dort gar nicht geprueft. Ein Dump-Ordner als Quelle braucht keinen.
+    if not spiel.dump_ordner and au._gleiches_laufwerk(arbeitsordner, ziel):
+        _platz_pruefen(ziel, noetig_arbeit + noetig_ziel)
+    else:
+        if not spiel.dump_ordner:
+            _platz_pruefen(arbeitsordner, noetig_arbeit)
+        _platz_pruefen(ziel, noetig_ziel)
     dump = ""
     anteil = 0.0
     a.schreiben(t("ps4dib.log_abbild", titel=spiel.titel, ziel=ziel, format=format_))

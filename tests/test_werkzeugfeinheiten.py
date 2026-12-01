@@ -178,6 +178,25 @@ class JsLoaderTests(_Quelltext):
                                 "Erfolgs- und Fehlerzweig brauchen beide den "
                                 "abgesicherten Rueckweg.")
 
+    def test_die_elf_sendung_laeuft_unter_der_versandsperre(self) -> None:
+        """K2-5 (Runde 2): Die Rohsendung an den ELF-Port ging an ``_ELF_VERSAND_SPERRE`` vorbei - und damit
+        zugleich mit einer anderen ELF-Sendung an den Loader. Nur die ELF, nicht die JS-Sendung; nur im Faden."""
+        fenster = self._methode("_show_js_loader")
+        pfad = next(f for f in ast.walk(fenster) if isinstance(f, ast.FunctionDef) and f.name == "_send_path")
+        senden = next(f for f in ast.walk(pfad) if isinstance(f, ast.FunctionDef) and f.name == "_do_send")
+        wahl = [ast.unparse(k.value) for k in pfad.body
+                if isinstance(k, ast.Assign) and getattr(k.targets[0], "id", "") == "sperre"]
+        self.assertEqual(1, len(wahl), "keine Sperre gewaehlt")
+        self.assertIn("self._ELF_VERSAND_SPERRE if port_var is elf_port_var", wahl[0])
+        gesperrt = [w for w in ast.walk(senden) if isinstance(w, ast.With)
+                    and any(ast.unparse(i.context_expr) == "sperre" for i in w.items)]
+        self.assertEqual(1, len(gesperrt), "der Sendefaden nimmt die Sperre nicht")
+        self.assertIn("s.connect((ip, port))", ast.unparse(gesperrt[0]))
+        # Genommen wird sie im Faden, nicht im Klick (der Hauptfaden fror sonst ein).
+        self.assertNotIn("sperre", "".join(ast.unparse(k) for k in pfad.body if k is not senden
+                                           and not (isinstance(k, ast.Assign)
+                                                    and getattr(k.targets[0], "id", "") == "sperre")))
+
 
 class CreditsLeisteTests(_Quelltext):
     """Die Bildlaufleiste muss vor der Flaeche gepackt werden."""

@@ -158,6 +158,14 @@ class FrischTests(_Grundlage):
             self.assertTrue(wurzel["leer_ordner"][0])
             self.assertEqual({"klein.cfg", "leer.bin", "gross.bin"}, {n for n, _o, _g in a.auflisten("data")})
 
+    def test_negatives_cssize_liest_nicht_das_ganze_abbild(self) -> None:
+        """Gesamtpruefung 01.12.2026, L4: ``read(-n)`` liest bis zum Dateiende - ein negatives ``cssize`` wird vorher abgewiesen."""
+        daten = bytearray(Path(self.bild).read_bytes())
+        struct.pack_into("<i", daten, ub.SUPERBLOCK_OFFSET + 0x9C, -4096)
+        Path(self.bild).write_bytes(bytes(daten))
+        with self.assertRaisesRegex(ub.Ufs2BearbeitenFehler, "hinter dem Ende"):
+            ub.Ufs2Abbild(self.bild)
+
     def test_kein_ufs2(self) -> None:
         anderes = self.datei("x.ffpkg", bytes(200_000))
         with self.assertRaises(ub.Ufs2BearbeitenFehler):
@@ -205,6 +213,60 @@ class SchreibungTests(_Grundlage):
             a.speichern()
         self.erwartet["data/Einzeln.cfg"] = self.erwartet.pop("data/einzeln.cfg")
         self.pruefen()
+
+
+class NichtAsciiNamenTests(_Grundlage):
+    """Gesamtpruefung 01.12.2026, L5: Namen ausser ASCII (aus fremden Abbildern) bleiben unterscheidbar - wie im Leser UTF-8,
+    ungueltige Bytes als ``\\xNN``. Mit ``decode("ascii", "replace")`` wurden ``ä.bin`` und ``ö.bin`` beide zu ``??.bin``
+    (doppelte Baum-iid im Fenster, ``_finde`` traf den ersten)."""
+
+    TAUSCH = {b"aa.bin": "ä.bin".encode("utf-8"), b"ab.bin": "ö.bin".encode("utf-8"),
+              b"ac.bin": b"\xffc.bin", b"ad.bin": b"\xfec.bin"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bild = self.bauen({"eboot.bin": b"e", "data/aa.bin": b"1", "data/ab.bin": b"2", "data/ac.bin": b"3",
+                                "data/ad.bin": b"4"})
+        daten = Path(self.bild).read_bytes()
+        for alt, neu in self.TAUSCH.items():
+            self.assertEqual(1, daten.count(alt), alt)
+            self.assertEqual(len(alt), len(neu))
+            daten = daten.replace(alt, neu)
+        Path(self.bild).write_bytes(daten)
+
+    def test_namen_bleiben_unterscheidbar_und_treffen_den_richtigen(self) -> None:
+        with ub.Ufs2Abbild(self.bild) as a:
+            namen = [n for n, _o, _g in a.auflisten("data")]
+            self.assertEqual(sorted(namen), sorted(["ä.bin", "ö.bin", "\\xffc.bin", "\\xfec.bin"]))
+            a.loeschen("data/ö.bin")
+            a.loeschen("data/\\xfec.bin")
+            self.assertEqual(sorted(n for n, _o, _g in a.auflisten("data")), sorted(["ä.bin", "\\xffc.bin"]))
+
+
+class AsciiSchreibungTests(_Grundlage):
+    """Gesamtpruefung 01.12.2026, Runde 2, D2-3: Gross/Klein wird nur fuer ASCII-Buchstaben gefaltet. Mit ``str.upper`` galt
+    ``strasse.bin`` neben ``straße.bin`` als schon vergeben, und ``_finde("strasse.bin")`` traf ``straße.bin``."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bild = self.bauen({"eboot.bin": b"e", "data/strazze.bin": b"SZ"})
+        daten = Path(self.bild).read_bytes()
+        neu = "straße.bin".encode("utf-8")
+        self.assertEqual(1, daten.count(b"strazze.bin"))
+        self.assertEqual(len(neu), len(b"strazze.bin"))
+        Path(self.bild).write_bytes(daten.replace(b"strazze.bin", neu))
+
+    def test_strasse_ist_ein_anderer_name_als_strasse_mit_eszett(self) -> None:
+        with ub.Ufs2Abbild(self.bild) as a:
+            with self.assertRaises(ub.Ufs2BearbeitenFehler):
+                a.loeschen("data/STRASSE.BIN")                    # trifft ``straße.bin`` nicht
+            a.hinzufuegen("data/strasse.bin", self.datei("ss.bin", b"SS"))
+            a.speichern()
+        with ub.Ufs2Abbild(self.bild) as a:
+            self.assertEqual([], a.pruefen())
+            self.assertEqual(sorted(n for n, _o, _g in a.auflisten("data")), ["strasse.bin", "straße.bin"])
+            a.loeschen("data/STRASSE.bin")                        # ASCII-Faltung trifft weiter ``strasse.bin``
+            self.assertEqual(sorted(n for n, _o, _g in a.auflisten("data")), ["straße.bin"])
 
 
 class VolleGruppeTests(_Grundlage):

@@ -96,6 +96,57 @@ class ZielEnthaeltQuelleTests(unittest.TestCase):
         gui._run_flexible_conversion("batch_convert", "", ziel)
         self.assertEqual(1, len(gebaut))
 
+    def _ordner_lauf(self, quellen: list, ziel: str, gebaut: list):
+        """Sammellauf Dump-Ordner -> Dump-Ordner mit Einbau; der Weg legt wie _mode_ordner_einbau unter dem Ordnernamen an."""
+        gui = _gui()
+        gui._batch_sources = list(quellen)
+        gui._get_selected_target_type = lambda: "folder"
+        gui._integration_gewaehlt = lambda: True
+        gui._batch_zielname = lambda _q, _f: "Astro Bot"      # Namensvorlage {title}
+
+        def _weg(_typ, _ziel, quelle, dst):
+            sicherung = os.path.join(dst, os.path.basename(os.path.normpath(quelle)))
+            os.makedirs(sicherung, exist_ok=True)
+            Path(sicherung, "eboot.bin").write_bytes(quelle.encode("utf-8"))
+            gebaut.append(quelle)
+            gui.task_final_output_path = sicherung
+            return True
+        gui._execute_conversion_by_type = _weg
+        gui._verify_output_artifact = lambda *a, **k: {"ok": True, "detail": ""}
+        gui._run_flexible_conversion("batch_convert", "", ziel)
+        return gui
+
+    def test_ordner_zu_ordner_rechnet_mit_dem_ordnernamen(self) -> None:
+        """Runde 2, B2-6: Mit der Vorlage {title} wurde "D:\\PS5\\Astro Bot\\PPSA01234-app" mit ZIEL "D:\\PS5" abgewiesen."""
+        quelle = os.path.join(self.basis, "Astro Bot", "PPSA01234-app")
+        os.makedirs(quelle)
+        gebaut: list = []
+        self._ordner_lauf([quelle], self.basis, gebaut)
+        self.assertEqual([quelle], gebaut)
+
+    def test_ordner_zu_ordner_als_eigenes_ziel_bleibt_gesperrt(self) -> None:
+        """Gegenprobe zu B2-6: Ist die Sicherung die Quelle selbst, wird nicht gebaut."""
+        gebaut: list = []
+        gui = self._ordner_lauf([self.spielordner], self.basis, gebaut)
+        self.assertEqual([], gebaut)
+        self.assertIn(self.spielordner, gui.task_batch_results[0]["detail"])
+
+    def test_zweiter_gleichnamiger_ordner_wird_uebersprungen(self) -> None:
+        """Runde 2, B2-1: Zwei Quellordner "Spiel" - der zweite ersetzte das Ergebnis des ersten aus demselben Lauf."""
+        erste = os.path.join(self.basis, "A", "Spiel")
+        zweite = os.path.join(self.basis, "B", "Spiel")
+        os.makedirs(erste)
+        os.makedirs(zweite)
+        ziel = os.path.join(self.basis, "Out")
+        os.makedirs(ziel)
+        gebaut: list = []
+        gui = self._ordner_lauf([erste, zweite], ziel, gebaut)
+        self.assertEqual([erste], gebaut)
+        self.assertEqual(erste.encode("utf-8"), Path(ziel, "Spiel", "eboot.bin").read_bytes())
+        self.assertTrue(gui.task_batch_results[1].get("skipped"))
+        erwartet = gui._t("batch.namensgleich_uebersprungen", name="Spiel", pfad=os.path.join(ziel, "Spiel"))
+        self.assertIn(erwartet, gui.protokoll)
+
     def test_der_exfat_weg_leert_den_ordner_nicht(self) -> None:
         gui = _gui()
         extrahiert: list = []

@@ -356,7 +356,8 @@ class MehrstufigeWegeTests(unittest.TestCase):
         self.basis = Path(self._tmp.name)
         self.abbild = self.basis / "Spiel_v1.ffpfs"
         self.abbild.write_bytes(b"x")
-        self.zwischen = self.basis / "ps5conv_ffpfsc_repack_ab12" / "Spiel_v1"
+        # Muster der Anlage: acht Zufallszeichen (Runde 2, S2-1; vorher "ps5conv_ffpfsc_repack_ab12")
+        self.zwischen = self.basis / "ps5conv_ffpfsc_repack_ab12cd34" / "Spiel_v1"
         self.zwischen.mkdir(parents=True)
 
     def _app(self):

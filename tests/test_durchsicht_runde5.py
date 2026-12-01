@@ -210,6 +210,47 @@ class StartaufraeumenTests(unittest.TestCase):
                 self.assertIn("nur_osfmount", werte)
                 self.assertIs(True, getattr(werte["nur_osfmount"], "value", None))
 
+    @unittest.skipIf(APP.psutil is None, "psutil fehlt")
+    def test_laufwerke_eines_lebenden_fensters_bleiben(self) -> None:
+        """Gesamtpruefung 01.12.2026, T5: Das Register trug keine Prozessnummer - ein zweites Programmfenster haengte beim
+        Start das Abbild des ersten mitten im Kopieren aus (zuletzt mit -F)."""
+        gui = _gui()
+        with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+            gui._osf_mount_registry_path = lambda: os.path.join(basis, "osf.json")
+            gui._register_osf_mount("X", "osfmount.com", "D:\\Spiel.ffpfsc")
+            eigener = gui._load_osf_mount_registry()["X"]
+        self.assertEqual(str(os.getpid()), eigener["pid"])
+        self.assertTrue(eigener["pid_start"])
+        self.assertFalse(gui._osf_eintrag_prozess_lebt(eigener), "Reste dieses Prozesses raeumt er selbst")
+        # Der Elternprozess lebt sicher - er steht hier fuer das erste Programmfenster
+        eltern = APP.psutil.Process(os.getppid())
+        lebend = {"pid": str(eltern.pid), "pid_start": repr(eltern.create_time())}
+        self.assertTrue(gui._osf_eintrag_prozess_lebt(lebend))
+        self.assertFalse(gui._osf_eintrag_prozess_lebt(dict(lebend, pid_start=repr(eltern.create_time() - 100))),
+                         "eine wiederverwendete Prozessnummer")
+        self.assertFalse(gui._osf_eintrag_prozess_lebt({"pid": "", "pid_start": ""}), "Eintraege frueherer Fassungen")
+
+        # Das Aufraeumen beim Start: X gehoert dem lebenden Fenster, Y ist ein alter Eintrag ohne Prozessnummer
+        register = {"X": dict(lebend, drive="X", osf_exe="", source="", ts=""),
+                    "Y": {"drive": "Y", "osf_exe": "", "source": "", "ts": "", "pid": "", "pid_start": ""}}
+        kernel = mock.MagicMock()
+        kernel.GetLogicalDrives.return_value = (1 << (ord("X") - 65)) | (1 << (ord("Y") - 65))
+        kernel.GetVolumeInformationW.side_effect = lambda pfad, name, *_a: (setattr(name, "value", "PS5DATA"), 1)[1]
+        fake_ctypes = mock.MagicMock()
+        fake_ctypes.windll.kernel32 = kernel
+        fake_ctypes.create_unicode_buffer = lambda _n: SimpleNamespace(value="")
+        ausgehaengt: list = []
+        with mock.patch.object(APP.sys, "platform", "win32"), \
+                mock.patch.object(APP, "ctypes", fake_ctypes), \
+                mock.patch.object(gui, "_find_osfmount", lambda: "osfmount.com", create=True), \
+                mock.patch.object(gui, "_load_osf_mount_registry", lambda: dict(register), create=True), \
+                mock.patch.object(gui, "_unregister_osf_mount", lambda _b: None, create=True), \
+                mock.patch.object(gui, "_safe_dismount_drive",
+                                  lambda b, *_a, **_k: ausgehaengt.append(b) or True, create=True):
+            gui._cleanup_stale_osfmounts()
+        self.assertNotIn("X", ausgehaengt, "auch nicht ueber das Label")
+        self.assertIn("Y", ausgehaengt)
+
 
 class BestandUebernahmeTests(unittest.TestCase):
     """U2-1: alles oder nichts im Spielordner."""
@@ -459,7 +500,7 @@ class CheckpointTaktTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
             quelle = os.path.join(basis, "spiel.ffpfsc")
             ziel = os.path.join(basis, "ziel")
-            zwischen = os.path.join(basis, "zwischen")
+            zwischen = os.path.join(basis, "ps5conv_exfat_1a2b3c4d")   # ein Name, den das Programm vergibt
             os.makedirs(zwischen)
             Path(zwischen, "inneres.exfat").write_bytes(b"")
             gui = self._gui(basis, quelle, ziel)
@@ -497,6 +538,96 @@ class CheckpointTaktTests(unittest.TestCase):
             stand = gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
             self.assertEqual("aborted", stand.get("state"))
             self.assertNotIn("task_displayed", stand)
+
+    def _stand_nach_schritt1(self, basis: str, endstufe: str):
+        quelle = os.path.join(basis, "spiel.ffpfsc")
+        Path(quelle).write_bytes(b"\0" * 4096)
+        ziel = os.path.join(basis, "ziel")
+        zwischen = os.path.join(basis, "ps5conv_exfat_1a2b3c4d")   # ein Name, den das Programm vergibt
+        os.makedirs(zwischen)
+        Path(zwischen, "inneres.exfat").write_bytes(b"")
+        gui = self._gui(basis, quelle, ziel)
+        gui._save_runtime_checkpoint(
+            mode="unpack_to_exfat", src=quelle, dst=ziel, state="in_progress",
+            extra={"stage": "task2_step1_done", "tmp_dir": zwischen})
+        # So schreibt der Aufgabenfaden den Abbruch bzw. Fehler nach dem Schritt
+        gui._save_runtime_checkpoint(
+            mode="unpack_to_exfat", src=quelle, dst=ziel,
+            state="aborted" if endstufe == "aborted" else "failed", extra={"stage": endstufe})
+        return gui, quelle, ziel
+
+    def test_nach_abbruch_und_fehler_wird_fortsetzen_angeboten(self) -> None:
+        """Gesamtpruefung 01.12.2026, T2: "aborted"/"mode_failed" ueberschrieben die Stufe - das Protokoll sagte
+        "Zwischenstand behalten fuer Resume", der naechste Start loeschte ihn ohne Frage."""
+        for endstufe in ("aborted", "mode_failed"):
+            with self.subTest(endstufe=endstufe), tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+                gui, quelle, ziel = self._stand_nach_schritt1(basis, endstufe)
+                stand = gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
+                self.assertEqual(endstufe, stand.get("stage"))
+                self.assertTrue(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+                self.assertEqual("task2_step1_done", gui._checkpoint_schritt(stand))
+
+    def test_die_stufe_geht_erst_wenn_der_alte_stand_ueberholt_ist(self) -> None:
+        """Runde 2, S2-3: "task_launch" und "engine_thread_start" verwarfen die Stufe schon vor "task2_start". Endete ein
+        fortgesetzter Lauf davor (Rueckfrage verneint, Abbruch), wurde sein Stand beim naechsten Start ohne Frage geloescht."""
+        with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+            gui, quelle, ziel = self._stand_nach_schritt1(basis, "aborted")
+            zwischen = os.path.join(basis, "ps5conv_exfat_1a2b3c4d")   # ein Name, den das Programm vergibt
+
+            def _stufe(stufe: str, **weiter) -> dict:
+                gui._save_runtime_checkpoint(mode="unpack_to_exfat", src=quelle, dst=ziel, state="in_progress",
+                                             extra=dict(stage=stufe, **weiter))
+                return gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
+
+            # Anfang eines Laufs und ein Abbruch kurz darauf: der alte Stand bleibt fortsetzbar
+            for stufe in ("task_launch", "engine_thread_start", "aborted"):
+                with self.subTest(stufe=stufe):
+                    stand = _stufe(stufe)
+                    self.assertEqual("task2_step1_done", gui._checkpoint_schritt(stand))
+                    self.assertTrue(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+            # Der fortgesetzte Lauf arbeitet im selben Ordner weiter
+            stand = _stufe("task2_start", tmp_dir=zwischen)
+            self.assertTrue(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+            # Schritt 1 beginnt neu: ueberholt
+            stand = _stufe("task2_step1_running", tmp_dir=zwischen)
+            self.assertFalse(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+        with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+            gui, quelle, ziel = self._stand_nach_schritt1(basis, "aborted")
+            # Ein neuer Lauf in einem ANDEREN Arbeitsordner: ueberholt
+            neu = os.path.join(basis, "neu")
+            os.makedirs(neu)
+            gui._save_runtime_checkpoint(mode="unpack_to_exfat", src=quelle, dst=ziel, state="in_progress",
+                                         extra={"stage": "task2_start", "tmp_dir": neu})
+            stand = gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
+            self.assertNotIn("resume_stage", stand)
+            self.assertFalse(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+
+    def test_ein_nicht_heilbarer_fehlschlag_verwirft_die_stufe(self) -> None:
+        """Runde 2, S2-2: Nach einem Fehlschlag, den ein Fortsetzen nicht heilt, bietet der Stand kein Fortsetzen mehr an -
+        auch nicht, nachdem der Faden danach "mode_failed" schreibt."""
+        with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+            gui, quelle, ziel = self._stand_nach_schritt1(basis, "aborted")
+            gui._save_runtime_checkpoint(mode="unpack_to_exfat", src=quelle, dst=ziel, state="failed",
+                                         extra={"stage": "mode_failed"}, nicht_fortsetzbar=True)
+            gui._save_runtime_checkpoint(mode="unpack_to_exfat", src=quelle, dst=ziel, state="failed",
+                                         extra={"stage": "mode_failed"})
+            stand = gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
+            self.assertNotIn("resume_stage", stand)
+            self.assertFalse(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+
+    def test_eine_andere_quelle_gleichen_namens_setzt_nicht_fort(self) -> None:
+        """Gesamtpruefung 01.12.2026, T3: Der Punkt kannte die Quelle nur als Pfad."""
+        with tempfile.TemporaryDirectory(prefix="runde5_") as basis:
+            gui, quelle, ziel = self._stand_nach_schritt1(basis, "aborted")
+            stand = gui._load_runtime_checkpoint("unpack_to_exfat", quelle, ziel)
+            self.assertTrue(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+            Path(quelle).write_bytes(b"\1" * 8192)               # ein anderes Spiel unter demselben Namen
+            self.assertFalse(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+            os.remove(quelle)
+            self.assertFalse(gui._checkpoint_supports_resume("unpack_to_exfat", stand))
+            # Punkte frueherer Fassungen (ohne Groesse und Zeit) gelten wie bisher
+            alt = {k: v for k, v in stand.items() if k not in ("src_groesse", "src_mtime_ns")}
+            self.assertTrue(gui._checkpoint_supports_resume("unpack_to_exfat", alt))
 
 
 if __name__ == "__main__":

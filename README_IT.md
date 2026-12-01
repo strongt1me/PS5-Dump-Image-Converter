@@ -177,8 +177,8 @@ Su macOS, `Erste Installation.command` copia l'app nella posizione prevista e ri
 - **Windows 10/11**, una distribuzione Linux recente oppure **macOS** (testato su macOS 15; le versioni precedenti non sono state testate)
 - Spazio libero sufficiente per origine, stato intermedio e output
 - **Windows:** l'EXE pronto chiede privilegi di amministratore all'avvio (UAC). Anche avviando la finestra dal codice sorgente
-  il programma li chiede (non con `--doktor` e `--werkzeuge-pruefen`); servono però solo per il percorso tramite UFS2Tool
-  e per il montaggio con OSFMount – un `.ffpkg` senza cartella intermedia viene creato senza di essi
+  il programma li chiede (non con `--doktor` e `--werkzeuge-pruefen`). Senza di essi la finestra non si avvia:
+  se la richiesta UAC viene rifiutata, il programma lo segnala e termina; `--cli` senza privilegi di amministratore termina con il codice di uscita 3
 - **OSFMount non necessario:** le immagini `.exFAT` vengono lette dal programma con il proprio lettore exFAT
   integrato, senza montare nulla – su qualsiasi sistema. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   è solo la soluzione di ripiego per immagini insolite su Windows; se serve, il programma lo segnala
@@ -317,7 +317,7 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--umhuellt-als-ordner` | seguendo lo stesso percorso, creare invece solo la cartella dump |
 | `--ampr-index-trotz-assets` | ricreare `ampr_emu.index` anche se è già presente un Asset Pack |
 | `--ampr-originale-weglassen` | con l'Asset Pack, rimuovere dalla copia di lavoro gli originali impacchettati (ha senso solo dopo un test sulla console superato; con AMPR EMU NG e zstd sempre, senza chiedere; lo stesso con LZ4 finché si impacchetta senza cartella intermedia) |
-| `--param-json-reparieren` | riparare senza richiesta un `param.json` difettoso |
+| `--param-json-reparieren` | riparare senza richiesta un `param.json` difettoso (gioco PS4: mettere da parte un `param.json` che il loader non accetta o che indica un Title-ID diverso da quello di `param.sfo`) |
 | `--param-json-online` | cercare in rete titolo e Content ID a tale scopo |
 | `--quelle-loeschen` | eliminare definitivamente l'origine dopo un'esecuzione verificata con successo (niente cestino, nessuna richiesta); resta se il risultato manca, se l'origine è cambiata durante l'esecuzione o se il risultato l'ha sostituita |
 

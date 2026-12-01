@@ -809,6 +809,62 @@ class SeitenTests(unittest.TestCase):
         self.assertEqual(1, len(schilder), "Bild liegt bei, also steht es da")
 
 
+class KopieAufraeumenTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026 (R2): Erhoeht entfernte das Programm JEDEN Ordner ``ps5conv_webkit_host_*`` unter
+    ``<Windows>\\Temp`` per ``shutil.rmtree`` - dort darf jeder Anwender Ordner anlegen, und ``rmtree`` ist unter Windows nicht
+    gegen ausgetauschte Junctions geschuetzt. Jetzt gehen nur Host-Dateien einzeln, und nur aus einem Ordner ohne Fremdes."""
+
+    def setUp(self) -> None:
+        wurzel = tempfile.TemporaryDirectory()
+        self.addCleanup(wurzel.cleanup)
+        self.temp = Path(wurzel.name) / "Temp"
+        self.temp.mkdir()
+        self.quelle = Path(wurzel.name) / "webkit-autoloader-host_v0.6.2.py"
+        self.quelle.write_bytes(b"print('host')\n")
+        self.app = KLASSE.__new__(KLASSE)
+
+    def _bereitstellen(self) -> str:
+        with mock.patch.object(APP.authenticode, "windows_ordner", lambda: str(self.temp.parent)), \
+                mock.patch.object(APP.werkzeug_updates, "webkit_host_pruefen", lambda *a: ("gleich", "", "")):
+            kopie, _urteil, _code, _detail = self.app._webkit_host_geschuetzt_bereitstellen("py", str(self.quelle))
+        return kopie
+
+    def test_ein_fremder_ordner_mit_gleichem_vorsatz_bleibt_stehen(self) -> None:
+        fremd = self.temp / "ps5conv_webkit_host_fremd"
+        (fremd / "unterordner").mkdir(parents=True)
+        (fremd / "unterordner" / "wichtig.txt").write_text("fremd")
+        (fremd / "auch_wichtig.dll").write_text("fremd")
+        kopie = self._bereitstellen()
+        self.assertTrue((fremd / "unterordner" / "wichtig.txt").is_file(), "fremde Dateien wurden erhoeht geloescht")
+        self.assertTrue((fremd / "auch_wichtig.dll").is_file())
+        self.assertTrue(os.path.isfile(kopie))
+
+    def test_eine_alte_eigene_kopie_geht_weg(self) -> None:
+        alt = self.temp / "ps5conv_webkit_host_alt"
+        alt.mkdir()
+        (alt / "webkit-autoloader-host_v0.6.1.exe").write_bytes(b"MZ")
+        kopie = self._bereitstellen()
+        self.assertFalse(alt.exists(), "die alte Kopie blieb liegen")
+        self.assertTrue(KLASSE._webkit_kopie_entfernen(os.path.dirname(kopie)))
+        self.assertFalse(os.path.exists(os.path.dirname(kopie)))
+
+    def test_eine_datei_mit_fremdem_namen_bleibt(self) -> None:
+        ordner = self.temp / "ps5conv_webkit_host_x"
+        ordner.mkdir()
+        (ordner / "webkit-autoloader-host_v0.6.1.exe").write_bytes(b"MZ")
+        (ordner / "boot.ini").write_text("fremd")
+        self.assertFalse(KLASSE._webkit_kopie_entfernen(str(ordner)))
+        self.assertTrue((ordner / "boot.ini").is_file())
+        self.assertTrue((ordner / "webkit-autoloader-host_v0.6.1.exe").is_file(), "nichts halb loeschen")
+
+    def test_kein_rmtree_mehr(self) -> None:
+        quelle = (Path(APP.__file__)).read_text(encoding="utf-8")
+        for name in ("    def _webkit_host_ausfuehren(", "    def _webkit_host_geschuetzt_bereitstellen("):
+            anfang = quelle.index(name)
+            rumpf = quelle[anfang:quelle.index("\n    def ", anfang + 10)]
+            self.assertNotIn("shutil.rmtree", rumpf, name)
+
+
 class QuelltextTests(unittest.TestCase):
 
     @classmethod

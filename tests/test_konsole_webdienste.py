@@ -208,7 +208,8 @@ class AktionTests(unittest.TestCase):
         """Drueckt den Knopf (ueber die Aktion) und wartet auf das Ende; liefert die Attrappen."""
         app = self.app
         dienst, _port, _muster = WEBDIENSTE[kennung]
-        elfldr = mock.Mock(side_effect=lambda ip, u, texte: (time.sleep(0.25), _uebersicht(dienst, False))[1])
+        elfldr = mock.Mock(side_effect=lambda ip, u, texte, melden=None: (time.sleep(0.25),
+                                                                           _uebersicht(dienst, False))[1])
         start = mock.Mock(return_value=start_ok)
         web = mock.Mock()
         with mock.patch.object(APP.konsole_dienste, "pruefen", return_value=_uebersicht(dienst, laeuft)), \
@@ -338,7 +339,7 @@ class AktionTests(unittest.TestCase):
         app = self.app
         with mock.patch.object(APP.konsole_dienste, "pruefen", return_value=_uebersicht("smplusgui", False)), \
                 mock.patch.object(app, "_konsole_elfldr_sicherstellen",
-                                  lambda ip, u, t: _uebersicht("smplusgui", False)), \
+                                  lambda ip, u, t, melden=None: _uebersicht("smplusgui", False)), \
                 mock.patch.object(app, "_send_payload_to_ps5", lambda ip, pfad, **k: (True, "1 KB")), \
                 mock.patch.object(APP.konsole_dienste, "warten_bis_bereit", lambda *a, **k: True), \
                 mock.patch.object(app, "_webansicht_oeffnen"):

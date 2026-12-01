@@ -241,5 +241,21 @@ class VerdrahtungTests(unittest.TestCase):
                       self.quelle)
 
 
+class EigeneKommandozeileTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026, G7: ``--gui`` verwies auf ein Modul ``ps5_validator.gui``, das es nicht gibt."""
+
+    def test_es_gibt_keinen_schalter_auf_eine_fehlende_oberflaeche(self) -> None:
+        import contextlib
+        import io
+        from ps5_validator import main as validator_main
+        fehler = io.StringIO()
+        with self.assertRaises(SystemExit) as ende, contextlib.redirect_stderr(fehler), \
+                contextlib.redirect_stdout(io.StringIO()):
+            validator_main.main(["--gui"])
+        self.assertEqual(2, ende.exception.code, "argparse weist den unbekannten Schalter ab")
+        quelle = (PROJEKT / "ps5_validator" / "main.py").read_text(encoding="utf-8")
+        self.assertNotIn("from ps5_validator.gui", quelle)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

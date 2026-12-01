@@ -47,6 +47,12 @@ def format_der_datei(pfad: str) -> str:
     return FORMATE.get(os.path.splitext(str(pfad or ""))[1].lower(), "")
 
 
+def fehlertext(exc: BaseException) -> str:
+    """Der Text einer Ausnahme fuer die Meldung - bei leerem Text (``str(MemoryError()) == ""``) ihr Name, damit die Meldung
+    nicht mit einem Doppelpunkt endet (Gesamtpruefung 01.12.2026, Runde 2, D2-4)."""
+    return str(exc) or type(exc).__name__
+
+
 def ordner_entfernen(pfad: str) -> None:
     """Entfernt einen Arbeitsordner samt schreibgeschuetzter Dateien (entpackte Dumps haben solche)."""
     import stat
@@ -588,8 +594,10 @@ class BearbeitenFenster:
             # Namens und liegt jetzt beiseite. Dann sagt das Fenster es, statt "rueckgaengig gemacht" (R2-J3).
             ergebnis, beiseite = abbild_direkt.zurueckspielen(bild)
             self.direkt = abbild_direkt.oeffnen(bild)
-        except (abbild_direkt.DirektFehler, OSError) as exc:
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=exc), parent=self.win)
+        except Exception as exc:  # noqa: BLE001 - auch ein beschaedigtes Abbild (struct.error, ValueError ...) wird gemeldet (L4)
+            self._direkt_schliessen()
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
+                                 parent=self.win)
             return
         rueckgaengig = ergebnis == abbild_direkt.ZURUECKGESPIELT
         if ergebnis == abbild_direkt.FREMD:
@@ -604,10 +612,27 @@ class BearbeitenFenster:
         self.gespeichert_bei = 0
         self.direkt_offen = 0
         self.format_var.set(os.path.splitext(bild)[1].lower())
-        self._baum_fuellen()
+        if not self._direkt_baum_sicher_fuellen():
+            return
         if rueckgaengig:
             self._status(self.t("bearbeiten.direkt_rueckgaengig") + " " + self.baum_status)
         self._zustand_setzen()
+
+    def _direkt_baum_sicher_fuellen(self, auswahl: str = "") -> bool:
+        """Fuellt den Baum aus dem Abbild. Scheitert das (ein beschaedigter Unterordner o. ae.), wird das Abbild geschlossen, der Baum
+        geleert und gemeldet - statt eines leeren Baums ueber einem weiter ``r+b`` offenen Abbild (Gesamtpruefung 01.12.2026, L4).
+        ``False`` nach der Meldung."""
+        try:
+            self._baum_fuellen(auswahl)
+            return True
+        except Exception as exc:  # noqa: BLE001 - jede Ausnahme des Lesers wird zur Meldung
+            self._direkt_schliessen()
+            self.bild = ""
+            self._baum_fuellen()                                        # ohne Abbild und Arbeitsordner: nur leeren
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
+                                 parent=self.win)
+            self._zustand_setzen()
+            return False
 
     def _direkt_baum_fuellen(self, auswahl: str = "") -> None:
         eintraege: "list[tuple[str, bool, int]]" = []
@@ -642,12 +667,14 @@ class BearbeitenFenster:
         except abbild_direkt.DirektPlatzFehlt as exc:
             ok = False
             messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_platz", detail=exc), parent=self.win)
-        except (abbild_direkt.DirektFehler, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 - nicht nur DirektFehler/OSError: auch ein Lesefehler im Abbild wird gemeldet (L4)
             ok = False
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=exc), parent=self.win)
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
+                                 parent=self.win)
         if ok:
             self.direkt_offen += 1
-        self._baum_fuellen(auswahl_danach)
+        if not self._direkt_baum_sicher_fuellen(auswahl_danach):
+            return False
         self._zustand_setzen()
         return ok
 
@@ -739,10 +766,13 @@ class BearbeitenFenster:
             if fehler is not None:
                 self._zustand_setzen()
                 messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
-                                     self.t("bearbeiten.direkt_fehler", fehler=fehler), parent=self.win)
+                                     self.t("bearbeiten.direkt_fehler", fehler=fehlertext(fehler)), parent=self.win)
                 return
             self.direkt_offen = 0
-            self._baum_fuellen()
+            # Geschrieben ist es; laesst sich das Abbild danach nicht mehr lesen, kommt die Fehlermeldung statt "angewendet"
+            # (Gesamtpruefung 01.12.2026, Runde 2, D2-2 - wie nach jeder anderen Aenderung, L4).
+            if not self._direkt_baum_sicher_fuellen():
+                return
             self._zustand_setzen()
             text = self.t("bearbeiten.direkt_angewendet", pfad=self.bild)
             self._status(text)

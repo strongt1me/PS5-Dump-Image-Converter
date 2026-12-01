@@ -103,6 +103,28 @@ class AufbauTests(_Abbild):
         with self.assertRaises(eb.ExfatBearbeitenFehler):
             eb.ExfatAbbild(self.pfad)
 
+    def test_unplausible_kopffelder_sind_ein_fehler(self) -> None:
+        """Gesamtpruefung 01.12.2026, L4: Ein Cluster-Shift jenseits der Spezifikation (> 32 MiB) und eine Ordnerlaenge ueber das
+        Volumen hinaus werden abgewiesen, statt riesige Bereiche zu lesen."""
+        self.bauen(self.dateien())
+        gut = Path(self.pfad).read_bytes()
+        kaputt = bytearray(gut)
+        kaputt[109] = 25 - kaputt[108] + 1
+        Path(self.pfad).write_bytes(bytes(kaputt))
+        with self.assertRaises(eb.ExfatBearbeitenFehler):
+            eb.ExfatAbbild(self.pfad)
+        kaputt = bytearray(gut)
+        name = "data".encode("utf-16-le")
+        self.assertEqual(1, bytes(kaputt).count(name))
+        strom = bytes(kaputt).find(name) - 2 - 32
+        self.assertEqual(0xC0, kaputt[strom])
+        kaputt[strom + 1] |= 0x02                                         # am Stueck (NoFatChain) ...
+        struct.pack_into("<Q", kaputt, strom + 0x18, 1 << 32)             # ... mit einer Laenge weit ueber das Volumen
+        Path(self.pfad).write_bytes(bytes(kaputt))
+        with self.assertRaises(eb.ExfatBearbeitenFehler):
+            with eb.ExfatAbbild(self.pfad) as a:
+                a.auflisten("data")
+
     def test_ohne_aenderung_wird_nichts_geschrieben(self) -> None:
         self.bauen(self.dateien())
         vorher = Path(self.pfad).read_bytes()

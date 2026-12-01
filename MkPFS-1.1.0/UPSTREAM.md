@@ -118,7 +118,7 @@ sonst die falsche erwischen.
 
 ## Geänderte Zeilen
 
-**Zwölf Stellen**, jede in einem eigenen Abschnitt unten. Alle zwölf sind
+**Dreizehn Stellen**, jede in einem eigenen Abschnitt unten. Alle dreizehn sind
 Zutaten dieses Projekts und **müssen bei jedem Fassungswechsel erneut
 nachgetragen werden**.
 
@@ -149,6 +149,7 @@ Tests laufen; keins von beidem ersetzt das andere.
 | `mkpfs/pfs.py` | `build_pfs_stream_from_blocks`: der Schreibteil von `build_pfs_stream_from_exfat` für einen fertigen Byte-Strom | `test_ffpfsc_strom.py` |
 | `mkpfs/pfs.py` | `build_pfs(eintraege=, reihenfolge=, progress=)`, `scan_liste`, `write_stream_to_offset`, `FileNode.opener`: flaches PFS aus einer Dateiliste | `test_ffpfs_strom.py` |
 | `mkpfs/exfat.py`, `mkpfs/pfs.py` | `unsafe_entry_name`, `_extract_target`: kein Schreiben außerhalb des Ausgabeordners, kein `RecursionError` bei Ordnern im Kreis | `test_mkpfs_pfadausbruch.py` |
+| `mkpfs/exfat.py` | Namen nach UTF-16-Einheiten kürzen; Cluster gegen `cluster_count`, leeres Lesen und kurzer FAT-Eintrag als `ExfatError` | `test_mkpfs_pfadausbruch.py` |
 
 Nicht abweichend, sondern **weggelassen**: der ganze Ordner `mkpfs/gui/`
 (18 Dateien). Dieses Projekt bringt seine eigene Oberfläche mit; siehe
@@ -388,5 +389,30 @@ Parameter, das Programm überschreibt `_walk_directory` mit vier Argumenten). Vo
 `_extract_targets_or_error` jedes Ziel mit `_extract_target` (gültige Namen und unterhalb des Ausgabeordners); ist eins
 unsicher, wird gar nichts geschrieben.
 
+Seit der Gesamtprüfung 01.12.2026 (R7) gelten `\` und `:` nur unter Windows (`os.name == "nt"`) als unsicher; unter Linux
+und macOS sind beide gewöhnliche Zeichen eines Dateinamens, und ein solcher Name brach dort das Entpacken grundlos ab.
+`/`, leere Teile, `.`, `..` und Steuerzeichen (samt `\x00`) bleiben überall unzulässig; die Windows-Fälle prüft der Test
+mit umgestelltem `os.name` auf jedem System.
+
 Beim Fassungswechsel prüfen: Hat die Vorlage die Entpacker oder `_walk_directory` geändert, die Zutat erneut einbringen und
 `test_mkpfs_pfadausbruch.py` laufen lassen.
+
+### Beschädigte exFAT-Abbilder in `mkpfs/exfat.py`
+
+Gesamtprüfung 01.12.2026 (L3, L6). Die Vorlage kürzte den Namen erst nach dem Dekodieren auf `name_length` Zeichen
+(`name_units.decode(...)[:name_length]`); `name_length` zählt aber UTF-16-Einheiten. Ein Zeichen außerhalb der BMP (Emoji)
+belegt zwei – es blieb eine Null am Namen stehen, `unsafe_entry_name` schlug an und das ganze Abbild war unlesbar. Hier
+werden zuerst die Bytes auf `2 * name_length` gekürzt, dann dekodiert.
+
+Dazu drei Grenzen, alle als `ExfatError` (die Aufrufer im Programm fangen nur diesen): `_iter_clusters` prüft jeden Cluster
+gegen `cluster_count` (ein beschädigtes `DataLength` bei NoFatChain ließ `read_file` sonst hinter dem Dateiende mit leeren
+Lesungen praktisch endlos weiterdrehen); `read_file` bricht beim ersten leeren Lesen ab; `_fat_next` meldet einen
+FAT-Eintrag hinter dem Dateiende, statt mit `struct.error` auszusteigen.
+
+Runde 2 (D2-1): `_parse_boot_sector` weist wie `exfat_bearbeiten` eine Clustergröße über 32 MiB ab (Summe aus
+Sektor-Shift und Cluster-Shift höchstens 25, so erlaubt es die exFAT-Spezifikation). Ein beschädigtes Byte 0x6D ergab sonst
+eine Clustergröße von bis zu 2^255 Byte und beim ersten Lesen einen `MemoryError` oder `OverflowError` statt `ExfatError`.
+Die Abbilder des Programms (64 KiB je Cluster) und `--cluster-size` (höchstens 33554432) liegen darunter.
+
+Beim Fassungswechsel prüfen: Hat die Vorlage `_parse_boot_sector`, `_walk_directory_entries`, `_iter_clusters`, `_fat_next`
+oder `read_file` geändert, die Zutat erneut einbringen und `test_mkpfs_pfadausbruch.py` laufen lassen.

@@ -132,6 +132,21 @@ class SchreibwegeTests(_Quelltext):
                 and getattr(k.func, "attr", "") == "_download_basis"]
         self.assertEqual([], [k.lineno for k in drin])
 
+    def test_umsortieren_ueberschreibt_keine_gleichnamige_datei(self):
+        """shutil.move ersetzte eine gleichnamige Datei im anderen Ordner ohne Rueckfrage (Gesamtpruefung 01.12.2026)."""
+        m = self._innere("_show_downloads_manager", "_art_wechseln")
+        quelle = ast.get_source_segment(self.quelle, m)
+        self.assertIn("os.path.exists(neu)", quelle)
+        self.assertLess(quelle.index("os.path.exists(neu)"), quelle.index("shutil.move("))
+        self.assertIn("downloads.switch_kind_exists", quelle)
+
+    def test_bestandsaufnahme_vergleicht_pfade_nicht_namen(self):
+        """Lag derselbe Name in beiden Ordnern, verdraengte die zweite Datei die Zeile der ersten."""
+        m = self._innere("_show_downloads_manager", "_vorhandene")
+        quelle = ast.get_source_segment(self.quelle, m)
+        self.assertIn('vorhanden.get("pfad") == eintrag["pfad"]', quelle)
+        self.assertNotIn('vorhanden.get("dateiname") == eintrag["dateiname"]', quelle)
+
 
 class OrdnerOeffnenTests(_Quelltext):
     """Der Knopf sagt, warum er nichts tut."""

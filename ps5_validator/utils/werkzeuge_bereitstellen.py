@@ -49,7 +49,7 @@ from zipfile import ZipFile
 from ps5_validator.utils.nahtstellen import (Melder, Textquelle,
                                              schluessel_zeigen, stumm)
 from ps5_validator.utils.plattform import (IST_LINUX, IST_MACOS, IST_WINDOWS,
-                                           systemname)
+                                           ist_administrator, systemname)
 
 logger = logging.getLogger("PS5Converter.utils.werkzeuge_bereitstellen")
 
@@ -515,6 +515,33 @@ def _zlib_ng_melden(melden: Melder, text: Textquelle) -> bool:
     return True
 
 
+def _pfad_gleich(a: str, b: str) -> bool:
+    """Meinen zwei Suchpfad-Eintraege denselben Ordner (Gross/Klein und Schraegstriche wie das System sie liest)?"""
+    try:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _lager_aus_suchpfad_nehmen(lager: str) -> None:
+    """Nimmt das Paketlager aus ``sys.path`` - jede Schreibweise, jeden Eintrag.
+
+    Verglichen wird der aufgeloeste Pfad, nicht die Zeichenkette: ``C:\\Users\\x`` und ``c:/users/x`` sind derselbe Ordner,
+    und ein Eintrag, der nur an der Schreibweise vorbeikommt, liesse das Lager im Suchpfad.
+    """
+    sys.path[:] = [eintrag for eintrag in sys.path
+                   if not (isinstance(eintrag, str) and eintrag and _pfad_gleich(eintrag, lager))]
+
+
+def _lager_hat_inhalt(lager: str) -> bool:
+    """Liegt im Paketlager etwas? Nur dann lohnt die Protokollzeile, dass es erhoeht nicht geladen wird."""
+    try:
+        with os.scandir(lager) as eintraege:
+            return any(True for _ in eintraege)
+    except OSError:
+        return False
+
+
 def laufzeitpakete_sicherstellen(
         konfigordner: str, *,
         pip_kommando: Callable[..., Any],
@@ -547,16 +574,32 @@ def laufzeitpakete_sicherstellen(
         konfigordner,
         "runtime_site_packages_%s" % kennung,
     )
-    try:
-        os.makedirs(runtime_site_dir, exist_ok=True)
-        # **Angehaengt, nicht vorangestellt.** Dieser Ordner ist ein
-        # Rueckfall-Lager fuer nachinstallierte Pakete; was die
-        # Programmdatei selbst mitbringt, muss Vorrang behalten. Bis zum
-        # 15.09.2026 stand er auf Platz 0 und verdeckte genau das.
-        if runtime_site_dir not in sys.path:
-            sys.path.append(runtime_site_dir)
-    except Exception:
-        pass
+    # **Mit erhoehten Rechten wird aus diesem Ordner nichts geladen.** Er liegt
+    # im Einstellungsordner, und den kann jedes Programm des Anwenders ohne
+    # Adminrechte beschreiben. Steht er im Suchpfad eines erhoehten Prozesses,
+    # fuehrt der jedes Modul aus, das dort jemand ablegt und das weiter vorn
+    # im Suchpfad fehlt - Code ohne Adminrechte liefe mit Adminrechten
+    # (Gesamtpruefung 01.12.2026, dieselbe Klasse wie der WebKit-Host vom
+    # 28.11.2026). Unter Windows laeuft das Programm immer erhoeht; die
+    # Programmdatei bringt alle Pakete selbst mit und braucht das Lager nicht.
+    # Ohne erhoehte Rechte bleibt alles wie bisher: Dort gehoert der Ordner
+    # demselben Anwender mit denselben Rechten wie der Prozess.
+    lager_erlaubt = not ist_administrator()
+    if lager_erlaubt:
+        try:
+            os.makedirs(runtime_site_dir, exist_ok=True)
+            # **Angehaengt, nicht vorangestellt.** Dieser Ordner ist ein
+            # Rueckfall-Lager fuer nachinstallierte Pakete; was die
+            # Programmdatei selbst mitbringt, muss Vorrang behalten. Bis zum
+            # 15.09.2026 stand er auf Platz 0 und verdeckte genau das.
+            if runtime_site_dir not in sys.path:
+                sys.path.append(runtime_site_dir)
+        except Exception:
+            pass
+    else:
+        _lager_aus_suchpfad_nehmen(runtime_site_dir)
+        if _lager_hat_inhalt(runtime_site_dir):
+            melden(text("log.laufzeitlager_gesperrt", v0=runtime_site_dir))
 
     # Harte Pflichtmodule (zlib_ng ist optional, MkPFS hat Fallback auf stdlib zlib).
     required = {
@@ -577,6 +620,15 @@ def laufzeitpakete_sicherstellen(
     melden(
         text("log.manual.missing_mkpfs_deps", v0=", ".join(m for m, _ in missing))
     )
+
+    # In der fertigen Programmdatei kann pip nur ein **fremdes** Python treffen (eines neben der Programmdatei oder aus
+    # dem Suchpfad, ``_build_pip_command``) - und was dort landet, erreicht die Programmdatei nur ueber das Lager, das
+    # mit erhoehten Rechten gesperrt ist. Der Lauf startete also ein Programm, das ohne Adminrechte austauschbar sein
+    # kann, mit Adminrechten und ohne Aussicht auf Erfolg (Gesamtpruefung 01.12.2026, B-1). Die Programmdatei bringt
+    # ihre Pakete mit; fehlt eines, ist sie unvollstaendig.
+    if not lager_erlaubt and getattr(sys, "frozen", False):
+        melden(text("log.laufzeitpakete_fehlen_erhoeht", v0=", ".join(m for m, _ in missing)))
+        return False
 
     for module_name, package_name in missing:
         melden(text('log.auto.0041', v0=module_name, v1=package_name))
@@ -602,6 +654,11 @@ def laufzeitpakete_sicherstellen(
             importlib.invalidate_caches()
             __import__(module_name)
         except Exception as exc:
+            if not lager_erlaubt:
+                # Der Rueckfall installierte in das Lager und liesse es danach
+                # in den Suchpfad - genau das ist erhoeht gesperrt (siehe oben).
+                melden(text("log.laufzeitlager_kein_rueckfall", v0=module_name, v1=exc))
+                return False
             melden(text('log.auto.0044', v0=module_name, v1=exc, v2=runtime_site_dir))
             pip_cmd_fallback = pip_kommando(
                 [

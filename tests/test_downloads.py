@@ -179,6 +179,44 @@ class ZielpfadTests(unittest.TestCase):
         self.assertEqual(dl.vorhandene_dateien(os.path.join(self.tmp, "gibtsnicht")), [])
 
 
+class FassungTests(unittest.TestCase):
+    """Der Dateiname allein trennt keine Fassungen; die Merkdatei haelt fest, zu welcher die Teildatei gehoert (W1)."""
+
+    ANDERE = ECHTE_URL.replace("/pkg/5/f_2f6a", "/pkg/6/f_9f6a")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="dl_fassung_")
+        self.ziel = dl.zielpfad(self.tmp, dl.ART_UPDATE, "UP8016-PPSA19015_00-0489895718491618.pkg")
+        os.makedirs(os.path.dirname(self.ziel), exist_ok=True)
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_fassung_ist_der_hash_abschnitt(self):
+        self.assertEqual(dl.parse_pkg_url(ECHTE_URL)["fassung"],
+                         "f_2f6a8429bc090a765d66f5d3d46b0db710967ef4b40c57005ba8e5ce4b6abff4")
+        self.assertEqual(dl.fassung(ECHTE_URL), dl.fassung(ECHTE_URL.replace(".net/", ".com/")))
+        self.assertNotEqual(dl.fassung(ECHTE_URL), dl.fassung(self.ANDERE))
+
+    def test_fortsetzen_nur_bei_derselben_fassung(self):
+        with io.open(dl.teildatei(self.ziel), "wb") as fh:
+            fh.write(b"x" * 10)
+        self.assertEqual((0, 0), dl.fortsetzen_ab(self.ziel, ECHTE_URL), "ohne Merkdatei wird nicht angehaengt")
+        dl.quelle_merken(self.ziel, ECHTE_URL, 40)
+        self.assertEqual((10, 40), dl.fortsetzen_ab(self.ziel, ECHTE_URL))
+        self.assertEqual((0, 0), dl.fortsetzen_ab(self.ziel, self.ANDERE), "fremde Fassung angehaengt")
+        dl.quelle_merken(self.ziel, ECHTE_URL, 5)
+        self.assertEqual((0, 0), dl.fortsetzen_ab(self.ziel, ECHTE_URL), "Teildatei groesser als das Ganze")
+
+    def test_teil_loeschen_nimmt_die_merkdatei_mit(self):
+        with io.open(dl.teildatei(self.ziel), "wb") as fh:
+            fh.write(b"x")
+        dl.quelle_merken(self.ziel, ECHTE_URL, 1)
+        dl.teil_loeschen(self.ziel)
+        self.assertFalse(os.path.exists(dl.merkdatei(self.ziel)))
+
+
 class MehrereAdressenTests(unittest.TestCase):
     """eingehende_urls trennt, filtert und entdoppelt."""
 
@@ -336,6 +374,27 @@ class StapelaufnahmeTests(unittest.TestCase):
         block = "Beschreibung der Seite\nhttps://example.com/kein.pkg\n" + self.echt
         anzahl = self.gui._downloads_uebernehmen(block, still=True)
         self.assertEqual(anzahl, 1)
+
+    def test_vorhandene_datei_ohne_bekannte_fassung_ist_nicht_still_doppelt(self):
+        """W1: Lag eine Datei dieses Namens fertig da, galt jede andere Fassung still als "doppelt"/"vorhanden"."""
+        self._threads_abfangen()
+        basis = tempfile.mkdtemp(prefix="dl_vorh_")
+        self.addCleanup(lambda: __import__("shutil").rmtree(basis, ignore_errors=True))
+        self.gui._load_setting = lambda key, default: {"download_dir": basis}.get(key, default)
+        pfad = dl.zielpfad(basis, dl.ART_PATCH, dl.parse_pkg_url(self.echt)["dateiname"])
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with io.open(pfad, "wb") as fh:
+            fh.write(b"x")
+        # So steht die Zeile nach dem Oeffnen des Fensters da (_vorhandene): ohne Adresse, also ohne Fassung.
+        self.gui._downloads["alt"] = {**dl.vorhandene_dateien(basis)[0], "status": "present", "abbrechen": False}
+        self.assertEqual("neu", self.gui._download_aufnehmen(self.echt, sammel=True))
+        eintrag = self.gui._downloads["alt"]
+        self.assertEqual("queued", eintrag["status"], "die Zeile geht zum Arbeiter, der die Fassung prueft")
+        self.assertEqual(pfad, eintrag["pfad"], "gleicher Name im anderen Ordner - nie ein zweites Exemplar")
+        self.assertEqual([], self.gui._eingefuegt)
+        # Dieselbe Adresse noch einmal: jetzt ist die Fassung bekannt, und es bleibt beim "doppelt".
+        eintrag["status"] = "present"
+        self.assertEqual("doppelt", self.gui._download_aufnehmen(self.echt, sammel=True))
 
     def test_einzelaufnahme_meldet_weiterhin_per_fenster(self):
         # Ausserhalb des Stapels bleibt das Hinweisfenster: Wer genau eine

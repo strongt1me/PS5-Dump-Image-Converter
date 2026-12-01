@@ -21,11 +21,14 @@ Drei unabhaengige Defekte, jeder haette es allein verhindert:
 """
 from __future__ import annotations
 
+import importlib
 import importlib.util as _ilu
 import os
+import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -38,15 +41,175 @@ HAUPTDATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
                           "PS5ImageConverter_Pro_FINAL_revised.py")
 
 
-def _lauf(praefix: str, **zusatz):
-    """Ruft laufzeitpakete_sicherstellen mit einem frischen Konfigordner."""
-    kfg = tempfile.mkdtemp(prefix=praefix)
-    ok = wb.laufzeitpakete_sicherstellen(
-        kfg,
-        pip_kommando=lambda *a, **k: ["pip"],
-        prozess_starten=lambda *a, **k: (0, ""),
-        **zusatz)
+def _lauf(praefix: str, *, erhoeht: bool = False, **zusatz):
+    """Ruft laufzeitpakete_sicherstellen mit einem frischen Konfigordner.
+
+    ``erhoeht`` stellt nach, ob der Prozess Adminrechte hat - sonst hinge das Ergebnis davon ab, ob die Testreihe gerade
+    erhoeht laeuft (der Volllauf vor einem Release tut das).
+    """
+    kfg = _ordner(praefix)
+    with mock.patch.object(wb, "ist_administrator", return_value=erhoeht):
+        ok = wb.laufzeitpakete_sicherstellen(
+            kfg,
+            pip_kommando=lambda *a, **k: ["pip"],
+            prozess_starten=lambda *a, **k: (0, ""),
+            **zusatz)
     return kfg, ok
+
+
+#: Jeder Einstellungsordner dieser Datei. ``tearDownModule`` nimmt ihre Lager wieder aus ``sys.path`` und raeumt sie weg -
+#: bis zum 01.12.2026 blieb beides fuer den Rest der Testreihe stehen (Gesamtpruefung, B-3).
+_ANGELEGT: list[str] = []
+
+
+def _ordner(praefix: str) -> str:
+    kfg = tempfile.mkdtemp(prefix=praefix)
+    _ANGELEGT.append(kfg)
+    return kfg
+
+
+def tearDownModule() -> None:
+    for kfg in _ANGELEGT:
+        sys.path[:] = [p for p in sys.path
+                       if not (isinstance(p, str) and os.path.normcase(kfg) in os.path.normcase(p))]
+        shutil.rmtree(kfg, ignore_errors=True)
+    _ANGELEGT.clear()
+
+
+def _lager(kfg: str) -> str:
+    return os.path.join(kfg, "runtime_site_packages_%s" % (sys.implementation.cache_tag or "py"))
+
+
+def _im_suchpfad(kfg: str) -> list[int]:
+    return [i for i, p in enumerate(sys.path)
+            if isinstance(p, str) and os.path.normcase(kfg) in os.path.normcase(p)]
+
+
+class LagerMitAdminrechtenTests(unittest.TestCase):
+    """Mit Adminrechten wird aus dem Paketlager im Einstellungsordner nichts geladen (Gesamtpruefung 01.12.2026).
+
+    Der Ordner ist ohne Adminrechte beschreibbar. Stuende er im Suchpfad eines erhoehten Prozesses, liefe dort abgelegter
+    Code mit Adminrechten.
+    """
+
+    def test_der_ordner_kommt_nicht_in_den_suchpfad(self) -> None:
+        kfg, ok = _lauf("lager_admin_", erhoeht=True)
+        self.assertTrue(ok)
+        self.assertEqual([], _im_suchpfad(kfg), "Das Paketlager steht trotz Adminrechten im Suchpfad.")
+        self.assertFalse(os.path.isdir(_lager(kfg)), "Mit Adminrechten braucht es den Ordner nicht - er wird nicht angelegt.")
+
+    def test_ein_frueherer_eintrag_wird_entfernt_auch_in_anderer_schreibweise(self) -> None:
+        kfg = _ordner("lager_alt_")
+        lager = _lager(kfg)
+        os.makedirs(lager)
+        andere = lager.replace("\\", "/").upper() if os.name == "nt" else lager + os.sep
+        sys.path.extend([lager, andere])
+        try:
+            with mock.patch.object(wb, "ist_administrator", return_value=True):
+                wb.laufzeitpakete_sicherstellen(
+                    kfg, pip_kommando=lambda *a, **k: ["pip"], prozess_starten=lambda *a, **k: (0, ""))
+            self.assertEqual([], _im_suchpfad(kfg), "Ein frueherer Eintrag des Lagers blieb im Suchpfad stehen.")
+        finally:
+            sys.path[:] = [p for p in sys.path if p not in (lager, andere)]
+
+    def test_ein_gefuelltes_lager_wird_gemeldet_ein_leeres_nicht(self) -> None:
+        for gefuellt in (True, False):
+            with self.subTest(gefuellt=gefuellt):
+                kfg = _ordner("lager_meld_")
+                os.makedirs(_lager(kfg))
+                if gefuellt:
+                    with open(os.path.join(_lager(kfg), "zlib_ng.py"), "w", encoding="utf-8") as datei:
+                        datei.write("raise SystemExit('darf nie geladen werden')\n")
+                gemeldet: list[str] = []
+                with mock.patch.object(wb, "ist_administrator", return_value=True):
+                    wb.laufzeitpakete_sicherstellen(
+                        kfg, pip_kommando=lambda *a, **k: ["pip"], prozess_starten=lambda *a, **k: (0, ""),
+                        melden=gemeldet.append, text=lambda schluessel, **werte: schluessel)
+                self.assertEqual(gefuellt, "log.laufzeitlager_gesperrt" in gemeldet, gemeldet)
+
+    def test_ein_modul_aus_dem_lager_ist_erhoeht_nicht_ladbar(self) -> None:
+        """Der Beweis am Import selbst - mit einem Namen, den es sonst nirgends gibt (``zlib_ng`` kann die Umgebung haben)."""
+        name = "ps5conv_lagerprobe_%s" % os.urandom(4).hex()
+        for erhoeht in (True, False):
+            with self.subTest(erhoeht=erhoeht):
+                kfg = _ordner("lager_probe_")
+                os.makedirs(_lager(kfg))
+                with open(os.path.join(_lager(kfg), name + ".py"), "w", encoding="utf-8") as datei:
+                    datei.write("WERT = 1\n")
+                with mock.patch.object(wb, "ist_administrator", return_value=erhoeht):
+                    wb.laufzeitpakete_sicherstellen(
+                        kfg, pip_kommando=lambda *a, **k: ["pip"], prozess_starten=lambda *a, **k: (0, ""))
+                importlib.invalidate_caches()
+                try:
+                    gefunden = _ilu.find_spec(name) is not None
+                finally:
+                    sys.path[:] = [p for p in sys.path if p != _lager(kfg)]
+                self.assertEqual(not erhoeht, gefunden,
+                                 "Mit Adminrechten darf ein Modul aus dem Lager nicht auffindbar sein; ohne sie ist das "
+                                 "Lager wie bisher im Suchpfad (sonst misst die Probe nichts).")
+
+    def test_in_der_programmdatei_startet_erhoeht_kein_pip(self) -> None:
+        """B-1: Dort traefe pip nur ein fremdes Python - mit Adminrechten und ohne Aussicht, dass das Paket ankommt."""
+        import builtins
+        echt = builtins.__import__
+
+        def _ohne_zstandard(name, *args, **kwargs):
+            if name == "zstandard":
+                raise ImportError("nachgestellt: nicht vorhanden")
+            return echt(name, *args, **kwargs)
+
+        for eingefroren, erhoeht, pip_erwartet in ((True, True, False), (True, False, True), (False, True, True)):
+            with self.subTest(eingefroren=eingefroren, erhoeht=erhoeht):
+                kfg = _ordner("lager_exe_")
+                befehle: list[list[str]] = []
+                gemeldet: list[str] = []
+                builtins.__import__ = _ohne_zstandard
+                try:
+                    with mock.patch.object(wb, "ist_administrator", return_value=erhoeht), \
+                            mock.patch.object(sys, "frozen", eingefroren, create=True):
+                        ok = wb.laufzeitpakete_sicherstellen(
+                            kfg, pip_kommando=lambda argumente: ["pip"] + list(argumente),
+                            prozess_starten=lambda befehl, **k: befehle.append(list(befehl)) or 0,
+                            melden=gemeldet.append, text=lambda schluessel, **werte: schluessel)
+                finally:
+                    builtins.__import__ = echt
+                self.assertFalse(ok)
+                self.assertEqual(pip_erwartet, bool(befehle), befehle)
+                self.assertEqual(not pip_erwartet, "log.laufzeitpakete_fehlen_erhoeht" in gemeldet, gemeldet)
+
+    def test_kein_rueckfall_in_das_lager(self) -> None:
+        """Fehlt ein Paket auch nach der Installation, wird erhoeht nicht mit ``--target`` in das Lager installiert."""
+        import builtins
+        echt = builtins.__import__
+
+        def _ohne_zstandard(name, *args, **kwargs):
+            if name == "zstandard":
+                raise ImportError("nachgestellt: nicht vorhanden")
+            return echt(name, *args, **kwargs)
+
+        for erhoeht in (True, False):
+            with self.subTest(erhoeht=erhoeht):
+                kfg = _ordner("lager_ziel_")
+                befehle: list[list[str]] = []
+                gemeldet: list[str] = []
+                builtins.__import__ = _ohne_zstandard
+                try:
+                    with mock.patch.object(wb, "ist_administrator", return_value=erhoeht):
+                        ok = wb.laufzeitpakete_sicherstellen(
+                            kfg, pip_kommando=lambda argumente: ["pip"] + list(argumente),
+                            prozess_starten=lambda befehl, **k: befehle.append(list(befehl)) or 0,
+                            melden=gemeldet.append, text=lambda schluessel, **werte: schluessel)
+                finally:
+                    builtins.__import__ = echt
+                mit_ziel = [b for b in befehle if "--target" in b]
+                self.assertFalse(ok)
+                if erhoeht:
+                    self.assertEqual([], mit_ziel, "Mit Adminrechten wurde in das Lager installiert.")
+                    self.assertIn("log.laufzeitlager_kein_rueckfall", gemeldet)
+                    self.assertEqual([], _im_suchpfad(kfg))
+                else:
+                    self.assertEqual(1, len(mit_ziel), "Ohne Adminrechte bleibt der Rueckfall in das Lager.")
+                    self.assertEqual(_lager(kfg), mit_ziel[0][mit_ziel[0].index("--target") + 1])
 
 
 class LaufzeitordnerTests(unittest.TestCase):

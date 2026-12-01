@@ -179,14 +179,16 @@ class ArbeitsordnerImProgrammTests(unittest.TestCase):
         self.assertIn("self.temp_path.set(effective_tmp)", rumpf)
 
     def test_der_aufraeumschutz_haelt_den_ordner_selbst_fest(self) -> None:
-        """Nur ``ps5conv_*`` darunter gilt als verwaltet - der Ordner selbst und fremde Dateien nie."""
+        """Nur Ordner mit einem Namen, den das Programm vergibt, gelten darunter als verwaltet - der Ordner selbst und fremde
+        Dateien nie. Bis Runde 2 (S2-1) stand hier ``ps5conv_abc123``: Seitdem zaehlt das Muster der Anlage, nicht der Anfang."""
         haupt = self.haupt
         app = self.app
         app._is_managed_temp_path = haupt.PS5ConverterGUI._is_managed_temp_path.__get__(app)
         benutzt = app._get_runtime_temp_dir()
         self.assertFalse(app._is_managed_temp_path(benutzt))
         self.assertFalse(app._is_managed_temp_path(os.path.join(benutzt, "fremde_datei.bin")))
-        self.assertTrue(app._is_managed_temp_path(os.path.join(benutzt, "ps5conv_abc123", "x")))
+        self.assertTrue(app._is_managed_temp_path(os.path.join(benutzt, "ps5conv_exfat_1a2b3c4d", "x")))
+        self.assertFalse(app._is_managed_temp_path(os.path.join(benutzt, "PS5Conv_Ergebnisse", "x")))
 
 
 if __name__ == "__main__":

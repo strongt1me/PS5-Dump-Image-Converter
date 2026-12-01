@@ -30,6 +30,7 @@ from typing import Callable, Iterable
 
 from ps5_validator.utils.anzeige_diagnose import (
     FEHLER, HINWEIS, WARNUNG, Befund, Pruefergebnis)
+from ps5_validator.utils import pfadvergleich
 
 # ---------------------------------------------------------------------------
 # Grenzen
@@ -210,6 +211,38 @@ _PAKET_ENDUNGEN = (".ffpfsc", ".ffpfs", ".exfat", ".ffpkg", ".pkg")
 #: (``$env:TEMP\ps5conv_pruefung\konfig``), und der Zwischenspeicher fuer Metadaten.
 KEINE_RESTE = frozenset({"ps5conv_pruefung", "ps5converter_meta_cache"})
 
+#: Die Namensanfaenge (ohne ``ps5conv_`` und ohne den Unterstrich am Ende), unter denen das Programm Arbeitsordner anlegt -
+#: ``_temp_ordner_anlegen``/``plattform.temp_ordner_anlegen`` haengen ``uuid4().hex[:8]`` an, ``tempfile.mkdtemp`` acht
+#: Zeichen aus ``a-z0-9_``. Dazu die zusammengesetzten aus ``_mode_abbild_zu_ffpfs`` (``ps5conv_<quelle>_<ziel>_``) und die
+#: frueherer Fassungen (``ufs2``: die UFS2Tool-Laufzeit bis August 2026, ``pkgbau``: bis November 2026), deren Reste noch
+#: liegen koennen. Nicht dabei: ``webkit_host`` - die Kopien des WebKit-Hosts unter ``<Windows>\Temp`` raeumt
+#: ``_webkit_kopie_entfernen`` selbst und bewusst ohne rekursives Loeschen ab. Neue Namensanfaenge gehoeren hier hinein;
+#: der Waechter ``test_jeder_vorsatz_im_quelltext_ist_bekannt`` (tests/test_betriebsdiagnose.py) prueft das.
+EIGENE_VORSAETZE = (
+    "archiv", "bearbeiten", "exfat", "exfat_ffpkg", "exfat_repack", "exfat_strom", "fakelib", "fakelib_exfat",
+    "fakelib_ffpkg", "fakelib_nested", "fakelib_outer", "ffpfsc_ffpkg", "ffpfsc_repack", "ffpkg_exfat", "ffpkg_repack",
+    "ffpkg_stage", "forge", "integration", "meta_files", "meta_outer", "nested_pfs", "pkg", "pkgbau", "pkgcover", "ps4",
+    "ps5pkg", "setup", "stage", "ufs2", "unpack",
+    "(?:exfat|ffpfsc|ffpkg)_(?:ffpfs|ffpfsc)",
+)
+#: Dateien aus ``tempfile.mkstemp`` (Plan- und Listendateien der Paketwege).
+EIGENE_DATEI_VORSAETZE = ("mitglieder", "plan", "teile")
+_EIGENER_NAME = re.compile(
+    r"ps5conv_(?:(?:%s)_[a-z0-9_]{8}|(?:%s)_[a-z0-9_]{8}\.txt)\Z" % ("|".join(EIGENE_VORSAETZE),
+                                                                    "|".join(EIGENE_DATEI_VORSAETZE)))
+
+
+def ist_eigener_temp_name(name: str) -> bool:
+    """Hat das Programm diesen Namen selbst vergeben (ein Arbeitsordner oder eine Listendatei - auch einer frueheren Fassung)?
+
+    Genau das Muster der Anlage: ``ps5conv_`` + ein bekannter Namensanfang + acht Zufallszeichen, klein geschrieben (so legt
+    das Programm an; Windows bewahrt die Schreibung). Bis zum 01.12.2026 genuegte an vier Stellen der Anfang ``ps5conv_``
+    ohne Ruecksicht auf Gross/Klein - ein Ordner des Anwenders wie ``PS5Conv_Ergebnisse`` im Arbeitsordner galt als eigener:
+    Das Aufraeumen beim Beenden und am Ende eines ``--cli``-Laufs loeschte ihn, das Aufraeumen beim Start nach 24 h, das am
+    Ende jeder Aufgabe nach 12 h (Gesamtpruefung 01.12.2026, Runde 2, S2-1).
+    """
+    return bool(_EIGENER_NAME.match(name or ""))
+
 
 def rest_art(name: str) -> str:
     """Welche Art Rest ein Name ist - oder ``""``, wenn er keiner ist."""
@@ -218,7 +251,8 @@ def rest_art(name: str) -> str:
         return ""
     if klein.startswith((".ps5conv_tmp_write_test_", ".ps5conv_doktor_probe")):
         return ART_PROBE
-    if klein.startswith("ps5conv_") or klein == "ps4dib_arbeit":
+    # Nur Namen, die das Programm vergibt: Ein "PS5Conv_Ergebnisse" des Anwenders im Arbeitsordner ist kein Rest (S2-1).
+    if ist_eigener_temp_name(name) or klein == "ps4dib_arbeit":
         return ART_ARBEIT
     if klein.endswith(".partial"):
         return ART_TEIL
@@ -253,15 +287,20 @@ def _groesse(pfad: str, frist: float) -> tuple[int, bool]:
 
 
 def reste_suchen(ordner: Iterable[str], *, jetzt: float | None = None,
-                 zeitbudget: float = RESTE_ZEITBUDGET_S) -> tuple[Rest, ...]:
+                 zeitbudget: float = RESTE_ZEITBUDGET_S, in_gebrauch: Iterable[str] = ()) -> tuple[Rest, ...]:
     """Sucht in den ``ordner`` (nur oberste Ebene) nach Resten dieses Programms.
 
     Gemessen am 29.10.2026: Eine ``.ps5conv_tmp_write_test_*``-Datei blieb nach einem hart beendeten Lauf liegen;
     nach Abbruechen bleiben auch ``ps5conv_*``-Arbeitsordner und halbe ``*.partial`` stehen und belegen
     zweistellige Gigabyte, ohne dass es jemand merkt.
+
+    ``in_gebrauch``: Pfade, die das Programm noch braucht (``_temp_in_gebrauch``: das entpackte, noch gewaehlte Archiv,
+    die Quelle des laufenden Weges ...). Ein Eintrag, der einen davon enthaelt, ist kein Rest - egal wie alt
+    (Gesamtpruefung 01.12.2026, T7; dieselbe Ausnahme wie ``_sweep_stale_temp_dirs``).
     """
     jetzt = time.time() if jetzt is None else jetzt
     frist = time.monotonic() + zeitbudget
+    gebraucht = [p for p in in_gebrauch if p]
     gesehen: set[str] = set()
     gefunden: list[Rest] = []
     for wurzel in ordner:
@@ -280,6 +319,8 @@ def reste_suchen(ordner: Iterable[str], *, jetzt: float | None = None,
             if not art:
                 continue
             pfad = os.path.join(wurzel, name)
+            if any(pfadvergleich.liegt_in_text(p, pfad) for p in gebraucht):
+                continue
             try:
                 alter = max(0.0, jetzt - os.path.getmtime(pfad))
             except OSError:
@@ -901,10 +942,17 @@ def pruefe_werkzeugpflege(zeilen: Iterable[str]) -> list[Befund]:
     return befunde
 
 
+#: Woran eine Treiberzeile (``dokan_treiber.berichtszeile``, ``osfmount_treiber.berichtszeile``) einen Treiber erkennt, der
+#: so nicht laedt. Bis zum 01.12.2026 zaehlte nur ``NICHT INSTALLIERT`` - ein deaktivierter oder halb installierter Treiber
+#: stand im Bericht, und oben hiess es "keine Auffaelligkeit" (Gesamtpruefung 01.12.2026, T7).
+_TREIBER_UNBRAUCHBAR = ("NICHT INSTALLIERT", "DEAKTIVIERT", "UNVOLLSTÄNDIG", "osfdisk.sys fehlt",
+                        "kein Gerät root\\osfdisk", "nur Dokan 1")
+
+
 def pruefe_fremdwerkzeuge(zeilen: Iterable[str]) -> list[Befund]:
-    """Treiber, die fehlen (``NICHT INSTALLIERT``)."""
+    """Treiber, die fehlen oder so nicht laden (``NICHT INSTALLIERT``, ``DEAKTIVIERT``, ``UNVOLLSTÄNDIG`` ...)."""
     return [Befund(HINWEIS, "fremdwerkzeug_fehlt", str(z).strip()[:300])
-            for z in zeilen if "NICHT INSTALLIERT" in str(z)]
+            for z in zeilen if any(merkmal in str(z) for merkmal in _TREIBER_UNBRAUCHBAR)]
 
 
 def pruefe_eigenschaften(zeilen: Iterable[str]) -> list[Befund]:

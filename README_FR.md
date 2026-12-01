@@ -179,8 +179,8 @@ Sous macOS, `Erste Installation.command` place l'application au bon endroit et r
 - **Windows 10/11**, une distribution Linux récente ou **macOS** (testé sous macOS 15 ; les versions antérieures n'ont pas été testées)
 - Suffisamment d'espace disque libre pour la source, l'état intermédiaire et la sortie
 - **Windows :** l'EXE fourni demande les droits d'administrateur au démarrage (UAC). Au démarrage de la fenêtre depuis le code source,
-  le programme les demande aussi (pas avec `--doktor` ni `--werkzeuge-pruefen`) ; ils ne sont toutefois nécessaires que pour la voie via UFS2Tool
-  et pour le montage avec OSFMount – un `.ffpkg` sans dossier intermédiaire est créé sans eux
+  le programme les demande aussi (pas avec `--doktor` ni `--werkzeuge-pruefen`). Sans eux, la fenêtre ne démarre pas :
+  si la demande UAC est refusée, le programme le signale et se termine ; `--cli` sans droits d'administrateur se termine avec le code de retour 3
 - **OSFMount non requis :** le programme lit les images `.exFAT` avec son lecteur exFAT intégré, sans
   rien monter – sur tous les systèmes. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   n'est qu'un recours pour les images inhabituelles sous Windows ; s'il est nécessaire, le programme le signale
@@ -320,7 +320,7 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--umhuellt-als-ordner` | par la même voie, ne construire que le dossier de dump à la place |
 | `--ampr-index-trotz-assets` | reconstruire `ampr_emu.index` même si un Asset Pack est présent |
 | `--ampr-originale-weglassen` | avec l'Asset Pack, retirer de la copie de travail les originaux empaquetés (judicieux uniquement après un test réussi sur la console ; avec AMPR EMU NG et zstd toujours, sans demander ; de même avec LZ4 tant que l'empaquetage se fait sans dossier intermédiaire) |
-| `--param-json-reparieren` | réparer sans confirmation un `param.json` défectueux |
+| `--param-json-reparieren` | réparer sans confirmation un `param.json` défectueux (jeu PS4 : mettre de côté un `param.json` que le loader n'accepte pas ou qui indique un autre Title-ID que `param.sfo`) |
 | `--param-json-online` | rechercher en ligne le titre et le Content-ID correspondants |
 | `--quelle-loeschen` | supprimer définitivement la source après une exécution vérifiée avec succès (pas de corbeille, pas de question) ; elle est conservée si le résultat manque, si la source a changé pendant l'exécution ou si le résultat l'a remplacée |
 

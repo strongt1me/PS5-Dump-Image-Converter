@@ -96,6 +96,25 @@ class ModulTests(unittest.TestCase):
         self.assertFalse(plattform.im_dateimanager_zeigen(
             os.path.join(tempfile.gettempdir(), "gibt-es-nicht-xyz.pdf")))
 
+    def test_dbus_bekommt_eine_kodierte_uri(self):
+        """Gesamtpruefung 01.12.2026, Runde 2, D2-5: Komma, ``#``, ``%`` und Leerzeichen gehen kodiert an ``dbus-send``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            datei = os.path.join(tmp, "a b,c#d%e.txt")
+            Path(datei).write_bytes(b"x")
+            lauf = mock.Mock(returncode=0)
+            with mock.patch.object(plattform, "IST_WINDOWS", False), \
+                 mock.patch.object(plattform, "IST_MACOS", False), \
+                 mock.patch.object(plattform.shutil, "which", return_value="/usr/bin/dbus-send"), \
+                 mock.patch.object(plattform.subprocess, "run", return_value=lauf) as run:
+                self.assertTrue(plattform.im_dateimanager_zeigen(datei))
+        argument = next(a for a in run.call_args.args[0] if a.startswith("array:string:"))
+        uri = argument[len("array:string:"):]
+        self.assertTrue(uri.startswith("file://"), uri)
+        self.assertTrue(uri.endswith("/a%20b%2Cc%23d%25e.txt"), uri)
+        self.assertNotIn(",", uri)
+        self.assertNotIn("#", uri)
+        self.assertNotIn(" ", uri)
+
     def test_ein_echter_ordner_geht_durch(self):
         with mock.patch("os.startfile", create=True) as startfile, \
              mock.patch.object(plattform, "IST_WINDOWS", True):

@@ -95,6 +95,88 @@ class Ps5UpdateTests(unittest.TestCase):
         self.assertIn("PS5", text["en"])
 
 
+class ArbeitsbasisTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026 (W5): Der Ausweichpfad bei zu langem Pfad folgte immer dem Ziel."""
+
+    def test_zu_langer_eigener_temp_ordner_weicht_auf_dessen_laufwerk_aus(self) -> None:
+        gerufen: list[str] = []
+
+        def kurz(basis: str) -> str:
+            gerufen.append(basis)
+            return r"X:\ps4ffpsc_arbeit"
+        haupt = mock.Mock(_ps4ffpsc_kurzer_arbeitsordner=kurz, _PS4FFPSC_MAX_ARBEITSPFAD=5)
+        with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as eigener:
+            f = _Probe("CUSA00001")
+            f.temp_var = mock.Mock(get=lambda: eigener)
+            with mock.patch.object(fenster_modul, "_haupt", return_value=haupt), \
+                    mock.patch.object(fenster_modul.sys, "platform", "win32"):
+                erg = fenster_modul.Ps4DumpImageFenster._arbeitsbasis(f, ziel)   # type: ignore[arg-type]
+        self.assertEqual(r"X:\ps4ffpsc_arbeit", erg)
+        self.assertEqual([eigener], gerufen)
+
+
+class _MeldeProbe(_Probe):
+    """Die Teile, die ``_aufgaben_anzeigen`` und ``_pakete_pruefen`` anfassen."""
+
+    def __init__(self) -> None:
+        super().__init__("CUSA00001")
+        from ps5_validator.utils import ps4pkg_bibliothek as bib
+        self.spiel = ab.Spiel(title_id="CUSA00001", titel="X",
+                              basis=bib.PkgEintrag(pfad="E:/a.pkg", lesbar=True, title_id="CUSA00001", titel="X",
+                                                   typ=bib.TYP_BASIS, app_ver="01.00", groesse=10))
+        self._batch: list[int] = []
+        self._gemeldet: set[int] = set()
+        self._gelesen: dict[int, int] = {}
+        self.warteschlange = mock.Mock()
+        self._kurz_beendet = mock.Mock()
+        self._kurz_laeuft = mock.Mock()
+        self._update_geladen = mock.Mock()
+
+
+class ErledigteAufgabenTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026 (W6): Nach jedem Pruefen/Starten/Senden kamen alte Ergebnisse erneut ins Protokoll."""
+
+    def test_eine_erledigte_aufgabe_wird_nach_einem_neuen_lauf_nicht_wieder_gemeldet(self) -> None:
+        from ps5_validator.utils import ps4pkg_aufgaben as au
+        f = _MeldeProbe()
+        alt = au.Aufgabe(kennung=1, art="pruefen", titel="alt", status=au.FERTIG, protokoll=["Zeile"])
+        f.warteschlange.schnappschuss.return_value = [alt]
+        klasse = fenster_modul.Ps4DumpImageFenster
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        self.assertEqual(1, f._kurz_beendet.call_count)
+        with mock.patch.object(fenster_modul.orbispkg, "verfuegbar", return_value=True):
+            klasse._pakete_pruefen(f)   # type: ignore[arg-type]
+        f.warteschlange.hinzufuegen.assert_called()
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        self.assertEqual(1, f._kurz_beendet.call_count, "die alte Aufgabe ist schon gemeldet")
+
+    def test_das_protokoll_laeuft_auch_nach_500_zeilen_weiter(self) -> None:
+        """K2-4 (Runde 2): Gezaehlt wurde ueber die Laenge des auf 500 Zeilen gekuerzten Protokolls - ab da kam
+        nichts Neues mehr ins Fenster. Kommen zwischen zwei Takten mehr als 500, fehlen nur die aeltesten."""
+        from ps5_validator.utils import ps4pkg_aufgaben as au
+        f = _MeldeProbe()
+        gezeigt: list = []
+        f._protokoll = gezeigt.append
+        f._stapel_anzeigen = mock.Mock()
+        a = au.Aufgabe(kennung=7, art="abbild", titel="X", status=au.LAEUFT)
+        f._batch = [7]
+        f.warteschlange.schnappschuss.side_effect = lambda: [a.kopie()]
+        klasse = fenster_modul.Ps4DumpImageFenster
+        for i in range(498):
+            a.schreiben("z%d" % i)
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        for i in range(498, 505):
+            a.schreiben("z%d" % i)
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        self.assertEqual(["z%d" % i for i in range(505)], gezeigt)
+        for i in range(505, 1300):     # mehr als 500 zwischen zwei Takten
+            a.schreiben("z%d" % i)
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        self.assertEqual(["z%d" % i for i in range(505)] + ["z%d" % i for i in range(800, 1300)], gezeigt)
+        klasse._aufgaben_anzeigen(f)   # type: ignore[arg-type]
+        self.assertEqual(1005, len(gezeigt), "ohne neue Zeilen kommt nichts doppelt")
+
+
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")
 class FensterTests(unittest.TestCase):
 
@@ -311,6 +393,25 @@ class FensterTests(unittest.TestCase):
         f._z.update(scan_fertig=True, scan_fehler="Absturz", scan_ergebnis=None)
         f._scan_fertig()
         self.assertEqual("0 %", f.prozent_var.get())
+
+    def test_ein_ps5_paket_wird_nur_einmal_gemeldet(self) -> None:
+        """Gesamtpruefung 01.12.2026 (W8): ``sicht["ps5"]`` fuehrt Dateinamen; der Vergleich mit dem Pfad traf nie."""
+        from ps5_validator.utils import ps4pkg_bibliothek as bib
+        f = self._fenster()
+        ps5 = bib.PkgEintrag(pfad="E:/quelle/ps5spiel.pkg", lesbar=False, fehler="kein PS4-Paket (Kennung fehlt)")
+        f._z.update(scan_fertig=True, scan_fehler="", scan_ergebnis=([ps5], {"ps4": [], "ps5": ["ps5spiel.pkg"], "fremd": []}))
+        f._scan_fertig()
+        text = f.protokoll.get("1.0", "end")
+        self.assertIn(STRINGS["ps4pkg.ps5_packages"]["de"].format(anzahl=1), text)
+        self.assertNotIn(STRINGS["ps4dib.nicht_ps4_header"]["de"].format(anzahl=1), text)
+
+    def test_die_gespeicherte_kompressionsstufe_0_bleibt_0(self) -> None:
+        """Gesamtpruefung 01.12.2026 (W7): Stufe 0 (store) wurde beim Oeffnen zur Vorgabe 7; Worker 0 heisst weiter "selbst"."""
+        werte = {fenster_modul.EINST_STUFE: 0, fenster_modul.EINST_WORKER: 0}
+        with mock.patch.object(self.app, "_load_setting", side_effect=lambda s, v=None: werte.get(s, v)):
+            f = self._fenster()
+        self.assertEqual(0, f.stufe_var.get())
+        self.assertGreaterEqual(f.worker_var.get(), 1)
 
     def _zwei_basen(self):
         from ps5_validator.utils import ps4pkg_bibliothek as bib

@@ -41,6 +41,15 @@ RECOMMENDED_FILES = [
     "sce_sys/pfs-version.dat",      # PFS-Version-Marker
 ]
 
+# Ein PS4-Spiel (01.12.2026): Seine Kenndatei ist sce_sys/param.sfo, nicht die param.json der PS5 - ShadowMount+ liest
+# sie seit 1.7beta8 direkt (sm_gameinfo.c, resolve_game_param). Bis dahin meldete Aufgabe 8 fuer jeden PS4-Dump
+# "Kritische Datei fehlt: sce_sys/param.json" und damit FAILED. Den PFS-Version-Marker der PS5-Dumper gibt es dort nicht.
+CRITICAL_FILES_PS4 = [
+    "eboot.bin",                    # PS4 Game Executable
+    "sce_sys/param.sfo",            # Game Metadaten im PS4-Format
+]
+RECOMMENDED_FILES_PS4: list[str] = []
+
 # Bekannte PS5-Marker-Dateien die legitim leer sind (0 Bytes)
 # Format: Datei-Endung (case-insensitive)
 _KNOWN_EMPTY_SUFFIXES = (
@@ -66,6 +75,7 @@ MELDUNGEN: dict[str, str] = {
     "dump_pflichtordner_fehlt": "Pflichtordner fehlt: {ordner}/",
     "dump_kritisch_fehlt": "Kritische Datei fehlt: {datei}",
     "dump_param_json": "param.json: {befund}",
+    "dump_ps4_kenndatei": "PS4-Spiel: {befund}",
     "dump_empfohlen_fehlt": "Empfohlene Datei fehlt: {datei}",
     "dump_zugriffsfehler": "Zugriffsfehler: {datei}: {fehler}",
     "dump_leere_datei": "Leere Datei: {datei}",
@@ -73,6 +83,16 @@ MELDUNGEN: dict[str, str] = {
     "dump_hash_fehler": "Hash-Fehler {datei}: {fehler}",
     "dump_hash_abgebrochen": "abgebrochen",
 }
+
+
+def _ist_ps4_spiel(root: Path) -> bool:
+    """Ist der Ordner ein PS4-Spiel (``ps5_backport.ps4_titel``: ``param.sfo`` und ein PS4-Programm)? Im Zweifel PS5."""
+    try:
+        from ps5_validator.utils import ps5_backport
+        return bool(ps5_backport.ps4_titel(str(root)))
+    except Exception:  # noqa: BLE001 - die Einstufung darf die Pruefung nie abbrechen
+        get_logger().debug("PS4-Erkennung nicht moeglich: %s", root, exc_info=True)
+        return False
 
 
 def _is_known_empty(rel_path: str) -> bool:
@@ -141,10 +161,17 @@ class DumpValidator(BaseValidator):
                 result.add_error(self._text("dump_pflichtordner_fehlt", ordner=req))
                 result.summary["missing"].append(str(root / req))
 
+        # ── PS4 oder PS5? ───────────────────────────────────────────────────
+        # Ein PS4-Spiel wird an seiner param.sfo gemessen, nicht an der
+        # param.json der PS5 (siehe CRITICAL_FILES_PS4).
+        ps4 = _ist_ps4_spiel(root)
+        if ps4:
+            result.summary["plattform"] = "PS4"
+
         # ── Kritische Dateien prüfen ────────────────────────────────────────
-        # Diese müssen für einen gültigen PS5-Dump vorhanden sein
+        # Diese müssen für einen gültigen Dump vorhanden sein
         missing_critical = []
-        for crit_file in CRITICAL_FILES:
+        for crit_file in (CRITICAL_FILES_PS4 if ps4 else CRITICAL_FILES):
             crit_path = root / crit_file
             if not crit_path.exists():
                 missing_critical.append(crit_file)
@@ -169,8 +196,33 @@ class DumpValidator(BaseValidator):
         # Gemeldet werden nur die Fehler. Warnungen wandern in die
         # Zusammenfassung, ohne den Status zu verschlechtern: Homebrew-Dumps
         # führen regelmäßig nur eine Handvoll Felder, und das ist in Ordnung.
+        #
+        # Ein Fehler dagegen heißt FAILED (seit 01.12.2026). Bis dahin stand
+        # er als Hinweis unter einer bestandenen Prüfung - für einen Dump, den
+        # die Aufgaben 1 bis 6 mit genau diesem Befund nicht bauen
+        # (_ensure_param_json) und den die Konsole abweist. "Fehler" ist in
+        # param_check der Schweregrad "bricht auf der Konsole"; eine Prüfung,
+        # die so etwas findet, ist nicht bestanden (Gesamtprüfung, G3).
+        param_fehlerhaft = False
         param_pfad = root / "sce_sys" / "param.json"
-        if param_pfad.is_file():
+        if ps4:
+            # PS4: die param.sfo - und eine param.json daneben nur, soweit der
+            # Loader sie liest (param_check.pruefe_ps4).
+            befund = param_check.pruefe_ps4(str(root), texte=self._param_texte)
+            result.summary["param_sfo"] = {
+                "zusammenfassung": befund.zusammenfassung(),
+                "titleId": befund.info.get("titleId", "-"),
+                "fehler": list(befund.fehler),
+                "hinweise": list(befund.hinweise),
+            }
+            for eintrag in befund.fehler:
+                result.add_error(self._text("dump_ps4_kenndatei", befund=eintrag))
+            param_fehlerhaft = bool(befund.fehler)
+            if befund.fehler:
+                self._log.warning(f"PS4-Kenndateien beanstandet ({len(befund.fehler)} Fehler): {root}")
+            else:
+                self._log.info(f"PS4-Spiel geprüft: {befund.zusammenfassung()}")
+        elif param_pfad.is_file():
             befund = param_check.pruefe_datei(str(param_pfad), texte=self._param_texte)
             result.summary["param_json"] = {
                 "zusammenfassung": befund.zusammenfassung(),
@@ -182,6 +234,7 @@ class DumpValidator(BaseValidator):
             }
             for eintrag in befund.fehler:
                 result.add_error(self._text("dump_param_json", befund=eintrag))
+            param_fehlerhaft = bool(befund.fehler)
             if befund.fehler:
                 self._log.warning(
                     f"param.json beanstandet ({len(befund.fehler)} Fehler): {param_pfad}"
@@ -194,7 +247,7 @@ class DumpValidator(BaseValidator):
         # landen bewusst NICHT in summary["missing"], sonst waere der
         # Gesamtstatus FAILED (siehe unten).
         missing_recommended = [
-            rec_file for rec_file in RECOMMENDED_FILES
+            rec_file for rec_file in (RECOMMENDED_FILES_PS4 if ps4 else RECOMMENDED_FILES)
             if not (root / rec_file).exists()
         ]
         if missing_recommended:
@@ -299,7 +352,7 @@ class DumpValidator(BaseValidator):
         result.summary["total_size"] = fmt_bytes(total_bytes)
 
         # ── Gesamtstatus ─────────────────────────────────────────────────────
-        if result.summary["corrupted"] or result.summary["missing"]:
+        if result.summary["corrupted"] or result.summary["missing"] or param_fehlerhaft:
             result.status = "FAILED"
         elif empty_files or result.errors:
             result.status = "WARNING"

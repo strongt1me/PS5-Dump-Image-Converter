@@ -351,6 +351,20 @@ class PlatzInneresPfsTests(unittest.TestCase):
         self.assertGreaterEqual(pfs_temp - exfat_temp, 50 * self.GIB, "das innere PFS fehlt in der Rechnung")
         self.assertLess(exfat_temp, 10 * self.GIB, "die Bauform exFAT braucht kein inneres PFS")
 
+    def test_die_genauere_schaetzung_zaehlt_das_innere_pfs_einmal(self) -> None:
+        """Gesamtpruefung 01.12.2026 (R4): ``_estimate_unpack_space_requirement`` liefert den Spitzenbedarf beim Entpacken
+        (2x die logische Innengroesse). Das innere PFS ist nur so gross wie das entpackte Spiel - die Rechnung verdoppelte es."""
+        with tempfile.TemporaryDirectory() as ordner:
+            abbild = pathlib.Path(ordner) / "Spiel.ffpfsc"
+            abbild.write_bytes(b"x")
+            temps = {}
+            for bauform in (APP.BAUFORM_EXFAT, APP.BAUFORM_PFS):
+                g = self._gui(bauform)
+                g._estimate_unpack_space_requirement = lambda src: 2 * 40 * self.GIB   # logisch 40 GiB
+                temps[bauform] = g._platzbedarf_je_quelle(str(abbild), "ffpfsc")[0]
+        inneres = temps[APP.BAUFORM_PFS] - temps[APP.BAUFORM_EXFAT]
+        self.assertEqual(int(40 * self.GIB * APP.PS5ConverterGUI._PLATZFAKTOR_INNERES_PFS), inneres)
+
     def test_ein_eingehuelltes_abbild_hat_kein_inneres_pfs(self) -> None:
         """Runde 2: .exfat -> .ffpfsc ohne Einbau huellt nur ein (``pack file``) - kein inneres PFS, auch mit Bauform PFS."""
         with tempfile.TemporaryDirectory() as ordner:

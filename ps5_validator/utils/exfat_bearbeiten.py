@@ -239,8 +239,10 @@ class ExfatAbbild:
         self.fat_sektor, self.fat_sektoren, self.heap_sektor, self.cluster_anzahl, self.wurzel_cluster = struct.unpack_from(
             "<IIIII", vbr, 80)
         sektor_shift, cluster_shift = vbr[108], vbr[109]
-        if not (9 <= sektor_shift <= 12) or vbr[110] != 1:
-            raise ExfatBearbeitenFehler("nicht unterstuetzt: Sektorgroesse oder mehrere FATs")
+        # Die exFAT-Spezifikation erlaubt hoechstens 32 MiB je Cluster (Summe der Shifts <= 25); ein beschaedigter Wert
+        # liesse ``_roh_lesen`` riesige Bloecke lesen (Gesamtpruefung 01.12.2026, L4).
+        if not (9 <= sektor_shift <= 12) or sektor_shift + cluster_shift > 25 or vbr[110] != 1:
+            raise ExfatBearbeitenFehler("nicht unterstuetzt: Sektor- oder Clustergroesse oder mehrere FATs")
         self.sektor = 1 << sektor_shift
         self.cluster_groesse = self.sektor << cluster_shift
 
@@ -262,7 +264,10 @@ class ExfatAbbild:
         if erster < 2:
             return []
         if ohne_kette and laenge > 0:
-            return list(range(erster, erster + (laenge + self.cluster_groesse - 1) // self.cluster_groesse))
+            anzahl = (laenge + self.cluster_groesse - 1) // self.cluster_groesse
+            if erster + anzahl - 2 > self.cluster_anzahl:              # beschaedigte Laenge: nicht ueber das Volumen hinaus (L4)
+                raise ExfatBearbeitenFehler("Zuordnung reicht ueber das Volumen hinaus (Cluster %d, %d Bytes)" % (erster, laenge))
+            return list(range(erster, erster + anzahl))
         kette, c = [], erster
         while 2 <= c < self.cluster_anzahl + 2:
             kette.append(c)

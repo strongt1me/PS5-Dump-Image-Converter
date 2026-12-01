@@ -139,39 +139,102 @@ class ResteTests(_Ordner):
 
     def test_namen_werden_richtig_eingeordnet(self) -> None:
         erwartet = {
-            "ps5conv_ps5pkg_abc": bd.ART_ARBEIT, "ps4dib_arbeit": bd.ART_ARBEIT,
+            # Bis Runde 2 (S2-1) hiess der Testordner "ps5conv_ps5pkg_abc" - seitdem zaehlt das Muster der Anlage.
+            "ps5conv_ps5pkg_1a2b3c4d": bd.ART_ARBEIT, "ps4dib_arbeit": bd.ART_ARBEIT,
+            "ps5conv_setup_k_9x2m1q": bd.ART_ARBEIT, "ps5conv_exfat_ffpfsc_0a1b2c3d": bd.ART_ARBEIT,
+            "ps5conv_plan_ab12cd34.txt": bd.ART_ARBEIT,
             "CUSA00775.partial": bd.ART_TEIL, "Spiel.ffpfsc.tmp": bd.ART_TEIL,
             "..UP8016-X.pkg.c49.build.tmp.x.cnt.tmp": bd.ART_TEIL,
             ".ps5conv_tmp_write_test_xyz": bd.ART_PROBE, ".ps5conv_doktor_probe": bd.ART_PROBE,
             # Gegenproben: kein Rest
             "notizen.txt": "", "Spiel.ffpfsc": "", "x.tmp": "", "ps5conv_pruefung": "",
             "ps5converter_meta_cache": "",
+            # Ordner des Anwenders mit aehnlichem Namen (S2-1), und die WebKit-Kopien (eigener Aufraeumweg)
+            "PS5Conv_Ergebnisse": "", "ps5conv_backup": "", "PS5Conv_2026": "", "PS5CONV_EXFAT_1A2B3C4D": "",
+            "ps5conv_exfat_1a2b3c4": "", "ps5conv_webkit_host_1a2b3c4d": "",
         }
         for name, art in erwartet.items():
             with self.subTest(name=name):
                 self.assertEqual(art, bd.rest_art(name))
 
     def test_suchen_findet_nur_reste_und_misst_ihre_groesse(self) -> None:
-        self.schreiben("ps5conv_ps5pkg_a/Spiel/eboot.bin", b"x" * 1000)
+        self.schreiben("ps5conv_ps5pkg_1a2b3c4d/Spiel/eboot.bin", b"x" * 1000)
         self.schreiben("CUSA1.partial/Image0/a.bin", b"y" * 500)
         self.schreiben("Spiel.exfat.tmp", b"z" * 300)
         self.schreiben(".ps5conv_tmp_write_test_q", b"")
         self.schreiben("normal.txt", b"nicht")
+        self.schreiben("PS5Conv_Ergebnisse/Spiel.ffpfsc", b"ergebnis")     # S2-1: ein Zielordner des Anwenders
         reste = {os.path.basename(r.pfad): r for r in bd.reste_suchen([self.ordner])}
-        self.assertEqual({"ps5conv_ps5pkg_a", "CUSA1.partial", "Spiel.exfat.tmp", ".ps5conv_tmp_write_test_q"},
+        self.assertEqual({"ps5conv_ps5pkg_1a2b3c4d", "CUSA1.partial", "Spiel.exfat.tmp", ".ps5conv_tmp_write_test_q"},
                          set(reste))
-        self.assertEqual(1000, reste["ps5conv_ps5pkg_a"].bytes)
+        self.assertEqual(1000, reste["ps5conv_ps5pkg_1a2b3c4d"].bytes)
         self.assertEqual(500, reste["CUSA1.partial"].bytes)
         self.assertEqual(300, reste["Spiel.exfat.tmp"].bytes)
         self.assertEqual(bd.ART_PROBE, reste[".ps5conv_tmp_write_test_q"].art)
 
+    def test_ein_noch_gebrauchter_ordner_ist_kein_rest(self) -> None:
+        """Gesamtpruefung 01.12.2026 (T7): Das entpackte, noch gewaehlte Archiv (``ps5conv_archiv_*``) galt nach 10 min als Rest -
+        anders als im Aufraeumen (``_temp_in_gebrauch``)."""
+        self.schreiben("ps5conv_archiv_1a2b3c4d/Spiel/eboot.bin")
+        self.schreiben("ps5conv_exfat_5e6f7a8b/x.bin")
+        gebraucht = os.path.join(self.ordner, "ps5conv_archiv_1a2b3c4d", "Spiel")
+        reste = {os.path.basename(r.pfad) for r in bd.reste_suchen([self.ordner], in_gebrauch=[gebraucht, ""])}
+        self.assertEqual({"ps5conv_exfat_5e6f7a8b"}, reste)
+
+    def test_jeder_vorsatz_im_quelltext_ist_bekannt(self) -> None:
+        """Runde 2 (S2-1): Das Aufraeumen erkennt eigene Ordner nur noch am Muster der Anlage (``EIGENE_VORSAETZE``). Ein neuer
+        Namensanfang ohne Eintrag dort liefe als Rest nie mehr weg - jeder ``ps5conv_``-Vorsatz an den Anlagestellen muss bekannt
+        sein. Zusammengesetzte (``"ps5conv_%s_%s_" % ...``) werden mit allen Quellen/Zielen eingesetzt."""
+        import ast
+        import itertools
+        anlage = {"_mkdtemp", "_temp_ordner_anlegen", "temp_ordner_anlegen", "mkdtemp", "mkstemp"}
+        dateien = [PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"] + sorted((PROJEKT / "ps5_validator").rglob("*.py"))
+        gesehen, unbekannt = set(), []
+        for datei in dateien:
+            for k in ast.walk(ast.parse(datei.read_text(encoding="utf-8"))):
+                if not isinstance(k, ast.Call):
+                    continue
+                name = k.func.attr if isinstance(k.func, ast.Attribute) else getattr(k.func, "id", "")
+                if name not in anlage:
+                    continue
+                werte = {w.arg: w.value for w in k.keywords}
+                vorsatz = werte.get("prefix", k.args[0] if k.args else None)
+                endung = werte.get("suffix")
+                endung = endung.value if isinstance(endung, ast.Constant) else ""
+                if isinstance(vorsatz, ast.Constant) and isinstance(vorsatz.value, str):
+                    namen = [vorsatz.value]
+                elif (isinstance(vorsatz, ast.BinOp) and isinstance(vorsatz.op, ast.Mod)
+                      and isinstance(vorsatz.left, ast.Constant)):
+                    namen = [vorsatz.left.value % paar for paar in itertools.product(("exfat", "ffpfsc", "ffpkg"),
+                                                                                     ("ffpfs", "ffpfsc"))]
+                else:
+                    continue                    # z. B. _WEBKIT_HOST_KOPIE: bewusst nicht dabei (eigener Aufraeumweg)
+                for n in namen:
+                    if not n.startswith("ps5conv_"):
+                        continue
+                    gesehen.add(n)
+                    if not bd.ist_eigener_temp_name(n + "1a2b3c4d" + endung):
+                        unbekannt.append("%s: %s" % (datei.name, n))
+        self.assertGreater(len(gesehen), 20, "die Anlagestellen wurden nicht gefunden - der Test misst sonst nichts")
+        self.assertEqual([], unbekannt, "Namensanfang fehlt in betriebsdiagnose.EIGENE_VORSAETZE")
+        self.assertFalse(bd.ist_eigener_temp_name("ps5conv_webkit_host_1a2b3c4d"))
+
+    def test_das_programm_reicht_die_gebrauchten_pfade_herein(self) -> None:
+        import ast
+        quelle = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        aufrufe = [k for k in ast.walk(ast.parse(quelle)) if isinstance(k, ast.Call)
+                   and isinstance(k.func, ast.Attribute) and k.func.attr == "reste_suchen"]
+        self.assertTrue(aufrufe)
+        for aufruf in aufrufe:
+            self.assertIn("in_gebrauch", [w.arg for w in aufruf.keywords], ast.unparse(aufruf))
+
     def test_derselbe_ordner_zweimal_zaehlt_einmal(self) -> None:
-        self.schreiben("ps5conv_a/x.bin")
+        self.schreiben("ps5conv_exfat_1a2b3c4d/x.bin")
         self.assertEqual(1, len(bd.reste_suchen([self.ordner, self.ordner.upper() if os.name == "nt" else self.ordner])))
 
     def test_das_zeitbudget_wird_eingehalten(self) -> None:
         for n in range(30):
-            self.schreiben("ps5conv_a/d%d.bin" % n, b"x" * 10)
+            self.schreiben("ps5conv_exfat_1a2b3c4d/d%d.bin" % n, b"x" * 10)
         reste = bd.reste_suchen([self.ordner], zeitbudget=-1.0)
         self.assertTrue(reste[0].unvollstaendig)
 
@@ -510,6 +573,19 @@ class AbschnittslesenTests(unittest.TestCase):
     def test_fremdwerkzeuge(self) -> None:
         befunde = bd.pruefe_fremdwerkzeuge(["Dokan-Treiber: bereit", "OSFMount-Treiber: NICHT INSTALLIERT – Abhilfe"])
         self.assertEqual([("HINWEIS", "fremdwerkzeug_fehlt")], [(b.schwere, b.kennung) for b in befunde])
+
+    def test_fremdwerkzeuge_deaktiviert_oder_unvollstaendig(self) -> None:
+        """Gesamtpruefung 01.12.2026 (T7): Nur "NICHT INSTALLIERT" zaehlte - ein deaktivierter oder halb installierter Treiber
+        stand im Bericht, oben hiess es "keine Auffaelligkeit". Die Zeilen kommen aus den echten Berichtszeilen."""
+        from ps5_validator.utils import dokan_treiber as dt, osfmount_treiber as ot
+        zeilen = [dt.berichtszeile(dt.Dokanzustand(urteil=u)) for u in (dt.DEAKTIVIERT, dt.TREIBER_FEHLT, dt.LAUFZEIT_FEHLT,
+                                                                          dt.DIENST_FEHLT, dt.NUR_DOKAN1)]
+        zeilen += [ot.berichtszeile(ot.Treiberzustand(urteil=u)) for u in (ot.DEAKTIVIERT, ot.DATEI_FEHLT, ot.ADAPTER_FEHLT)]
+        for zeile in zeilen:
+            with self.subTest(zeile=zeile[:40]):
+                self.assertEqual(1, len(bd.pruefe_fremdwerkzeuge([zeile])))
+        bereit = [dt.berichtszeile(dt.Dokanzustand(urteil=dt.BEREIT)), ot.berichtszeile(ot.Treiberzustand(urteil=ot.BEREIT))]
+        self.assertEqual([], bd.pruefe_fremdwerkzeuge(bereit), "Gegenprobe: ein bereiter Treiber ist keine Auffaelligkeit")
 
     def test_eigenschaften(self) -> None:
         self.assertEqual([], bd.pruefe_eigenschaften(["Eigenschaften: 69 Zusicherungen geprüft, alle erfüllt"]))

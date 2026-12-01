@@ -757,6 +757,47 @@ class AbbildTests(unittest.TestCase):
         self.assertEqual("kein_platz", f.exception.schluessel)
         self.assertEqual([], self.befehle)
 
+    def test_platz_fuer_arbeit_und_ziel_auf_demselben_laufwerk_wird_summiert(self) -> None:
+        noetig_arbeit, noetig_ziel = ab.platz_noetig(self.spiel, "ffpfsc")
+        # Genug fuer jeden Teil allein, aber nicht fuer beide zusammen.
+        frei = max(noetig_arbeit, noetig_ziel)
+        self.assertLess(frei, noetig_arbeit + noetig_ziel)
+        with mock.patch.object(au, "freier_platz", return_value=frei):
+            with self.assertRaises(au.AufgabeFehler) as f:
+                ab.arbeit_abbild(_aufgabe(), self.spiel, str(self.tmp / "z"), "ffpfsc", _t,
+                                 arbeitsordner=str(self.tmp / "a"), lauf=self._lauf(), engine_orbis=True)
+        self.assertEqual("kein_platz", f.exception.schluessel)
+        self.assertEqual(noetig_arbeit + noetig_ziel, f.exception.werte["noetig"])
+        self.assertEqual([], self.befehle)
+
+    def test_ohne_orbispkg_wird_ebenfalls_summiert(self) -> None:
+        """K2-3 (Runde 2): Ohne OrbisPkgTool entpackt PS4 FFPFSC selbst nach ``--unpacked-dir`` im Arbeitsordner -
+        geprueft wurde nur das Ziel."""
+        noetig_arbeit, noetig_ziel = ab.platz_noetig(self.spiel, "ffpfsc")
+        frei = max(noetig_arbeit, noetig_ziel)
+        with mock.patch.object(au, "freier_platz", return_value=frei):
+            with self.assertRaises(au.AufgabeFehler) as f:
+                ab.arbeit_abbild(_aufgabe(), self.spiel, str(self.tmp / "z"), "ffpfsc", _t,
+                                 arbeitsordner=str(self.tmp / "a"), lauf=self._lauf(), engine_orbis=False)
+        self.assertEqual(noetig_arbeit + noetig_ziel, f.exception.werte["noetig"])
+        self.assertEqual([], self.befehle)
+        # Getrennte Laufwerke: der Arbeitsordner fuer sich.
+        with mock.patch.object(au, "_gleiches_laufwerk", return_value=False), \
+                mock.patch.object(au, "freier_platz", side_effect=lambda o: 0 if o == str(self.tmp / "a") else 1 << 50):
+            with self.assertRaises(au.AufgabeFehler) as f:
+                ab.arbeit_abbild(_aufgabe(), self.spiel, str(self.tmp / "z"), "ffpfsc", _t,
+                                 arbeitsordner=str(self.tmp / "a"), lauf=self._lauf(), engine_orbis=False)
+        self.assertEqual(noetig_arbeit, f.exception.werte["noetig"])
+        self.assertEqual([], self.befehle)
+
+    def test_ein_dump_ordner_braucht_keinen_arbeitsplatz(self) -> None:
+        dump = self.tmp / "fertig"
+        dump.mkdir()
+        self.spiel = ab.Spiel(title_id="CUSA00001", titel="X", dump_ordner=str(dump))
+        with mock.patch.object(au, "freier_platz", return_value=0):
+            self._abbild(engine_orbis=False)
+        self.assertEqual(1, len(self.befehle))
+
 
 class PaketTests(unittest.TestCase):
 

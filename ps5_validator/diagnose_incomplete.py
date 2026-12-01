@@ -31,6 +31,7 @@ Lösungen:
 #: der Anwender im Fehlerfall zu lesen bekommt.
 MELDUNGEN = {
     "kopfzeile": "[DIAGNOSE] Unvollständiger PS5-Dump erkannt",
+    "kopfzeile_ps4": "[DIAGNOSE] Unvollständiger PS4-Dump erkannt",
     "fehlende": "Kritische Dateien fehlen: {dateien}",
     "keine": "keine",
     "ursache": (
@@ -49,7 +50,7 @@ MELDUNGEN = {
         "3. Den Entpackvorgang erneut starten\n"
         "   - Mit ausreichend freiem Speicherplatz (>150 % der Dump-Größe)\n"
         "4. Auf einen Fehler des Datenträgers prüfen (CHKDSK/fsck)\n"
-        "5. Den PS5-Dump neu erstellen"
+        "5. Den Dump neu erstellen"
     ),
     "weitere_infos": "Weitere Infos:",
 }
@@ -65,18 +66,28 @@ KRITISCHE_DATEIEN = (
     "sce_sys/param.json",
 )
 
+#: Dasselbe fuer ein PS4-Spiel (``dump_validator.CRITICAL_FILES_PS4``): Seine Kenndatei ist die ``param.sfo``. Bis zum
+#: 01.12.2026 nannte der Bericht auch bei einem PS4-Dump die ``param.json`` als fehlend (Gesamtpruefung, A2).
+KRITISCHE_DATEIEN_PS4 = (
+    "eboot.bin",
+    "sce_sys/param.sfo",
+)
+
 _TRENNLINIE = "=" * 60
 
 
 def diagnose_incomplete_extraction(dump_path: str,
-                                   texte: "dict | None" = None) -> str:
-    """Analysiert einen unvollständig extrahierten PS5-Dump und gibt Tipps.
+                                   texte: "dict | None" = None, *,
+                                   ps4: bool = False) -> str:
+    """Analysiert einen unvollständig extrahierten Dump und gibt Tipps.
 
     Args:
         dump_path: Der Ordner, in dem der Dump liegen sollte.
         texte: Vorlagen je Kennung; fehlt eine, gilt die aus
             :data:`MELDUNGEN`. So kann die Oberfläche übersetzen, ohne dass
             dieses Modul ``i18n`` kennt.
+        ps4: True für ein PS4-Spiel - dann gilt :data:`KRITISCHE_DATEIEN_PS4`
+            und die Kopfzeile nennt die PS4.
 
     Returns:
         Der fertige Bericht.
@@ -93,12 +104,13 @@ def diagnose_incomplete_extraction(dump_path: str,
             return MELDUNGEN[kennung].format(**werte)
 
     dump_root = Path(dump_path)
-    missing = [f for f in KRITISCHE_DATEIEN if not (dump_root / f).exists()]
+    missing = [f for f in (KRITISCHE_DATEIEN_PS4 if ps4 else KRITISCHE_DATEIEN)
+               if not (dump_root / f).exists()]
 
     return "\n".join((
         "",
         _TRENNLINIE,
-        _satz("kopfzeile"),
+        _satz("kopfzeile_ps4" if ps4 else "kopfzeile"),
         _TRENNLINIE,
         "",
         _satz("fehlende",

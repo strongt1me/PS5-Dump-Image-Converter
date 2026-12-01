@@ -224,6 +224,49 @@ class InternerLaufTests(unittest.TestCase):
         self.assertLess(text.index("_senden = self._senden_nach_erfolg_enabled()"), text.index("messagebox.showinfo("))
         self.assertIn("if _senden:", text)
 
+    def test_ein_abgewiesener_start_laesst_den_merker_stehen(self) -> None:
+        """Gesamtpruefung 01.12.2026, R1: ``_launch_task`` setzte den Merker VOR den Sperren "Aufgabe laeuft" zurueck - ein
+        abgewiesener Start waehrend eines internen Laufs nahm diesem den Schutz."""
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        g = haupt.PS5ConverterGUI.__new__(haupt.PS5ConverterGUI)
+        g._t = lambda schluessel, **werte: schluessel
+        faden = threading.Thread(target=lambda: None)
+        g._task_thread = g._interner_faden = faden
+        g.is_running = True
+        with mock.patch.object(haupt.messagebox, "showinfo") as hinweis:
+            g._launch_task()
+        hinweis.assert_called_once()
+        self.assertIs(faden, g._interner_faden, "der laufende interne Lauf bleibt intern")
+
+    def test_fruehe_ausstiege_beenden_den_internen_lauf(self) -> None:
+        """Gesamtpruefung 01.12.2026, R1: "Ueberschreiben: Nein" (und die anderen Ausstiege vor dem try/finally) planten
+        ``_interner_lauf_beenden`` nie ein - Seite 7 liess die Haken danach bis zum naechsten STARTEN still aus."""
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        g = haupt.PS5ConverterGUI.__new__(haupt.PS5ConverterGUI)
+        g._t = lambda schluessel, **werte: schluessel
+        g._lauf_quelle_loeschen = False
+        for name in ("_checkpoint_reste_raeumen", "_save_paths", "_save_runtime_checkpoint", "_append_to_log",
+                     "_set_status", "_reset_ui_after_task"):
+            setattr(g, name, lambda *a, **k: None)
+        g._snapshot_exit_cleanup_paths = lambda: set()
+        g._archiv_schatten_vorbereiten = lambda *a: True
+        geplant = []
+        g._hauptfaden_planen = lambda rueckruf, *args, ms=0: geplant.append((rueckruf, args)) or True
+        with tempfile.TemporaryDirectory() as tmp:
+            ziel = os.path.join(tmp, "Alt.ffpfsc")
+            Path(ziel).write_bytes(b"x")
+            g._get_expected_output_path = lambda *a: ziel
+            g._ask_yesno_threadsafe = lambda *a: False        # "Ueberschreiben: Nein"
+            faden = threading.Thread(target=g._run_engine_thread,
+                                     args=("pack_folder", os.path.join(tmp, "Spiel"), tmp))
+            g._task_thread = g._interner_faden = faden
+            faden.start()
+            faden.join(10)
+        self.assertFalse(faden.is_alive())
+        for rueckruf, args in geplant:
+            rueckruf(*args)
+        self.assertIsNone(g._interner_faden, "nach dem fruehen Ausstieg gelten die Haken wieder")
+
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")
 class FensterTests(unittest.TestCase):

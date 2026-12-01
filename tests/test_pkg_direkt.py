@@ -299,6 +299,18 @@ class UebertragTests(_Basis):
         self.assertEqual([70_000], server.empfangen_von("STOR", "/spiel/Media/sub/b.dat"))
         self.assertEqual((0, 0), (stand.uebersprungen, stand.fortgesetzt))
 
+    def test_ein_abriss_vor_dem_stor_macht_die_alte_datei_nicht_zur_eigenen(self) -> None:
+        """Gesamtpruefung 01.12.2026: ``begonnen`` stand schon vor dem Senden. Riss die Verbindung bei PASV ab, galt nach dem
+        Neuverbinden die ALTE Datei als selbst geschrieben - gleich gross: uebersprungen, kleiner: APPE (halb alt, halb neu)."""
+        for pfad, groesse in DATEIEN.items():
+            ort = self.wurzel / "spiel" / pfad
+            ort.parent.mkdir(parents=True, exist_ok=True)
+            ort.write_bytes(b"\xee" * groesse)                              # alte Fassung, gleich gross
+        self.start(pasv_abriss=1)
+        stand, _m = self.laufen(fortsetzen=False)
+        self.assertEqual([], self.alle_gleich(), "keine alte Datei darf als fertig gelten")
+        self.assertEqual((1, 0, 0), (stand.wiederholt, stand.uebersprungen, stand.fortgesetzt))
+
     def test_das_werkzeug_beginnt_bei_null_dann_wird_nicht_angehaengt(self) -> None:
         """Eine Datei, die das Werkzeug nicht mitten drin beginnen kann (nicht zusammenhaengend), kommt ganz."""
         ziel = self.wurzel / "spiel" / "Media"

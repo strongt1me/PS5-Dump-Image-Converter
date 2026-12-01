@@ -391,13 +391,18 @@ class _Uebertrag:
         stand.aktuell = rahmen.pfad
         stand.bytes = self.fertig_bytes + rahmen.start      # was schon dort liegt, zaehlt als erledigt
         self._stand_melden()
-        self.begonnen = rahmen.pfad
 
         def gelesen(block: bytes) -> None:
             stand.bytes += len(block)
             self._stand_melden()
 
-        ftp.datei_senden(self.verbindung, strom, rahmen.groesse, ziel, rahmen.start, callback=gelesen)
+        def angenommen() -> None:
+            # Erst wenn der Server STOR/APPE angenommen hat, liegt dort, was dieser Lauf schreibt. Vorher gesetzt, galt
+            # nach einem Abriss schon bei TYPE/PASV die ALTE Datei als selbst geschrieben (Gesamtpruefung 01.12.2026).
+            self.begonnen = rahmen.pfad
+
+        ftp.datei_senden(self.verbindung, strom, rahmen.groesse, ziel, rahmen.start, callback=gelesen,
+                         angenommen=angenommen)
         if rahmen.start > 0:
             stand.fortgesetzt += 1
         self._fertig(Datei(rahmen.pfad, rahmen.groesse), uebersprungen=False)

@@ -45,11 +45,13 @@ class Attrappe:
     * ``stor_verweigert`` - Pfade, deren ``STOR`` mit ``550`` abgelehnt wird (vor der Datenverbindung).
     * ``abschneiden_einmal`` - Pfade, die der Server nach dem ersten Schreiben um ein Byte kuerzt (``226`` kommt
       trotzdem), die Groesse stimmt danach nicht.
+    * ``pasv_abriss`` - so viele ``PASV`` (die ersten) beenden die Steuerverbindung ohne Antwort: Der Lauf scheitert vor
+      dem ``STOR``, auf der Konsole bleibt die alte Datei unberuehrt.
     """
 
     def __init__(self, wurzel: Path, *, abriss: "dict[str, int] | None" = None, abriss_immer: "set[str] | None" = None,
                  abriss_bytes: int = 1000, ohne_appe: bool = False, stor_verweigert: "set[str] | None" = None,
-                 abschneiden_einmal: "set[str] | None" = None) -> None:
+                 abschneiden_einmal: "set[str] | None" = None, pasv_abriss: int = 0) -> None:
         self.wurzel = Path(wurzel)
         self.abriss = dict(abriss or {})
         self.abriss_immer = set(abriss_immer or ())
@@ -57,6 +59,7 @@ class Attrappe:
         self.ohne_appe = ohne_appe
         self.stor_verweigert = set(stor_verweigert or ())
         self.abschneiden_einmal = set(abschneiden_einmal or ())
+        self.pasv_abriss = int(pasv_abriss)
         #: Alle Befehle in der Reihenfolge ihres Eintreffens: (Verbindung, Befehl, Argument).
         self.befehle: list[tuple[int, str, str]] = []
         #: Je Schreibbefehl: (Befehl, Pfad, empfangene Byte).
@@ -134,6 +137,9 @@ class Attrappe:
                     else:
                         self._sagen(datei, "550 gibt es nicht")
                 elif befehl == "PASV":
+                    if self.pasv_abriss > 0:
+                        self.pasv_abriss -= 1
+                        return
                     horcher = socket.socket()
                     horcher.bind(("127.0.0.1", 0))
                     horcher.listen(1)
@@ -515,6 +521,31 @@ class AbrissOhneAppeBeimFortsetzenTests(_Basis):
         self.alles_gleich()
         self.assertEqual(0, stand.fortgesetzt)
         self.assertEqual(1, self.server.befehl_zaehler("APPE"), "nur ein Versuch, danach weiss der Lauf es")
+
+
+class AbrissVorDemStorTests(_Basis):
+    """Gesamtpruefung 01.12.2026: ``begonnen`` stand schon vor dem Senden. Riss die Verbindung bei PASV ab, galt nach dem
+    Neuverbinden die ALTE Datei als selbst geschrieben - gleich gross: uebersprungen, kleiner: APPE (halb alt, halb neu)."""
+
+    def test_die_alte_datei_wird_ersetzt_statt_uebernommen(self) -> None:
+        for name, daten in self.inhalt.items():
+            ort = self.fern / "ziel" / name
+            ort.parent.mkdir(parents=True, exist_ok=True)
+            ort.write_bytes(b"\xee" * len(daten))                            # alte Fassung, gleich gross
+        self.server.pasv_abriss = 1
+        stand = self.senden()
+        self.alles_gleich()
+        self.assertEqual((1, 0, 0), (stand.wiederholt, stand.uebersprungen, stand.fortgesetzt))
+
+    def test_eine_kleinere_alte_datei_wird_nicht_angehaengt(self) -> None:
+        for name, daten in self.inhalt.items():
+            ort = self.fern / "ziel" / name
+            ort.parent.mkdir(parents=True, exist_ok=True)
+            ort.write_bytes(b"\xee" * (len(daten) // 2))
+        self.server.pasv_abriss = 1
+        self.senden()
+        self.alles_gleich()
+        self.assertEqual(0, self.server.befehl_zaehler("APPE"))
 
 
 class ImmerAbrissTests(_Basis):

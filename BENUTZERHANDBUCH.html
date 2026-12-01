@@ -416,7 +416,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Bereich</th><th>Bedeutung</th></tr></thead>
     <tbody>
       <tr><td><strong>QUELLE</strong></td><td>Die Datei oder der Ordner, der verarbeitet werden soll. Sie können ihn auch <strong>aus dem Explorer in das Feld ziehen</strong> (Drag &amp; Drop) – das geht ebenso bei ZIELORDNER und TEMP-ORDNER, auch wenn das Programm als Administrator läuft. Solange ein Feld leer ist, steht dort ein grauer Hinweis, was hineingehört (je nach Aufgabe ein Dump-Ordner oder eine bestimmte Datei).</td></tr>
-      <tr><td><strong>ZIELFORMAT</strong></td><td>Legt fest, ob ein Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> entstehen soll. Erscheint nur, wenn es gebraucht wird.</td></tr>
+      <tr><td><strong>ZIELFORMAT</strong></td><td>Legt fest, ob ein Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> oder (in Aufgabe&nbsp;5 und 6) <code>.pkg</code> entstehen soll. Erscheint nur, wenn es gebraucht wird.</td></tr>
       <tr><td><strong>KOMPRESSION (PFS)</strong></td><td>Wie stark gepackt wird – 1 am schnellsten, 9 am kleinsten. Für den Einstieg reicht „6 – Ausgewogen“. Das Feld ist nur bedienbar, wenn als Zielformat <code>.ffpfsc</code> gewählt ist; die anderen Formate werden nicht komprimiert.</td></tr>
       <tr><td><strong>WORKER</strong></td><td>Wie viele Arbeitsvorgänge gleichzeitig laufen. Ein Kern bleibt immer frei; sehr große Abbilder werden zusätzlich gedrosselt. Eingestellt wird der Wert seit v1.8.92 an einem <strong>Drehknopf</strong>: mit gedrückter Maustaste drehen, mit dem <strong>Mausrad</strong> oder den <strong>Pfeiltasten</strong> um eins ändern, per <strong>Doppelklick</strong> zurück auf die Voreinstellung. Die eingestellte Zahl steht in der Mitte des Knopfes. Fahren Sie mit der Maus darüber, dann steht dort, was Ihre Einstellung konkret bewirkt.</td></tr>
       <tr><td><strong>PRÜFUNG</strong></td><td>Ob das fertige Abbild nach dem Packen geprüft wird. „Schnell“ prüft die Struktur und eine Stichprobe der Blöcke (etwa 1 %, höchstens 1 GiB), „Vollständig“ liest zusätzlich alles zurück und dauert deutlich länger, „Aus“ prüft nur die Struktur. <a href="#k13">Aufgabe 8</a> prüft auch nachträglich jederzeit.</td></tr>
@@ -425,6 +425,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td><strong>Dump-Ordner im Arbeitsordner</strong></td><td>Ankreuzfeld in der Pfad-Karte; es erscheint nur zusammen mit dem Feld <em>TEMP-ORDNER</em>, also nur dort, wo das Programm einen Zwischenordner anlegt. Entpackt das Programm beim Umpacken (etwa <code>.ffpfsc</code> &rarr; <code>.ffpkg</code>) die Quelle zuerst in einen vor&uuml;bergehenden Dump-Ordner, liegt der ab Werk beim <em>Ziel</em>; ist das Feld gesetzt, wandert er in den Arbeitsordner &ndash; auf dem Ziel-Laufwerk entsteht dann nur das fertige Ergebnis. Der Arbeitsordner muss daf&uuml;r den vollst&auml;ndigen Dump fassen. Reine Entpack-Aufgaben sind nicht betroffen: Dort <em>ist</em> der Dump-Ordner das Ergebnis.</td></tr>
       <tr><td><strong>Dump-Ordner: Arbeitskopie vorher anlegen</strong></td><td>Ankreuzfeld darunter. Muss in einem vorhandenen Dump-Ordner etwas eingebaut werden (BACKPORT, AMPR EMU, Asset-Pack, PlayGo), legt das Programm ohne Rückfrage eine Arbeitskopie an (bei Aufgabe&nbsp;1 eine Sicherung im Zielordner) und arbeitet darin &ndash; das Original bleibt unverändert, und ein Lauf muss nicht auf Ihr „Ja“ warten. Ohne Haken wird wie bisher gefragt.</td></tr>
       <tr><td><strong>Rechner herunterfahren</strong></td><td>Ankreuzfeld in der Pfad-Karte. Ist es gesetzt, fährt der Rechner nach einem <em>erfolgreichen</em> Lauf von allein herunter – siehe <a href="#k3">Abschnitt 3.2</a>.</td></tr>
+      <tr><td><strong>Ergebnis nach erfolgreichem Abschluss an PS5 senden</strong></td><td>Ankreuzfeld darunter. Ist es gesetzt, fragt das Programm nach einem <em>erfolgreichen</em> Lauf, ob es das Ergebnis an die PS5 senden soll (bei mehreren Ergebnissen mit einer Auswahl). Ist zugleich <em>Rechner herunterfahren</em> gesetzt, wird nicht gesendet.</td></tr>
       <tr><td><strong>STARTEN</strong></td><td>Beginnt die gewählte Aufgabe, sobald alle erforderlichen Angaben vorliegen.</td></tr>
       <tr><td><strong>ABBRECHEN</strong></td><td>Fordert einen kontrollierten Abbruch an. Warten Sie danach, bis das Programm den Abbruch bestätigt.</td></tr>
       <tr><td><strong>Live-Anzeige</strong></td><td>Rechts unter dem Protokoll steht während eines Laufs einmal pro Sekunde die Auslastung: „CPU: 42% | RAM: 9.00 GB frei (15.00 GB / 24.00 GB) | Temp: …“. Vorn steht der <strong>freie Arbeitsspeicher</strong>, dahinter belegt und gesamt. Fällt er unter 1&nbsp;GB, heißt es „RAM: nur noch … frei“ &ndash; bei 0,8&nbsp;GB brach am 20.09.2026 ein Bau mit <code>MemoryError</code> ab. Dann hilft es, die Zahl der Worker zu senken oder andere Programme zu schließen; geht der Arbeitsspeicher beim Packen aus, startet das Programm den Lauf selbst mit weniger Kernen neu.</td></tr>
@@ -706,10 +707,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   kommt wie bei der bestehenden Aktualisierung von AMPR&nbsp;EMU in den
   Ordner <em>AMPR EMU updates</em> neben dem Programm. <em>Ordner öffnen</em> zeigt den
   Ablageordner; geholte Dateien dürfen Sie dort jederzeit löschen.</p>
-  <p>GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde, eine vollständige
-  Prüfung braucht rund fünfzig. Das Programm merkt sich jede Antwort samt
-  ETag; eine zweite Prüfung fragt nur nach, ob sich etwas geändert hat, und
-  solche Anfragen zählen nicht mit. Ist die Grenze erreicht, nennt das Fenster
+  <p>GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde; auch eine Antwort
+  „unverändert“ zählt mit. Eine vollständige Prüfung stellt eine Anfrage je
+  GitHub-Quelle und braucht damit fast das ganze Kontingent. Das Programm merkt
+  sich jede Antwort: Eine weitere Prüfung innerhalb einer Stunde fragt eine schon
+  beantwortete Quelle nicht erneut, sondern zeigt ihren gespeicherten Stand und
+  sagt das im Protokoll des Fensters. Unter Windows fragt auch jeder Start des
+  WebKit-Hosts einmal bei GitHub nach. Ist die Grenze erreicht, nennt das Fenster
   die Uhrzeit, ab der es wieder geht, und zeigt für die übrigen Quellen den
   letzten gemerkten Stand mit Datum.</p>
   <h4>Bibliothek</h4>
@@ -1272,8 +1276,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Dasselbe Format noch einmal bauen &ndash; mit Einbau
     (seit v1.9.35)</span>
-    <p>Sie haben ein fertiges Abbild und m&ouml;chten nachtr&auml;glich ein
-    <strong>AMPR-EMU-Asset-Pack</strong>, den <strong>PlayGo-Stub</strong>,
+    <p>Sie haben ein fertiges Abbild und m&ouml;chten nachtr&auml;glich
+    <strong>AMPR EMU</strong> (Methode Normal oder Asset-Pack), den <strong>PlayGo-Stub</strong>,
     <strong>BACKPORT</strong>, <strong>DLC EMU</strong> oder die <strong>Fake-Signatur</strong> hineinbekommen? W&auml;hlen Sie dieselbe
     Datei als Quelle und <strong>dasselbe Format auch als Ziel</strong>,
     haken Sie an, was hinein soll, und starten Sie.</p>
@@ -1287,7 +1291,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <thead><tr><th>Format</th><th>Quelle und Ziel gleich?</th></tr></thead>
       <tbody>
       <tr><td><code>.ffpfsc</code> / <code>.ffpfs</code></td>
-        <td>mit Asset-Pack, PlayGo, BACKPORT, DLC EMU oder Fake-Signatur</td></tr>
+        <td>mit AMPR EMU (beide Methoden), PlayGo, BACKPORT, DLC EMU oder Fake-Signatur</td></tr>
       <tr><td><code>.exFAT</code></td>
         <td><strong>immer</strong> &ndash; in der Liste als
         &bdquo;.exFAT (neu bauen)&ldquo;</td></tr>
@@ -2328,6 +2332,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <li>Klicken Sie auf STARTEN.</li>
     <li>Lesen Sie die Abschlussmeldung und beachten Sie mögliche Warnungen.</li>
   </ol>
+  <p><strong>Wann die Prüfung scheitert:</strong> Bei einem Dump-Ordner lautet das Urteil <em>fehlgeschlagen</em> (im Protokoll <code>FAILED</code>), wenn eine unverzichtbare Datei fehlt (<code>eboot.bin</code>, <code>sce_sys/param.json</code>), eine Datei nicht lesbar ist oder die <code>param.json</code> einen Fehler enthält – einen Mangel, mit dem die Aufgaben 1 bis 6 das Spiel nicht bauen. Vor dem Lauf bietet das Programm an, eine solche <code>param.json</code> zu reparieren. Warnungen und Hinweise ändern am Urteil nichts. Ein <strong>PS4-Spiel</strong> wird an seiner <code>sce_sys/param.sfo</code> gemessen; eine <code>param.json</code> braucht es nicht.</p>
   <div class="kasten tipp">
     <span class="titel">Guter erster Schritt</span>
     <p>Wenn Sie eine Quelle noch nicht kennen, beginnen Sie mit Aufgabe 8. Eine erfolgreiche Prüfung ist eine gute Grundlage – ersetzt aber nicht Ihre eigene Sicherungskopie.</p>
@@ -2547,7 +2552,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>Die Einordnung folgt der Markierung im Spiel-Info-Fenster: Die dort mit einem Stern als neueste gekennzeichnete Version gilt als <strong>Update</strong>, jede ältere als <strong>Patch</strong>. Lässt sich das nicht feststellen, wird als Update behandelt. Liegt eine Datei danach im falschen Ordner, verschiebt der Knopf <strong>Umsortieren</strong> sie mit einem Klick in den jeweils anderen Ordner.</p>
 
   <h4>Anhalten und fortsetzen</h4>
-  <p><strong>Abbrechen</strong> hält den markierten Download an. <strong>Erneut versuchen</strong> nimmt ihn genau dort wieder auf, wo er stehen geblieben ist, statt von vorn zu beginnen – das gilt auch nach einem Programmneustart.</p>
+  <p><strong>Abbrechen</strong> hält den markierten Download an. <strong>Erneut versuchen</strong> nimmt ihn genau dort wieder auf, wo er stehen geblieben ist, statt von vorn zu beginnen – das gilt auch nach einem Programmneustart, aber nur, wenn die angefangene Datei zur selben Quelle gehört. Teildateien älterer Programmfassungen beginnen von vorn.</p>
   <p>Geladen wird dabei in eine Datei mit der Endung <code>.teil</code>. Ihren richtigen Namen bekommt sie erst, wenn die Größe stimmt. Eine halb geladene Datei kann also nie versehentlich für fertig gehalten werden.</p>
   <p><strong>Teildatei löschen.</strong> Wer einen angefangenen Download nicht mehr will, markiert ihn und drückt <strong>Teildatei löschen</strong>: Nach einer Rückfrage verschwindet die Teildatei (samt Merkdatei) von der Platte und die Zeile aus der Liste. Fertige Dateien und laufende Downloads bleiben unberührt. Das Fenster zeigt auch angefangene Downloads früherer Läufe als <em>unvollständig</em>; wer dieselbe Adresse noch einmal einfügt, setzt sie fort. Dasselbe geht im Ladefenster der Update-Pakete (nach Abbruch oder Fehler) und in <em>Spiel-Info</em> mit <strong>Angefangene Downloads löschen</strong> für das gezeigte Spiel.</p>
 
@@ -2561,7 +2566,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>lädt …</td><td>Läuft; die Spalte <em>Fortschritt</em> zeigt den Anteil.</td></tr>
       <tr><td>setzt fort bei …</td><td>Eine angefangene Datei wurde gefunden, es geht dort weiter.</td></tr>
       <tr><td>fertig</td><td>Vollständig geladen und umbenannt.</td></tr>
-      <tr><td>vorhanden</td><td>Lag schon auf der Platte, nichts zu tun.</td></tr>
+      <tr><td>vorhanden</td><td>Lag schon auf der Platte, nichts zu tun. Ist die Datei unter diesem Namen anders groß als die hinter der Adresse, steht stattdessen <em>Fehler: andere Fassung liegt schon unter diesem Namen</em>; die vorhandene Datei bleibt unangetastet.</td></tr>
       <tr><td>abgebrochen</td><td>Angehalten; <strong>Erneut versuchen</strong> setzt fort.</td></tr>
       <tr><td>Fehler: …</td><td>Der Grund steht dahinter, zum Beispiel keine Verbindung.</td></tr>
       <tr><td>unvollständig (…)</td><td>Rest eines früheren Laufs; die Adresse erneut einfügen setzt fort, <strong>Teildatei löschen</strong> entfernt ihn.</td></tr>
@@ -2570,7 +2575,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>14.6 BACKPORT – Spiele auf ältere Firmware herabsetzen</h3>
-  <p>Ein PS5-Spiel merkt sich, mit welchem Entwicklungspaket (SDK) es gebaut wurde. Die Konsole vergleicht das beim Start mit ihrer eigenen Firmware und startet nichts, was zu neu ist. Verlangt ein Spiel Firmware 9.00, während Ihre Konsole auf 4.50 steht, passiert beim Antippen schlicht nichts. <strong>BACKPORT</strong> setzt diese Angabe herab.</p>
+  <p>Ein PS5-Spiel merkt sich, mit welchem Entwicklungspaket (SDK) es gebaut wurde. Die Konsole vergleicht das beim Start mit ihrer eigenen Firmware und startet nichts, was zu neu ist. Verlangt ein Spiel Firmware 9.00, während Ihre Konsole auf 4.50 steht, passiert beim Antippen schlicht nichts. <strong>BACKPORT</strong> setzt diese Angabe herab. Bei einem PS4-Spiel legt BACKPORT nichts an: Ein Hinweis nennt, soweit lesbar, die PS4-Systemsoftware, die das Spiel verlangt, und die, die die gewählte Firmware mitbringt. Das gilt auch beim Einbau während des Erstellens (der Hinweis steht dann im Protokoll) und bei <em>Nur Backport-Ordner erstellen</em>.</p>
   <p><strong>Zu finden unter:</strong> WEITERE TOOLS → BACKPORT. Danach den Spielordner auswählen.</p>
 
   <h4>Der Ablauf</h4>
@@ -2588,7 +2593,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Schritt</th><th>Bedeutung</th></tr></thead>
     <tbody>
       <tr><td><strong>Sicherung</strong></td><td>Legt vor dem ersten Zugriff eine vollständige Kopie des Ordners mit Zeitstempel daneben. Reicht der Platz dafür nicht, fragt das Programm, ob es ohne Sicherung weitermachen soll.</td></tr>
-      <tr><td><strong>Ersatzbibliotheken</strong></td><td>Die zur Zielfirmware passenden kommen in einen Ordner <code>fakelib</code> neben das Spiel (ohne sie erwartet das Spiel Funktionen, die es auf der älteren Firmware nicht gibt). Für die mitgelieferten Stände 4 bis 7 entscheidet die Exporttabelle der Zielfirmware, welche das Spiel tatsächlich braucht; ohne sie bleibt es beim vollen Satz.</td></tr>
+      <tr><td><strong>Ersatzbibliotheken</strong></td><td>Die zur Zielfirmware passenden kommen in einen Ordner <code>fakelib</code> im Spielordner (ohne sie erwartet das Spiel Funktionen, die es auf der älteren Firmware nicht gibt). Für die mitgelieferten Stände 4 bis 7 entscheidet die Exporttabelle der Zielfirmware, welche das Spiel tatsächlich braucht; ohne sie bleibt es beim vollen Satz.</td></tr>
       <tr><td><strong>libc-Anpassung</strong></td><td>Folgt der Zielfirmware.</td></tr>
       <tr><td><strong>Fehlende Funktionen ausgleichen (Stubs)</strong></td><td>Fehlt der Zielfirmware eine Funktion, die das Spiel verlangt und die keine Ersatzbibliothek liefern kann, bricht das Spiel beim ersten Aufruf ab. BACKPORT ersetzt den Aufruf im Spiel selbst durch einen leeren Rückgabewert: Das Spiel läuft weiter – <strong>ob es dann richtig läuft, ist offen</strong>. Hat die Zielfirmware die Funktion doch, bleibt sie in Gebrauch (gemessen nur an einer Konsole mit Firmware 12.00). Keine Garantie. Braucht die Exporttabelle der Zielfirmware (mitgeliefert für 4 bis 7). Gilt auch beim Einbau während des Erstellens und bei <em>Nur Backport-Ordner erstellen</em>. Das Protokoll nennt jede geänderte Stelle.</td></tr>
       <tr><td><strong>Korrekturprofil des Spiels (falls vorhanden)</strong></td><td>Manche Spiele brauchen neben fehlenden Funktionen weitere Byte-Korrekturen an der Programmdatei. Ein Profil gilt für <strong>genau eine Fassung</strong> eines Titels: Es wird nur angewendet, wenn die SHA-256-Summe der unveränderten Originaldatei stimmt und an jeder Stelle die erwarteten Bytes stehen – sonst bleibt alles unverändert, und ein zweiter Lauf erkennt „schon angepasst“. Die Profile liegen als JSON je Title-ID im Ordner <code>Backport_Fakelibs/Korrekturprofile</code>; mitgeliefert ist eines für Anno 117 (Firmware 4.xx). Seine Korrekturen wirken immer, auch wo die Zielfirmware eine Funktion doch hat – so sind sie an der Konsole gemessen. Keine Garantie. Gilt auch beim Einbau während des Erstellens.</td></tr>
@@ -2898,8 +2903,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten warnung">
     <span class="titel">Der Host braucht Administratorrechte</span>
     <p>Er belegt DNS (UDP&nbsp;53) und HTTPS (TCP&nbsp;443). Beide Ports gibt
-    Windows nur einem erh&ouml;hten Prozess. Schl&auml;gt der Start fehl,
-    starten Sie das Programm noch einmal als Administrator. Der Host bleibt
+    Windows nur einem erh&ouml;hten Prozess; dort l&auml;uft das Programm
+    ohnehin mit Administratorrechten. Schl&auml;gt der Start unter Linux oder
+    macOS fehl, starten Sie das Programm noch einmal als Administrator. Der Host bleibt
     in seinem Fenster stehen, bis Sie es schlie&szlig;en; stellen Sie
     inzwischen den DNS der Konsole auf die Adresse, die er anzeigt.</p>
   </div>
@@ -2927,26 +2933,35 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h4>Eine neuere Fassung einspielen</h4>
-  <p>Der Installer jeder Fassung liegt im Ordner <code>PS5 WebKit
-  Autoloader</code> neben dem Programm:
+  <p>Der Installer jeder Fassung liegt im mitgelieferten Ordner <code>PS5 WebKit
+  Autoloader</code>:
   <code>webkit-autoloader-installer_v<em>X.Y.Z</em>.elf</code>. Die beiden
   Hosts (<code>webkit-autoloader-host_v<em>X.Y.Z</em>.exe</code> und
   <code>.py</code>) liefert das Programm nicht mit: Beim ersten Klick auf
   <strong>Host starten</strong> l&auml;dt es den Host der gew&auml;hlten
   Fassung aus dem Release des Autors (mit Fortschrittsanzeige, der SHA-256 wird
   gepr&uuml;ft) in den Einstellungsordner und startet ihn gleich; jeder weitere
-  Klick startet die gespeicherte Datei. Ist die Datei danach verschwunden, hat
+  Klick startet die gespeicherte Datei. Unter Windows pr&uuml;ft das Programm
+  sie vor jedem Start gegen die Freigabe des Autors (SHA-256 aus dem
+  GitHub-Release) und startet eine gepr&uuml;fte Kopie. L&auml;sst sich das nicht
+  pr&uuml;fen (etwa ohne Netz oder an der Anfragegrenze von GitHub), fragt es nach;
+  die Vorgabe ist <em>Nein</em>. Passt die Pr&uuml;fsumme nicht oder gibt es die
+  Freigabe nicht, startet der Host nicht. Ist die Datei danach verschwunden, hat
   sie meist der Virenschutz entfernt &ndash; lassen Sie sie dort zu, wenn Sie
-  ihr vertrauen. Erscheint eine neue Fassung, legen Sie ihren Installer
-  <strong>zus&auml;tzlich</strong>
-  dort hinein; die &auml;lteren bleiben liegen und bleiben w&auml;hlbar. Das
-  Programm liest den Ordner, wenn die Seite aufgebaut wird: Die neue Fassung
+  ihr vertrauen. Erscheint eine neue Fassung, holt der Knopf
+  <strong>Updates</strong> ihre Dateien nach
+  <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> im Einstellungsordner (unter Windows
+  <code>%APPDATA%\PS5ImageConverterPro</code>); einen Installer k&ouml;nnen Sie
+  auch selbst <strong>zus&auml;tzlich</strong>
+  dort hineinlegen. Die &auml;lteren bleiben liegen und bleiben w&auml;hlbar. Das
+  Programm liest beide Ordner, wenn die Seite aufgebaut wird: Die neue Fassung
   steht dann in der Auswahl, die neueste vorn (nach den Zahlen im Namen
   sortiert: <em>0.10.0</em> kommt nach <em>0.9.0</em>). Zu &auml;ndern ist
   daf&uuml;r nichts. Ohne Nummer im Namen taucht eine Datei nicht in der Auswahl
   auf; sie wird nur genommen, wenn gar keine Fassung mit Nummer vorhanden ist.
-  Beim n&auml;chsten Bau wandert der Ordnerinhalt unver&auml;ndert in das
-  fertige Programm.</p>
+  Einen Ordner <code>PS5 WebKit Autoloader</code> neben dem Programm liest
+  nur der Start aus dem Quelltext; beim n&auml;chsten Bau wandert sein Inhalt
+  unver&auml;ndert in das fertige Programm.</p>
 
   <h3>14.11 unjail senden &ndash; Homebrew aus der Sandbox heben</h3>
   <p>Homebrew-Anwendungen laufen auf der Konsole in einem eigenen Ordner und
@@ -3072,7 +3087,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <ol>
     <li><strong>Abbild w&auml;hlen und entpacken.</strong> Das Programm entpackt es mit Aufgabe 6 (Ziel
     Dump-Ordner) in einen Arbeitsordner &ndash; mit allen Pr&uuml;fungen und R&uuml;ckfragen dieser Aufgabe;
-    Fortschritt und Protokoll stehen wie gewohnt im Hauptfenster.</li>
+    Fortschritt und Protokoll stehen wie gewohnt im Hauptfenster. Die Haken <em>Quelle nach Erfolg l&ouml;schen</em>,
+    <em>Ergebnis nach erfolgreichem Abschluss an PS5 senden</em> und <em>Rechner nach erfolgreichem Abschluss
+    herunterfahren</em> der Hauptoberfl&auml;che gelten dabei nicht.</li>
     <li><strong>&Auml;ndern.</strong> Im Baum einen Eintrag w&auml;hlen: <em>Umbenennen</em>,
     <em>L&ouml;schen</em>, <em>Ersetzen&nbsp;&hellip;</em> (der Inhalt der Datei wird durch eine andere ersetzt,
     Name und Ort bleiben), <em>Hinzuf&uuml;gen&nbsp;&hellip;</em> (neue Dateien in den gew&auml;hlten Ordner)
@@ -3289,7 +3306,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>Virenschutz meldet oder entfernt die EXE</td><td>Programme, die mit PyInstaller gebaut sind, werden gelegentlich fälschlich gemeldet. Das Programm trägt selbst keine Ausnahmen in Ihren Virenschutz ein und installiert keine Zertifikate. Laden Sie die EXE nur von der Release-Seite des Projekts; stimmt die Quelle, können Sie die EXE in Ihrem Virenschutz selbst als Ausnahme eintragen.</td></tr>
       <tr><td>STARTEN startet nicht, sondern zeigt eine Meldung (etwa „Bitte einen Quellpfad angeben.“ oder „Bitte ein Zielverzeichnis angeben.“)</td><td>Wählen Sie Quelle und Zielordner; der Temp-Ordner darf leer bleiben. Bei Aufgabe 8 wird kein Zielordner benötigt. Gesperrt ist STARTEN nur, solange ein Vorgang läuft – und bei Aufgabe 7 (PKG / FPKG), bis ein Spiel gewählt ist und die Größenberechnung und die Prüfung abgeschlossen sind.</td></tr>
       <tr><td>Quelle wird abgelehnt</td><td>Kontrollieren Sie, ob die gewählte Aufgabe zum Dateityp passt. Nutzen Sie bei Bedarf Aufgabe 6 oder prüfen Sie die Quelle mit Aufgabe 8.</td></tr>
-      <tr><td>„sce_sys/param.json fehlt“ mit Ja/Nein-Abfrage</td><td>Das Spiel ist unvollständig. Bei <strong>Ja</strong> legt das Programm eine gültige <code>param.json</code> an und der Bau läuft weiter; die Title-ID kommt aus <code>sce_sys/nptitle.dat</code>, ersatzweise aus der <code>eboot.bin</code> oder dem Ordnernamen. Ist in den Einstellungen <em>Fehlende Metadaten online nachschlagen</em> gesetzt (unter Windows und Linux ab Werk), werden Titel und Content-ID dabei gleich nachgeschlagen. Bei <strong>Nein</strong> bricht der Bau ab – erstellen Sie dann am besten ein neues Backup vom Original.</td></tr>
+      <tr><td>„sce_sys/param.json fehlt“ mit Ja/Nein-Abfrage</td><td>Das Spiel ist unvollständig. Bei <strong>Ja</strong> legt das Programm eine gültige <code>param.json</code> an und der Bau läuft weiter; die Title-ID kommt aus <code>sce_sys/nptitle.dat</code>, ersatzweise aus der <code>eboot.bin</code> oder dem Ordnernamen. Ist in den Einstellungen <em>Fehlende Metadaten online nachschlagen</em> gesetzt (unter Windows und Linux ab Werk), werden Titel und Content-ID dabei gleich nachgeschlagen. Bei <strong>Nein</strong> bricht der Bau ab – erstellen Sie dann am besten ein neues Backup vom Original. Bei einem <strong>PS4-Spiel</strong> (Kenndatei <code>sce_sys/param.sfo</code>) fragt das Programm nicht und legt keine <code>param.json</code> an – ShadowMount+ liest die <code>param.sfo</code> seit 1.7beta8 direkt. Liegt dort trotzdem eine <code>param.json</code>, die ShadowMount+ nicht annimmt oder die eine andere Title-ID nennt als die <code>param.sfo</code>, bietet das Programm an, sie beiseitezulegen (umbenannt in <code>param.json.alt</code>): ShadowMount+ liest eine <code>param.json</code> vor der <code>param.sfo</code>.</td></tr>
       <tr><td>Content-ID in der <code>param.json</code> („param.json has no Content ID“)</td><td>Die Content-ID steht in <strong>keiner</strong> Datei eines Backups – auch nicht in der <code>eboot.bin</code>. Lokal zu finden sind die Title-ID und der Titel (im Trophäen-Container). Mit dem Haken <em>Fehlende Metadaten online nachschlagen</em> in den Einstellungen schlägt das Programm die Content-ID nach – und den Titel, falls er lokal fehlt; dabei wird ausschließlich die Title-ID an prosperopatches.com gesendet. Ohne Haken, ohne Internet oder wenn die Seite nicht antwortet, bekommt die Datei einen <strong>Platzhalter</strong> als Content-ID (<code>UP0000-&lt;Title-ID&gt;_00-…</code>) – ohne Content-ID brechen Werkzeuge ab, die daraus ein PKG bauen. Fehlt sie in einer vorhandenen <code>param.json</code>, bietet das Programm an, den Platzhalter einzutragen; die alte Datei bleibt als <code>param.json.alt</code> erhalten. Für Updates und DLC muss die echte Content-ID eingetragen werden.</td></tr>
       <tr><td>Zu wenig Speicherplatz</td><td>Schaffen Sie Platz oder wählen Sie einen anderen Ziel- beziehungsweise Temp-Ordner. Wiederholen Sie den Vorgang erst danach.</td></tr>
       <tr><td>Der Vorgang dauert lange</td><td>Beobachten Sie Fortschrittsbalken, Statuszeile und Protokoll. Große Dateien brauchen längere Schreib- und Prüfphasen.</td></tr>

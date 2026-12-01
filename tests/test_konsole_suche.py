@@ -911,6 +911,120 @@ class FavoritenNachstartenTests(unittest.TestCase):
         self.assertIs(vorher, ergebnis)
 
 
+class Gesamtpruefung0112Tests(unittest.TestCase):
+    """Befunde der Gesamtpruefung vom 01.12.2026 rund um das Senden an die Konsole."""
+
+    def _gui(self):
+        gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        gui._current_language = "de"
+        gui._konsole_tafel_puffer = []
+        gui._append_to_log = lambda *_a: None
+        gui._fmt_bytes = lambda n: "%d B" % n
+        gui._modul_texte = lambda *_a, **_k: {}
+        ordner = Path(__import__("tempfile").mkdtemp(prefix="gp0112_"))
+        self.addCleanup(__import__("shutil").rmtree, ordner, True)
+        self.elf = ordner / "elfldr.elf"
+        self.elf.write_bytes(b"\x7fELF")
+        gui._elfldr_payload_path = lambda: str(self.elf)
+        return gui
+
+    def test_zwei_elf_sendungen_laufen_nie_gleichzeitig(self) -> None:
+        """N1: Die Tafel laedt elfldr, der Anwender schickt zugleich etwas - die zweite Sendung wartet."""
+        gui = self._gui()
+        zaehler = {"jetzt": 0, "hoechstens": 0}
+        sperre = threading.Lock()
+
+        def _langsam(*_a, **_k):
+            with sperre:
+                zaehler["jetzt"] += 1
+                zaehler["hoechstens"] = max(zaehler["hoechstens"], zaehler["jetzt"])
+            time.sleep(0.3)
+            with sperre:
+                zaehler["jetzt"] -= 1
+
+        def _senden(*a, **k):
+            _langsam()
+            return "elfldr", "", ""
+
+        def _laden(*a, **k):
+            _langsam()
+            return pv.ElfldrAblage("/data/pldmgr/payloads/elfldr.elf", pv.ABLAGE_VORHANDEN)
+
+        uebersicht = _uebersicht("10.0.0.9", ("pldmgr",))
+        with mock.patch.object(pv, "senden", _senden), mock.patch.object(pv, "elfldr_laden", _laden), \
+                mock.patch.object(kd, "warten_bis_bereit", return_value=True), \
+                mock.patch.object(kd, "dienst_pruefen", return_value=(False, False)), \
+                mock.patch.object(kd, "pruefen", return_value=uebersicht):
+            faeden = [threading.Thread(target=gui._send_payload_to_ps5, args=("10.0.0.9", str(self.elf))),
+                      threading.Thread(target=gui._konsole_elfldr_sicherstellen,
+                                       args=("10.0.0.9", uebersicht, {}))]
+            for faden in faeden:
+                faden.start()
+            for faden in faeden:
+                faden.join(10)
+        self.assertEqual(1, zaehler["hoechstens"], "zwei Sendungen liefen zugleich ueber den ELF-Loader")
+
+    def test_elfldr_wird_nur_einmal_geladen_solange_er_anlaeuft(self) -> None:
+        """K2-1 (Runde 2): Das Warten auf Port 9021 lag ausserhalb der Sperre - ein zweiter Faden schickte ein
+        zweites /loadpayload, solange elfldr noch anlief."""
+        gui = self._gui()
+        stand = {"laeuft": False, "geladen": 0}
+
+        def _laden(*_a, **_k):
+            stand["geladen"] += 1
+            return pv.ElfldrAblage("/data/pldmgr/payloads/elfldr.elf", pv.ABLAGE_VORHANDEN)
+
+        def _warten(*_a, **_k):
+            time.sleep(0.3)             # elfldr laeuft an
+            stand["laeuft"] = True
+            return True
+
+        uebersicht = _uebersicht("10.0.0.9", ("pldmgr",))
+        with mock.patch.object(pv, "elfldr_laden", _laden), \
+                mock.patch.object(kd, "warten_bis_bereit", _warten), \
+                mock.patch.object(kd, "dienst_pruefen", lambda *_a, **_k: (stand["laeuft"], False)), \
+                mock.patch.object(kd, "pruefen", return_value=uebersicht):
+            faeden = [threading.Thread(target=gui._konsole_elfldr_sicherstellen, args=("10.0.0.9", uebersicht, {}))
+                      for _ in range(2)]
+            for faden in faeden:
+                faden.start()
+            for faden in faeden:
+                faden.join(10)
+        self.assertEqual(1, stand["geladen"], "elfldr ging zweimal hinaus")
+        self.assertIn(("dienste.log_laeuft_schon", {"name": mock.ANY}), gui._konsole_tafel_puffer)
+
+    def test_elfldr_meldet_dorthin_wo_der_aufrufer_es_will(self) -> None:
+        """N2: Aus den Knoepfen der Seitenleiste landeten die Zeilen unsichtbar im Puffer der Tafel."""
+        gui = self._gui()
+        zeilen: list = []
+        gui._konsole_elfldr_sicherstellen("10.0.0.9", _uebersicht("10.0.0.9"), {},
+                                          melden=lambda schluessel, **_w: zeilen.append(schluessel))
+        self.assertEqual(["dienste.log_elfldr_ohne_pldmgr"], zeilen)
+        self.assertEqual([], gui._konsole_tafel_puffer)
+        webdienst = ast.unparse(_methode(_baum(), "_konsole_webdienst_oeffnen"))
+        self.assertIn("_konsole_elfldr_sicherstellen(ip, uebersicht, texte, melden=_melden)", webdienst)
+
+    def test_ein_fremder_port_wird_nicht_erneut_beschickt(self) -> None:
+        """R6: zftpd auf 8888 - der Web-Dateimanager als Favorit ging bei jedem Verbinden erneut hinaus."""
+        gui = self._gui()
+        gui._konsole_payload_datei = lambda _muster: str(self.elf)
+        gesendet = mock.Mock(return_value=(True, "1 B"))
+        gui._send_payload_to_ps5 = gesendet
+        zeilen: list = []
+        with mock.patch.object(kd, "port_gehoert_fremdem", return_value=True):
+            ergebnis = gui._konsole_dienst_starten(
+                "webfm", "10.0.0.9", melden=lambda schluessel, **w: zeilen.append((schluessel, w)))
+        self.assertFalse(ergebnis)
+        gesendet.assert_not_called()
+        self.assertEqual([("library.dateimanager_port_fremd", {"port": 8888})], zeilen)
+
+    def test_die_gefundene_adresse_wird_in_einem_schritt_geholt(self) -> None:
+        """N3: Lesen und Leeren getrennt verlor eine Adresse, die der Suchfaden dazwischen schrieb."""
+        takt = ast.unparse(_methode(_baum(), "_konsole_tafel_takt"))
+        self.assertIn("stand.pop('adresse'", takt)
+        self.assertNotIn("stand['adresse'] =", takt)
+
+
 def _baum():
     return ast.parse((PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py")
                      .read_text(encoding="utf-8"))

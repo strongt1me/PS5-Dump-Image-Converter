@@ -328,6 +328,35 @@ class IntegrationsablaufTests(unittest.TestCase):
                          "Der zweite Aufruf hat erneut gearbeitet")
 
 
+class Ps4SpielBeimErstellenTests(unittest.TestCase):
+    """B2 (Gesamtpruefung 01.12.2026): Ein PS4-Spiel bekommt beim Einbau den PS4-Hinweis, nicht "keine Ersatzbibliotheken
+    bereit" - und es wird nichts angefasst; der Bau laeuft weiter."""
+
+    def test_ps4_spiel_bekommt_den_ps4_hinweis(self) -> None:
+        sys.path.insert(0, str(PROJEKT / "tests"))
+        from test_backport import baue_elf
+        g = _gui(ampr=False, backport=True)
+        g.backport_fw_var = _Var("4")
+        with TemporaryDirectory() as tmp:
+            spiel = Path(tmp) / "CUSA17678"
+            (spiel / "sce_sys").mkdir(parents=True)
+            (spiel / "sce_sys" / "param.sfo").write_bytes(b"\0PSF\x01\x01\0\0")
+            # Vom Programm selbst angelegt (_ensure_param_json) - darf die Erkennung nicht kippen (B1).
+            (spiel / "sce_sys" / "param.json").write_text('{"titleId":"CUSA17678"}', encoding="utf-8")
+            eboot = baue_elf(ps5_sdk=0, ps4_sdk=0x07008001)
+            (spiel / "eboot.bin").write_bytes(eboot)
+            vorher = sorted(p.relative_to(spiel) for p in spiel.rglob("*"))
+            self.assertTrue(g._integration_backport(str(spiel)))
+            self.assertEqual(vorher, sorted(p.relative_to(spiel) for p in spiel.rglob("*")))
+            self.assertEqual(eboot, (spiel / "eboot.bin").read_bytes())
+        text = "\n".join(g._log_lines)
+        # Bis zum ersten Platzhalter: Im Protokoll stehen die Werte eingesetzt. (Der Text trug bis B5 eine Klammer, an der
+        # hier geteilt wurde - ohne sie suchte der Test den ganzen Satz samt "{sdk}" und war immer rot.)
+        self.assertIn(STRINGS["backport.ps4_titel_nicht_noetig"]["de"].split("{")[0], text)
+        kein_satz = STRINGS["main.integrate_backport_no_libs"]["de"].split("{")[0].strip()
+        self.assertNotIn(kein_satz, text)
+
+
 class OberflaecheTests(unittest.TestCase):
     """Die Kästchen müssen verdrahtet und beschriftet sein."""
 
@@ -682,6 +711,17 @@ class NeuPackenWeicheTests(unittest.TestCase):
         self.assertEqual(["einhuellen_exfat", "einhuellen_ffpkg"],
                          [aufruf[0] for aufruf in g.aufrufe])
 
+    def test_sammelfrage_je_spiel_packt_nur_die_quelle_mit_einbau_neu(self):
+        """Gesamtpruefung 01.12.2026, R3: Hat die Sammelfrage AMPR EMU nur fuer Spiel A eingeschaltet, wird B eingehuellt."""
+        g = self._weiche(True)
+        g._batch_je_spiel = {"A.exfat": {"ampr_integrate_var": True}}
+        for typ, quelle, mit_einbau in (("exfat", "A.exfat", True), ("exfat", "B.exfat", False), ("ffpkg", "C.ffpkg", False)):
+            # Wie _batch_emu_anwenden: der Stand dieses Spiels.
+            g._integration_gewaehlt = lambda an=mit_einbau: an
+            g._execute_conversion_by_type(typ, "ffpfsc", quelle, "Z")
+        self.assertEqual(["ueber_dump_ordner", "einhuellen_exfat", "einhuellen_ffpkg"],
+                         [aufruf[0] for aufruf in g.aufrufe])
+
     def test_ffpfs_bleibt_unveraendert(self):
         """Anker: Der unkomprimierte Weg ging schon immer ueber den Ordner."""
         g = self._weiche(False)
@@ -874,6 +914,40 @@ class UmhuellenderWegTests(unittest.TestCase):
         g._batch_je_spiel = {"A_ordner": {"ampr_integrate_var": True}}
         self.assertTrue(g._umhuellung_nach_den_rueckfragen("batch_convert", "A_ordner"))
         self.assertEqual([], g._gefragt, "B.exfat bekommt nichts eingebaut - keine Frage")
+        self.assertFalse(g._umhuellt_neu_packen)
+
+    def test_die_sammelfrage_gilt_auch_fuer_ein_spiel_im_zielformat(self):
+        """Gesamtpruefung 01.12.2026, Runde 3: Die Nachklaerung laeuft im Arbeitsfaden. Dort las ``_selbstziel_erlaubt`` nur den
+        Merker, den ``_umhuellenden_weg_klaeren`` gerade zurueckgesetzt hatte - ein Spiel, das schon im Zielformat vorlag und
+        per Sammelfrage AMPR EMU bekam, wurde als "bereits im Zielformat" uebersprungen."""
+        import threading
+
+        def _im_faden(g, quelle):
+            ergebnis = []
+            faden = threading.Thread(target=lambda: ergebnis.append(g._umhuellung_nach_den_rueckfragen("batch_convert", quelle)))
+            faden.start()
+            faden.join(10)
+            return ergebnis
+
+        g = self._gui(ampr=False, antwort=True)
+        g._tk_wert = lambda name, vorgabe=None: False        # kein Kaestchen gesetzt (im Faden ohne Tk)
+        g._batch_sources = ["A.ffpfsc", "B.ffpfsc"]
+        g._detect_source_format = lambda p: "ffpfsc"
+        g._detect_source_type = lambda p: "ffpfsc"
+        g._lauf_zielformat = "ffpfsc"
+        g._batch_je_spiel = {"A.ffpfsc": {"ampr_integrate_var": True}}
+        self.assertEqual([True], _im_faden(g, "A.ffpfsc"))
+        self.assertTrue(g._umhuellt_neu_packen, "A bekaeme seinen Einbau nie - es wuerde uebersprungen")
+        self.assertEqual([], g._gefragt, "ein Selbst-Ziel ist immer der Neu-Bau-Weg - keine Frage")
+        # Ohne Eintrag der Sammelfrage bleibt es im Faden wie bisher: kein Neu-Packen
+        g = self._gui(ampr=False, antwort=True)
+        g._tk_wert = lambda name, vorgabe=None: False
+        g._batch_sources = ["A.ffpfsc"]
+        g._detect_source_format = lambda p: "ffpfsc"
+        g._detect_source_type = lambda p: "ffpfsc"
+        g._lauf_zielformat = "ffpfsc"
+        g._batch_je_spiel = {"A.ffpfsc": {"ampr_integrate_var": False}}
+        self.assertEqual([True], _im_faden(g, "A.ffpfsc"))
         self.assertFalse(g._umhuellt_neu_packen)
 
     def test_die_sammelantworten_gelten_je_lauf(self):

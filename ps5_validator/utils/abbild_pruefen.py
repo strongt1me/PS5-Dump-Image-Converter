@@ -212,7 +212,8 @@ EXFAT_RUECKLESEN_ANFANG = 1 << 20          # von groesseren nur der Anfang
 EXFAT_RUECKLESEN_MINDEST = 64 << 20        # so viel wird mindestens verglichen (kleine Titel ganz)
 EXFAT_RUECKLESEN_MAX = 1 << 30             # und hoechstens so viel
 EXFAT_RUECKLESEN_ANTEIL = 0.01             # dazwischen ein Hundertstel der Quelle
-EXFAT_RUECKLESEN_PFLICHT = ("eboot.bin", "sce_sys/param.json")   # werden immer verglichen
+# werden immer verglichen (param.sfo: die Kenndatei eines PS4-Spiels, seit 01.12.2026)
+EXFAT_RUECKLESEN_PFLICHT = ("eboot.bin", "sce_sys/param.json", "sce_sys/param.sfo")
 EXFAT_RUECKLESEN_QUELLE_VERSUCHE = 5      # so viele Stichprobendateien hintereinander ohne lesbare Quelle, dann ist die Stichprobe zu Ende
 
 
@@ -231,7 +232,8 @@ def exfat_ruecklesen(
 
     * die Dateiliste: jede Quelldatei steht im Abbild, und das Abbild kennt keine, die in der Quelle fehlt;
     * die Groesse jeder Datei;
-    * der Inhalt einer Stichprobe: die Pflichtdateien (``eboot.bin``, ``sce_sys/param.json``) immer, dazu zufaellig
+    * der Inhalt einer Stichprobe: die Pflichtdateien (``eboot.bin``, ``sce_sys/param.json``, bei einem PS4-Spiel
+      ``sce_sys/param.sfo``) immer, dazu zufaellig
       gewaehlte Dateien, bis ``EXFAT_RUECKLESEN_MINDEST`` bis ``EXFAT_RUECKLESEN_MAX`` Bytes (ein Hundertstel der
       Quelle) gelesen sind. Dateien bis 16 MiB werden ganz verglichen, groessere am Anfang (1 MiB).
 

@@ -212,6 +212,15 @@ class FensterTests(unittest.TestCase):
         self.assertEqual(NAME, zeilen[0][0])
         self.assertIn("partial", {e.get("status") for e in self.app._downloads.values()})
 
+    def test_teildatei_neben_gleichnamiger_fertiger_datei_im_anderen_ordner(self):
+        """Runde 2, B2-5: Lag derselbe Name im anderen Ordner fertig da, war die Teildatei unsichtbar und nicht loeschbar."""
+        fertig = dl.zielpfad(self.basis, dl.ART_PATCH, NAME)
+        _datei(fertig, b"f" * 16)
+        _win, baum = self._oeffnen()
+        zustaende = {e.get("pfad"): e.get("status") for e in self.app._downloads.values()}
+        self.assertEqual({fertig: "present", self.ziel: "partial"}, zustaende)
+        self.assertEqual(2, len(baum.get_children()))
+
     def test_loeschen_nach_ja_entfernt_dateien_und_zeile(self):
         win, baum = self._oeffnen()
         baum.selection_set(baum.get_children()[0])

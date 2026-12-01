@@ -558,7 +558,8 @@ class VorlagenWerdenGefuettertTests(unittest.TestCase):
         # app_install. Bis 02.10.2026 auch prosperopkg.pruefen, .bauen und
         # .homebrew_bauen - die gingen mit "PKG bauen".
         ("pruefen", 1),
-        ("zusammenfassung", 1),    # param_check.Befund
+        # 2 seit 01.12.2026: _log_param_befund und _ps4_kenndateien_pruefen (param.sfo eines PS4-Spiels)
+        ("zusammenfassung", 2),    # param_check.Befund
         ("herunterfahren", 1),     # ueber _system_herunterfahren
         # Seit der Durchsicht, Runde 18: die Einzelbefunde und die
         # Reparaturschritte von param_check.

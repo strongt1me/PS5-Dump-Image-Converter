@@ -189,7 +189,7 @@ footer{
       </tbody>
     </table>
     </div>
-    <p>Il programma può leggere i pacchetti (<code>.pkg</code>, <code>.fpkg</code>) e mostrarli nella libreria; i pacchetti PS4 vengono convertiti con strumenti dedicati (vedere la <a href="#a4">sezione 4</a>).</p>
+    <p>Il programma può leggere i pacchetti (<code>.pkg</code>, <code>.fpkg</code>) e mostrarli nella libreria; nelle attività&nbsp;5 e 6 un <code>.pkg</code> è anche origine e destinazione. I pacchetti PS4 vengono inoltre convertiti con strumenti dedicati (vedere la <a href="#a4">sezione 4</a>).</p>
   </div>
 
   <div class="frage">
@@ -353,7 +353,7 @@ footer{
     <ul>
       <li><strong>MODIFICA IMMAGINE › Modifica diretta</strong> (sotto <strong>ALTRI STRUMENTI</strong>): un <code>.exfat</code>, un <code>.ffpkg</code> o un <code>.ffpfs</code> non compresso viene modificato direttamente – rinominare, eliminare, sostituire, aggiungere –, senza estrarlo e ricostruirlo. La scrittura avviene solo con <strong>Applica le modifiche</strong>, prima in un journal (<code>&lt;immagine&gt;.undo</code>) con cui il programma annulla un'interruzione alla successiva apertura. Un <code>.exfat</code> o un <code>.ffpkg</code> non cresce mai; se lo spazio non basta, resta il modo successivo. Un <code>.ffpfs</code> aggiunge i nuovi contenuti in fondo e cresce.</li>
       <li><strong>MODIFICA IMMAGINE › Estrai</strong> (ogni formato, anche <code>.ffpfsc</code>): il programma estrae l'immagine, si sostituiscono, rinominano, eliminano o aggiungono file, e il risultato viene salvato come nuova immagine <code>&lt;nome&gt;_bearbeitet</code> nel formato scelto (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.ffpkg</code> o <code>.exFAT</code>). L'originale resta intatto. In entrambi i modi <code>eboot.bin</code> e <code>sce_sys/param.json</code> possono solo essere sostituiti, non eliminati né rinominati.</li>
-      <li><strong>Ricostruire lo stesso formato, con integrazione</strong> (attività da 2 a 6): lo stesso file come origine, lo stesso formato come destinazione, selezionare ciò che deve essere integrato (asset pack, PlayGo, BACKPORT) e avviare. Il programma estrae, integra e ricostruisce; serve una volta la dimensione del gioco come spazio libero nella cartella di lavoro.</li>
+      <li><strong>Ricostruire lo stesso formato, con integrazione</strong> (attività da 2 a 6): lo stesso file come origine, lo stesso formato come destinazione, selezionare ciò che deve essere integrato (AMPR EMU con il metodo Normale o asset pack, PlayGo, BACKPORT, DLC EMU, firma finta) e avviare. Di norma il programma legge l'origine direttamente e scrive la nuova immagine in un solo passaggio; nella cartella di lavoro restano solo i file che l'integrazione modifica. Solo dove questa via non è possibile estrae, e allora serve una volta la dimensione del gioco come spazio libero nella cartella di lavoro.</li>
       <li>Estrarre in una <strong>cartella dump</strong>, modificare la cartella da sé e impacchettarla di nuovo.</li>
     </ul>
   </div>
@@ -468,7 +468,7 @@ footer{
 
   <div class="frage">
     <h3>Come si scarica un aggiornamento PS5 ufficiale da Sony?</h3>
-    <p>Scegliere il gioco come origine e aprire <strong>Informazioni sul gioco</strong>. Se il file <code>sce_sys\param.json</code> del gioco indica l'elenco degli aggiornamenti di Sony (<code>versionFileUri</code>), compaiono righe contrassegnate <strong>PS5 · Sony (ufficiale)</strong> con versione, dimensioni e firmware richiesto (dalla v1.9.81). Facendo clic su <strong>Scarica</strong> il pacchetto viene prelevato direttamente su questo computer: a parti, riprendibile, ogni parte verificata rispetto allo SHA-256 di Sony. Finisce in <em>PS5 Spiele Updates</em> (versione più recente) oppure in <em>Patches</em>. Non viene installato nulla e il file non viene inviato alla console.</p>
+    <p>Scegliere il gioco come origine e aprire <strong>Informazioni sul gioco</strong>. Se il file <code>sce_sys\param.json</code> del gioco indica l'elenco degli aggiornamenti di Sony (<code>versionFileUri</code>), compaiono, sotto la riga di separazione <strong>DL DIRETTO</strong>, righe <strong>PS5</strong> con versione, dimensioni e firmware richiesto (dalla v1.9.81). Facendo clic su <strong>► DL diretto</strong> il pacchetto viene prelevato direttamente su questo computer: a parti, riprendibile, ogni parte verificata rispetto allo SHA-256 di Sony. Finisce in <em>PS5 Spiele Updates</em> (versione più recente) oppure in <em>Patches</em>. Non viene installato nulla e il file non viene inviato alla console.</p>
     <p>Se sulla PS5 è in esecuzione nanoDNS, <code>sgst.prod.dl.playstation.net</code> e <code>gs2.ww.prod.dl.playstation.net</code> vanno nel suo <code>[exceptions]</code> – per impostazione predefinita è elencato solo <code>gst.prod.dl.playstation.net</code>.</p>
   </div>
 
@@ -608,10 +608,10 @@ footer{
     <p>Crea sulla console il riquadro <strong>WebKit Autoload</strong> (schermata iniziale, sotto <em>Media</em>) in modo che l'accesso possa essere ripetuto con una sola pressione. È composto da un <strong>host</strong> sul computer – come programma Windows o come script Python – e da un <strong>installer</strong> che viene eseguito una volta sulla console. Entrambi si trovano sotto <strong>CONSOLE › WebKit Autoloader</strong>.</p>
     <ul>
       <li><strong>Versione:</strong> ne sono incluse diverse, dalla v0.4.0 alla v0.8.4. L'ultima è preselezionata; il programma ricorda la scelta, che vale per tutti e tre i percorsi (host come programma Windows, host come script Python, invio dell'installer). Se l'ultima non funziona, provarne una più vecchia.</li>
-      <li><strong>Host:</strong> occupa DNS (UDP 53) e HTTPS (TCP 443) e quindi richiede i diritti di amministratore.</li>
+      <li><strong>Host:</strong> occupa DNS (UDP 53) e HTTPS (TCP 443) e quindi richiede i diritti di amministratore. Su Windows il programma lo verifica prima di ogni avvio rispetto alla release dell'autore (SHA-256 dalla release GitHub); se non è possibile, chiede conferma (predefinito No); se il checksum non corrisponde o la release manca, non viene avviato.</li>
       <li><strong>Installer:</strong> arriva alla console tramite la porta 9021. Se la porta è chiusa, va via FTP nella radice di un'unità USB; lo si recupera lì con il Payload Manager.</li>
     </ul>
-    <p>Se compare una nuova versione, il pulsante <strong>Aggiornamenti</strong> (vedere sotto) scarica i suoi tre file, oppure li si mette da sé in aggiunta nella cartella <code>PS5 WebKit Autoloader</code>; le più vecchie restano selezionabili.</p>
+    <p>Se compare una nuova versione, il pulsante <strong>Aggiornamenti</strong> (vedere sotto) scarica i suoi tre file, oppure li si mette da sé in aggiunta nella cartella <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> nella cartella delle impostazioni; le più vecchie restano selezionabili. Una cartella accanto al programma viene letta solo all'avvio dal codice sorgente.</p>
   </div>
 
   <div class="frage">
@@ -621,7 +621,7 @@ footer{
       <li><strong>Nuova versione</strong> si può selezionare nella prima colonna (clic o barra spaziatrice); <strong>Scarica</strong> preleva la selezione. Ogni file viene confrontato con dimensione e SHA-256 della release prima di essere messo al suo posto; uno strumento composto da più file arriva completo oppure non arriva affatto.</li>
       <li>I file vanno in <code>Werkzeug-Updates</code> nella cartella delle impostazioni del programma – <strong>mai</strong> nelle cartelle incluse. Il programma prende la versione più alta presente lì; i file inclusi restano intatti, e quelli scaricati si possono eliminare in qualsiasi momento.</li>
       <li><strong>Nuova – da installare manualmente</strong> viene mostrato per i motori con adattamenti propri, per gli archivi e per gli strumenti senza versione nel nome del file: la finestra dà allora solo il verdetto e, su richiesta, apre la pagina della release.</li>
-      <li>GitHub consente 60 richieste all'ora senza accesso; un controllo completo ne richiede circa cinquanta. Il programma ricorda le risposte, perciò un secondo controllo pesa appena. Quando il limite è raggiunto, la finestra indica l'ora a partire dalla quale funziona di nuovo.</li>
+      <li>GitHub consente 60 richieste all'ora senza accesso; conta anche una risposta «invariato». Un controllo completo invia una richiesta per ogni fonte GitHub e consuma così quasi tutta la quota. Il programma ricorda ogni risposta: un ulteriore controllo entro un'ora non interroga di nuovo una fonte che ha già risposto, ma ne mostra lo stato salvato e lo indica nel registro della finestra. Su Windows anche ogni avvio dell'host WebKit interroga GitHub una volta. Quando il limite è raggiunto, la finestra indica l'ora a partire dalla quale funziona di nuovo.</li>
     </ul>
     <p class="hinweis">Per elfldr, ftpsrv e klogsrv il programma continua a usare il file incluso e collaudato nella tabella, all'avvio (preferiti compresi) e nelle proprie procedure; quello scaricato è disponibile per l'invio nella selezione rapida.</p>
   </div>
@@ -672,12 +672,12 @@ footer{
 
   <div class="frage">
     <h3>AVVIA rimane disattivato (grigio).</h3>
-    <p>Controllare se sono state scelte l'origine e la cartella di destinazione; la cartella temporanea può restare vuota – il programma allora lavora, su Windows, in una cartella chiamata “Temp - Dump-Image Converter” nella radice del disco di sistema (di solito C:). L'attività&nbsp;8 non richiede alcuna cartella di destinazione. Se l'origine viene rifiutata, l'attività scelta non è adatta al tipo di file – usare allora l'attività&nbsp;6 oppure verificare l'origine con l'attività&nbsp;8.</p>
+    <p>AVVIA è bloccato solo mentre un'attività è in corso. Se manca l'origine, al clic il programma segnala “Indicare un percorso di origine.”; se manca la cartella di destinazione, “Indicare una directory di destinazione.”; la cartella temporanea può restare vuota – il programma allora lavora, su Windows, in una cartella chiamata “Temp - Dump-Image Converter” nella radice del disco di sistema (di solito C:). L'attività&nbsp;8 non richiede alcuna cartella di destinazione. Se l'origine viene rifiutata, l'attività scelta non è adatta al tipo di file – usare allora l'attività&nbsp;6 oppure verificare l'origine con l'attività&nbsp;8.</p>
   </div>
 
   <div class="frage">
     <h3>Messaggio “sce_sys/param.json mancante” o “param.json non contiene alcun Content ID”.</h3>
-    <p><strong>param.json mancante:</strong> il gioco è incompleto. Con <em>Sì</em> il programma crea un <code>param.json</code> valido e prosegue la creazione; con <em>No</em> si ferma – in tal caso è meglio creare un nuovo backup dall'originale.</p>
+    <p><strong>param.json mancante:</strong> il gioco è incompleto. Con <em>Sì</em> il programma crea un <code>param.json</code> valido e prosegue la creazione; con <em>No</em> si ferma – in tal caso è meglio creare un nuovo backup dall'originale. Per un gioco PS4 (file di metadati <code>sce_sys/param.sfo</code>) questa domanda non compare: lì vale <code>param.sfo</code> e il programma non crea alcun <code>param.json</code>. Se ce n'è uno che ShadowMount+ non accetta o che indica un altro Title-ID, il programma propone di rinominarlo in <code>param.json.alt</code>.</p>
     <p><strong>Content ID mancante:</strong> il Content ID non si trova in nessun file di un backup, solo il title ID; il programma legge il titolo dai dati dei trofei del backup. Con <em>Cercare online i metadati mancanti</em> (impostazioni) il programma recupera il Content ID (e il titolo, se il backup non lo contiene). Altrimenti inserisce un segnaposto (<code>UP0000-&lt;Title-ID&gt;_00-…</code>); il vecchio file viene conservato come <code>param.json.alt</code>. Per aggiornamenti e DLC va inserito il vero Content ID.</p>
   </div>
 

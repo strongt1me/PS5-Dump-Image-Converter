@@ -19,6 +19,7 @@ dortige echte FTP-Stube.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 import threading
@@ -266,6 +267,48 @@ class AutomatikTests(unittest.TestCase):
         self.assertIn('"lauf_%s_%02d_%s" % (sitzung, nummer, slug)', QUELLE)
         self.assertNotIn('"lauf_%02d_%s" % (nummer, slug)', QUELLE)
         self.assertIn('"vorher_" + sitzung', QUELLE)
+
+
+class SicherungsPfadTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026: Der Ordnername kommt von der Konsole - ``..``, ``\\`` oder ``:`` darin fuehrten unter
+    Windows aus dem Sicherungsordner hinaus, und ``datei_holen`` ersetzt dort per ``os.replace`` (erhoeht)."""
+
+    def setUp(self) -> None:
+        import tempfile
+        self.modul = _lade_hauptprogramm()
+        self.gui = self.modul.PS5ConverterGUI.__new__(self.modul.PS5ConverterGUI)
+        self.gui._current_language = "de"
+        self.ordner = tempfile.mkdtemp(prefix="sicherung_test_")
+        self.addCleanup(__import__("shutil").rmtree, self.ordner, True)
+
+    def _sichern(self, konsolenordner: str):
+        meldungen: list = []
+        rueckweg = {"sicherung": os.path.join(self.ordner, "vorher"), "dateien": []}
+        with mock.patch.object(self.modul.konsole_ftp, "datei_holen", return_value=True) as holen:
+            ergebnis = self.gui._ampr_mitschnitt_sichern(object(), konsolenordner, "libSceAmpr.sprx",
+                                                         rueckweg, meldungen.append)
+        return ergebnis, holen, meldungen
+
+    def test_ein_ordnername_mit_punkten_fuehrt_nicht_hinaus(self) -> None:
+        ergebnis, holen, meldungen = self._sichern("/..")
+        self.assertIsNone(ergebnis, "kein Sicherungspfad - es wird nicht ueberschrieben")
+        holen.assert_not_called()
+        self.assertTrue(meldungen and meldungen[0].startswith("!! "), meldungen)
+
+    @unittest.skipUnless(os.name == "nt", "nur unter Windows ist der Rueckstrich ein Trenner")
+    def test_ein_rueckstrich_im_ordnernamen_fuehrt_nicht_hinaus(self) -> None:
+        for name in ("/data/..\\..\\..\\Windows", "/data/C:\\Windows"):
+            with self.subTest(ordner=name):
+                ergebnis, holen, _meldungen = self._sichern(name)
+                self.assertIsNone(ergebnis)
+                holen.assert_not_called()
+
+    def test_ein_gewoehnlicher_ordner_bleibt_wie_bisher(self) -> None:
+        ergebnis, holen, _meldungen = self._sichern("/data/homebrew/PPSA01234/fakelib")
+        erwartet = os.path.join(self.ordner, "vorher", "data_homebrew_PPSA01234_fakelib", "libSceAmpr.sprx")
+        self.assertEqual(os.path.abspath(erwartet), ergebnis)
+        holen.assert_called_once()
+        self.assertEqual(ergebnis, holen.call_args.args[2])
 
 
 @unittest.skipUnless(_TK_DA, "keine Anzeige verfuegbar")

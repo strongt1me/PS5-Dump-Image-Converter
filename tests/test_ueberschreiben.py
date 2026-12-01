@@ -416,6 +416,27 @@ class BatchVorpruefungTests(unittest.TestCase):
         self.assertTrue(gui._batch_ueberschreiben_klaeren(str(quelle), str(self.ordner), "ffpfsc"))
         self.assertEqual([], self.gefragt)
 
+    def test_ordner_zu_ordner_raeumt_vorab_nichts(self):
+        """Gesamtpruefung 01.12.2026, G1: Dump-Ordner -> Dump-Ordner fragt und ersetzt erst _mode_ordner_einbau."""
+        quelle = self.ordner / "quellen" / "Spiel_A"
+        quelle.mkdir(parents=True)
+        ziel = self.ordner / "ziel"
+        vorhanden = ziel / "Spiel_A"
+        vorhanden.mkdir(parents=True)
+        (vorhanden / "frueher.bin").write_bytes(b"frueheres Ergebnis")
+        gui = self._gui(antwort=True, ampr=True)
+        gui._ausgabe_vorlage = lambda: APP.ausgabename.STANDARD
+        gui._batch_erzeugte_ziele = set()
+        gui._batch_ueberschreiben = True
+        self.assertTrue(gui._batch_ueberschreiben_klaeren(str(quelle), str(ziel), "folder"))
+        self.assertTrue((vorhanden / "frueher.bin").is_file())
+        gui._batch_ueberschreiben = None
+        self.assertTrue(gui._batch_vorpruefung([str(quelle)], str(ziel), "folder"))
+        # Weder die Ueberschreib- noch die Arbeitskopie-Frage: beide stellt der Weg selbst.
+        self.assertEqual([], self.gefragt)
+        self.assertIsNone(gui._batch_arbeitskopie_vorab)
+        self.assertTrue((vorhanden / "frueher.bin").is_file())
+
     def test_dateiquelle_verliert_nur_die_endung(self):
         gui = self._gui()
         self.assertEqual("Spiel_B", gui._batch_zielname(str(self.src_datei), "ffpfsc"))

@@ -501,6 +501,23 @@ class FensterTests(_FadenTest):
         auftraege[0](dict(self.ANTWORT))
         self.assertEqual("kstuff.elf\n", feld.get("1.0", "end-1c"))
 
+    def test_nie_geholt_fragt_vor_dem_schreiben(self) -> None:
+        """Gesamtpruefung 01.12.2026: Scheiterte schon die Verbindung beim Oeffnen, blieb ``fehler`` leer - "Schreiben"
+        ersetzte die vorhandene Liste auf der Konsole, ohne dass sie je zu sehen war."""
+        auftraege, feld, _holen = self._autoloader()
+        feld.insert("1.0", "etaHEN.bin\n")
+        gefragt: list = []
+
+        def _frage(titel, *_a, **_k):
+            gefragt.append(titel)
+            return False
+
+        schreiben = _knopf(feld.winfo_toplevel(), self.app._t("autoloader.action_save"))
+        with mock.patch.object(APP.messagebox, "askyesno", _frage):
+            schreiben.invoke()
+        self.assertEqual([self.app._t("autoloader.overwrite_unknown_title")], gefragt)
+        self.assertEqual([], auftraege, "Trotz Nein wurde geschrieben.")
+
     # -- U1-6: PKG zusammenfuehren --------------------------------------
 
     def _zusammenfuehren(self, antwort: bool, *, vorhanden: bool):

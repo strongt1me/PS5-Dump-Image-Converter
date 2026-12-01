@@ -191,6 +191,18 @@ class GroesseTests(_Grundlage):
                     plan = w.planen(_liste(inhalte), (), profil=profil)
                     self.assertEqual(plan.groesse, w.abbildgroesse(_liste(inhalte), (), profil))
 
+    def test_zu_kleine_letzte_gruppe_die_groesse_nennt_die_ganze_datei(self) -> None:
+        """Gesamtpruefung 01.12.2026, L7: Bei 134.348.800 Bytes (Primaerprofil) ist die letzte Zylindergruppe kleiner als ihr
+        Verwaltungsteil; Kopf und Inode-Tabelle liegen dahinter (Aufbau wie UFS2Tool, bleibt). Die gemeldete Groesse muss jede Region
+        einschliessen - gerechnet, ohne die 134 MB zu schreiben."""
+        profil = PRIMAER[1]
+        with mock.patch.object(w, "_abbildgroesse", return_value=134_348_800):
+            plan = w.planen(_liste({"eboot.bin": b"hallo"}), (), profil=profil)
+            self.assertEqual(plan.groesse, w.abbildgroesse(_liste({"eboot.bin": b"hallo"}), (), profil))
+        enden = [off + len(d() if callable(d) else d) for off, d in plan._regionen]
+        self.assertGreater(max(enden), 134_348_800, "der Fall liegt wirklich vor")
+        self.assertGreaterEqual(plan.groesse, max(enden))
+
     def test_mindestgroesse_sechzehn_bloecke(self) -> None:
         plan = w.planen(_liste({"a": b"x"}), (), profil=w.Ufs2Profil(65536, 65536, 4096, 0, 262144))
         self.assertGreaterEqual(plan.groesse, 16 * 65536)

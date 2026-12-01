@@ -189,7 +189,7 @@ footer{
       </tbody>
     </table>
     </div>
-    <p>Pakete (<code>.pkg</code>, <code>.fpkg</code>) kann das Programm lesen und in der Bibliothek anzeigen; PS4-Pakete wandelt es über eigene Werkzeuge um (siehe <a href="#a4">Abschnitt 4</a>).</p>
+    <p>Pakete (<code>.pkg</code>, <code>.fpkg</code>) kann das Programm lesen und in der Bibliothek anzeigen; in Aufgabe&nbsp;5 und 6 ist ein <code>.pkg</code> auch Quelle und Ziel. PS4-Pakete wandelt es zudem über eigene Werkzeuge um (siehe <a href="#a4">Abschnitt 4</a>).</p>
   </div>
 
   <div class="frage">
@@ -353,7 +353,7 @@ footer{
     <ul>
       <li><strong>ABBILD BEARBEITEN › Direkt ändern</strong> (unter <strong>WEITERE TOOLS</strong>): Ein <code>.exfat</code>, <code>.ffpkg</code> oder unkomprimiertes <code>.ffpfs</code> wird selbst geändert – umbenennen, löschen, ersetzen, hinzufügen –, ohne es zu entpacken und neu zu bauen. Geschrieben wird erst mit <strong>Änderungen anwenden</strong>, zuerst in ein Journal (<code>&lt;Abbild&gt;.undo</code>), mit dem das Programm einen Abbruch beim nächsten Öffnen rückgängig macht. Ein <code>.exfat</code> oder <code>.ffpkg</code> wächst dabei nie; reicht der Platz nicht, bleibt der nächste Weg. Ein <code>.ffpfs</code> hängt neue Inhalte hinten an und wächst.</li>
       <li><strong>ABBILD BEARBEITEN › Entpacken</strong> (jedes Format, auch <code>.ffpfsc</code>): Das Programm packt das Abbild aus, Sie ersetzen, benennen um, löschen oder fügen Dateien hinzu, und es speichert das Ergebnis als neues Abbild <code>&lt;Name&gt;_bearbeitet</code> im gewünschten Format (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.ffpkg</code> oder <code>.exFAT</code>). Das Original bleibt unberührt. Auf beiden Wegen lassen sich <code>eboot.bin</code> und <code>sce_sys/param.json</code> nur ersetzen, nicht löschen oder umbenennen.</li>
-      <li><strong>Dasselbe Format noch einmal bauen, mit Einbau</strong> (Aufgaben 2 bis 6): dieselbe Datei als Quelle, dasselbe Format als Ziel, ankreuzen, was hinein soll (Asset-Pack, PlayGo, BACKPORT) und starten. Das Programm packt aus, baut ein und baut neu; Sie brauchen dafür einmal die Spielgröße an freiem Platz im Arbeitsordner.</li>
+      <li><strong>Dasselbe Format noch einmal bauen, mit Einbau</strong> (Aufgaben 2 bis 6): dieselbe Datei als Quelle, dasselbe Format als Ziel, ankreuzen, was hinein soll (AMPR EMU in der Methode Normal oder Asset-Pack, PlayGo, BACKPORT, DLC EMU, Fake-Signatur) und starten. Das Programm liest die Quelle in der Regel direkt und schreibt das neue Abbild in einem Zug; im Arbeitsordner liegen nur die Dateien, die der Einbau ändert. Nur wo dieser Weg nicht geht, packt es aus und braucht dann einmal die Spielgröße an freiem Platz im Arbeitsordner.</li>
       <li>In einen <strong>Dump-Ordner</strong> auspacken, den Ordner selbst bearbeiten und wieder packen.</li>
     </ul>
   </div>
@@ -468,7 +468,7 @@ footer{
 
   <div class="frage">
     <h3>Wie lade ich ein offizielles PS5-Update von Sony?</h3>
-    <p>Wählen Sie das Spiel als Quelle und öffnen Sie <strong>Spiel-Info</strong>. Nennt die <code>sce_sys\param.json</code> des Spiels Sonys Updateliste (<code>versionFileUri</code>), stehen dort Zeilen <strong>PS5 · Sony</strong> mit Fassung, Größe und nötiger Firmware (seit v1.9.81). Ein Klick auf <strong>Download</strong> lädt das Paket direkt auf den Rechner: in Teilen, fortsetzbar, jeder Teil gegen Sonys SHA-256 geprüft. Es landet in <em>PS5 Spiele Updates</em> (neueste Fassung) oder <em>Patches</em>. Installiert wird nichts, und die Datei geht nicht auf die Konsole.</p>
+    <p>Wählen Sie das Spiel als Quelle und öffnen Sie <strong>Spiel-Info</strong>. Nennt die <code>sce_sys\param.json</code> des Spiels Sonys Updateliste (<code>versionFileUri</code>), stehen dort unter der Zwischenzeile <strong>DIREKT DL</strong> Zeilen <strong>PS5</strong> mit Fassung, Größe und nötiger Firmware (seit v1.9.81). Ein Klick auf <strong>► Direkt DL</strong> lädt das Paket direkt auf den Rechner: in Teilen, fortsetzbar, jeder Teil gegen Sonys SHA-256 geprüft. Es landet in <em>PS5 Spiele Updates</em> (neueste Fassung) oder <em>Patches</em>. Installiert wird nichts, und die Datei geht nicht auf die Konsole.</p>
     <p>Läuft nanoDNS auf Ihrer PS5, gehören <code>sgst.prod.dl.playstation.net</code> und <code>gs2.ww.prod.dl.playstation.net</code> in dessen <code>[exceptions]</code> – ab Werk steht dort nur <code>gst.prod.dl.playstation.net</code>.</p>
   </div>
 
@@ -608,10 +608,10 @@ footer{
     <p>Er legt auf der Konsole die Kachel <strong>WebKit Autoload</strong> an (Startbildschirm, unter <em>Medien</em>), damit sich der Einstieg mit einem Druck wiederholen lässt. Dazu gehören ein <strong>Host</strong> auf Ihrem Rechner – als Windows-Programm oder als Python-Skript – und ein <strong>Installer</strong>, der einmal auf der Konsole läuft. Beides steht unter <strong>KONSOLE › WebKit Autoloader</strong>.</p>
     <ul>
       <li><strong>Fassung:</strong> Es liegen mehrere bei, von v0.4.0 bis v0.8.4. Vorgegeben ist die neueste; Ihre Wahl merkt sich das Programm, und sie gilt für alle drei Wege (Host als Windows-Programm, Host als Python-Skript, Installer senden). Läuft die neueste bei Ihnen nicht, probieren Sie eine ältere.</li>
-      <li><strong>Host:</strong> Er belegt DNS (UDP 53) und HTTPS (TCP 443) und braucht deshalb Administratorrechte.</li>
+      <li><strong>Host:</strong> Er belegt DNS (UDP 53) und HTTPS (TCP 443) und braucht deshalb Administratorrechte. Unter Windows prüft das Programm ihn vor jedem Start gegen die Freigabe des Autors (SHA-256 aus dem GitHub-Release); lässt sich das nicht prüfen, fragt es nach (Vorgabe Nein), passt die Prüfsumme nicht oder fehlt die Freigabe, startet er nicht.</li>
       <li><strong>Installer:</strong> Er geht über Port 9021 an die Konsole. Ist der Port zu, geht er per FTP in die Wurzel eines USB-Datenträgers; dort holen Sie ihn mit dem Payload Manager ab.</li>
     </ul>
-    <p>Erscheint eine neue Fassung, holt der Knopf <strong>Updates</strong> (siehe unten) ihre drei Dateien oder Sie legen sie selbst zusätzlich in den Ordner <code>PS5 WebKit Autoloader</code>; die älteren bleiben wählbar.</p>
+    <p>Erscheint eine neue Fassung, holt der Knopf <strong>Updates</strong> (siehe unten) ihre drei Dateien oder Sie legen sie selbst zusätzlich in den Ordner <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> im Einstellungsordner; die älteren bleiben wählbar. Einen Ordner neben dem Programm liest nur der Start aus dem Quelltext.</p>
   </div>
 
   <div class="frage">
@@ -621,7 +621,7 @@ footer{
       <li><strong>Neue Fassung</strong> lässt sich in der ersten Spalte ankreuzen (Klick oder Leertaste); <strong>Herunterladen</strong> holt die Auswahl. Jede Datei wird gegen Größe und SHA-256 der Freigabe geprüft, bevor sie an ihren Platz kommt; ein Werkzeug aus mehreren Dateien kommt ganz oder gar nicht.</li>
       <li>Geholt wird nach <code>Werkzeug-Updates</code> im Einstellungsordner des Programms – <strong>nie</strong> in die mitgelieferten Ordner. Das Programm nimmt dort die höchste Fassung; mitgelieferte Dateien bleiben unberührt, und geholte dürfen Sie jederzeit löschen.</li>
       <li><strong>Neu – von Hand einbauen</strong> steht bei Engines mit eigenen Anpassungen, bei Archiven und bei Werkzeugen ohne Fassung im Dateinamen: Hier nennt das Fenster nur das Urteil und öffnet auf Wunsch die Freigabe-Seite.</li>
-      <li>GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde, eine vollständige Prüfung braucht rund fünfzig. Das Programm merkt sich die Antworten; eine zweite Prüfung zählt kaum mit. Ist die Grenze erreicht, nennt das Fenster die Uhrzeit, ab der es wieder geht.</li>
+      <li>GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde; auch eine Antwort „unverändert“ zählt mit. Eine vollständige Prüfung stellt eine Anfrage je GitHub-Quelle und braucht damit fast das ganze Kontingent. Das Programm merkt sich jede Antwort: Eine weitere Prüfung innerhalb einer Stunde fragt eine schon beantwortete Quelle nicht erneut, sondern zeigt ihren gespeicherten Stand und sagt das im Protokoll des Fensters. Unter Windows fragt auch jeder Start des WebKit-Hosts einmal bei GitHub nach. Ist die Grenze erreicht, nennt das Fenster die Uhrzeit, ab der es wieder geht.</li>
     </ul>
     <p class="hinweis">Bei elfldr, ftpsrv und klogsrv bleibt das Programm in der Tabelle, beim Starten (auch der Favoriten) und in seinen eigenen Abläufen bei der geprüften mitgelieferten Datei; die geholte steht in der Schnellauswahl zum Senden bereit.</p>
   </div>
@@ -672,12 +672,12 @@ footer{
 
   <div class="frage">
     <h3>STARTEN bleibt grau.</h3>
-    <p>Prüfen Sie, ob Quelle und Zielordner vollständig gewählt sind; der Temp-Ordner darf leer bleiben – dann arbeitet das Programm unter Windows im Ordner „Temp - Dump-Image Converter“ im Wurzelverzeichnis des Systemlaufwerks (meist C:). Aufgabe&nbsp;8 braucht keinen Zielordner. Wird die Quelle abgelehnt, passt die gewählte Aufgabe nicht zum Dateityp – nehmen Sie dann Aufgabe&nbsp;6 oder prüfen Sie die Quelle mit Aufgabe&nbsp;8.</p>
+    <p>Gesperrt ist STARTEN nur, solange eine Aufgabe läuft. Fehlt die Quelle, meldet das Programm beim Klick „Bitte einen Quellpfad angeben.“, fehlt der Zielordner, „Bitte ein Zielverzeichnis angeben.“; der Temp-Ordner darf leer bleiben – dann arbeitet das Programm unter Windows im Ordner „Temp - Dump-Image Converter“ im Wurzelverzeichnis des Systemlaufwerks (meist C:). Aufgabe&nbsp;8 braucht keinen Zielordner. Wird die Quelle abgelehnt, passt die gewählte Aufgabe nicht zum Dateityp – nehmen Sie dann Aufgabe&nbsp;6 oder prüfen Sie die Quelle mit Aufgabe&nbsp;8.</p>
   </div>
 
   <div class="frage">
     <h3>Meldung „sce_sys/param.json fehlt“ oder „param.json has no Content ID“.</h3>
-    <p><strong>param.json fehlt:</strong> Das Spiel ist unvollständig. Bei <em>Ja</em> legt das Programm eine gültige <code>param.json</code> an und baut weiter; bei <em>Nein</em> bricht es ab – erstellen Sie dann besser ein neues Backup vom Original.</p>
+    <p><strong>param.json fehlt:</strong> Das Spiel ist unvollständig. Bei <em>Ja</em> legt das Programm eine gültige <code>param.json</code> an und baut weiter; bei <em>Nein</em> bricht es ab – erstellen Sie dann besser ein neues Backup vom Original. Bei einem PS4-Spiel (Kenndatei <code>sce_sys/param.sfo</code>) kommt diese Frage nicht: Dort gilt die <code>param.sfo</code>, eine <code>param.json</code> legt das Programm nicht an. Liegt dort eine, die ShadowMount+ nicht annimmt oder die eine andere Title-ID nennt, bietet das Programm an, sie in <code>param.json.alt</code> umzubenennen.</p>
     <p><strong>Content-ID fehlt:</strong> Die Content-ID steht in keiner Datei eines Backups, nur die Title-ID; den Titel liest das Programm aus den Trophäen-Daten des Backups. Mit <em>Fehlende Metadaten online nachschlagen</em> (Einstellungen) holt das Programm die Content-ID nach (und den Titel, falls das Backup ihn nicht enthält). Sonst trägt es einen Platzhalter ein (<code>UP0000-&lt;Title-ID&gt;_00-…</code>); die alte Datei bleibt als <code>param.json.alt</code> erhalten. Für Updates und DLC muss die echte Content-ID eingetragen werden.</p>
   </div>
 

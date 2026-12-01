@@ -74,6 +74,8 @@ class TempPruefungTests(unittest.TestCase):
         class App:
             _TEMP_PRUEF_GUELTIG_S = haupt.PS5ConverterGUI._TEMP_PRUEF_GUELTIG_S
             _get_runtime_temp_dir = haupt.PS5ConverterGUI._get_runtime_temp_dir
+            _lauf_temp_ordner = haupt.PS5ConverterGUI._lauf_temp_ordner
+            _decide_pack_output_staging = haupt.PS5ConverterGUI._decide_pack_output_staging
 
             def _load_setting(_selbst, schluessel, vorgabe=None):
                 return self.gespeichert.get(schluessel, vorgabe)
@@ -152,6 +154,82 @@ class TempPruefungTests(unittest.TestCase):
             f.write(b"x")
         ergebnis = self.app._get_runtime_temp_dir()
         self.assertEqual(ergebnis, os.path.normpath(tempfile.gettempdir()))
+
+    def test_der_faden_nimmt_den_ordner_vom_start(self) -> None:
+        """Gesamtpruefung 01.12.2026, T4: Ein zweites Programmfenster schreibt beim Start temp_dir="" in die gemeinsame
+        Einstellungsdatei - der Faden des ersten arbeitete danach im Standardordner, Feld und Protokoll nannten den gewaehlten."""
+        import threading
+        self.gespeichert["temp_dir"] = ""                     # so steht es nach dem Start des zweiten Fensters
+        self.app._lauf_variablen = {"_temp_dir": self.ordner}
+        self.app.is_running = True
+        ergebnis: list = []
+        faden = threading.Thread(target=lambda: ergebnis.append(self.app._get_runtime_temp_dir()))
+        faden.start()
+        faden.join(10)
+        self.assertEqual([os.path.normpath(self.ordner)], ergebnis)
+        # Ohne laufende Aufgabe gilt im Faden weiter die Einstellung
+        self.app.is_running = False
+        self.app._temp_pruefung = None
+        self.gespeichert["temp_dir"] = ""
+        ergebnis.clear()
+        faden = threading.Thread(target=lambda: ergebnis.append(self.app._get_runtime_temp_dir(anlegen=False)))
+        faden.start()
+        faden.join(10)
+        self.assertNotEqual([os.path.normpath(self.ordner)], ergebnis)
+
+    def test_der_faden_schreibt_den_ordner_vom_start_nicht_in_die_einstellung(self) -> None:
+        """Runde 2, S2-4: Der Ordner vom Start galt als Wahl des Anwenders und landete in der gemeinsamen Einstellung - der
+        Lauf eines Fensters ueberschrieb, was ein anderes Fenster (oder der Anwender mitten im Lauf) gewaehlt hatte."""
+        import threading
+        anderer = os.path.join(self.ordner, "anderes_fenster")
+        self.gespeichert["temp_dir"] = anderer
+        self.app._lauf_variablen = {"_temp_dir": self.ordner}
+        self.app.is_running = True
+        ergebnis: list = []
+        faden = threading.Thread(target=lambda: ergebnis.append(self.app._get_runtime_temp_dir()))
+        faden.start()
+        faden.join(10)
+        self.assertEqual([os.path.normpath(self.ordner)], ergebnis)
+        self.assertEqual(anderer, self.gespeichert["temp_dir"])
+        self.assertEqual(0, self.schreibvorgaenge)
+        # Auch ein unbrauchbarer Ordner vom Start schreibt den Ersatz nicht hinein
+        self.app._lauf_variablen = {"_temp_dir": os.path.join(self.ordner, "datei_statt_ordner")}
+        Path(self.app._lauf_variablen["_temp_dir"]).write_bytes(b"x")
+        self.app._temp_pruefung = None
+        faden = threading.Thread(target=lambda: ergebnis.append(self.app._get_runtime_temp_dir()))
+        faden.start()
+        faden.join(10)
+        self.assertEqual(anderer, self.gespeichert["temp_dir"])
+        self.assertEqual(0, self.schreibvorgaenge)
+
+    def test_die_umleitung_nimmt_den_ordner_vom_start(self) -> None:
+        """Runde 2, S2-6: _decide_pack_output_staging las im Faden die gemeinsame Einstellung, die ein zweites Fenster beim
+        Start auf "" setzt - die Umleitung fiel dann still weg (oder ging in den Ordner des anderen Fensters)."""
+        import threading
+        from unittest import mock
+        self.gespeichert["temp_dir"] = ""                     # so steht es nach dem Start des zweiten Fensters
+        self.app._lauf_variablen = {"_temp_dir": self.ordner}
+        self.app.is_running = True
+        self.app.task_total_source_bytes = 0
+        self.app._append_to_log = lambda *_a, **_k: None
+        self.app._t = lambda schluessel, **_k: schluessel
+        angelegt: list = []
+
+        def _mkdtemp(prefix, dir_path=None):
+            angelegt.append(dir_path)
+            return os.path.join(dir_path, prefix + "x")
+
+        self.app._mkdtemp = _mkdtemp
+        laufwerk = os.path.splitdrive(self.ordner)[0].upper()
+        ziel = ("Q:" if laufwerk != "Q:" else "R:") + "\\Ziel\\Spiel.ffpfsc"
+        ergebnis: list = []
+        with mock.patch.object(self.haupt.shutil, "disk_usage",
+                               lambda _p: mock.Mock(free=10 ** 12)):
+            faden = threading.Thread(target=lambda: ergebnis.append(self.app._decide_pack_output_staging(ziel)))
+            faden.start()
+            faden.join(10)
+        self.assertEqual([self.ordner], angelegt)
+        self.assertEqual([os.path.join(self.ordner, "ps5conv_stage_x", "Spiel.ffpfsc")], ergebnis)
 
     def test_die_gueltigkeit_ist_kurz_genug(self) -> None:
         """Eine halbe Minute ist die Obergrenze - länger wäre unaufmerksam."""

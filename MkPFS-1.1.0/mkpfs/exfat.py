@@ -9,6 +9,7 @@ sets, contiguous or FAT-chained allocation).
 
 from __future__ import annotations
 
+import os
 import struct
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -38,12 +39,17 @@ class ExfatError(ValueError):
 # Gesamtpruefung 28.11.2026: Ein praepariertes Abbild schrieb mit Namen wie ``..\..\x`` oder ``C:\Windows\x.dll`` beim
 # Entpacken ausserhalb des Ausgabeordners - und das Programm laeuft unter Windows erhoeht.
 _UNSAFE_NAME_CHARS: frozenset[str] = frozenset('/\\:') | frozenset(chr(c) for c in range(0x20))
+# Unter Linux/macOS sind ``\`` und ``:`` gewoehnliche Zeichen eines Dateinamens (kein Trenner, kein Laufwerk) - dort bricht
+# ein solcher Name das Entpacken nicht ab (Gesamtpruefung 01.12.2026, R7). ``/``, ``.``/``..``, leere Teile und
+# Steuerzeichen (samt ``\x00``) bleiben ueberall unzulaessig.
+_UNSAFE_NAME_CHARS_POSIX: frozenset[str] = _UNSAFE_NAME_CHARS - frozenset('\\:')
 
 
 def unsafe_entry_name(name: str) -> bool:
     """Whether ``name`` cannot be a single path component inside an output folder (empty, ``.``, ``..``,
-    path separators, drive colons, control characters)."""
-    return name in ("", ".", "..") or any(ch in _UNSAFE_NAME_CHARS for ch in name)
+    path separators, drive colons on Windows, control characters)."""
+    unsicher: frozenset[str] = _UNSAFE_NAME_CHARS if os.name == "nt" else _UNSAFE_NAME_CHARS_POSIX
+    return name in ("", ".", "..") or any(ch in unsicher for ch in name)
 
 
 @dataclass(frozen=True)
@@ -128,6 +134,11 @@ class ExfatReader:
         sectors_per_cluster_shift: int = vbr[0x6D]
         if not (9 <= bytes_per_sector_shift <= 12):
             raise ExfatError(f"unsupported bytes-per-sector shift {bytes_per_sector_shift}")
+        # Die exFAT-Spezifikation erlaubt hoechstens 32 MiB je Cluster (Summe der Shifts <= 25), wie in ``exfat_bearbeiten``.
+        # Ein beschaedigter Wert endete sonst beim ersten ``read(cluster_size)`` in MemoryError/OverflowError statt in
+        # ``ExfatError`` (Gesamtpruefung 01.12.2026, Runde 2, D2-1 - die Aufrufer fangen nur ``ExfatError``).
+        if bytes_per_sector_shift + sectors_per_cluster_shift > 25:
+            raise ExfatError(f"unsupported cluster size shift {bytes_per_sector_shift}+{sectors_per_cluster_shift}")
         return ExfatGeometry(
             bytes_per_sector=1 << bytes_per_sector_shift,
             sectors_per_cluster=1 << sectors_per_cluster_shift,
@@ -167,7 +178,12 @@ class ExfatReader:
         geo: ExfatGeometry = self.geometry
         offset: int = geo.fat_offset_sectors * geo.bytes_per_sector + cluster * 4
         self._fh.seek(offset)
-        return struct.unpack("<I", self._fh.read(4))[0]
+        roh: bytes = self._fh.read(4)
+        if len(roh) < 4:
+            # Ein Kettenwert, der hinter das Dateiende zeigt: ein beschaedigtes Abbild, kein ``struct.error`` (Gesamtpruefung
+            # 01.12.2026, L6 - die Aufrufer fangen ``ExfatError``).
+            raise ExfatError(f"FAT entry for cluster {cluster} lies beyond the end of the image")
+        return struct.unpack("<I", roh)[0]
 
     def _iter_clusters(self, first_cluster: int, no_fat_chain: bool, length: int) -> Iterator[int]:
         """Yield cluster numbers for an allocation.
@@ -185,6 +201,8 @@ class ExfatReader:
             if length <= 0:
                 return
             count: int = (length + cluster_size - 1) // cluster_size
+            if first_cluster + count - 2 > self.geometry.cluster_count:
+                raise ExfatError(f"allocation of {length} bytes from cluster {first_cluster} exceeds the volume")
             for i in range(count):
                 yield first_cluster + i
             return
@@ -192,6 +210,8 @@ class ExfatReader:
         cluster: int = first_cluster
         seen: int = 0
         while 2 <= cluster < _FAT_END_OF_CHAIN:
+            if cluster - 2 >= self.geometry.cluster_count:
+                raise ExfatError(f"cluster {cluster} outside the volume ({self.geometry.cluster_count} clusters)")
             yield cluster
             seen += 1
             if remaining > 0 and seen >= remaining:
@@ -263,7 +283,9 @@ class ExfatReader:
             for secondary in secondaries[1:]:
                 if secondary[0] == _ENTRY_FILE_NAME:
                     name_units += secondary[2:32]
-            name: str = name_units.decode("utf-16-le", errors="replace")[:name_length]
+            # Erst die Bytes auf ``name_length`` UTF-16-Einheiten kuerzen, dann dekodieren: Ein Zeichen ausserhalb der BMP
+            # (Emoji) belegt zwei Einheiten - nach Zeichen gekuerzt bliebe eine Null stehen (Gesamtpruefung 01.12.2026, L3).
+            name: str = bytes(name_units[: 2 * name_length]).decode("utf-16-le", errors="replace")
             if unsafe_entry_name(name):
                 raise ExfatError(f"invalid entry name in '{rel_dir or '/'}': {name!r}")
 
@@ -322,7 +344,12 @@ class ExfatReader:
 
         def lauf_lesen() -> bytes:
             self._fh.seek(self._cluster_byte_offset(lauf_start))
-            return self._fh.read(min(lauf_zahl * cluster_size, remaining))
+            gelesen: bytes = self._fh.read(min(lauf_zahl * cluster_size, remaining))
+            if not gelesen:
+                # Hinter dem Dateiende: Ein beschaedigtes ``DataLength`` liesse die Schleife sonst mit leeren Lesungen
+                # praktisch endlos weiterdrehen (Gesamtpruefung 01.12.2026, L6).
+                raise ExfatError(f"file '{entry.rel_path}' truncated: {remaining} bytes short")
+            return gelesen
 
         for cluster in self._iter_clusters(entry.first_cluster, entry.no_fat_chain, entry.length):
             if remaining <= 0:

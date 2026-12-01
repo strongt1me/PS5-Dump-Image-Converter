@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -149,6 +150,42 @@ class DirektTests(unittest.TestCase):
         text = frage.call_args[0][1]
         self.assertIn(self.bild, text)
         self.assertIn("nicht eine Kopie", text)
+
+    def test_ein_beschaedigter_unterordner_meldet_und_schliesst_das_abbild(self) -> None:
+        """Gesamtpruefung 01.12.2026, L4: Scheitert das Fuellen des Baums (oder das Oeffnen mit einer anderen Ausnahme), bekommt der
+        Anwender eine Meldung und das Abbild wird geschlossen - kein leerer Baum ueber einem offenen Abbild."""
+        echt = fz.abbild_direkt.oeffnen
+
+        def kaputt_oeffnen(pfad: str):  # noqa: ANN202
+            editor = echt(pfad)
+            original = editor.auflisten
+
+            def auflisten(rel: str = ""):  # noqa: ANN202
+                if rel:
+                    raise fz.abbild_direkt.DirektFehler("Ordner beschaedigt")
+                return original(rel)
+            editor.auflisten = auflisten
+            self.editor = editor
+            return editor
+
+        self.f.bild_var.set(self.bild)
+        with mock.patch.object(fz.abbild_direkt, "oeffnen", kaputt_oeffnen), \
+                mock.patch.object(fz.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(fz.messagebox, "showerror") as fehler:
+            self.f._direkt_oeffnen()
+        fehler.assert_called_once()
+        self.assertIsNone(self.f.direkt)
+        self.assertEqual((), self.f.baum.get_children(""))
+        os.replace(self.bild, self.bild + ".weg")                      # unter Windows scheitert das mit einem offenen Griff
+        os.replace(self.bild + ".weg", self.bild)
+
+        self.f.bild_var.set(self.bild)
+        with mock.patch.object(fz.abbild_direkt, "oeffnen", side_effect=struct.error("kurz")), \
+                mock.patch.object(fz.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(fz.messagebox, "showerror") as fehler:
+            self.f._direkt_oeffnen()
+        fehler.assert_called_once()
+        self.assertIsNone(self.f.direkt)
 
     def test_der_baum_kommt_aus_dem_abbild_und_die_knoepfe_sind_frei(self) -> None:
         self.oeffnen()
@@ -404,8 +441,38 @@ class DirektTests(unittest.TestCase):
         fehler.assert_called_once()
         self.assertIsNone(self.f.direkt)
 
+    def test_nach_dem_anwenden_unlesbar_meldet_den_fehler_statt_angewendet(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 2, D2-2: Nach dem Anwenden fuellte ``_direkt_angewendet_melden`` den Baum ungeschuetzt -
+        eine Ausnahme des Lesers ging in den Tk-Rueckruf, das Abbild blieb offen."""
+        self.oeffnen()
+        self.f.direkt.auflisten = mock.Mock(side_effect=fz.abbild_direkt.DirektFehler("Ordner beschaedigt"))
+        with mock.patch.object(fz.messagebox, "showerror") as fehler, mock.patch.object(fz.messagebox, "showinfo") as info:
+            self.f._direkt_angewendet_melden({"fehler": None})()
+        fehler.assert_called_once()
+        self.assertIn("Ordner beschaedigt", fehler.call_args.args[1])
+        info.assert_not_called()
+        self.assertIsNone(self.f.direkt)
+
+    def test_eine_ausnahme_ohne_text_nennt_ihren_namen(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 2, D2-4: ``str(MemoryError()) == ""`` - die Meldung endete mit einem Doppelpunkt."""
+        self.f.bild_var.set(self.bild)
+        with mock.patch.object(fz.abbild_direkt, "oeffnen", side_effect=MemoryError()), \
+                mock.patch.object(fz.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(fz.messagebox, "showerror") as fehler:
+            self.f._direkt_oeffnen()
+        fehler.assert_called_once()
+        self.assertTrue(fehler.call_args.args[1].endswith("MemoryError"), fehler.call_args.args[1])
+        self.oeffnen()
+        with mock.patch.object(fz.messagebox, "showerror") as fehler:
+            self.f._direkt_angewendet_melden({"fehler": MemoryError()})()
+        self.assertTrue(fehler.call_args.args[1].endswith("MemoryError"), fehler.call_args.args[1])
+
 
 class QuelltextTests(unittest.TestCase):
+    def test_fehlertext(self) -> None:
+        self.assertEqual("MemoryError", fz.fehlertext(MemoryError()))
+        self.assertEqual("kaputt", fz.fehlertext(OSError("kaputt")))
+
     def test_jede_aenderung_hat_einen_direkten_weg(self) -> None:
         text = Path(fz.__file__).read_text(encoding="utf-8")
         for name in ("loeschen", "umbenennen", "ersetzen", "hinzufuegen", "neuer_ordner"):

@@ -88,6 +88,14 @@ def groesse_text(n: int) -> str:
     return "%d B" % n
 
 
+def uhrzeit_text(sekunden) -> str:
+    """``14:05`` aus einer Unix-Zeit (Ortszeit); leer, wenn sie sich nicht lesen laesst. Uebersetzt nichts."""
+    try:
+        return time.strftime("%H:%M", time.localtime(int(sekunden)))
+    except (OverflowError, OSError, TypeError, ValueError):
+        return ""
+
+
 def vorlaeufig(werkzeuge, bestand: wu.Bestand) -> list[wu.Befund]:
     """Die Liste vor der ersten Pruefung: was lokal vorliegt, ohne Urteil. Ohne Netz."""
     erg: list[wu.Befund] = []
@@ -130,6 +138,12 @@ class _Postfach:
                                                                   "grund": str(werte.get("text", ""))}))
             elif art == "ohne_summe":
                 self.z["zeilen"].append(("updates.log_ohne_summe", {"datei": str(werte.get("text", ""))}))
+            elif art == "frisch":
+                # Quellen, die in der letzten Stunde schon beantwortet wurden, fragt ``wu.pruefen`` nicht noch einmal (auch eine
+                # 304 zaehlt bei GitHub ohne Anmeldung gegen die Grenze) - keine stille Aktion: eine Zeile im Protokoll.
+                self.z["zeilen"].append(("updates.log_frisch", {"anzahl": int(werte.get("anzahl", 0)),
+                                                                 "gesamt": int(werte.get("gesamt", 0)),
+                                                                 "uhrzeit": uhrzeit_text(werte.get("zuletzt", 0))}))
 
     def abliefern(self, art: str, befunde=None, ergebnis=None) -> None:
         with self.sperre:
@@ -487,10 +501,7 @@ class UpdatesFenster:
         self._knoepfe_pruefen()
 
     def _zeit_text(self, sekunden: int) -> str:
-        try:
-            return time.strftime("%H:%M", time.localtime(int(sekunden)))
-        except (OverflowError, OSError, ValueError):
-            return ""
+        return uhrzeit_text(sekunden)
 
     def _meldung_text(self, b: wu.Befund) -> str:
         schluessel = MELDUNG_TEXTE.get(b.meldung, "")
@@ -573,7 +584,9 @@ class UpdatesFenster:
         self.gewaehlt = set()
         ampr = self.g._updates_ampr_vorhanden()
         ampr_ordner = self.g._updates_ampr_ordner()
-        self._protokoll(self.t("updates.log_pruefung", anzahl=len(wu.WERKZEUGE)))
+        # Die Zahl der QUELLEN, nicht der Werkzeuge: Mehrere Werkzeuge teilen sich eine Quelle, und die Zeile darunter
+        # ("… von N Quellen schon abgefragt") nennt dieselbe Zahl (Gesamtpruefung 01.12.2026, Runde 3).
+        self._protokoll(self.t("updates.log_pruefung", anzahl=len(wu.quellen(wu.WERKZEUGE))))
         self._status(self.t("updates.status_pruefe", fertig=0, gesamt=len(wu.quellen(wu.WERKZEUGE))))
         self.balken["value"] = 0
         # Der Faden bekommt nur, was er braucht - nie ``self`` (siehe _Postfach).

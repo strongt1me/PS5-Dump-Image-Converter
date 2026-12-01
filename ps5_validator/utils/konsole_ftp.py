@@ -558,11 +558,17 @@ class _Begrenzt:
     Rohr darf nicht als fertige Datei gelten.
     """
 
-    def __init__(self, quelle, anzahl: int) -> None:
+    def __init__(self, quelle, anzahl: int, angenommen: "Callable[[], None] | None" = None) -> None:
         self._quelle = quelle
         self.noch = int(anzahl)
+        self._angenommen = angenommen
 
     def read(self, n: int = -1) -> bytes:
+        if self._angenommen is not None:
+            # ``storbinary`` liest erst, wenn der Server STOR/APPE angenommen und die Datei geoeffnet hat (STOR kuerzt sie
+            # dabei schon) - der erste Aufruf ist also der Beleg "ab hier liegt dort, was dieser Lauf schreibt".
+            hinweis, self._angenommen = self._angenommen, None
+            hinweis()
         if self.noch <= 0:
             return b""
         wunsch = self.noch if n is None or n < 0 else min(int(n), self.noch)
@@ -597,7 +603,8 @@ def ordner_sichern(verbindung: ftplib.FTP, pfad: str, angelegt: "set[str]") -> N
 
 
 def datei_senden(verbindung: ftplib.FTP, eingabe: IO[bytes], groesse: int, ziel: str, start: int = 0,
-                 callback: "Callable[[bytes], None] | None" = None, pruefen: bool = True) -> None:
+                 callback: "Callable[[bytes], None] | None" = None, pruefen: bool = True,
+                 angenommen: "Callable[[], None] | None" = None) -> None:
     """Schickt ``groesse - start`` Byte aus ``eingabe`` an ``ziel``: ab ``start`` angehaengt (``APPE``), sonst neu (``STOR``).
 
     ``eingabe`` liefert die Daten ab ``start`` (eine geoeffnete, dorthin gesetzte Datei oder ein Rohr); gelesen wird
@@ -605,9 +612,13 @@ def datei_senden(verbindung: ftplib.FTP, eingabe: IO[bytes], groesse: int, ziel:
     :class:`GroesseFalsch`, wenn sie nicht stimmt - ein Server, der still abgeschnitten hat, soll nicht als Erfolg
     gelten. Netzfehler und ``error_perm`` kommen unveraendert an (:func:`ist_netzfehler`), eine nicht lesbare Quelle
     als :class:`LeseFehler`.
+
+    ``angenommen`` wird einmal gerufen, sobald der Server ``STOR``/``APPE`` angenommen hat - erst ab dann liegt auf der
+    Konsole, was dieser Lauf schreibt. Scheitert schon TYPE, PASV oder der Befehl selbst, kommt der Ruf nie
+    (Gesamtpruefung 01.12.2026: vorher galt dann die ALTE Datei als selbst geschrieben).
     """
     befehl = "APPE" if start > 0 else "STOR"
-    quelle = _Begrenzt(eingabe, max(0, int(groesse) - max(0, int(start))))
+    quelle = _Begrenzt(eingabe, max(0, int(groesse) - max(0, int(start))), angenommen)
     verbindung.storbinary("%s %s" % (befehl, ziel), quelle, blocksize=SENDE_BLOCK, callback=callback)
     if pruefen:
         tatsaechlich = groesse_fern(verbindung, ziel)
@@ -710,6 +721,10 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
                 if auf_fortschritt is not None:
                     auf_fortschritt(stand)
 
+            def angenommen() -> None:
+                nonlocal begonnen
+                begonnen = True                # der Server hat STOR/APPE angenommen: ab hier gehoert die Datei diesem Lauf
+
             while True:
                 start = 0
                 try:
@@ -732,9 +747,9 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
                     except OSError as fehler:
                         raise LeseFehler(str(fehler)) from fehler
                     stand.bytes = vor + start
-                    begonnen = True            # ab hier gehoert die Datei diesem Lauf
                     with eingabe:
-                        datei_senden(verbindung, eingabe, groesse, zielpfad, start, callback=gelesen)
+                        datei_senden(verbindung, eingabe, groesse, zielpfad, start, callback=gelesen,
+                                     angenommen=angenommen)
                     if aktion == "fortsetzen":
                         stand.fortgesetzt += 1
                     break

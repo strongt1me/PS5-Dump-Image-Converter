@@ -291,7 +291,8 @@ class LesezeitTests(unittest.TestCase):
             return pv.WEG_ELFLDR, "", ""
 
         stube = types.SimpleNamespace(
-            _PAYLOAD_SEND_PORT=pv.ELFLDR_PORT, _elfldr_payload_path=lambda: "",
+            _PAYLOAD_SEND_PORT=pv.ELFLDR_PORT, _ELF_VERSAND_SPERRE=APP.PS5ConverterGUI._ELF_VERSAND_SPERRE,
+            _elfldr_payload_path=lambda: "",
             _modul_texte=lambda _m, _p: {}, _append_to_log=lambda _t: None,
             _t=lambda k, **_w: k, _fmt_bytes=lambda n: "%d B" % n)
         with tempfile.TemporaryDirectory() as ordner:

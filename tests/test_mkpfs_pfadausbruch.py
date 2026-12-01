@@ -66,6 +66,30 @@ def _abbild_mit_zyklus() -> bytes:
     return bytes(daten)
 
 
+def _wie_windows():  # noqa: ANN202
+    """``\\`` und ``:`` weist ``unsafe_entry_name`` nur unter Windows ab (R7, 01.12.2026) - die Windows-Faelle laufen so
+    auf jedem System."""
+    return mock.patch.object(exfat.os, "name", "nt")
+
+
+def _strom_eintrag(daten: bytearray, name: str) -> int:
+    """Lage des Stream-Extension-Eintrags zur Datei ``name`` (der Eintrag vor ihrem ersten Namenseintrag)."""
+    name_pos = bytes(daten).find(_utf16(name))
+    assert name_pos > 0, name
+    assert daten[name_pos - 2] == 0xC1 and daten[name_pos - 2 - 32] == 0xC0
+    return name_pos - 2 - 32
+
+
+class _ZaehlendeDatei(io.BytesIO):
+    def __init__(self, daten: bytes) -> None:
+        super().__init__(daten)
+        self.lesungen = 0
+
+    def read(self, *args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+        self.lesungen += 1
+        return super().read(*args, **kwargs)
+
+
 def _dateien_unter(ordner: str) -> list[str]:
     gefunden = []
     for wurzel, _ordner, dateien in os.walk(ordner):
@@ -93,9 +117,25 @@ class _Grundlage(unittest.TestCase):
 
 class NamenTests(unittest.TestCase):
     def test_unsichere_namen(self) -> None:
-        for name in ("", ".", "..", "a/b", "a\\b", "C:x", "x:strom", "a\x00b", "zeile\numbruch", "\x1f"):
-            with self.subTest(name=name):
-                self.assertTrue(exfat.unsafe_entry_name(name))
+        with _wie_windows():
+            for name in ("", ".", "..", "a/b", "a\\b", "C:x", "x:strom", "a\x00b", "zeile\numbruch", "\x1f"):
+                with self.subTest(name=name):
+                    self.assertTrue(exfat.unsafe_entry_name(name))
+
+    def test_rueckstrich_und_doppelpunkt_nur_unter_windows(self) -> None:
+        """R7 (Gesamtpruefung 01.12.2026): Unter Linux/macOS sind ``\\`` und ``:`` gueltige Zeichen eines Dateinamens."""
+        aus = Path(tempfile.gettempdir()) / "aus"                     # vor dem Umstellen: Path folgt sonst os.name
+        with mock.patch.object(exfat.os, "name", "posix"):
+            for name in ("a\\b", "x:strom", "C:x"):
+                with self.subTest(name=name):
+                    self.assertFalse(exfat.unsafe_entry_name(name))
+            for name in ("", ".", "..", "a/b", "a\x00b", "\x1f"):
+                with self.subTest(name=name):
+                    self.assertTrue(exfat.unsafe_entry_name(name))
+            for rel in ("../x", "a/../../x", "/abs", "a//b", ""):
+                with self.subTest(rel=rel):
+                    with self.assertRaises(ValueError):
+                        pfs._extract_target(aus, rel)
 
     def test_gewoehnliche_namen(self) -> None:
         for name in ("eboot.bin", "param.json", "...x", "a b", "Ünïcödé.txt", "x.", "[EU] Spiel (v1.02)"):
@@ -105,22 +145,30 @@ class NamenTests(unittest.TestCase):
     def test_ziel_bleibt_im_ordner(self) -> None:
         aus = Path(tempfile.gettempdir()) / "aus"
         self.assertEqual(pfs._extract_target(aus, "sce_sys/param.json"), aus / "sce_sys" / "param.json")
-        for rel in ("../x", "a/../../x", "a\\..\\..\\x", "C:\\Windows\\x.dll", "C:x", "/abs", "a//b", ""):
-            with self.subTest(rel=rel):
-                with self.assertRaises(ValueError):
-                    pfs._extract_target(aus, rel)
+        with _wie_windows():
+            for rel in ("../x", "a/../../x", "a\\..\\..\\x", "C:\\Windows\\x.dll", "C:x", "/abs", "a//b", ""):
+                with self.subTest(rel=rel):
+                    with self.assertRaises(ValueError):
+                        pfs._extract_target(aus, rel)
 
 
 class ExfatLeserTests(_Grundlage):
     def test_name_mit_rueckstrich_wird_abgewiesen(self) -> None:
         daten = _abbild_mit_name("hello.txt", "..\\..\\x.t")
-        with self.assertRaises(exfat.ExfatError):
+        with _wie_windows(), self.assertRaises(exfat.ExfatError):
             exfat.ExfatReader(io.BytesIO(daten)).root_entries()
 
     def test_name_mit_laufwerk_wird_abgewiesen(self) -> None:
         daten = _abbild_mit_name("hello.txt", "C:hel.txt")
-        with self.assertRaises(exfat.ExfatError):
+        with _wie_windows(), self.assertRaises(exfat.ExfatError):
             exfat.ExfatReader(io.BytesIO(daten)).root_entries()
+
+    def test_name_mit_zeichen_ausserhalb_der_bmp(self) -> None:
+        """L3 (Gesamtpruefung 01.12.2026): ``name_length`` zaehlt UTF-16-Einheiten, ein Emoji belegt zwei."""
+        neu = "hel\U0001F600o.tx".encode("utf-16-le")                # neun UTF-16-Einheiten wie "hello.txt"
+        daten = gzip.decompress(_FIXTURE.read_bytes()).replace(_utf16("hello.txt"), neu)
+        namen = sorted(e.rel_path for e in exfat.ExfatReader(io.BytesIO(daten)).iter_files())
+        self.assertIn("hel\U0001F600o.tx", namen)
 
     def test_ordner_im_kreis_ist_ein_fehler_kein_recursionerror(self) -> None:
         with self.assertRaises(exfat.ExfatError) as ctx:
@@ -142,17 +190,65 @@ class ExfatLeserTests(_Grundlage):
         self.assertEqual(sorted(e.name for e in leser.root_entries()), ["big.bin", "hello.txt", "sub"])
 
 
+class BeschaedigtesExfatTests(unittest.TestCase):
+    """L6 (Gesamtpruefung 01.12.2026): Laengen und Kettenwerte hinter dem Volumen sind ``ExfatError`` - kein endloses Lesen
+    leerer Bytes, kein ``struct.error`` (``spielbaum`` faengt nur ``ExfatError``)."""
+
+    def test_riesige_laenge_ohne_fat_kette_bricht_sofort_ab(self) -> None:
+        daten = bytearray(gzip.decompress(_FIXTURE.read_bytes()))
+        strom = _strom_eintrag(daten, "big.bin")
+        self.assertTrue(daten[strom + 1] & 0x02, "big.bin liegt am Stueck (NoFatChain)")
+        struct.pack_into("<Q", daten, strom + 0x18, 64 * 1024 * 1024)
+        fh = _ZaehlendeDatei(bytes(daten))
+        leser = exfat.ExfatReader(fh)
+        eintrag = next(e for e in leser.iter_files() if e.name == "big.bin")
+        vorher = fh.lesungen
+        with self.assertRaises(exfat.ExfatError):
+            b"".join(leser.read_file(eintrag))
+        self.assertLessEqual(fh.lesungen - vorher, 1, "hinter dem Dateiende weitergelesen")
+
+    def test_kettenwert_hinter_dem_volumen_ist_exfaterror(self) -> None:
+        daten = bytearray(gzip.decompress(_FIXTURE.read_bytes()))
+        leser = exfat.ExfatReader(io.BytesIO(bytes(daten)))
+        geo = leser.geometry
+        eintrag = next(e for e in leser.iter_files() if e.name == "big.bin")
+        strom = _strom_eintrag(daten, "big.bin")
+        daten[strom + 1] &= ~0x02 & 0xFF                              # ab jetzt ueber die FAT-Kette
+        fat = geo.fat_offset_sectors * geo.bytes_per_sector
+        struct.pack_into("<I", daten, fat + eintrag.first_cluster * 4, 0x10000000)
+        leser = exfat.ExfatReader(io.BytesIO(bytes(daten)))
+        eintrag = next(e for e in leser.iter_files() if e.name == "big.bin")
+        self.assertFalse(eintrag.no_fat_chain)
+        with self.assertRaises(exfat.ExfatError):
+            b"".join(leser.read_file(eintrag))
+
+    def test_riesiger_cluster_shift_ist_exfaterror(self) -> None:
+        """D2-1 (Runde 2): Byte 0x6D = 40 ergab ``cluster_size = 2**49`` und beim ersten Lesen einen MemoryError."""
+        daten = bytearray(gzip.decompress(_FIXTURE.read_bytes()))
+        geo = exfat.ExfatReader(io.BytesIO(bytes(daten))).geometry
+        self.assertLessEqual(daten[0x6C] + daten[0x6D], 25, "das eigene Testabbild liegt unter der Grenze")
+        self.assertGreater(geo.bytes_per_sector, 0)
+        for wert in (40, 60, 25 - daten[0x6C] + 1):
+            daten[0x6D] = wert
+            with self.subTest(wert=wert), self.assertRaises(exfat.ExfatError):
+                exfat.ExfatReader(io.BytesIO(bytes(daten)))
+        daten[0x6D] = 25 - daten[0x6C]                                # 32 MiB je Cluster: noch erlaubt
+        exfat.ExfatReader(io.BytesIO(bytes(daten)))
+
+
 class ExfatEntpackenTests(_Grundlage):
     def test_ausbruch_ueber_rueckstriche(self) -> None:
         bild = self.abbild(_abbild_mit_name("hello.txt", "..\\..\\x.t"))
-        ergebnis = pfs.extract_exfat_image(bild, Path(self.aus))
+        with _wie_windows():
+            ergebnis = pfs.extract_exfat_image(bild, Path(self.aus))
         self.assertTrue(ergebnis.errors)
         self.nichts_ausserhalb()
         self.assertEqual(ergebnis.files_written, 0)
 
     def test_ausbruch_ueber_laufwerk(self) -> None:
         bild = self.abbild(_abbild_mit_name("hello.txt", "C:hel.txt"))
-        ergebnis = pfs.extract_exfat_image(bild, Path(self.aus))
+        with _wie_windows():
+            ergebnis = pfs.extract_exfat_image(bild, Path(self.aus))
         self.assertTrue(ergebnis.errors)
         self.nichts_ausserhalb()
 
@@ -193,7 +289,7 @@ class PfsEntpackenTests(_Grundlage):
             ergebnis.file_inodes["..\\..\\ausbruch.bin"] = ergebnis.file_inodes.pop("aaaaaaaaaa.bin")
             return ergebnis
 
-        with mock.patch.object(pfs, "inspect_pfs_image", mit_fremdem_namen):
+        with mock.patch.object(pfs, "inspect_pfs_image", mit_fremdem_namen), _wie_windows():
             ergebnis = pfs.extract_pfs_image(bild, Path(self.aus))
         self.assertTrue(ergebnis.errors)
         self.assertIn("unsafe path", " ".join(ergebnis.errors))
@@ -204,7 +300,8 @@ class PfsEntpackenTests(_Grundlage):
     def test_doppelpunkt_im_namen(self) -> None:
         # ``:`` baut MkPFS; unter Windows ist ``C:x`` ein Pfad auf dem Laufwerk C: (anderes Laufwerk = ausserhalb)
         bild = self._pfs({"eboot.bin": b"\x7fELF" + bytes(60), "C:ausbruch.bin": b"boese"})
-        ergebnis = pfs.extract_pfs_image(bild, Path(self.aus))
+        with _wie_windows():
+            ergebnis = pfs.extract_pfs_image(bild, Path(self.aus))
         self.assertIn("unsafe path", " ".join(ergebnis.errors))
 
     def test_gewoehnliches_pfs_entpackt(self) -> None:

@@ -13,12 +13,18 @@ from __future__ import annotations
 
 import ast
 import os
+import shutil
+import stat
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJEKT = Path(__file__).resolve().parent.parent
 if str(PROJEKT) not in sys.path:
@@ -133,14 +139,16 @@ class TempRestTests(unittest.TestCase):
         gui._t = lambda schluessel, **kw: schluessel
         APP.PS5ConverterGUI._sweep_stale_temp_dirs(gui)
 
+    # Seit Runde 2 der Gesamtpruefung 01.12.2026 (S2-1) zaehlt das Muster der Anlage (Namensanfang + acht Zufallszeichen);
+    # die Testordner hiessen vorher "ps5conv_ufs2_alt" usw.
     def test_alter_rest_wird_entfernt(self) -> None:
-        alt = self._ordner("ps5conv_ufs2_alt", 30)
+        alt = self._ordner("ps5conv_ufs2_a1b2c3d4", 30)
         self._sweep()
         self.assertFalse(os.path.exists(alt))
 
     def test_junger_ordner_bleibt_unberuehrt(self) -> None:
         """Schutz fuer einen parallel laufenden zweiten Vorgang."""
-        jung = self._ordner("ps5conv_ufs2_jung", 1)
+        jung = self._ordner("ps5conv_ufs2_0f1e2d3c", 1)
         self._sweep()
         self.assertTrue(os.path.exists(jung))
 
@@ -149,13 +157,42 @@ class TempRestTests(unittest.TestCase):
         self._sweep()
         self.assertTrue(os.path.exists(fremd))
 
+    def test_ordner_des_anwenders_mit_aehnlichem_namen_bleiben(self) -> None:
+        """Runde 2 (S2-1): Jeder Name mit dem Anfang ``ps5conv_`` (auch gross geschrieben) galt als Rest - ein Zielordner
+        ``PS5Conv_Ergebnisse`` im Arbeitsordner war nach zwoelf Stunden weg."""
+        anwender = [self._ordner(n, 99) for n in ("PS5Conv_Ergebnisse", "ps5conv_backup", "PS5Conv_2026",
+                                                  "PS5CONV_STAGE_1A2B3C4D")]
+        rest = self._ordner("ps5conv_exfat_1a2b3c4d", 99)
+        self._sweep()
+        for pfad in anwender:
+            self.assertTrue(os.path.exists(pfad), "Ordner des Anwenders geloescht: %s" % pfad)
+        self.assertFalse(os.path.exists(rest), "Gegenprobe: ein echter Rest bleibt liegen")
+
+    def test_eine_verknuepfung_unter_eigenem_namen_bleibt_stehen(self) -> None:
+        """Gesamtpruefung 01.12.2026, Runde 3: Ein alter Eintrag mit eigenem Namen, der eine Verknuepfung ist, ging an
+        ``_rmtree_force`` - geloescht wird dahinter nichts, der Fehlerweg nimmt aber dem ZIEL das Schreibschutzattribut."""
+        verweis = self._ordner("ps5conv_exfat_1a2b3c4d", 99)
+        rest = self._ordner("ps5conv_exfat_5e6f7a8b", 99)
+        gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        gui._get_runtime_temp_dir = lambda: self.basis
+        gui._append_to_log = lambda *a, **k: None
+        gui._t = lambda schluessel, **kw: schluessel
+        gui._verweis_im_eigenen_teil = lambda pfad: os.path.normcase(pfad) == os.path.normcase(verweis)
+        geloescht: list = []
+        echt = APP._rmtree_force
+        with mock.patch.object(APP, "_rmtree_force", lambda pfad, **kw: geloescht.append(pfad) or echt(pfad, **kw)):
+            APP.PS5ConverterGUI._sweep_stale_temp_dirs(gui)
+        self.assertEqual([os.path.normcase(rest)], [os.path.normcase(p) for p in geloescht])
+        self.assertTrue(os.path.exists(verweis))
+        self.assertFalse(os.path.exists(rest), "Gegenprobe: der echte Rest geht")
+
     def test_nur_einmal_je_prozess(self) -> None:
         gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
         gui._get_runtime_temp_dir = lambda: self.basis
         gui._append_to_log = lambda *a, **k: None
         gui._t = lambda schluessel, **kw: schluessel
         APP.PS5ConverterGUI._sweep_stale_temp_dirs(gui)
-        spaeter = self._ordner("ps5conv_nested_pfs_alt", 40)
+        spaeter = self._ordner("ps5conv_nested_pfs_9a8b7c6d", 40)
         APP.PS5ConverterGUI._sweep_stale_temp_dirs(gui)
         self.assertTrue(os.path.exists(spaeter), "zweiter Durchlauf haette nicht laufen duerfen")
 
@@ -213,7 +250,7 @@ class TempResteNachAufgabeTests(unittest.TestCase):
         """Das Gegenstueck zu ``test_nur_einmal_je_prozess``."""
         gui = self._gui()
         APP.PS5ConverterGUI._sweep_stale_temp_dirs(gui)
-        spaeter = self._ordner("ps5conv_ffpkg_stage_alt", 20)
+        spaeter = self._ordner("ps5conv_ffpkg_stage_5e6f7a8b", 20)
         APP.PS5ConverterGUI._temp_reste_nach_aufgabe_abraeumen(gui)
         self.assertFalse(os.path.exists(spaeter),
                          "Ein Rest aus einem abgebrochenen Lauf blieb liegen.")
@@ -221,7 +258,7 @@ class TempResteNachAufgabeTests(unittest.TestCase):
     def test_junge_ordner_bleiben_auch_am_aufgabenende(self) -> None:
         """Schutz fuer parallel offene Programmfenster."""
         gui = self._gui()
-        jung = self._ordner("ps5conv_exfat_jung", 1)
+        jung = self._ordner("ps5conv_exfat_1234abcd", 1)
         APP.PS5ConverterGUI._temp_reste_nach_aufgabe_abraeumen(gui)
         self.assertTrue(os.path.exists(jung))
 
@@ -1237,6 +1274,118 @@ class ZweiUebersehenTests(unittest.TestCase):
         self.assertNotIn("rahmenlos", erste_zeile,
                          "Der Docstring verspricht wieder ein rahmenloses "
                          "Fenster, obwohl es eine Titelleiste hat.")
+
+
+class VerweisImEigenenOrdnerTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026, Runde 2 (S2-8): Die Pfade aus der Zwischenstandsdatei wurden nur am Namen eines Vorgaengers
+    geprueft. Eine Junction ``...\\ps5conv_exfat_1a2b3c4d`` -> anderswo und ``tmp_dir=...\\ps5conv_exfat_1a2b3c4d\\System32``
+    liessen ``_rmtree_force`` (mit Adminrechten) ausserhalb loeschen. Ein Arbeitsordner HINTER einer Junction des Anwenders
+    muss dagegen weiter geraeumt werden."""
+
+    EIGEN = "ps5conv_exfat_1a2b3c4d"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="verweis_")
+        self.basis = self._tmp.name
+        self.arbeit = os.path.join(self.basis, "arbeit")
+        self.draussen = os.path.join(self.basis, "draussen")
+        os.makedirs(os.path.join(self.draussen, "System32"))
+        self.wichtig = os.path.join(self.draussen, "System32", "wichtig.txt")
+        Path(self.wichtig).write_text("x", encoding="utf-8")
+        os.makedirs(self.arbeit)
+        self._verweise: list[str] = []
+
+    def tearDown(self) -> None:
+        for verweis in self._verweise:                   # erst die Verknuepfungen, dann der Baum
+            try:
+                os.rmdir(verweis)
+            except OSError:
+                pass
+        shutil.rmtree(self.basis, ignore_errors=True)
+
+    def _junction(self, link: str, ziel: str) -> None:
+        if os.name != "nt":
+            self.skipTest("Junctions gibt es nur unter Windows")
+        # Ohne text=True: cmd antwortet in der OEM-Codepage ("fuer" mit Umlaut) - das Lesen im Hintergrundfaden scheiterte.
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", link, ziel], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0 or not os.path.isdir(link):
+            self.skipTest("Junction nicht anlegbar: %s" % (r.stderr or r.stdout).decode("ascii", "replace").strip())
+        self._verweise.append(link)
+
+    def _gui(self, temp_root: str):
+        gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        gui._get_runtime_temp_dir = lambda anlegen=True: temp_root
+        gui._append_to_log = lambda *a, **k: None
+        gui._t = lambda schluessel, **kw: schluessel
+        gui._set_status = lambda *a, **k: None
+        gui._exit_cleanup_lock = threading.RLock()
+        gui._session_exit_cleanup_paths = set()
+        gui._remove_runtime_checkpoint_jobs = lambda *a, **k: None
+        gui._hauptfaden_planen = lambda *a, **k: None
+        return gui
+
+    def test_echte_junction_im_zwischenteil_wird_nicht_durchlaufen(self) -> None:
+        link = os.path.join(self.arbeit, self.EIGEN)
+        self._junction(link, self.draussen)
+        opfer = os.path.join(link, "System32")
+        gui = self._gui(self.arbeit)
+        self.assertTrue(gui._is_managed_temp_path(opfer), "Vorbedingung: der Pfad gilt am Namen als eigener")
+        for weg, aufruf in (
+                ("Zwischenstand", lambda: gui._cleanup_checkpoint_artifacts({"tmp_dir": opfer})),
+                ("Reste", lambda: (setattr(gui, "_checkpoint_reste", {"game_dump_dir": opfer}),
+                                   gui._checkpoint_reste_raeumen())),
+                ("Beenden", lambda: (setattr(gui, "_active_resume_checkpoint", {"temp_exfat": opfer}),
+                                     gui._cleanup_exit_temp_targets())),
+                ("Start", lambda: gui._cleanup_startup_temp_candidates([{"path": opfer}], set()))):
+            with self.subTest(weg=weg):
+                with mock.patch.object(APP.time, "sleep"):
+                    aufruf()
+                self.assertTrue(os.path.isfile(self.wichtig), "ausserhalb geloescht ueber: %s" % weg)
+
+    def test_arbeitsordner_hinter_einer_junction_wird_weiter_geraeumt(self) -> None:
+        """Nur die Bestandteile ab dem eigenen Ordner zaehlen - nicht der Weg zum Arbeitsordner (subst, Netz, Junction)."""
+        echt = os.path.join(self.basis, "echt")
+        os.makedirs(os.path.join(echt, self.EIGEN, "Spiel"))
+        Path(echt, self.EIGEN, "Spiel", "eboot.bin").write_bytes(b"x")
+        link = os.path.join(self.basis, "arbeit_link")
+        self._junction(link, echt)
+        rest = os.path.join(link, self.EIGEN)
+        gui = self._gui(link)
+        gui._cleanup_checkpoint_artifacts({"tmp_dir": rest, "game_dump_dir": os.path.join(rest, "Spiel")})
+        self.assertFalse(os.path.exists(os.path.join(echt, self.EIGEN)), "ein echter Rest blieb liegen")
+
+    def _gefaelscht(self, verweis_pfad: str, marke: int):
+        echt = os.lstat
+        ziel = os.path.normcase(os.path.abspath(verweis_pfad))
+
+        def lstat(pfad, *a, **k):
+            if os.path.normcase(os.path.abspath(pfad)) == ziel:
+                return types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o777, st_file_attributes=0x410, st_reparse_tag=marke)
+            return echt(pfad, *a, **k)
+        return mock.patch.object(APP.os, "lstat", side_effect=lstat)
+
+    def test_ersatz_ueber_mock_verweis_im_weg(self) -> None:
+        """Ohne echte Junction: Ein Bestandteil meldet sich als Reparsepunkt mit Namensumlenkung (Junction 0xA0000003)."""
+        eigen = os.path.join(self.arbeit, self.EIGEN)
+        opfer = os.path.join(eigen, "System32")
+        os.makedirs(opfer)
+        gui = self._gui(self.arbeit)
+        with self._gefaelscht(eigen, 0xA0000003), mock.patch.object(APP, "_rmtree_force") as rm:
+            self.assertTrue(gui._verweis_im_eigenen_teil(opfer))
+            gui._cleanup_checkpoint_artifacts({"tmp_dir": opfer})
+        rm.assert_not_called()
+
+    def test_ersatz_ueber_mock_platzhalter_ist_kein_verweis(self) -> None:
+        """Gegenprobe: ein Cloud-Platzhalter (OneDrive, 0x9000101A) lenkt nicht um - geraeumt wird weiter."""
+        eigen = os.path.join(self.arbeit, self.EIGEN)
+        opfer = os.path.join(eigen, "Spiel")
+        os.makedirs(opfer)
+        gui = self._gui(self.arbeit)
+        with self._gefaelscht(eigen, 0x9000101A):
+            self.assertFalse(gui._verweis_im_eigenen_teil(opfer))
+        gui._cleanup_checkpoint_artifacts({"tmp_dir": eigen})
+        self.assertFalse(os.path.exists(eigen))
 
 
 if __name__ == "__main__":

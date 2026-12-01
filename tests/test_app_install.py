@@ -974,5 +974,31 @@ class DeeplinkUebertragungTests(unittest.TestCase):
         with self.assertRaises(app_install.AppInstallFehler):
             self._uebertragen(antwort="appinst: Lauf endet ohne Erfolg")
 
+    def test_das_payload_geht_unter_der_elf_sperre_hinaus(self):
+        """Gesamtpruefung 01.12.2026: Der App-Installer sendete an der gemeinsamen ELF-Sperre vorbei - zugleich mit einer anderen
+        Sendung kamen sich zwei STOR auf dieselbe .tmp und zwei /loadpayload ins Gehege."""
+        import threading
+        gui = _gui()
+        nehmbar: list = []
+
+        def _nachbau(*_a, **_k):
+            def _probe():
+                frei = type(gui)._ELF_VERSAND_SPERRE.acquire(blocking=False)
+                if frei:
+                    type(gui)._ELF_VERSAND_SPERRE.release()
+                nehmbar.append(frei)
+            faden = threading.Thread(target=_probe)
+            faden.start()
+            faden.join(10)
+            return "appinst: 'PLDM00002' registriert"
+
+        echt = app_install.payload_senden
+        app_install.payload_senden = _nachbau
+        try:
+            gui._appinstall_uebertragen(self.ftp, self.angaben, "10.0.0.5", b"ELF", lambda t: None)
+        finally:
+            app_install.payload_senden = echt
+        self.assertEqual(nehmbar, [False], "waehrend des Sendens konnte ein anderer Faden die Sperre nehmen")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

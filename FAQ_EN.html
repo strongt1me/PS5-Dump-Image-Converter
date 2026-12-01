@@ -189,7 +189,7 @@ footer{
       </tbody>
     </table>
     </div>
-    <p>The program can read packages (<code>.pkg</code>, <code>.fpkg</code>) and show them in the library; PS4 packages are converted with dedicated tools (see <a href="#a4">section 4</a>).</p>
+    <p>The program can read packages (<code>.pkg</code>, <code>.fpkg</code>) and show them in the library; in tasks&nbsp;5 and 6 a <code>.pkg</code> is also source and target. PS4 packages are also converted with dedicated tools (see <a href="#a4">section 4</a>).</p>
   </div>
 
   <div class="frage">
@@ -353,7 +353,7 @@ footer{
     <ul>
       <li><strong>EDIT IMAGE › Edit in place</strong> (under <strong>MORE TOOLS</strong>): an <code>.exfat</code>, <code>.ffpkg</code> or uncompressed <code>.ffpfs</code> is changed itself – rename, delete, replace, add – without unpacking and rebuilding it. Nothing is written until <strong>Apply changes</strong>, and then first into a journal (<code>&lt;image&gt;.undo</code>) with which the program reverses an interruption the next time the image is opened. An <code>.exfat</code> or <code>.ffpkg</code> never grows in the process; if there is not enough room, the next way remains. An <code>.ffpfs</code> appends new content at the end and grows.</li>
       <li><strong>EDIT IMAGE › Unpack</strong> (every format, <code>.ffpfsc</code> included): the program unpacks the image, you replace, rename, delete or add files, and it saves the result as a new image <code>&lt;name&gt;_bearbeitet</code> in the format you choose (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.ffpkg</code> or <code>.exFAT</code>). The original stays untouched. On both ways, <code>eboot.bin</code> and <code>sce_sys/param.json</code> can only be replaced, not deleted or renamed.</li>
-      <li><strong>Build the same format again, with integration</strong> (tasks 2 to 6): the same file as source, the same format as target, tick what should go in (asset pack, PlayGo, BACKPORT) and start. The program unpacks, integrates and rebuilds; you need the game's size once as free space in the work folder.</li>
+      <li><strong>Build the same format again, with integration</strong> (tasks 2 to 6): the same file as source, the same format as target, tick what should go in (AMPR EMU with the method Normal or asset pack, PlayGo, BACKPORT, DLC EMU, fake signature) and start. The program usually reads the source directly and writes the new image in one go; the work folder holds only the files that the integration changes. Only where this route does not work does it unpack, and then you need the game's size once as free space in the work folder.</li>
       <li>Unpack into a <strong>dump folder</strong>, edit the folder yourself and pack it again.</li>
     </ul>
   </div>
@@ -468,7 +468,7 @@ footer{
 
   <div class="frage">
     <h3>How do I download an official PS5 update from Sony?</h3>
-    <p>Choose the game as the source and open <strong>Game Info</strong>. If the game's <code>sce_sys\param.json</code> names Sony's update list (<code>versionFileUri</code>), rows labelled <strong>PS5 · Sony (official)</strong> appear with version, size and required firmware (since v1.9.81). Clicking <strong>Download</strong> fetches the package straight to this computer: in parts, resumable, every part checked against Sony's SHA-256. It lands in <em>PS5 Spiele Updates</em> (newest version) or <em>Patches</em>. Nothing is installed, and the file is not sent to the console.</p>
+    <p>Choose the game as the source and open <strong>Game Info</strong>. If the game's <code>sce_sys\param.json</code> names Sony's update list (<code>versionFileUri</code>), rows <strong>PS5</strong> appear under the separator row <strong>DIRECT DL</strong> with version, size and required firmware (since v1.9.81). Clicking <strong>► Direct DL</strong> fetches the package straight to this computer: in parts, resumable, every part checked against Sony's SHA-256. It lands in <em>PS5 Spiele Updates</em> (newest version) or <em>Patches</em>. Nothing is installed, and the file is not sent to the console.</p>
     <p>If nanoDNS runs on your PS5, <code>sgst.prod.dl.playstation.net</code> and <code>gs2.ww.prod.dl.playstation.net</code> belong in its <code>[exceptions]</code> – by default only <code>gst.prod.dl.playstation.net</code> is listed.</p>
   </div>
 
@@ -608,10 +608,10 @@ footer{
     <p>It creates the tile <strong>WebKit Autoload</strong> on the console (home screen, under <em>Media</em>) so that the entry can be repeated with one press. It consists of a <strong>host</strong> on your computer – as a Windows program or as a Python script – and an <strong>installer</strong> that runs once on the console. Both are under <strong>CONSOLE › WebKit Autoloader</strong>.</p>
     <ul>
       <li><strong>Version:</strong> Several are bundled, from v0.4.0 to v0.8.4. The latest is preselected; the program remembers your choice, and it applies to all three paths (host as Windows program, host as Python script, send installer). If the latest does not work for you, try an older one.</li>
-      <li><strong>Host:</strong> It occupies DNS (UDP 53) and HTTPS (TCP 443) and therefore needs administrator rights.</li>
+      <li><strong>Host:</strong> It occupies DNS (UDP 53) and HTTPS (TCP 443) and therefore needs administrator rights. On Windows the program checks it before every start against the author's release (SHA-256 from the GitHub release); if that is not possible, it asks (default No); if the checksum does not match or the release is missing, it does not start.</li>
       <li><strong>Installer:</strong> It goes to the console via port 9021. If the port is closed, it goes via FTP to the root of a USB drive; you pick it up there with the Payload Manager.</li>
     </ul>
-    <p>If a new version appears, the <strong>Updates</strong> button (see below) downloads its three files, or you put them into the folder <code>PS5 WebKit Autoloader</code> yourself in addition; the older ones stay selectable.</p>
+    <p>If a new version appears, the <strong>Updates</strong> button (see below) downloads its three files, or you put them into the folder <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> in the settings folder yourself in addition; the older ones stay selectable. A folder next to the program is read only when it is started from the source code.</p>
   </div>
 
   <div class="frage">
@@ -621,7 +621,7 @@ footer{
       <li><strong>New version</strong> can be ticked in the first column (click or space bar); <strong>Download</strong> fetches the selection. Every file is checked against the size and SHA-256 of the release before it is put in place; a tool that consists of several files arrives completely or not at all.</li>
       <li>Files go to <code>Werkzeug-Updates</code> in the program's settings folder – <strong>never</strong> into the bundled folders. The program takes the highest version there; bundled files stay untouched, and you may delete downloaded ones at any time.</li>
       <li><strong>New – install by hand</strong> is shown for engines with own adjustments, for archives and for tools without a version in the file name: the window then only gives the verdict and opens the release page on request.</li>
-      <li>GitHub allows 60 requests per hour without signing in; a full check needs about fifty. The program remembers the answers, so a second check hardly counts. When the limit is reached, the window names the time from which it works again.</li>
+      <li>GitHub allows 60 requests per hour without signing in; an “unchanged” response counts too. A full check makes one request per GitHub source and thus uses almost the entire allowance. The program remembers every response: a further check within one hour does not ask again for a source that has already answered, but shows its saved state and says so in the window's log. On Windows, every start of the WebKit host also asks GitHub once. When the limit is reached, the window names the time from which it works again.</li>
     </ul>
     <p class="hinweis">For elfldr, ftpsrv and klogsrv the program keeps using the tested bundled file in the table, when starting (favorites included) and in its own procedures; the downloaded one is available for sending in the quick selection.</p>
   </div>
@@ -672,12 +672,12 @@ footer{
 
   <div class="frage">
     <h3>START stays greyed out.</h3>
-    <p>Check whether source and target folder are chosen; the temp folder may stay empty – the program then works, on Windows, in a folder called “Temp - Dump-Image Converter” in the root of the system drive (usually C:). Task&nbsp;8 needs no target folder. If the source is rejected, the chosen task does not fit the file type – then use task&nbsp;6 or check the source with task&nbsp;8.</p>
+    <p>START is locked only while a task is running. If the source is missing, the program reports “Please enter a source path.” on click; if the target folder is missing, “Please enter a target directory.”; the temp folder may stay empty – the program then works, on Windows, in a folder called “Temp - Dump-Image Converter” in the root of the system drive (usually C:). Task&nbsp;8 needs no target folder. If the source is rejected, the chosen task does not fit the file type – then use task&nbsp;6 or check the source with task&nbsp;8.</p>
   </div>
 
   <div class="frage">
     <h3>Message “sce_sys/param.json missing” or “param.json has no Content ID”.</h3>
-    <p><strong>param.json missing:</strong> the game is incomplete. With <em>Yes</em> the program creates a valid <code>param.json</code> and carries on building; with <em>No</em> it stops – in that case it is better to create a new backup from the original.</p>
+    <p><strong>param.json missing:</strong> the game is incomplete. With <em>Yes</em> the program creates a valid <code>param.json</code> and carries on building; with <em>No</em> it stops – in that case it is better to create a new backup from the original. For a PS4 game (metadata file <code>sce_sys/param.sfo</code>) this question does not appear: there the <code>param.sfo</code> applies, and the program creates no <code>param.json</code>. If there is one that ShadowMount+ does not accept or that names a different title ID, the program offers to rename it to <code>param.json.alt</code>.</p>
     <p><strong>Content ID missing:</strong> the content ID is not in any file of a backup, only the title ID; the program reads the title from the trophy data of the backup. With <em>Look up missing metadata online</em> (settings) the program fetches the content ID (and the title, if the backup does not contain it). Otherwise it enters a placeholder (<code>UP0000-&lt;Title-ID&gt;_00-…</code>); the old file is kept as <code>param.json.alt</code>. For updates and DLC the real content ID has to be entered.</p>
   </div>
 

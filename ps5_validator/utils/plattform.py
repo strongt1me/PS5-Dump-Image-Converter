@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -579,13 +580,15 @@ def im_dateimanager_zeigen(pfad: str) -> bool:
             subprocess.Popen(["open", "-R", ziel])
             return True
         if shutil.which("dbus-send"):
+            # Der Pfad als kodierte URI (Gesamtpruefung 01.12.2026, Runde 2, D2-5): Unkodiert trennte ein Komma die
+            # Array-Elemente von ``array:string:``, und ``#``/``%`` deutete der Dateimanager als URI-Zeichen.
             ergebnis = subprocess.run(
                 [
                     "dbus-send", "--session", "--print-reply",
                     "--dest=org.freedesktop.FileManager1",
                     "/org/freedesktop/FileManager1",
                     "org.freedesktop.FileManager1.ShowItems",
-                    f"array:string:file://{ziel}", "string:",
+                    "array:string:" + pathlib.Path(ziel).as_uri(), "string:",
                 ],
                 capture_output=True, timeout=10,
             )

@@ -258,7 +258,9 @@ class WebkitImFadenTests(_FadenTest):
         direkt = _direkte_aufrufe(_innere("_webkit_installer_senden", "_weiter"))
         self.assertNotIn("_webkit_auf_usb_ablegen", direkt)
         faden = ast.unparse(_innere("_webkit_installer_senden", "_usb_im_faden"))
-        self.assertIn("threading.Thread(target=self._webkit_auf_usb_ablegen", faden)
+        # Seit Runde 2 (K2-2) ueber eine Huelle, die danach den Merker freigibt.
+        self.assertIn("threading.Thread(target=_usb_und_freigeben", faden)
+        self.assertIn("self._webkit_auf_usb_ablegen(ip, elf, parent=eltern)", faden)
 
 
 class PickerImFadenTests(unittest.TestCase):

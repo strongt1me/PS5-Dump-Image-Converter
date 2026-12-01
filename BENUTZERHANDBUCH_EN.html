@@ -416,7 +416,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Area</th><th>Meaning</th></tr></thead>
     <tbody>
       <tr><td><strong>SOURCE</strong></td><td>The file or folder to be processed. You can also <strong>drag it from File Explorer into the field</strong> (drag &amp; drop) – this works just as well for TARGET FOLDER and TEMP FOLDER, even when the program is running as administrator. As long as a field is empty, a gray hint shows what belongs in it (depending on the task, a dump folder or a specific file).</td></tr>
-      <tr><td><strong>TARGET FORMAT</strong></td><td>Determines whether a dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, or <code>.ffpkg</code> is to be created. Appears only when it is needed.</td></tr>
+      <tr><td><strong>TARGET FORMAT</strong></td><td>Determines whether a dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code> or (in tasks&nbsp;5 and 6) <code>.pkg</code> is to be created. Appears only when it is needed.</td></tr>
       <tr><td><strong>COMPRESSION (PFS)</strong></td><td>How strongly the data is packed – 1 is fastest, 9 is smallest. To get started, “6 – Balanced” is enough. The field can be operated only if <code>.ffpfsc</code> is chosen as the target format; the other formats are not compressed.</td></tr>
       <tr><td><strong>WORKERS</strong></td><td>How many work processes run at the same time. One core always stays free; very large images are additionally throttled. Since v1.8.92 the value is set with a <strong>rotary knob</strong>: turn it while holding the mouse button, change it by one with the <strong>mouse wheel</strong> or the <strong>arrow keys</strong>, and reset it to the default with a <strong>double-click</strong>. The current number is shown in the center of the knob. Move the mouse over it and the hint shows what your setting actually does.</td></tr>
       <tr><td><strong>VERIFY</strong></td><td>Whether the finished image is checked after packing. “Quick” checks the structure and a sample of the blocks (about 1 %, at most 1 GiB), “Full” additionally reads everything back and takes considerably longer, “Off” checks only the structure. <a href="#k13">Task 8</a> can also check at any time afterward.</td></tr>
@@ -425,6 +425,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td><strong>Dump folder in the work folder</strong></td><td>Checkbox in the path card; it appears only together with the <em>TEMP FOLDER</em> field, that is, only where the program creates an intermediate folder. If the program first unpacks the source into a temporary dump folder when repacking (for example <code>.ffpfsc</code> &rarr; <code>.ffpkg</code>), this is placed at the <em>target</em> by default; if the box is checked, it moves to the work folder &ndash; then only the finished result is created on the target drive. The work folder must be able to hold the complete dump for this. Pure unpack tasks are not affected: there the dump folder <em>is</em> the result.</td></tr>
       <tr><td><strong>Dump folder: create a working copy first</strong></td><td>Checkbox below it. If something has to be integrated into an existing dump folder (BACKPORT, AMPR EMU, asset pack, PlayGo), the program creates a working copy without asking (for Task&nbsp;1, a backup in the target folder) and works in it &ndash; the original stays unchanged, and a run does not have to wait for your “Yes”. Without the check mark, you are asked as before.</td></tr>
       <tr><td><strong>Shut down computer</strong></td><td>Checkbox in the path card. If it is checked, the computer shuts down by itself after a <em>successful</em> run – see <a href="#k3">Section 3.2</a>.</td></tr>
+      <tr><td><strong>Send result to PS5 after a successful run</strong></td><td>Checkbox below it. If it is checked, the program asks after a <em>successful</em> run whether to send the result to the PS5 (with a selection if there are several results). If <em>Shut down computer</em> is checked as well, nothing is sent.</td></tr>
       <tr><td><strong>START</strong></td><td>Begins the selected task as soon as all required information is present.</td></tr>
       <tr><td><strong>CANCEL</strong></td><td>Requests a controlled cancellation. Afterward, wait until the program confirms the cancellation.</td></tr>
       <tr><td><strong>Live display</strong></td><td>At the right below the log, the load is shown once per second during a run: “CPU: 42% | RAM: 9.00 GB free (15.00 GB / 24.00 GB) | Temp: …”. The <strong>free memory</strong> comes first, followed by used and total. If it drops below 1&nbsp;GB, it reads “RAM: only … free” &ndash; at 0.8&nbsp;GB, a build aborted with <code>MemoryError</code> on September 20, 2026. In that case it helps to lower the number of workers or to close other programs; if memory runs out while packing, the program restarts the run by itself with fewer cores.</td></tr>
@@ -699,10 +700,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   goes, as with the existing AMPR&nbsp;EMU update, into the
   folder <em>AMPR EMU updates</em> next to the program. <em>Open folder</em> shows the
   storage folder; you may delete fetched files there at any time.</p>
-  <p>Without a login, GitHub allows 60 requests per hour, and a full
-  check needs around fifty. The program remembers every response together with its
-  ETag; a second check only asks whether anything has changed,
-  and such requests do not count. When the limit is reached, the window names
+  <p>Without a login, GitHub allows 60 requests per hour; an “unchanged”
+  response counts too. A full check makes one request per GitHub source and
+  thus uses almost the entire allowance. The program remembers every response:
+  a further check within one hour does not ask again for a source that has
+  already answered, but shows its saved state and says so in the window's log.
+  On Windows, every start of the WebKit host also asks GitHub once. When the limit is reached, the window names
   the time from which it works again and shows the last remembered state
   with its date for the remaining sources.</p>
   <h4>Library</h4>
@@ -1260,8 +1263,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Build the same format again &ndash; with integration
     (since v1.9.35)</span>
-    <p>You have a finished image and want to add an
-    <strong>AMPR EMU asset pack</strong>, the <strong>PlayGo stub</strong>,
+    <p>You have a finished image and want to add
+    <strong>AMPR EMU</strong> (method Normal or asset pack), the <strong>PlayGo stub</strong>,
     <strong>BACKPORT</strong>, <strong>DLC EMU</strong> or the <strong>fake signature</strong> to it afterwards? Choose the same
     file as the source and <strong>the same format as the target too</strong>,
     check what is to go in, and start.</p>
@@ -1275,7 +1278,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <thead><tr><th>Format</th><th>Same source and target?</th></tr></thead>
       <tbody>
       <tr><td><code>.ffpfsc</code> / <code>.ffpfs</code></td>
-        <td>with asset pack, PlayGo, BACKPORT, DLC EMU or fake signature</td></tr>
+        <td>with AMPR EMU (either method), PlayGo, BACKPORT, DLC EMU or fake signature</td></tr>
       <tr><td><code>.exFAT</code></td>
         <td><strong>always</strong> &ndash; in the list as
         &ldquo;.exFAT (rebuild)&rdquo;</td></tr>
@@ -2308,6 +2311,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <li>Click START.</li>
     <li>Read the completion message and note any warnings.</li>
   </ol>
+  <p><strong>When the check fails:</strong> for a dump folder the verdict is <em>failed</em> (in the log <code>FAILED</code>) if an essential file is missing (<code>eboot.bin</code>, <code>sce_sys/param.json</code>), a file cannot be read, or the <code>param.json</code> contains an error – a defect with which tasks 1 to 6 do not build the game. Before the run the program offers to repair such a <code>param.json</code>. Warnings and notes do not change the verdict. A <strong>PS4 game</strong> is judged by its <code>sce_sys/param.sfo</code>; it needs no <code>param.json</code>.</p>
   <div class="kasten tipp">
     <span class="titel">A good first step</span>
     <p>If you do not know a source yet, start with Task 8. A successful check is a good foundation – but it does not replace your own backup copy.</p>
@@ -2526,7 +2530,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>The classification follows the marking in the Game info window: the version marked there with a star as the newest counts as an <strong>Update</strong>, every older one as a <strong>Patch</strong>. If this cannot be determined, the file is treated as an update. If a file ends up in the wrong folder afterward, the <strong>Move</strong> button moves it with one click into the respective other folder.</p>
 
   <h4>Pausing and resuming</h4>
-  <p><strong>Cancel</strong> stops the selected download. <strong>Retry</strong> resumes it exactly where it stopped, instead of starting over – this also applies after a program restart.</p>
+  <p><strong>Cancel</strong> stops the selected download. <strong>Retry</strong> resumes it exactly where it stopped, instead of starting over – this also applies after a program restart, but only if the partial file belongs to the same source. Partial files from older program versions start over.</p>
   <p>The download goes into a file with the extension <code>.teil</code>. It only receives its proper name once the size matches. A partially downloaded file can therefore never be mistaken for a finished one by accident.</p>
   <p><strong>Delete partial file.</strong> If you no longer want a started download, select it and press <strong>Delete partial file</strong>: after a confirmation the partial file (with its resume record) is removed from the disk and the row from the list. Finished files and running downloads are left untouched. The window also lists started downloads of earlier runs as <em>incomplete</em>; pasting the same address again resumes them. The same is possible in the loading window of the update packages (after a cancel or error) and in <em>Game Info</em> with <strong>Delete started downloads</strong> for the game shown.</p>
 
@@ -2540,7 +2544,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>downloading …</td><td>Running; the <em>Progress</em> column shows the percentage.</td></tr>
       <tr><td>resuming at …</td><td>A partially downloaded file was found; the download continues from there.</td></tr>
       <tr><td>done</td><td>Completely downloaded and renamed.</td></tr>
-      <tr><td>present</td><td>Was already on the disk, nothing to do.</td></tr>
+      <tr><td>present</td><td>Was already on the disk, nothing to do. If the file under this name differs in size from the one behind the address, <em>error: a different version already has this name</em> appears instead; the existing file is left untouched.</td></tr>
       <tr><td>cancelled</td><td>Stopped; <strong>Retry</strong> resumes it.</td></tr>
       <tr><td>error: …</td><td>The reason follows, for example no connection.</td></tr>
       <tr><td>incomplete (…)</td><td>Leftover of an earlier run; pasting the address again resumes it, <strong>Delete partial file</strong> removes it.</td></tr>
@@ -2549,7 +2553,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>14.6 BACKPORT – Lowering games to an older firmware</h3>
-  <p>A PS5 game remembers which development kit (SDK) it was built with. At launch, the console compares this with its own firmware and does not start anything that is too new. If a game requires firmware 9.00 while your console is on 4.50, simply nothing happens when you tap it. <strong>BACKPORT</strong> lowers this value.</p>
+  <p>A PS5 game remembers which development kit (SDK) it was built with. At launch, the console compares this with its own firmware and does not start anything that is too new. If a game requires firmware 9.00 while your console is on 4.50, simply nothing happens when you tap it. <strong>BACKPORT</strong> lowers this value. For a PS4 game, BACKPORT creates nothing: a notice names, where readable, the PS4 system software the game requires and the one the selected firmware provides. This also applies to integration during creation (the notice then appears in the log) and to <em>Create backport folder only</em>.</p>
   <p><strong>Where to find it:</strong> MORE TOOLS → BACKPORT. Then select the game folder.</p>
 
   <h4>The procedure</h4>
@@ -2567,7 +2571,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th>Step</th><th>Meaning</th></tr></thead>
     <tbody>
       <tr><td><strong>Backup</strong></td><td>Before the first access, places a complete, timestamped copy of the folder next to it. If there is not enough space for it, the program asks whether to continue without a backup.</td></tr>
-      <tr><td><strong>Replacement libraries</strong></td><td>The ones matching the target firmware are placed in a <code>fakelib</code> folder next to the game (without them, the game expects functions that do not exist on the older firmware). For the included versions 4 to 7, the export table of the target firmware decides which ones the game actually needs; without it, the full set is used.</td></tr>
+      <tr><td><strong>Replacement libraries</strong></td><td>The ones matching the target firmware are placed in a <code>fakelib</code> folder in the game folder (without them, the game expects functions that do not exist on the older firmware). For the included versions 4 to 7, the export table of the target firmware decides which ones the game actually needs; without it, the full set is used.</td></tr>
       <tr><td><strong>libc adaptation</strong></td><td>Follows the target firmware.</td></tr>
       <tr><td><strong>Compensate missing functions (stubs)</strong></td><td>If the target firmware lacks a function that the game requires and that no replacement library can supply, the game aborts on the first call. BACKPORT replaces the call in the game itself with an empty return value: the game keeps running – <strong>whether it then runs correctly is an open question</strong>. If the target firmware does have the function after all, it stays in use (measured only on a console with firmware 12.00). No guarantee. Requires the export table of the target firmware (included for 4 to 7). Also applies to integration during creation and to <em>Create backport folder only</em>. The log lists every changed location.</td></tr>
       <tr><td><strong>Correction profile of the game (if available)</strong></td><td>Besides missing functions, some games need further byte corrections to the executable. A profile applies to <strong>exactly one version</strong> of a title: it is only applied if the SHA-256 sum of the unmodified original file matches and the expected bytes are found at every location – otherwise everything stays unchanged, and a second run recognizes “already adjusted”. The profiles are stored as JSON per Title ID in the folder <code>Backport_Fakelibs/Korrekturprofile</code>; one for Anno 117 (firmware 4.xx) is included. Its corrections always take effect, even where the target firmware does have a function – that is how they were measured on the console. No guarantee. Also applies to integration during creation.</td></tr>
@@ -2875,7 +2879,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten warnung">
     <span class="titel">The host needs administrator rights</span>
     <p>It occupies DNS (UDP&nbsp;53) and HTTPS (TCP&nbsp;443). Windows gives
-    both ports only to an elevated process. If the start fails,
+    both ports only to an elevated process; there the program runs with
+    administrator rights anyway. If the start fails on Linux or macOS,
     start the program again as administrator. The host stays
     in its window until it is closed; in the meantime, set
     the console's DNS to the address it shows.</p>
@@ -2903,26 +2908,35 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h4>Adding a newer version</h4>
-  <p>The installer of every version is in the folder <code>PS5 WebKit
-  Autoloader</code> next to the program:
+  <p>The installer of every version is in the bundled folder <code>PS5 WebKit
+  Autoloader</code>:
   <code>webkit-autoloader-installer_v<em>X.Y.Z</em>.elf</code>. The two
   hosts (<code>webkit-autoloader-host_v<em>X.Y.Z</em>.exe</code> and
   <code>.py</code>) are not bundled with the program: on the first click on
   <strong>Start host</strong>, it downloads the host of the selected
   version from the author's release (with a progress display, the SHA-256 is
   verified) into the settings folder and starts it right away; every further
-  click starts the saved file. If the file is gone afterwards, the antivirus
+  click starts the saved file. On Windows the program checks it before every
+  start against the author's release (SHA-256 from the GitHub release) and
+  starts a checked copy. If that check is not possible (for example without a
+  network or at GitHub's request limit), it asks; the default is <em>No</em>. If
+  the checksum does not match or the release does not exist, the host does not
+  start. If the file is gone afterwards, the antivirus
   has usually removed it &ndash; allow it there if you trust
-  it. When a new version appears, put its installer
-  <strong>in addition</strong>
-  into that folder; the older ones stay and remain selectable. The
-  program reads the folder when the page is built: the new version
+  it. When a new version appears, the <strong>Updates</strong> button
+  downloads its files to
+  <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> in the settings folder (on Windows
+  <code>%APPDATA%\PS5ImageConverterPro</code>); you can also put an installer
+  there yourself <strong>in addition</strong>. The older ones stay and remain
+  selectable. The
+  program reads both folders when the page is built: the new version
   then appears in the selection, the newest first (sorted
   by the numbers in the name: <em>0.10.0</em> comes after <em>0.9.0</em>). Nothing has to be changed
   for this. A file without a number in its name does not appear in the selection;
   it is used only if there is no version with a number at all.
-  At the next build, the folder contents go unchanged into the
-  finished program.</p>
+  A folder <code>PS5 WebKit Autoloader</code> next to the program is read
+  only when it is started from the source code; at the next build its
+  contents go unchanged into the finished program.</p>
 
   <h3>14.11 Send unjail &ndash; Lifting Homebrew out of the Sandbox</h3>
   <p>Homebrew applications run on the console in a folder of their own and
@@ -3048,7 +3062,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <ol>
     <li><strong>Choose and unpack the image.</strong> The program unpacks it with Task 6 (target
     dump folder) into a work folder &ndash; with all the checks and prompts of that task;
-    progress and log appear as usual in the main window.</li>
+    progress and log appear as usual in the main window. The main window's checkboxes <em>Delete the source after success</em>,
+    <em>Send result to PS5 after a successful run</em> and <em>Shut down the computer after a successful run</em> do not
+    apply here.</li>
     <li><strong>Change.</strong> Select an entry in the tree: <em>Rename</em>,
     <em>Delete</em>, <em>Replace&nbsp;&hellip;</em> (the content of the file is replaced by another one,
     name and location stay), <em>Add&nbsp;&hellip;</em> (new files into the selected folder)
@@ -3264,7 +3280,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       <tr><td>Antivirus reports or removes the EXE</td><td>Programs built with PyInstaller are occasionally flagged by mistake. The program does not add any exclusions to your antivirus software on its own and does not install any certificates. Download the EXE only from the project’s release page; if the source is right, you can add the EXE as an exclusion in your antivirus software yourself.</td></tr>
       <tr><td>START does not start but shows a message (for example “Please enter a source path.” or “Please enter a target directory.”)</td><td>Choose the source and the target folder; the temp folder may stay empty. Task 8 does not need a target folder. START is locked only while an operation is running – and in Task 7 (PKG / FPKG) until a game has been chosen and the size calculation and the check have finished.</td></tr>
       <tr><td>Source is rejected</td><td>Check whether the selected task matches the file type. If necessary, use Task 6 or check the source with Task 8.</td></tr>
-      <tr><td>“sce_sys/param.json is missing” with a Yes/No prompt</td><td>The game is incomplete. If you choose <strong>Yes</strong>, the program creates a valid <code>param.json</code> and the build continues; the title ID comes from <code>sce_sys/nptitle.dat</code>, or as a fallback from the <code>eboot.bin</code> or the folder name. If <em>Look up missing metadata online</em> is enabled in the settings (by default on Windows and Linux), the title and content ID are looked up at the same time. If you choose <strong>No</strong>, the build is aborted – it is best to make a new backup of the original then.</td></tr>
+      <tr><td>“sce_sys/param.json is missing” with a Yes/No prompt</td><td>The game is incomplete. If you choose <strong>Yes</strong>, the program creates a valid <code>param.json</code> and the build continues; the title ID comes from <code>sce_sys/nptitle.dat</code>, or as a fallback from the <code>eboot.bin</code> or the folder name. If <em>Look up missing metadata online</em> is enabled in the settings (by default on Windows and Linux), the title and content ID are looked up at the same time. If you choose <strong>No</strong>, the build is aborted – it is best to make a new backup of the original then. For a <strong>PS4 game</strong> (metadata file <code>sce_sys/param.sfo</code>) the program does not ask and creates no <code>param.json</code> – ShadowMount+ has read <code>param.sfo</code> directly since 1.7beta8. If there is nevertheless a <code>param.json</code> that ShadowMount+ does not accept or that names a different title ID than <code>param.sfo</code>, the program offers to set it aside (renamed to <code>param.json.alt</code>): ShadowMount+ reads a <code>param.json</code> before <code>param.sfo</code>.</td></tr>
       <tr><td>Content ID in the <code>param.json</code> (“param.json has no Content ID”)</td><td>The content ID is stored in <strong>no</strong> file of a backup – not even in the <code>eboot.bin</code>. The title ID and the title (in the trophy container) can be found locally. With the <em>Look up missing metadata online</em> checkbox enabled in the settings, the program looks up the content ID – and the title, if it is missing locally; only the title ID is sent to prosperopatches.com in the process. Without the checkbox, without internet, or if the site does not respond, the file receives a <strong>placeholder</strong> as the content ID (<code>UP0000-&lt;Title-ID&gt;_00-…</code>) – without a content ID, tools that build a PKG from it abort. If it is missing in an existing <code>param.json</code>, the program offers to enter the placeholder; the old file is kept as <code>param.json.alt</code>. For updates and DLC, the real content ID must be entered.</td></tr>
       <tr><td>Not enough disk space</td><td>Free up space or choose a different target or temp folder. Only then repeat the operation.</td></tr>
       <tr><td>The operation takes a long time</td><td>Watch the progress bar, the status line, and the log. Large files need longer write and verification phases.</td></tr>

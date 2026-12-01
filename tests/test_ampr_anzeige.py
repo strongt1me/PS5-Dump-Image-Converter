@@ -358,6 +358,35 @@ class MetadatenleserRegelTests(unittest.TestCase):
             with self.subTest(pfade=pfade):
                 self.assertEqual(erwartet, self._ampr(pfade))
 
+    def test_riesige_sce_sys_datei_wird_nicht_ganz_gelesen(self) -> None:
+        """L6 (Gesamtpruefung 01.12.2026): Ein beschaedigtes Abbild mit riesiger
+        param.json/icon0.png darf den Speicher nicht fuellen."""
+        from ps5_validator.utils import abbild_metadaten
+        stueck = b"x" * (1024 * 1024)
+
+        class _Riesig:
+            def __init__(self, laenge: int) -> None:
+                self.laenge = laenge
+                self.geliefert = 0
+
+            def iter_files(self):
+                yield types.SimpleNamespace(rel_path="sce_sys/param.json", length=self.laenge)
+                yield types.SimpleNamespace(rel_path="sce_sys/icon0.png", length=self.laenge)
+
+            def read_file(self, _eintrag):
+                for _ in range(40):
+                    self.geliefert += 1
+                    yield stueck
+
+        grenze = getattr(abbild_metadaten, "_SCE_SYS_GRENZE", 16 << 20) // len(stueck)
+        for laenge, hoechstens in ((0, 2 * (grenze + 1)), (1 << 40, 0)):
+            with self.subTest(laenge=laenge):
+                riesig = _Riesig(laenge)
+                leser = abbild_metadaten.Metadatenleser(text=lambda s, **_w: s)
+                meta, bild = leser._extract_meta_from_exfat_reader(riesig)
+                self.assertIsNone(bild)
+                self.assertLessEqual(riesig.geliefert, hoechstens)
+
     def test_dump_ordner(self) -> None:
         """Der Ordnerweg (``_read_game_meta``): der erste vorhandene Ordner gilt."""
         from ps5_validator.utils import abbild_metadaten

@@ -607,6 +607,29 @@ class SeitenQuelltextTests(unittest.TestCase):
                 self.assertEqual(set(), _platzhalter(STRINGS[k]["de"]))
 
 
+class SuchordnerEinstellungTests(unittest.TestCase):
+    """Gesamtpruefung 01.12.2026 (T9): ``list(...)`` machte aus einem einzelnen Text in der Einstellungsdatei
+    (``"library_scan_folders": "D:\\\\Spiele"``) Einzelzeichen als Suchordner."""
+
+    def _suchordner(self, wert) -> list:
+        g = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        g._load_setting = lambda _k, _d=None: wert
+        return g._bibliothek_suchordner()
+
+    def test_ein_einzelner_text_ist_ein_ordner(self) -> None:
+        self.assertEqual(["D:\\Spiele"], self._suchordner("D:\\Spiele"))
+
+    def test_eine_liste_bleibt_und_unsinn_faellt_weg(self) -> None:
+        self.assertEqual(["D:\\A", "E:\\B"], self._suchordner(["D:\\A", "", 7, None, "E:\\B"]))
+        self.assertEqual([], self._suchordner({"D:\\A": 1}))
+        self.assertEqual([], self._suchordner(None))
+
+    def test_beide_leser_nehmen_den_helfer(self) -> None:
+        quelle = Path(APP.__file__).read_text(encoding="utf-8")
+        self.assertEqual(1, quelle.count('self._load_setting("library_scan_folders"'),
+                         "ein Leser der Suchordner geht am Helfer vorbei")
+
+
 class PatchlisteTests(unittest.TestCase):
     """Der Update-Vergleich geht ohne Freigabe nicht ins Netz."""
 

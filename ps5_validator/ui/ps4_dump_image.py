@@ -110,7 +110,7 @@ class Ps4DumpImageFenster:
         self._batch: list[int] = []              # Kennungen der Aufgaben des laufenden Stapels
         self._batch_beginn = 0.0
         self._gemeldet: set[int] = set()         # Aufgaben, deren Ende schon im Protokoll steht
-        self._gelesen: dict[int, int] = {}       # Aufgabe -> Zahl der schon gezeigten Protokollzeilen
+        self._gelesen: dict[int, int] = {}       # Aufgabe -> ``zeilen_gesamt`` beim letzten Zeigen
         self._batch_hinweis: "dict | None" = None
         self._update_nach: "str | None" = None   # Title-ID, deren Update-Download gerade laeuft
         self.warteschlange = au.Warteschlange(bei_aenderung=None, uebersetzer=self.t)
@@ -230,7 +230,7 @@ class Ps4DumpImageFenster:
                          ab.FORMAT_EXFAT: t("ps4dib.format_exfat"), ab.FORMAT_PKG: t("ps4dib.format_pkg")}
         gespeichert = str(self._einstellung(EINST_FORMAT, ab.FORMAT_FFPFSC))
         self.format_var = tk.StringVar(value=self._formate.get(gespeichert, self._formate[ab.FORMAT_FFPFSC]))
-        self.stufe_var = tk.IntVar(value=self._zahl(self._einstellung(EINST_STUFE, 7), 7, 0, 9))
+        self.stufe_var = tk.IntVar(value=self._zahl(self._einstellung(EINST_STUFE, 7), 7, 0, 9, null_ist_vorgabe=False))
         self.worker_var = tk.IntVar(value=self._zahl(self._einstellung(EINST_WORKER, 0), max(1, (os.cpu_count() or 4) // 2),
                                                      1, max(1, os.cpu_count() or 4)))
         self.dlc_var = tk.BooleanVar(value=False)
@@ -399,12 +399,15 @@ class Ps4DumpImageFenster:
         return True
 
     @staticmethod
-    def _zahl(wert, vorgabe: int, kleinst: int, groesst: int) -> int:
+    def _zahl(wert, vorgabe: int, kleinst: int, groesst: int, null_ist_vorgabe: bool = True) -> int:
+        """``null_ist_vorgabe``: 0 heisst „selbst waehlen“ (Worker); bei der Kompressionsstufe ist 0 ein Wert (store)."""
         try:
             zahl = int(wert)
         except (TypeError, ValueError):
             return vorgabe
-        return max(kleinst, min(groesst, zahl)) if zahl else vorgabe
+        if zahl == 0 and null_ist_vorgabe:
+            return vorgabe
+        return max(kleinst, min(groesst, zahl))
 
     def _format_name(self) -> str:
         """Die Kennung des gewaehlten Formats."""
@@ -588,7 +591,8 @@ class Ps4DumpImageFenster:
                 self._protokoll("    %s" % name)
             if len(sicht["ps5"]) > 12:
                 self._protokoll(self.t("ps4pkg.and_more", anzahl=len(sicht["ps5"]) - 12))
-        unlesbar = [e for e in self.pakete if not e.lesbar and not (sicht and e.pfad in (sicht.get("ps5") or []))]
+        # ``sicht["ps5"]`` fuehrt Dateinamen, keine Pfade (ps4_werkzeug.quellen_sichten).
+        unlesbar = [e for e in self.pakete if not e.lesbar and not (sicht and e.datei in (sicht.get("ps5") or []))]
         # "Kennung fehlt" heisst: kein PS4-Paket (meist PS5 oder DLC-Freischalter) - kein Fehler, nur uebersprungen.
         fremd = [e for e in unlesbar if "kein PS4-Paket" in (e.fehler or "")]
         defekt = [e for e in unlesbar if e not in fremd]
@@ -837,12 +841,14 @@ class Ps4DumpImageFenster:
     def _arbeitsbasis(self, ziel: str) -> str:
         """Wo der Arbeitsordner hin soll: beim Ziel; unter Windows bei zu langem Pfad im Wurzelverzeichnis."""
         eigener = self.temp_var.get().strip()
-        basis = os.path.join(eigener if eigener and os.path.isdir(eigener) else ziel, "ps4dib_arbeit")
+        wurzel = eigener if eigener and os.path.isdir(eigener) else ziel
+        basis = os.path.join(wurzel, "ps4dib_arbeit")
         haupt = _haupt(self.g)
         kurz = getattr(haupt, "_ps4ffpsc_kurzer_arbeitsordner", None)
         grenze = int(getattr(haupt, "_PS4FFPSC_MAX_ARBEITSPFAD", MAX_ARBEITSPFAD))
         if sys.platform == "win32" and len(basis) > grenze and callable(kurz):
-            ausweich = kurz(ziel)
+            # Das Laufwerk des gewaehlten Temp-Ordners, nicht das des Ziels: Der Anwender hat ihn bewusst woanders hingelegt.
+            ausweich = kurz(wurzel)
             self._protokoll(self.t("ps4pkg.short_workdir", laenge=len(basis), pfad=ausweich))
             return ausweich
         return basis
@@ -900,7 +906,9 @@ class Ps4DumpImageFenster:
         if kennung in ab.ABBILD_FORMATE and haupt is not None and not haupt._ps4ffpsc_wurzel():
             messagebox.showerror(t("ps4pkg.window_title"), t("ps4pkg.missing_tool"), parent=self.win)
             return
-        self._batch, self._gemeldet, self._gelesen = [], set(), {}
+        # ``_gemeldet``/``_gelesen`` bleiben: Die Kennungen sind eindeutig, und erledigte Aufgaben stehen weiter in der
+        # Warteschlange - geleert kamen ihre Ergebnisse und Protokollzeilen nach jedem Start erneut (Gesamtpruefung 01.12.2026).
+        self._batch = []
         self._batch_beginn = time.monotonic()
         self._balken_setzen(0.0)
         hinweis_texte = self.g._modul_texte(ps4_werkzeug.MELDUNGEN, "ps4werkzeug.")
@@ -1110,13 +1118,14 @@ class Ps4DumpImageFenster:
     def _aufgaben_anzeigen(self) -> None:
         schnappschuss = {a.kennung: a for a in self.warteschlange.schnappschuss()}
         stapel = [schnappschuss[k] for k in self._batch if k in schnappschuss]
-        # Neue Protokollzeilen aller Aufgaben des Stapels.
+        # Neue Protokollzeilen aller Aufgaben des Stapels - gezaehlt ueber ``zeilen_gesamt``, nicht ueber die Laenge des
+        # auf 500 Zeilen gekuerzten Protokolls (Runde 2, K2-4).
         for a in stapel:
             gesehen = self._gelesen.get(a.kennung, 0)
-            if len(a.protokoll) > gesehen:
-                for zeile in a.protokoll[gesehen:]:
+            if a.zeilen_gesamt > gesehen:
+                for zeile in a.neue_zeilen(gesehen):
                     self._protokoll(zeile)
-                self._gelesen[a.kennung] = len(a.protokoll)
+                self._gelesen[a.kennung] = a.zeilen_gesamt
         if stapel:
             self._stapel_anzeigen(stapel)
         # Der Update-Download steht ausserhalb des Stapels.
@@ -1289,17 +1298,17 @@ class Ps4DumpImageFenster:
         else:
             self._status("%s – %s" % (a.titel, a.text or "…"))
         gesehen = self._gelesen.get(a.kennung, 0)
-        if len(a.protokoll) > gesehen:
-            for zeile in a.protokoll[gesehen:]:
+        if a.zeilen_gesamt > gesehen:
+            for zeile in a.neue_zeilen(gesehen):
                 self._protokoll(zeile)
-            self._gelesen[a.kennung] = len(a.protokoll)
+            self._gelesen[a.kennung] = a.zeilen_gesamt
 
     def _kurz_beendet(self, a: au.Aufgabe) -> None:
         t = self.t
         gesehen = self._gelesen.get(a.kennung, 0)
-        for zeile in a.protokoll[gesehen:]:
+        for zeile in a.neue_zeilen(gesehen):
             self._protokoll(zeile)
-        self._gelesen[a.kennung] = len(a.protokoll)
+        self._gelesen[a.kennung] = a.zeilen_gesamt
         if a.status == au.FERTIG:
             self._balken_setzen(100.0)
             self._status(a.text or t("ps4dib.fertig_kurz", titel=a.titel))
@@ -1438,7 +1447,7 @@ class Ps4DumpImageFenster:
                     t("ps4ota.ota_frage", anzahl=len(pakete), groesse=self.g._fmt_bytes(gesamt), ip=adresse,
                       art=t("ps4ota.ota_art_dpi") if art == ART_DPI else t("ps4ota.ota_art_rpi")), parent=dlg):
                 return
-            self._batch, self._gemeldet, self._gelesen = [], set(), {}
+            self._batch = []                     # _gemeldet/_gelesen bleiben (siehe _starten)
             if art == ART_DPI:
                 for p in pakete:
                     self.warteschlange.hinzufuegen(
@@ -1523,7 +1532,7 @@ class Ps4DumpImageFenster:
             self._warnung("ps4dib.ohne_orbis", system=sys.platform)
             return
         t = self.t
-        self._batch, self._gemeldet, self._gelesen = [], set(), {}
+        self._batch = []                         # _gemeldet/_gelesen bleiben (siehe _starten)
         for s in gewaehlt:
             for p in s.pakete(mit_zusaetzen=True):
                 self.warteschlange.hinzufuegen("pruefen", t("ps4ota.aufg_titel_pruefen", datei=p.datei),

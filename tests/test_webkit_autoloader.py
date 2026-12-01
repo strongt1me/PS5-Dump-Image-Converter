@@ -291,6 +291,61 @@ class InstallerwegTests(unittest.TestCase):
         self.assertEqual(len(g.gesendet), 1, "nicht ueber Port 9021 geschickt")
         self.assertEqual(g.ftp.abgelegt, [], "trotz Loader den FTP-Weg genommen")
 
+    def test_ein_doppelklick_sendet_nur_einmal(self) -> None:
+        """Gesamtpruefung 01.12.2026: Jeder Klick startete eigene Faeden - ein Doppelklick schickte den Installer
+        zweimal. Ist der Ablauf durch, geht der naechste Klick wieder."""
+        g = _gui(offene_ports={9021, 2121})
+        # Wie das echte _spaeter_im_fenster: True, wenn der Rueckruf eingeplant wurde.
+        g._spaeter_im_fenster = lambda _fenster, rueckruf, *a: (rueckruf(*a), True)[1]
+        senden = g._send_payload_to_ps5
+        # Eine echte Sendung dauert: Ohne die Pause waere der erste Ablauf schon durch, bevor der zweite Klick kommt.
+        g._send_payload_to_ps5 = lambda *a, **k: (__import__("time").sleep(0.5), senden(*a, **k))[1]
+        self._mit_dialogen(g, True)
+        g._webkit_installer_senden()
+        g._webkit_installer_senden()
+        _fertig_abwarten()
+        self.assertEqual(len(g.gesendet), 1, "der zweite Klick hat erneut gesendet")
+        g._webkit_installer_senden()
+        _fertig_abwarten()
+        self.assertEqual(len(g.gesendet), 2, "nach dem Ende blieb der Knopf gesperrt")
+
+    def test_ein_doppelklick_legt_auf_usb_nur_einmal_ab(self) -> None:
+        """K2-2 (Runde 2): Der USB-Weg gab den Merker sofort frei - ein zweiter Klick schickte ein zweites STOR auf
+        dieselbe Datei. Der Merker wird erst am Ende des USB-Fadens frei, auch wenn dort etwas scheitert."""
+        g = _gui(offene_ports={2121})
+        g._spaeter_im_fenster = lambda _fenster, rueckruf, *a: (rueckruf(*a), True)[1]
+        ablegen = g.ftp.storbinary
+        g.ftp.storbinary = lambda *a: (__import__("time").sleep(0.5), ablegen(*a))[1]
+        self._mit_dialogen(g, True)
+        import threading, time
+        from unittest import mock
+        g._webkit_installer_senden()
+        ende = time.monotonic() + 10
+        while not g.ftp_port and time.monotonic() < ende:     # der USB-Faden laeuft
+            time.sleep(0.01)
+        self.assertTrue(g.__dict__.get("_webkit_installer_aktiv"), "Merker schon vor dem Ende des USB-Fadens frei")
+        g._webkit_installer_senden()
+        _fertig_abwarten()
+        self.assertEqual(g.ftp.abgelegt, ["STOR /mnt/usb0/%s" % self.elf], "der zweite Klick hat erneut abgelegt")
+        self.assertFalse(g.__dict__.get("_webkit_installer_aktiv"), "nach dem Ende blieb der Knopf gesperrt")
+
+        def _scheitern(*_a, **_k):
+            raise RuntimeError("Absturz im USB-Faden")
+
+        g._webkit_auf_usb_ablegen = _scheitern
+        with mock.patch.object(threading, "excepthook", lambda *_a: None):
+            g._webkit_installer_senden()
+            _fertig_abwarten()
+        self.assertFalse(g.__dict__.get("_webkit_installer_aktiv"), "nach einer Ausnahme blieb der Knopf gesperrt")
+
+    def test_nach_nein_ist_der_knopf_wieder_frei(self) -> None:
+        g = _gui(offene_ports={9021})
+        g._spaeter_im_fenster = lambda _fenster, rueckruf, *a: (rueckruf(*a), True)[1]
+        self._mit_dialogen(g, False)
+        g._webkit_installer_senden()
+        _fertig_abwarten()
+        self.assertFalse(g.__dict__.get("_webkit_installer_aktiv"))
+
     def test_schweigender_loader_fuehrt_auf_den_usb_weg(self) -> None:
         g = _gui(offene_ports={2121})
         self._mit_dialogen(g, True)

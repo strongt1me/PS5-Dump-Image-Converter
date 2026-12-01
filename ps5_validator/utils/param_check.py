@@ -206,6 +206,7 @@ MELDUNGEN: dict[str, str] = {
     "typname_list": "Liste",
     "typname_bool": "Wahrheitswert",
     "typname_float": "Kommazahl",
+    "typname_null": "leerer Wert",
     # Die Einzelbefunde und die Reparaturschritte (Durchsicht, Runde 18,
     # 25.09.2026) - bis dahin fest deutsch in den Pruefungen. Die Kennung
     # nennt Pruefung, Schweregrad und laufende Nummer.
@@ -315,6 +316,21 @@ MELDUNGEN: dict[str, str] = {
     "rep_aenderung_17": "{name} von {wert!r} auf {zahl!r} umgeschrieben",
     "rep_aenderung_18": "{name} von {wert!r} auf {ersatz!r} gesetzt",
     "rep_aenderung_19": "{name} von {wert!r} auf '0x0000000000000000' gesetzt",
+    # PS4-Spiele (pruefe_ps4, 01.12.2026): Die Kenndatei ist sce_sys/param.sfo; eine param.json daneben zaehlt nur, soweit
+    # der Loader sie liest.
+    "ps4_in_ordnung": "param.sfo in Ordnung (PS4-Spiel {title_id})",
+    "ps4_befunde": "param.sfo (PS4-Spiel): {teile}",
+    "ps4_sfo_fehlt": "sce_sys/param.sfo fehlt",
+    "ps4_sfo_unlesbar": "sce_sys/param.sfo nicht lesbar: {exc}",
+    "ps4_sfo_kein_sfo": "sce_sys/param.sfo ist keine SFO-Datei (die Kennung PSF am Anfang fehlt)",
+    "ps4_sfo_tabelle": "sce_sys/param.sfo ist beschädigt (die Tabelle der Einträge passt nicht zur Datei)",
+    "ps4_groesse": "{datei} hat {groesse} Bytes - ShadowMount+ liest eine Kenndatei nur, wenn sie nicht leer und höchstens 1 MiB groß ist",
+    "ps4_sfo_ohne_title_id": "sce_sys/param.sfo enthält keine TITLE_ID",
+    "ps4_sfo_title_id_form": "TITLE_ID {title_id!r} der param.sfo passt nicht auf das Muster AAAA99999 (z. B. CUSA12345)",
+    "ps4_json_unlesbar": "sce_sys/param.json neben der param.sfo ist nicht lesbar ({grund}) - ShadowMount+ liest sie vor der param.sfo und erkennt das Spiel dann nicht",
+    "ps4_json_title_id": "sce_sys/param.json neben der param.sfo nennt keine gültige titleId ({wert!r}) - ShadowMount+ liest sie vor der param.sfo und erkennt das Spiel dann nicht",
+    "ps4_json_andere_id": "sce_sys/param.json nennt die Title-ID '{json_id}', die param.sfo aber '{sfo_id}' - ShadowMount+ liest die param.json zuerst und meldet das Spiel unter der falschen Kennung an",
+    "ps4_json_hinweis": "sce_sys/param.json liegt neben der param.sfo und nennt dieselbe Title-ID - ShadowMount+ liest sie zuerst; nötig ist sie für ein PS4-Spiel seit ShadowMount+ 1.7beta8 nicht mehr",
 }
 
 
@@ -359,8 +375,13 @@ class Befund:
         self.unlesbar = False
         #: True, wenn die Datei ueberhaupt nicht existiert.
         self.fehlt = False
-        #: Erkannter Typ: "base", "patch" oder "disc".
+        #: Erkannter Typ: "base", "patch" oder "disc"; "ps4" bei :func:`pruefe_ps4`.
         self.art = ""
+        #: Nur :func:`pruefe_ps4`: True, wenn (auch) die ``param.json`` neben der ``param.sfo`` beanstandet ist - sie laesst
+        #: sich beiseitelegen, dann liest der Loader die ``param.sfo``.
+        self.json_stoert = False
+        #: Nur :func:`pruefe_ps4`: True, wenn die ``param.sfo`` selbst beanstandet ist - das laesst sich hier nicht beheben.
+        self.sfo_fehlerhaft = False
 
     # -- Erfassen ----------------------------------------------------------
     def satz(self, kennung: str, /, **werte: Any) -> str:
@@ -402,6 +423,17 @@ class Befund:
         """
         if texte is None:
             texte = self.texte
+        if self.art == "ps4":
+            if self.ok and not self.warnungen:
+                return _satz(texte, "ps4_in_ordnung", title_id=self.info.get("titleId", "-"))
+            teile = []
+            if self.fehler:
+                teile.append(_satz(texte, "anzahl_fehler", anzahl=len(self.fehler)))
+            if self.warnungen:
+                teile.append(_satz(texte, "anzahl_warnungen", anzahl=len(self.warnungen)))
+            if self.hinweise:
+                teile.append(_satz(texte, "anzahl_hinweise", anzahl=len(self.hinweise)))
+            return _satz(texte, "ps4_befunde", teile=", ".join(teile))
         if self.fehlt:
             return _satz(texte, "param_fehlt")
         if self.unlesbar:
@@ -469,11 +501,17 @@ def _versionstupel(wert: object) -> tuple[int, ...] | None:
 
 #: Kennungen der Typnamen in :data:`MELDUNGEN` (bis Runde 18 der Text selbst).
 _TYPNAMEN = {str: "typname_str", int: "typname_int", dict: "typname_dict",
-             list: "typname_list", bool: "typname_bool", float: "typname_float"}
+             list: "typname_list", bool: "typname_bool", float: "typname_float",
+             # JSON-null: bis zum 01.12.2026 stand der Python-Name "NoneType" in der Meldung (Gesamtpruefung, N5-1).
+             type(None): "typname_null"}
 
 
 def _typname(typ: type, texte: "dict[str, str] | None" = None) -> str:
     kennung = _TYPNAMEN.get(typ)
+    if kennung is None and isinstance(typ, type):
+        # Auch Unterklassen: :func:`laden` liest ein JSON-Objekt als ``OrderedDict`` - bis zum 01.12.2026 stand dann der
+        # Python-Name "OrderedDict" in der Meldung statt "Objekt" (Gesamtpruefung, B4-1).
+        kennung = next((k for basis, k in _TYPNAMEN.items() if issubclass(typ, basis)), None)
     return _satz(texte, kennung) if kennung else typ.__name__
 
 
@@ -491,7 +529,11 @@ def _typ_pruefen(befund: Befund, daten: dict, name: str, erwartet: type,
         befund.fehler_melden(befund.satz(
             "typ_fehler_2", umfeld=umfeld, name=name,
             typ=_typname(erwartet, befund.texte),
-            typ2=_typname(type(wert), befund.texte), wert=wert))
+            # Gekuerzt: Der Wert kann ein Objekt mit hunderttausend Zeichen sein, und die Zeile steht im Protokoll und in
+            # der Rueckfrage (wie beim PS4-Zweig, B4-1).
+            # Ein JSON-null in seiner Schreibweise der Datei, nicht als Pythons "None".
+            typ2=_typname(type(wert), befund.texte),
+            wert=_Gezeigt("null") if wert is None else _gekuerzt(wert)))
         return False
     return True
 
@@ -955,6 +997,13 @@ def laden(pfad: str, befund: Befund) -> dict | None:
         if re.search(r",\s*[}\]]", text):
             befund.fehler_melden(befund.satz("laden_fehler_8"))
         return None
+    except (ValueError, RecursionError) as exc:
+        # Kein Syntaxfehler, aber fuer den JSON-Leser nicht verarbeitbar: eine Zahl mit mehr Stellen, als Python einliest
+        # (ValueError), oder eine Schachtelung, die den Stapel sprengt (RecursionError). Bis zum 01.12.2026 kamen beide
+        # als Ausnahme heraus statt als Befund - Aufgabe 8 meldete dann einen Programmfehler (Gesamtpruefung, R3-3).
+        befund.unlesbar = True
+        befund.fehler_melden(befund.satz("laden_fehler_2", exc="%s: %s" % (type(exc).__name__, str(exc)[:120])))
+        return None
 
     if not isinstance(daten, dict):
         befund.unlesbar = True
@@ -1004,6 +1053,264 @@ def pruefe_daten(daten: dict, pfad: str = "",
     """
     befund = Befund(pfad, texte=texte)
     _inhalt_pruefen(befund, daten, pfad, hoechste_firmware, paketbau)
+    return befund
+
+
+#: Grenzen des Loaders (ShadowMount+ 1.7beta12, ``include/sm_limits.h``, gelesen am 01.12.2026): Eine Kenndatei wird nur
+#: gelesen, wenn sie nicht leer und hoechstens so gross ist (``MAX_PARAM_JSON_SIZE``, gilt fuer ``param.json`` wie fuer
+#: ``param.sfo``); Title-ID und Titel muessen samt Abschluss in diese Puffer passen (``MAX_TITLE_ID``, ``MAX_TITLE_NAME``).
+LOADER_MAX_KENNDATEI = 1024 * 1024
+LOADER_MAX_TITLE_ID = 32
+LOADER_MAX_TITLE_NAME = 256
+
+#: Eine Title-ID, wie der Loader sie verlangt: genau vier Grossbuchstaben A-Z und fuenf Ziffern 0-9, nichts davor oder
+#: danach. Anders als :data:`RE_TITLE_ID` ohne ``$`` (das in Python auch vor einem Zeilenende am Schluss passt) und ohne
+#: ``\d`` (das auch andere Ziffern als 0-9 annimmt) - ``'CUSA17678\n'`` galt sonst als gueltig (Gesamtpruefung, A3).
+_RE_LOADER_TITLE_ID = re.compile(r"[A-Z]{4}[0-9]{5}")
+
+#: Warum :func:`sfo_wie_der_loader` eine ``param.sfo`` abweist - die Kennungen der Saetze ``ps4_sfo_<grund>``.
+SFO_KEIN_SFO = "kein_sfo"
+SFO_TABELLE = "tabelle"
+SFO_OHNE_TITLE_ID = "ohne_title_id"
+SFO_TITLE_ID_FORM = "title_id_form"
+
+
+def title_id_vom_loader_angenommen(title_id: object) -> bool:
+    """Nimmt der Loader diese Title-ID an? Vier Grossbuchstaben, fuenf Ziffern, nicht ``NPXS`` (Systemanwendungen).
+
+    So prueft es ShadowMount+ (1.7beta12, ``sm_gameinfo.c``: ``is_supported_game_title_id``) fuer ``param.json`` und
+    ``param.sfo`` gleichermassen.
+    """
+    return (isinstance(title_id, str) and _RE_LOADER_TITLE_ID.fullmatch(title_id) is not None
+            and not title_id.startswith("NPXS"))
+
+
+def sfo_wie_der_loader(roh: bytes) -> "tuple[str, str, str]":
+    """Liest ``TITLE_ID`` und ``TITLE`` einer ``param.sfo`` so, wie der Loader es tut: ``(grund, title_id, titel)``.
+
+    Nachbau von ``parse_game_sfo`` (ShadowMount+ 1.7beta12, ``sm_gameinfo.c``), Schritt fuer Schritt - nicht der
+    nachsichtige Leser der Anzeige (``ampr_assetpakete.title_id_aus_sfo_bytes``), der die erste ``TITLE_ID`` nimmt und
+    weder das Format des Eintrags noch die Grenzen der Tabelle prueft (Gesamtpruefung, A4). Der Loader
+
+    * verlangt die Kennung ``\\0PSF`` und eine Tabelle, die in die Datei passt - faellt **irgendein** Eintrag aus der
+      Datei, weist er die ganze Datei ab;
+    * uebergeht Eintraege, deren Format nicht Text ist (``0x0004``, ``0x0204``);
+    * weist eine leere ``TITLE_ID`` ab und eine, die im Format ``0x0204`` ihren Abschluss (ein Nullbyte) nicht innerhalb
+      der Laenge hat oder nicht in den Puffer passt;
+    * nimmt bei mehreren Eintraegen den **letzten**.
+
+    Returns:
+        ``grund`` ist leer, wenn der Loader die Datei annimmt, sonst eine der Kennungen ``SFO_*``. ``title_id`` und
+        ``titel`` tragen, was gelesen wurde (auch bei ``SFO_TITLE_ID_FORM``, fuer die Meldung).
+    """
+    groesse = len(roh)
+    if groesse < 20 or roh[:4] != b"\x00PSF":
+        return SFO_KEIN_SFO, "", ""
+
+    def u32(stelle: int) -> int:
+        return int.from_bytes(roh[stelle:stelle + 4], "little")
+
+    schluessel, werte, anzahl = u32(8), u32(12), u32(16)
+    if (anzahl > (groesse - 20) // 16 or schluessel < 20 + anzahl * 16
+            or schluessel >= werte or werte >= groesse):
+        return SFO_TABELLE, "", ""
+
+    title_id = b""
+    titel = b""
+    for nummer in range(anzahl):
+        eintrag = 20 + nummer * 16
+        name_ab = int.from_bytes(roh[eintrag:eintrag + 2], "little")
+        format_niedrig, format_hoch = roh[eintrag + 2], roh[eintrag + 3]
+        laenge, platz, wert_ab = u32(eintrag + 4), u32(eintrag + 8), u32(eintrag + 12)
+        if (name_ab >= werte - schluessel or wert_ab > groesse - werte
+                or laenge > platz or platz > groesse - werte - wert_ab):
+            return SFO_TABELLE, "", ""
+        if format_hoch not in (0, 2) or format_niedrig != 4:
+            continue
+        name = roh[schluessel + name_ab:werte]
+        if name.startswith(b"TITLE_ID\x00"):
+            ist_kennung, puffer = True, LOADER_MAX_TITLE_ID
+        elif name.startswith(b"TITLE\x00"):
+            ist_kennung, puffer = False, LOADER_MAX_TITLE_NAME
+        else:
+            continue
+        # Nur so weit suchen, wie in den Puffer passt - auch bei uebergrossen Feldern.
+        text = roh[werte + wert_ab:werte + wert_ab + min(laenge, puffer)]
+        ende = text.find(b"\x00")
+        if (ende < 0 and (format_hoch == 2 or laenge >= puffer)) or laenge == 0:
+            if ist_kennung:
+                return SFO_OHNE_TITLE_ID, "", ""
+            continue
+        gelesen = roh[werte + wert_ab:werte + wert_ab + (ende if ende >= 0 else laenge)]
+        if ist_kennung:
+            title_id = gelesen
+        else:
+            titel = gelesen
+    kennung = title_id.decode("utf-8", "replace")
+    name_text = titel.decode("utf-8", "replace")
+    if not title_id:
+        return SFO_OHNE_TITLE_ID, "", name_text
+    # An den Bytes pruefen, nicht am dekodierten Text: Der Loader vergleicht Bytes.
+    if re.fullmatch(rb"[A-Z]{4}[0-9]{5}", title_id) is None or title_id.startswith(b"NPXS"):
+        return SFO_TITLE_ID_FORM, kennung, name_text
+    return "", kennung, name_text
+
+
+def _json_text_wie_der_loader(daten: dict, schluessel: str, puffer: int) -> "str | None":
+    """Ein Textfeld der ``param.json``, wie ``extract_json_string`` es liest - oder ``None``.
+
+    Der Loader nimmt den Wert nur, wenn er eine Zeichenkette ist, nicht leer, kein Nullbyte traegt und (in UTF-8) samt
+    Abschluss in den Puffer passt. Sonst gilt das Feld als nicht vorhanden - bei ``titleId`` greift dann ``title_id``.
+    """
+    wert = daten.get(schluessel)
+    if not isinstance(wert, str) or "\x00" in wert:
+        return None
+    laenge = len(wert.encode("utf-8", "surrogatepass"))
+    if laenge == 0 or laenge >= puffer:
+        return None
+    return wert
+
+
+class _Gezeigt(str):
+    """Ein fertiger Text fuer eine Vorlage mit ``!r``: ``repr`` gibt ihn unveraendert zurueck, ohne Anfuehrungszeichen.
+
+    So steht ein JSON-Objekt als ``{…}`` in der Meldung und laesst sich von einer Zeichenkette ``'{…}'`` unterscheiden.
+    """
+
+    def __repr__(self) -> str:
+        return str.__str__(self)
+
+
+def _gekuerzt(wert: object, hoechstens: int = 64) -> object:
+    """Ein Wert fuer die Meldung - lang gekuerzt, Objekt und Liste nur angedeutet.
+
+    Eine ``titleId`` kann bis knapp 1 MiB lang sein, und der Befund steht im Protokoll und in der Rueckfrage
+    (Gesamtpruefung 01.12.2026, A-R2-3). Gekuerzt wird jeder Typ, auch eine Zahl mit tausenden Stellen (R3-1). Ein Objekt
+    oder eine Liste erscheint als ``{…}`` bzw. ``[…]`` - bis dahin stand dort der Name des Python-Typs in
+    Anfuehrungszeichen, wortgleich mit einer ``titleId``, die wirklich so heisst (R3-2).
+    """
+    if isinstance(wert, str):
+        # An der Darstellung messen, nicht an der Zahl der Zeichen: ``!r`` schreibt ein nicht druckbares Zeichen mit bis
+        # zu zehn Zeichen aus - 64 davon ergaben eine Meldung von fast 800 Zeichen (B4-2). Das oeffnende
+        # Anfuehrungszeichen bleibt stehen, so ist auch eine gekuerzte Zeichenkette als solche zu erkennen.
+        text = repr(wert)
+        return _Gezeigt(text[:hoechstens + 1] + "…") if len(text) > hoechstens + 2 else wert
+    if isinstance(wert, dict):
+        return _Gezeigt("{…}")
+    if isinstance(wert, (list, tuple)):
+        return _Gezeigt("[…]")
+    text = repr(wert)
+    return _Gezeigt(text[:hoechstens] + "…") if len(text) > hoechstens else wert
+
+
+def _kenndatei_groesse(pfad: str) -> "int | None":
+    """Die Groesse der Datei - oder ``None``, wenn sie sich nicht erfragen laesst."""
+    try:
+        return os.path.getsize(pfad)
+    except OSError:
+        return None
+
+
+def pruefe_ps4(spielordner: str, texte: "dict[str, str] | None" = None) -> Befund:
+    """Prueft die Kenndateien eines **PS4**-Spiels: ``sce_sys/param.sfo`` - und eine ``param.json`` nur, soweit der Loader sie liest.
+
+    Ein PS4-Spiel traegt seine Angaben in der ``param.sfo``; die ``param.json`` ist das Format der PS5. Bis zum 01.12.2026 hielt
+    das Programm jeden Ordner ohne ``param.json`` fuer unvollstaendig und bot an, eine PS5-``param.json`` anzulegen - auch fuer
+    ein PS4-Spiel, und Aufgabe 8 meldete dort "Kritische Datei fehlt". Das stammte aus der Zeit, als ShadowMount+ ein Spiel nur
+    an der ``param.json`` erkannte (bis 1.7beta7, ``get_game_info``; am 01.12.2026 an den Freigaben nachgezaehlt: 1.7beta7
+    nennt ``param.sfo`` in ``sm_gameinfo.c`` nicht, 1.7beta8 schon).
+
+    Was der Loader heute tut (ShadowMount+ 1.7beta12, ``sm_gameinfo.c`` und ``include/sm_limits.h``, gelesen am 01.12.2026):
+
+    * ``resolve_game_param`` nimmt ``sce_sys/param.json``, **sonst** ``sce_sys/param.sfo`` - jeweils nur eine regulaere
+      Datei, die nicht leer und hoechstens 1 MiB gross ist. Ein PS4-Spiel nur mit ``param.sfo`` wird also erkannt
+      (``parse_game_sfo``, hier :func:`sfo_wie_der_loader`).
+    * Liegt eine ``param.json`` daneben, gilt **nur sie**: Sie muss strenges JSON sein (kein BOM), ein Objekt, mit einer
+      ``titleId`` (ersatzweise ``title_id``), die auf das Muster passt. Scheitert das, ist das Spiel "missing/invalid" -
+      einen Rueckfall auf die ``param.sfo`` gibt es dann nicht.
+    * Fuer ``CUSA``-Titel kopiert ``update_trophy_metadata`` die ``param.sfo`` in die Systemablage, nicht die ``param.json``.
+
+    Deshalb gilt hier: Die ``param.sfo`` muss der Loader annehmen - auch dann, wenn eine brauchbare ``param.json`` daneben
+    liegt und er selbst die ``param.sfo`` gar nicht laese (strenger als der Loader, aber die Konsole braucht die
+    ``param.sfo`` eines PS4-Spiels). Eine ``param.json`` daneben ist nicht noetig; liegt eine da, muss der Loader sie
+    annehmen und sie muss dieselbe Title-ID nennen - sonst erkennt er das Spiel nicht oder meldet es unter einer anderen
+    Kennung an, als die ``param.sfo`` sagt. Die PS5-Pflichtfelder (:data:`HARTE_PFLICHTFELDER`) gelten fuer sie **nicht**:
+    Der Loader liest daraus nur Kennung und Titel.
+
+    **Nicht nachgebildet** sind drei Feinheiten des JSON-Lesers im Loader (json-c), die fuer echte Dateien ohne Belang
+    sind: die Grenze von 32 Schachtelungsebenen; Seitenvorschub und Vertikaltabulator nach dem Objekt (der Loader
+    uebergeht sie, :func:`laden` meldet sie als Fehler); ``NaN``/``Infinity`` als Werte.
+
+    Args:
+        spielordner: Der Ordner mit ``sce_sys``.
+        texte: Uebersetzte Vorlagen (:data:`MELDUNGEN`).
+
+    Returns:
+        Befund mit ``art == "ps4"``; ``sfo_fehlerhaft`` und ``json_stoert`` sagen, an welcher Datei es liegt.
+    """
+    sce_sys = os.path.join(str(spielordner or ""), "sce_sys")
+    sfo_pfad = os.path.join(sce_sys, "param.sfo")
+    befund = Befund(sfo_pfad, texte=texte)
+    befund.art = "ps4"
+    befund.info["Art"] = "PS4"
+    sfo_id = ""
+    try:
+        with open(sfo_pfad, "rb") as datei:
+            roh = datei.read(LOADER_MAX_KENNDATEI + 1)
+    except FileNotFoundError:
+        befund.sfo_fehlerhaft = True
+        befund.fehler_melden(befund.satz("ps4_sfo_fehlt"))
+    except OSError as exc:
+        befund.sfo_fehlerhaft = True
+        befund.fehler_melden(befund.satz("ps4_sfo_unlesbar", exc=exc))
+    else:
+        if not roh or len(roh) > LOADER_MAX_KENNDATEI:
+            befund.sfo_fehlerhaft = True
+            groesse = _kenndatei_groesse(sfo_pfad)
+            befund.fehler_melden(befund.satz(
+                "ps4_groesse", datei="sce_sys/param.sfo", groesse=len(roh) if groesse is None else groesse))
+        else:
+            grund, sfo_id, titel = sfo_wie_der_loader(roh)
+            if grund:
+                befund.sfo_fehlerhaft = True
+                befund.fehler_melden(befund.satz("ps4_sfo_" + grund, title_id=_gekuerzt(sfo_id)))
+                sfo_id = ""
+            elif titel:
+                befund.info["Titel"] = titel
+    befund.info["titleId"] = sfo_id or "-"
+
+    # Die param.json daneben - nur eine regulaere Datei zaehlt (resolve_game_param: S_ISREG).
+    json_pfad = os.path.join(sce_sys, "param.json")
+    if os.path.isfile(json_pfad):
+        groesse = _kenndatei_groesse(json_pfad)
+        if groesse is not None and (groesse == 0 or groesse > LOADER_MAX_KENNDATEI):
+            befund.json_stoert = True
+            befund.fehler_melden(befund.satz("ps4_groesse", datei="sce_sys/param.json", groesse=groesse))
+            return befund
+        neben = Befund(json_pfad, texte=texte)
+        daten = laden(json_pfad, neben)
+        if daten is None or neben.fehler:
+            # Auch ein BOM allein: ``laden`` liest dann weiter, der Loader (strenges JSON) nicht.
+            befund.json_stoert = True
+            befund.fehler_melden(befund.satz(
+                "ps4_json_unlesbar", grund=(neben.fehler[0] if neben.fehler else befund.satz("grund_unbekannt"))))
+        else:
+            # Wie im Loader: titleId, wenn extract_json_string es annimmt - sonst title_id. Nimmt er titleId an, gilt
+            # es auch dann, wenn es keine gueltige Kennung ist (kein zweiter Versuch mit title_id).
+            json_id = _json_text_wie_der_loader(daten, "titleId", LOADER_MAX_TITLE_ID)
+            if json_id is None:
+                json_id = _json_text_wie_der_loader(daten, "title_id", LOADER_MAX_TITLE_ID)
+            if not title_id_vom_loader_angenommen(json_id):
+                befund.json_stoert = True
+                gezeigt = json_id if json_id is not None else daten.get("titleId", daten.get("title_id"))
+                befund.fehler_melden(befund.satz("ps4_json_title_id", wert=_gekuerzt(gezeigt)))
+            elif sfo_id and json_id != sfo_id:
+                befund.json_stoert = True
+                befund.fehler_melden(befund.satz("ps4_json_andere_id", json_id=json_id, sfo_id=sfo_id))
+            elif sfo_id:
+                # Nur wenn wirklich verglichen wurde: Ist die param.sfo abgewiesen, gibt es keine Kennung, mit der die
+                # param.json uebereinstimmen koennte - der Satz "nennt dieselbe Title-ID" waere dann erfunden.
+                befund.hinweis(befund.satz("ps4_json_hinweis"))
     return befund
 
 

@@ -175,7 +175,9 @@ def wsd_antwort_lesen(daten: bytes, absender: str = "") -> "list[Geraet]":
     """Die Geraete aus einer ``ProbeMatches``-Antwort (Adresse aus ``XAddrs``, sonst der Absender). Kaputtes ergibt eine leere Liste."""
     try:
         wurzel = ET.fromstring(daten)
-    except ET.ParseError:
+    except (ET.ParseError, LookupError, ValueError):
+        # Ein unbekanntes ``encoding="…"`` wirft LookupError, ein Mehrbyte-Encoding (utf-32) ValueError - beides darf die
+        # Suche nicht abbrechen.
         return []
     ergebnis: "list[Geraet]" = []
     for element in wurzel.iter():

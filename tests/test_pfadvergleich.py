@@ -114,7 +114,10 @@ class WindowsTests(unittest.TestCase):
     def _junction(self) -> str:
         import subprocess
         link = os.path.join(self.wurzel, "Verweis")
-        erg = subprocess.run(["cmd", "/c", "mklink", "/J", link, self.echt], capture_output=True, text=True)
+        # Ohne text=True: mklink meldet in der Codepage der Konsole ("Verbindung erstellt für ..." mit 0x81 in 850),
+        # und das Dekodieren mit der Windows-Codepage liess den Lesefaden scheitern - der Test fiel, obwohl die
+        # Verknuepfung angelegt war (01.12.2026). Die Ausgabe wird nicht gebraucht.
+        erg = subprocess.run(["cmd", "/c", "mklink", "/J", link, self.echt], capture_output=True)
         if erg.returncode != 0 or not os.path.isdir(link):
             self.skipTest("Junction nicht anlegbar")
         self.addCleanup(lambda: os.path.isdir(link) and os.rmdir(link))

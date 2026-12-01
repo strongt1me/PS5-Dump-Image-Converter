@@ -398,8 +398,8 @@ class ZielmatrixTests(unittest.TestCase):
     def test_ffpfsc_ist_ohne_einbau_kein_ziel_fuer_sich_selbst(self) -> None:
         """Ohne Einbau waere das eine Kopie derselben Datei.
 
-        Die Attrappe hat nichts angehakt. Mit Asset-Pack, PlayGo oder
-        BACKPORT gibt `_selbstziel_erlaubt` den Weg frei - geprueft in
+        Die Attrappe hat nichts angehakt. Mit einem Einbau (seit 01.12.2026
+        jedem) gibt `_selbstziel_erlaubt` den Weg frei - geprueft in
         test_exfat_umpacken.SelbstzielRegelTests.
 
         .exFAT und .ffpkg sind davon ausgenommen: Sie werden ohnehin
@@ -443,9 +443,10 @@ class TaskTempBereinigungTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._ordner = tempfile.TemporaryDirectory()
         wurzel = Path(cls._ordner.name)
-        vorher = wurzel / "ps5conv_previous_task"
-        aktuell = wurzel / "ps5conv_current_task"
-        gesperrt = wurzel / "ps5conv_blocked_task"
+        # Namen nach dem Muster der Anlage (Runde 2, S2-1; vorher "ps5conv_previous_task" usw.)
+        vorher = wurzel / "ps5conv_stage_0a0a0a0a"
+        aktuell = wurzel / "ps5conv_stage_1b1b1b1b"
+        gesperrt = wurzel / "ps5conv_stage_2c2c2c2c"
         for pfad in (vorher, aktuell, gesperrt):
             pfad.mkdir()
             (pfad / "temporary.bin").write_bytes(b"temporary")
@@ -480,7 +481,7 @@ class TaskTempBereinigungTests(unittest.TestCase):
             str(gesperrt.resolve()) in gui._session_exit_cleanup_paths)
 
         # Beim Beenden wird wiederholt: erst der dritte Versuch geht auf.
-        wiederholung = wurzel / "ps5conv_exit_retry"
+        wiederholung = wurzel / "ps5conv_stage_3d3d3d3d"
         wiederholung.mkdir()
         (wiederholung / "temporary.bin").write_bytes(b"temporary")
         gui._session_exit_cleanup_paths = {str(wiederholung.resolve())}

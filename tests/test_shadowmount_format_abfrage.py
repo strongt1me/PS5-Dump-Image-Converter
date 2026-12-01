@@ -108,6 +108,24 @@ class _Ftp:
         return [pfad for pfad, _ in self.stor]
 
 
+class _FtpGestoert(_Ftp):
+    """Eine Gegenstelle, deren RETR scheitert - wahlweise nach einigen Bytes und mit einer Groesse auf SIZE."""
+
+    def __init__(self, dateien: "dict[str, str]", fehler: BaseException, groesse, mit_bytes: bool) -> None:
+        super().__init__(dateien)
+        self.fehler, self.groesse, self.mit_bytes = fehler, groesse, mit_bytes
+
+    def retrbinary(self, befehl, schreiber):
+        if self.mit_bytes:
+            schreiber(b"# halb")
+        raise self.fehler
+
+    def size(self, pfad):
+        if self.groesse is None:
+            raise ftplib.error_perm("550 SIZE nicht moeglich")
+        return self.groesse
+
+
 def _gui(einstellungen: "dict[str, object] | None" = None, root=object()):
     """Ein Programmobjekt ohne Fenster, mit gestellten Einstellungen und Rueckfragen."""
     gui = G.__new__(G)
@@ -221,6 +239,37 @@ class LesenSchreibenTests(unittest.TestCase):
             with self.subTest(format=fmt):
                 gui = _gui({"shadowmount_config_format": fmt})
                 self.assertEqual("", gui._ampr_gen_config_lesen(_Ftp({})))
+
+    def test_ein_lesefehler_ist_keine_fehlende_datei(self) -> None:
+        """Gesamtpruefung 01.12.2026: Jeder Lesefehler hiess "keine Datei" - die Automatik schrieb dann eine fast leere
+        config.ini ueber die bestehende. Nur 550 ohne Bytes und ohne bekannte Groesse heisst "fehlt"."""
+        faelle = (
+            ("Abriss", EOFError("Verbindung weg"), None, False),
+            ("502 PASV", ftplib.error_perm("502 PASV command not implemented"), None, False),
+            ("550 mit SIZE", ftplib.error_perm("550 Input/output error"), 4711, False),
+            ("550 nach Bytes", ftplib.error_perm("550 Input/output error"), None, True),
+        )
+        for name, fehler, groesse, mit_bytes in faelle:
+            with self.subTest(fall=name):
+                ftp = _FtpGestoert({CONFIG: V1_CONFIG}, fehler, groesse, mit_bytes)
+                gui = _gui({"shadowmount_config_format": "v1"})
+                with self.assertRaises(Exception):
+                    gui._ampr_gen_config_lesen(ftp)
+                config = {"vorher": V1_CONFIG, "geschrieben": None, "werte": {"update_emulators": "1"}}
+                with self.assertRaises(Exception):
+                    gui._ampr_mitschnitt_config_zurueck(ftp, config)
+                self.assertEqual([], ftp.geschrieben(), "ohne gelesenen Stand wird nichts geschrieben")
+
+    def test_der_mitschnitt_bricht_bei_unlesbarer_config_ab(self) -> None:
+        gui = _gui({"shadowmount_config_format": "v1"})
+        ftp = _FtpGestoert({CONFIG: V1_CONFIG}, EOFError("Verbindung weg"), None, False)
+        meldungen: list = []
+        ergebnis = gui._ampr_mitschnitt_shadowmount_pruefen(
+            None, ftp, {"pfad": "/data/homebrew/PPSA01234"}, "PPSA01234",
+            {"dateien": [], "sicherung": ""}, meldungen.append)
+        self.assertIsNone(ergebnis)
+        self.assertTrue(any(z.startswith("!! ") and CONFIG in z for z in meldungen), meldungen)
+        self.assertEqual([], ftp.geschrieben())
 
     def test_die_datei_gewinnt_gegen_die_gemerkte_wahl_und_der_nutzer_erfaehrt_es(self) -> None:
         gui = _gui({"shadowmount_config_format": "v1"})

@@ -450,10 +450,17 @@ class LaufzeitpaketeTests(unittest.TestCase):
     def test_was_schon_da_ist_wird_nicht_installiert(self) -> None:
         """zstandard und die uebrigen liegen hier - pip bleibt still."""
         gestartet: list = []
-        fertig = wb.laufzeitpakete_sicherstellen(
-            tempfile.gettempdir(),
-            pip_kommando=lambda *a, **k: ["pip"],
-            prozess_starten=lambda *a, **k: gestartet.append(a) or (0, ""))
+        # Eigener Ordner und festgelegte Rechte: Mit ``tempfile.gettempdir()`` entstand ohne Adminrechte
+        # ``%TEMP%\\runtime_site_packages_*`` und blieb im Suchpfad der Testreihe (Gesamtpruefung 01.12.2026, B-3).
+        import sys
+        vorher = list(sys.path)
+        self.addCleanup(sys.path.__setitem__, slice(None), vorher)
+        with tempfile.TemporaryDirectory(prefix="laufzeit_da_") as ordner, \
+                mock.patch.object(wb, "ist_administrator", return_value=False):
+            fertig = wb.laufzeitpakete_sicherstellen(
+                ordner,
+                pip_kommando=lambda *a, **k: ["pip"],
+                prozess_starten=lambda *a, **k: gestartet.append(a) or (0, ""))
         self.assertTrue(fertig)
         self.assertEqual(gestartet, [],
                          "pip wurde gestartet, obwohl nichts fehlte.")
@@ -496,7 +503,10 @@ class LaufzeitpaketeTests(unittest.TestCase):
         protokoll: list = []
         builtins.__import__ = _ohne_zstandard
         try:
-            with tempfile.TemporaryDirectory(prefix="laufzeit_") as ordner:
+            # Ohne Adminrechte: Nur dort gibt es den zweiten pip-Lauf mit ``--target`` (seit 01.12.2026 ist er erhoeht
+            # gesperrt, siehe test_zlib_ng_rueckfall.LagerMitAdminrechtenTests) - und der Volllauf laeuft erhoeht.
+            with tempfile.TemporaryDirectory(prefix="laufzeit_") as ordner, \
+                    mock.patch.object(wb, "ist_administrator", return_value=False):
                 wb.laufzeitpakete_sicherstellen(
                     ordner,
                     pip_kommando=lambda argumente: ["pip"] + list(argumente),

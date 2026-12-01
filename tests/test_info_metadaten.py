@@ -171,6 +171,17 @@ class NachholenTests(unittest.TestCase):
         gui, _ = self._mit_quelle(r"D:\Spiele\Teardown", r"D:\Spiele\Teardown")
         self.assertNotIn("Abschluss", gui._patch_status_var.get())
 
+    def test_auf_der_kommandozeile_wird_nichts_nachgeladen(self) -> None:
+        """Matrix T73 (01.12.2026): Nach ``--cli --task 8`` an einer .ffpkg lief ufs2tool.exe noch, als der Aufruf schon
+        zurueckgekehrt war - das Nachladen der Metadaten hatte es gestartet, obwohl niemand sie sieht."""
+        gerufen = []
+        gui = _gui(_deferred_meta_src=r"E:\Abbilder\Spiel.ffpkg", source_path=_Var(r"E:\Abbilder\Spiel.ffpkg"),
+                   is_running=False, _cli_mode=True)
+        gui._on_source_path_changed = lambda *a: gerufen.append(True)
+        APP.PS5ConverterGUI._nachholen_zurueckgestellte_metadaten(gui)
+        self.assertEqual(gerufen, [], "auf der Kommandozeile startet kein Nachladen")
+        self.assertEqual(gui._deferred_meta_src, "", "die Vormerkung ist trotzdem verbraucht")
+
 
 class VerdrahtungTests(unittest.TestCase):
     """Die beiden Haken im Quelltext."""

@@ -13,7 +13,10 @@ Optionale Flags:
   --threads N            Worker-Threads (Standard: CPU-Kerne / 2)
   --resume               Hash-Cache verwenden (nur dump-Modus)
   --log logfile.log      Log-Datei schreiben
-  --gui                  GUI starten (tkinter)
+
+Eine eigene Oberflaeche hat dieses Werkzeug nicht: Im Fenster pruefen Aufgabe 8 des
+Hauptprogramms. Der Schalter --gui verwies bis zum 01.12.2026 auf ein Modul
+ps5_validator.gui, das es nicht gibt, und endete immer mit einem Fehler (Gesamtpruefung, G7).
 """
 from __future__ import annotations
 
@@ -68,7 +71,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--resume", action="store_true", help="Hash-Cache verwenden (dump-Modus)")
     parser.add_argument("--log", metavar="LOGFILE", help="Log-Datei schreiben")
-    parser.add_argument("--gui", action="store_true", help="GUI starten")
     return parser
 
 
@@ -85,16 +87,6 @@ def _progress_bar(done: int, total: int, label: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-
-    if args.gui:
-        try:
-            from ps5_validator.gui import run_gui
-
-            run_gui()
-        except ImportError as exc:
-            print(f"[FEHLER] GUI nicht verfügbar: {exc}")
-            return 1
-        return 0
 
     if not args.mode:
         parser.print_help()

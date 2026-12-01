@@ -17,6 +17,7 @@ erst beim Aufloesen der Adresse; dieser Schritt bleibt bewusst beim Nutzer.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from urllib.parse import urlparse
@@ -39,6 +40,10 @@ _CONTENT_ID_RE = re.compile(r"([A-Z]{2}\d{4})-((?:PPSA|CUSA|PLAS)\d{5})_(\d{2})-
 
 #: Ein Dateiname, der sich gefahrlos an den Zielordner haengen laesst (keine Trenner, kein "..", keine Sonderzeichen).
 _SICHERER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+#: Der Pfadabschnitt ``f_<Hex>``, der eine Fassung eines Pakets kennzeichnet - der Dateiname allein tut das nicht:
+#: Verschiedene Fassungen eines Titels tragen denselben Namen (``.../app/pkg/<n>/f_<hash>/<NAME>.pkg``).
+_FASSUNG_RE = re.compile(r"/(f_[0-9A-Fa-f]{16,})/")
 
 
 class DownloadAdresseUngueltig(ValueError):
@@ -90,7 +95,18 @@ def parse_pkg_url(url: str) -> dict[str, str]:
         "region_code": inhalt.group(1),
         "title_id": inhalt.group(2),
         "label": inhalt.group(4),
+        "fassung": fassung(text),
     }
+
+
+def fassung(url: str) -> str:
+    """Woran sich die Fassung hinter einer Adresse erkennen laesst: der Abschnitt ``f_<hash>`` (klein geschrieben).
+
+    Fehlt er, der ganze Pfad ohne Host und Abfrage - der Host wechselt zwischen ``.net`` und ``.com``, die Datei nicht.
+    """
+    pfad = urlparse(str(url or "").strip().strip('"').strip("'")).path
+    treffer = _FASSUNG_RE.search(pfad)
+    return treffer.group(1).lower() if treffer else pfad
 
 
 def ist_pkg_url(url: str) -> bool:
@@ -137,13 +153,51 @@ def teildatei(zielpfad_: str) -> str:
 
 
 def merkdatei(zielpfad_: str) -> str:
-    """Pfad der Merkdatei (Stand je Teil), die ``ps5_updates`` neben die Teildatei legt."""
+    """Pfad der Merkdatei neben der Teildatei: Stand je Teil (``ps5_updates``) oder Fassung und Groesse (:func:`quelle_merken`)."""
     return zielpfad_ + ".teil.json"
 
 
 def teil_anhaenge(zielpfad_: str) -> list[str]:
     """Alles, was ein fortsetzbarer Download neben der fertigen Datei anlegt (Teildatei, Merkdatei und deren Zwischenstand)."""
     return [teildatei(zielpfad_), merkdatei(zielpfad_), merkdatei(zielpfad_) + ".neu"]
+
+
+def quelle_merken(zielpfad_: str, url: str, gesamt: int) -> None:
+    """Haelt in der Merkdatei fest, zu welcher Fassung (siehe :func:`fassung`) und Gesamtgroesse die Teildatei gehoert.
+
+    Erst in eine Zwischendatei, dann per ``os.replace`` - ein Abbruch mitten im Schreiben hinterlaesst keine halbe Merkdatei.
+    """
+    merk = merkdatei(zielpfad_)
+    zwischen = merk + ".neu"
+    try:
+        with open(zwischen, "w", encoding="utf-8") as datei:
+            json.dump({"quelle": fassung(url), "gesamt": max(0, int(gesamt or 0))}, datei)
+        os.replace(zwischen, merk)
+    except OSError:
+        pass                                          # ohne Merkdatei beginnt der naechste Lauf von vorn - nie falsch
+
+
+def fortsetzen_ab(zielpfad_: str, url: str) -> tuple[int, int]:
+    """Ab welchem Byte ein Download fortgesetzt werden darf, und die gemerkte Gesamtgroesse (0 = unbekannt).
+
+    Nur wenn die Merkdatei neben der Teildatei dieselbe Fassung nennt wie ``url``. Fehlt sie, ist sie unlesbar oder
+    nennt sie eine andere Fassung, ist das Ergebnis ``(0, 0)``: von vorn laden. Vorher haengte eine Bereichsanfrage die
+    Bytes einer anderen Fassung an die Teildatei - heraus kam ein Mischpaket, das als fertig galt (Gesamtpruefung
+    01.12.2026, W1). Ist die Teildatei groesser als die gemerkte Gesamtgroesse, gilt sie ebenfalls als unbrauchbar.
+    """
+    schon = teil_bytes(zielpfad_)
+    if not schon:
+        return 0, 0
+    try:
+        with open(merkdatei(zielpfad_), "r", encoding="utf-8") as datei:
+            daten = json.load(datei)
+        quelle = str(daten["quelle"])
+        gesamt = max(0, int(daten.get("gesamt") or 0))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return 0, 0
+    if quelle != fassung(url) or (gesamt and schon > gesamt):
+        return 0, 0
+    return schon, gesamt
 
 
 def teil_bytes(zielpfad_: str) -> int:
