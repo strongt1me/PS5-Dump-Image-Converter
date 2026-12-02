@@ -2,7 +2,19 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.3):** New versions of Kraken Mount, Dump Forge and five more payloads, and BACKPORT no longer puts PS5 replacement libraries into PS4 games.
+> **In short (v2.0.4):** PS4 games in an image now start (they need a param.json besides the param.sfo), many fixes from a full review, and new versions of PS5Upload and PS5 Cooling & System Center – Pro.
+
+---
+
+## v2.0.4 – 2026-12-02
+
+- **Fixed:** A PS4 game in an image did not start on the console without a param.json next to its param.sfo; the program now checks for it, and on build and in task 8 offers to create, complete or replace it (command line: --param-json-reparieren).
+- **Fixed:** Direct downloads no longer mix two versions of one package under the same file name, and “Updates” no longer asks a source again within the hour (GitHub counts even answers of “unchanged” against its limit).
+- **Fixed:** Batch conversion from folder to folder could delete the wrong target folder, and closing the program could delete a finished result when a parent folder of the target started with “ps5conv_”.
+- **Fixed:** Resuming task 2 after “dump incomplete” built a half game; the saved state now carries the source and the result of the completeness check.
+- **Fixed:** The readers for PFS, UFS2 and exFAT images are hardened against implausible sizes and names, and task 8 reports an error in the param.json as FAILED instead of a warning.
+- **Changed:** Source and target may be in the same format with every integration, also AMPR EMU in the Normal method; with administrator rights the program no longer loads or fills packages installed afterwards from the settings folder.
+- **Updated:** PS5Upload 13.0.13 → 13.0.16 and PS5 Cooling & System Center – Pro 2.3.0 → 2.3.2.
 
 ---
 

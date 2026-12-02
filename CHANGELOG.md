@@ -2,7 +2,19 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.3):** Neue Fassungen von Kraken Mount, Dump Forge und fünf weiteren Payloads, und BACKPORT legt bei PS4-Spielen keine PS5-Ersatzbibliotheken mehr an.
+> **Kurz zum aktuellen Stand (v2.0.4):** PS4-Spiele in einem Abbild starten jetzt (sie brauchen neben der param.sfo auch eine param.json), viele Korrekturen aus einer Gesamtprüfung und neue Fassungen von PS5Upload und PS5 Cooling & System Center – Pro.
+
+---
+
+## v2.0.4 – 02.12.2026
+
+- **Behoben:** Ein PS4-Spiel in einem Abbild startete an der Konsole nicht ohne eine param.json neben der param.sfo; das Programm prüft sie jetzt und bietet beim Bauen und in Aufgabe 8 an, sie anzulegen, zu ergänzen oder zu ersetzen (Befehlszeile: --param-json-reparieren).
+- **Behoben:** Direkt-Downloads mischen nicht mehr zwei Fassungen eines Pakets unter demselben Dateinamen, und „Updates“ fragt eine Quelle innerhalb der Stunde nicht erneut (GitHub zählt auch Antworten „unverändert“ gegen sein Limit).
+- **Behoben:** Die Sammelkonvertierung von Ordner zu Ordner konnte einen falschen Zielordner löschen, und das Beenden des Programms konnte ein fertiges Ergebnis löschen, wenn ein Elternordner des Ziels mit „ps5conv_“ begann.
+- **Behoben:** Das Fortsetzen von Aufgabe 2 nach „Dump unvollständig“ baute ein halbes Spiel; der Zwischenstand trägt jetzt die Quelle und das Ergebnis der Vollständigkeitsprüfung.
+- **Behoben:** Die Leser für PFS-, UFS2- und exFAT-Abbilder sind gegen unplausible Größen und Namen gehärtet, und Aufgabe 8 meldet einen Fehler in der param.json als FAILED statt als Warnung.
+- **Geändert:** Quelle und Ziel dürfen mit jedem Einbau im selben Format sein, auch AMPR EMU in der Methode Normal; mit Adminrechten lädt und füllt das Programm nachinstallierte Pakete aus dem Einstellungsordner nicht mehr.
+- **Aktualisiert:** PS5Upload 13.0.13 → 13.0.16 und PS5 Cooling & System Center – Pro 2.3.0 → 2.3.2.
 
 ---
 
