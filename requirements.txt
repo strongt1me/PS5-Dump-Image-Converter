@@ -1,5 +1,5 @@
 Pillow==13.0.0
-cryptography==50.0.2
+cryptography==51.0.0
 zstandard==0.25.0
 # zlib-ng festgenagelt auf 1.1.0 (zlib-ng 2.3.3). Es schreibt auf Stufe 9 andere Bytes als 1.0.0 (2.2.5); am 06.11.2026
 # an der Konsole geprueft (Teardown, 86 betroffene Dateien byte-gleich). Anheben nur nach einem Konsolentest
