@@ -1105,8 +1105,12 @@ class Pruefstand:
         Kleindateien) kann das Ergebnis strukturell gültig, inhaltlich aber
         unvollständig sein. Diese Prüfung mountet das Image über denselben
         UFS2Tool/Dokan-Mechanismus wie Aufgabe 4 (Extraktion) und vergleicht die
-        tatsächliche Dateizahl mit der zuvor am Quellordner ermittelten. Ist Dokan2
-        nicht verfügbar, wird die Prüfung übersprungen, statt den Build zu blockieren.
+        tatsächliche Dateizahl mit der zuvor am Quellordner ermittelten.
+
+        Zuerst zählt der eigene UFS2-Leser (:mod:`ufs2_dateisystem`; ohne Dokan, ohne UFS2Tool, ohne Administratorrechte). Nur wenn er das
+        Abbild nicht lesen kann, wird eingehängt; ist auch das nicht möglich, wird die Prüfung übersprungen, statt den Build zu blockieren.
+        Bis zum 03.12.2026 fiel die Zählung ohne Dokan still weg - der einzige Schutz gegen "strukturell gültig, inhaltlich unvollständig"
+        (Gesamtprüfung, stille-4).
         """
         result: dict[str, Any] = {
             "checked": False,
@@ -1114,6 +1118,9 @@ class Pruefstand:
             "actual_file_count": -1,
             "detail": "",
         }
+        eigener = self._ffpkg_dateizahl_eigener_leser(candidate_path, expected_file_count, result)
+        if eigener is not None:
+            return eigener
         if not ist_administrator() or not self._find_dokan_driver():
             result["detail"] = self._t("verify.count_skipped_no_dokan")
             return result
@@ -1129,6 +1136,27 @@ class Pruefstand:
         # Metadaten nimmt sonst denselben Laufwerksbuchstaben.
         with dokan_laufwerk.SPERRE:
             return self._verify_ffpkg_file_count_eingehaengt(exe, candidate_path, expected_file_count, result)
+
+    def _ffpkg_dateizahl_eigener_leser(self, candidate_path: str, expected_file_count: int,
+                                       result: dict[str, Any]) -> "dict[str, Any] | None":
+        """Zählt die Dateien einer ``.ffpkg`` mit dem eigenen UFS2-Leser; ``None``, wenn er das Abbild nicht lesen kann (dann wird
+        eingehängt wie bisher)."""
+        from ps5_validator.utils import ufs2_dateisystem  # noqa: PLC0415
+        try:
+            with open(candidate_path, "rb") as fh:
+                baum = ufs2_dateisystem.Ufs2Leser(fh).baum()
+        except (ufs2_dateisystem.Ufs2Fehler, OSError, MemoryError) as exc:
+            logger.debug("Eigener UFS2-Leser zählt nicht (%s): %s", candidate_path, exc)
+            return None
+        actual_count = len(baum.dateien)
+        result["checked"] = True
+        result["actual_file_count"] = actual_count
+        if expected_file_count > 0 and actual_count < expected_file_count:
+            result["ok"] = False
+            result["detail"] = self._t("verify.count_ufs2_missing", found=actual_count, expected=expected_file_count)
+        else:
+            result["detail"] = self._t("verify.count_ufs2_ok", count=actual_count)
+        return result
 
     def _verify_ffpkg_file_count_eingehaengt(
         self, exe: str, candidate_path: str, expected_file_count: int, result: dict[str, Any]

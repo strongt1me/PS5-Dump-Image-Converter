@@ -45,6 +45,7 @@ pruefumgebung.umlenken("ordner_einbau")
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import ps5_backport                # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
+from test_backport import baue_elf                          # noqa: E402
 
 PS5ConverterGUI = APP.PS5ConverterGUI
 HAUPTDATEI = PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"
@@ -268,6 +269,8 @@ class AblaufTests(unittest.TestCase):
         basis = Path(self._tmp.name)
         self.dump = basis / "quelle" / "spiel"
         _dump_anlegen(self.dump)
+        # Ein echtes PS5-Programm: Seit dem 03.12.2026 bearbeitet der BACKPORT nur sicher erkannte PS5-Spiele.
+        (self.dump / "eboot.bin").write_bytes(baue_elf())
         self.ziel = basis / "ziel"
         self.ziel.mkdir()
         self.sicherung = self.ziel / "spiel"

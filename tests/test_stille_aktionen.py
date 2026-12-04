@@ -100,6 +100,13 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     # einmal, unmittelbar nach ``dateien_auswaehlen`` - das den Durchgang meldet ("Spielordner wird durchgesehen").
     # Gemessen am Spiel Teardown (5.103 Dateien): 0,65 s warm, 7 s kalt; ein zweiter Durchgang laeuft dann aus dem Cache.
     ("ampr_zstdpack.py", "lose_bytes", "os.walk"),
+    # Gesamtpruefung 03.12.2026: beide sind der zweite Durchgang ueber einen Ordner, den der Aufrufer eben schon durchlaufen hat
+    # (``exfat_aufbauen``: ``baum_befunde``/``vorabpruefung.scan`` davor; ``ordner_senden``: der Aufrufer ``_senden`` zaehlt die Dateien
+    # fuer die Rueckfrage mit Menge und Dauer) und laeuft damit aus dem Zwischenspeicher. Warm gemessen (je drei Laeufe): 6.853 Dateien
+    # 0,07-0,13 s, 216.014 Dateien (PS5 SDK) 2,7-4,7 s. ``_ordner_groesse`` bemisst nur die Zeitgrenze des MkPFS-Laufs, der danach
+    # Minuten bis Stunden meldet; ``_lokale_dateien`` ersetzt das fruehere ``rglob`` in ``ordner_senden`` (auch das ohne eigene Anzeige).
+    ("exfat_werkzeuge.py", "_ordner_groesse", "os.walk"),
+    ("konsole_ftp.py", "_lokale_dateien", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_art_wechseln", "shutil.move"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_do_build", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_doktor_werkzeuge_starten", "os.walk"),

@@ -429,18 +429,20 @@ def region_kurz(angaben: dict[str, Any]) -> str:
 def fassung_kurz(fassung: str) -> str:
     """"01.008.000" -> "1.8.0" - fuehrende Nullen je Stelle fallen weg.
 
-    Was nicht nur aus Ziffern und Punkten besteht, bleibt, wie es ist.
+    Was nicht nur aus (ASCII-)Ziffern und Punkten besteht, bleibt, wie es ist - auch eine Stelle mit mehr als 18 Ziffern. Pruefrunde 03.12.2026:
+    ``str.isdigit`` ist auch fuer ``²`` wahr, und ``int`` wirft dort ``ValueError`` (ebenso ab 4300 Ziffern); beides kam aus einer kaputten
+    ``param.json`` bis in die Namensbildung.
     """
     text = str(fassung or "").strip()
     teile = text.split(".")
-    if not text or not all(teil.isdigit() for teil in teile):
+    if not text or not all(teil.isascii() and teil.isdigit() and len(teil) <= 18 for teil in teile):
         return text
     return ".".join(str(int(teil)) for teil in teile)
 
 
 def fassung_teile(fassung: str) -> tuple[int, ...] | None:
-    """Die Zahlen einer Fassung zum Vergleichen, oder None."""
-    zahlen = re.findall(r"\d+", str(fassung or ""))
+    """Die Zahlen einer Fassung zum Vergleichen, oder None (je Zahl hoechstens 18 ASCII-Ziffern, ``int`` wirft sonst ab 4300 Ziffern)."""
+    zahlen = re.findall(r"[0-9]{1,18}", str(fassung or ""))
     return tuple(int(z) for z in zahlen) if zahlen else None
 
 

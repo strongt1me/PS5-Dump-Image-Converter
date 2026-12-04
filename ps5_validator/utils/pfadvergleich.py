@@ -28,6 +28,27 @@ def _norm(pfad: str) -> str:
     return os.path.normcase(os.path.abspath(pfad))
 
 
+def ordnername(pfad: str) -> str:
+    """Der Name eines Ordners fuer abgeleitete Namen (Ergebnis, Sicherung) - **nie leer**.
+
+    ``os.path.basename(os.path.normpath("W:\\\\"))`` ist ``""``: Bei einer Laufwerkswurzel als Quelle (USB-Stick mit dem Dump direkt
+    darauf, ``subst``-Laufwerk, eingehaengtes Abbild) wurde aus ``join(ziel, "")`` der Zielordner selbst - die Rueckfrage "ueberschreiben?"
+    betraf ihn, und mit Ja wurde der ganze Zielordner samt fremder Spiele geleert; das Ergebnis hiess ``.ffpfsc`` (Gesamtpruefung
+    03.12.2026, D-1/D-7). Hier: ``W`` fuer ``W:\\\\``, ``Freigabe`` fuer ``\\\\\\\\NAS\\\\Freigabe``, sonst ``Laufwerk``.
+    """
+    # abspath statt nur normpath: eine relative Quelle "." oder ".." bleibt sonst als Name "." bzw. ".." stehen, und ``join(ziel, ".")``
+    # ist wieder der Zielordner selbst (Pruefrunde 03.12.2026, K3-1: `--source .` mit vorhandenem Ziel -> "Ja"/`--yes` leerte ihn).
+    voll = os.path.abspath(str(pfad))
+    name = os.path.basename(voll)
+    if name:
+        return name
+    laufwerk = os.path.splitdrive(voll)[0]
+    teile = [t for t in laufwerk.replace("/", "\\").split("\\") if t.strip(": ")]
+    if teile:
+        return teile[-1].strip(": ")
+    return "Laufwerk"
+
+
 def _kennung_gleich(a: "os.stat_result", b: "os.stat_result") -> bool:
     return bool(a.st_ino) and os.path.samestat(a, b)
 

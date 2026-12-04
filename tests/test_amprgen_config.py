@@ -20,6 +20,7 @@ gegen diesen Quelltext gemessen worden, nicht abgeschrieben.
 """
 from __future__ import annotations
 
+import ftplib
 import io
 import sys
 import unittest
@@ -61,6 +62,12 @@ class _FtpNachbau:
 
     def storbinary(self, befehl: str, strom) -> None:
         self.geschrieben[befehl.split(" ", 1)[1]] = strom.read()
+
+    def size(self, pfad: str) -> int:
+        """Seit 03.12.2026 fragt ``datei_ablegen`` nach dem ``STOR`` die Groesse der Zwischendatei (``SIZE``)."""
+        if pfad not in self.geschrieben:
+            raise ftplib.error_perm("550 %s: No such file or directory" % pfad)
+        return len(self.geschrieben[pfad])
 
     def rename(self, alt: str, neu: str) -> None:
         """Seit 23.11.2026 schreibt das Programm ueber ``<ziel>.tmp`` + Umbenennen (``konsole_ftp.datei_ablegen``)."""

@@ -29,13 +29,26 @@ from __future__ import annotations
 
 import re
 
-from ps5_validator.utils.ini_config import parse_flat_ini_multi
+from ps5_validator.utils.ini_config import BOM, ohne_bom, parse_flat_ini_multi
 
 FORMAT_V1 = "v1"
 FORMAT_V2 = "v2"
 
 CONFIG_PFAD = "/data/shadowmount/config.ini"
 PROFILES_PFAD = "/data/shadowmount/profiles.ini"
+
+
+class GrundlageVeraendert(RuntimeError):
+    """Die Einstellungen auf der Konsole ergeben nicht mehr dieselbe Ansicht wie beim Lesen - geschrieben wird dann nichts.
+
+    Die Ansicht kommt aus config.ini, im Format 2 auch aus profiles.ini. Bei einer config.ini ohne aktive Zeilen aendert sie
+    sich auch, wenn inzwischen ein anderes Format gewaehlt wurde - ausser wenn config.ini und profiles.ini beide leer sind
+    oder fehlen, dann ist sie in beiden Formaten leer; eine Datei mit aktiven Zeilen bestimmt ihr Format selbst. Zwischen
+    Lesen und Schreiben liegen in Aufgabe 7 und im Mitschnitt-Assistenten Rueckfragen. Wer die config.ini in der Zeit
+    aenderte (Editor, FTP-Programm, ein zweites Fenster), verlor die Aenderung bis zum 04.12.2026 beim Schreiben; hatte eine
+    andere Stelle zwischendurch gelesen, wurde eine fremde Zeile im Format 2 sogar auskommentiert, dann auch in
+    profiles.ini (gemessen, Pruefung 04.12.2026).
+    """
 
 #: Erste Zeile der Ansicht - ``shadowmount_generation.generation_erkennen`` wertet sie als Beleg fuer die neue Fassung.
 ANSICHT_MARKE = "# shadowmount-config-format: v2 (Ansicht in den Schluesseln der Fassungen vor 1.7beta12)"
@@ -110,9 +123,13 @@ def format_erkennen(text: str) -> str:
 
     ``""`` heisst: nichts Aktives drin (leer oder nur Kommentare, so liefert ShadowMount+ seine Vorlage aus).
     Dann beweist die Datei nichts, und die Wahl des Anwenders gilt.
+
+    Eine Byte-Order-Mark am Anfang zaehlt nicht mit (``ini_config.BOM``, hier wie in ``eintraege`` und ``_Datei``):
+    Bis zum 04.12.2026 war ``\\ufeff[config]`` keine Kopfzeile - ``\\s`` uebergeht U+FEFF nicht -, und eine Datei,
+    deren einziger Abschnitt oben stand, galt als Format 1.
     """
     flach = False
-    for zeile in (text or "").splitlines():
+    for zeile in ohne_bom(text).splitlines():
         s = zeile.strip()
         if not s or s[0] in "#;":
             continue
@@ -152,10 +169,14 @@ def _wert_schreiben(wert: str) -> str:
 
 
 def eintraege(text: str) -> list[tuple[str, str, str]]:
-    """Alle aktiven ``(Abschnitt, Schluessel, Wert)`` einer Datei im Format 2, in Dateireihenfolge."""
+    """Alle aktiven ``(Abschnitt, Schluessel, Wert)`` einer Datei im Format 2, in Dateireihenfolge.
+
+    Ohne eine Byte-Order-Mark am Anfang (siehe ``format_erkennen``): Bis zum 04.12.2026 fehlte der erste Abschnitt einer
+    solchen Datei, seine Schluessel standen im Abschnitt ``""`` und fehlten in der Ansicht.
+    """
     abschnitt = ""
     ergebnis: list[tuple[str, str, str]] = []
-    for zeile in (text or "").splitlines():
+    for zeile in ohne_bom(text).splitlines():
         s = zeile.strip()
         if not s or s[0] in "#;":
             continue
@@ -229,18 +250,26 @@ def ansicht(config_text: str, profiles_text: str = "") -> str:
 
 # --------------------------------------------------------------------------------------------------- schreiben
 class _Datei:
-    """Eine Datei im Format 2 als Zeilenliste - bearbeitet wird gezielt, der Rest bleibt wortgleich."""
+    """Eine Datei im Format 2 als Zeilenliste - bearbeitet wird gezielt, der Rest bleibt wortgleich.
+
+    Eine Byte-Order-Mark am Anfang wird abgenommen und von ``text()`` wieder vorangestellt. Bis zum 04.12.2026 blieb sie
+    an der ersten Zeile: ``\\ufeff[config]`` galt nicht als Kopf, jede Aenderung stellte ein zweites ``[config]`` davor
+    (die Marke stand danach mitten in der Datei), und stand oben ein anderer Abschnitt, bekam er einen zweiten Kopf am
+    Ende - auch in profiles.ini (gemessen).
+    """
 
     def __init__(self, text: str) -> None:
-        self.eol = "\r\n" if "\r\n" in (text or "") else "\n"
+        self.bom = BOM if (text or "").startswith(BOM) else ""
+        text = ohne_bom(text)
+        self.eol = "\r\n" if "\r\n" in text else "\n"
         self.geaendert = False
-        self.zeilen = (text or "").splitlines()
+        self.zeilen = text.splitlines()
         if not any(_KOPF.match(z) and _KOPF.match(z).group(1).strip().lower() == "config" for z in self.zeilen):
             # Neue oder fremde Datei: Versionsmarke voranstellen, wie ShadowMount+ sie schreibt.
             self.zeilen = ["[config]", "version = 2", ""] + self.zeilen
 
     def text(self) -> str:
-        return self.eol.join(self.zeilen) + self.eol
+        return self.bom + self.eol.join(self.zeilen) + self.eol
 
     def _abschnitt(self, name: str) -> "tuple[int, int] | None":
         """``(Kopfzeile, Ende)`` des ersten aktiven Abschnitts ``name`` (ohne Beachtung der Gross-/Kleinschreibung)."""
@@ -432,8 +461,25 @@ _ANZEIGE.update({
 #: In Meldungstexten nur die unverwechselbaren Namen ersetzen: ``debug`` und ``language`` kommen als gewoehnliche
 #: Woerter vor (debug.log, Debug-Bau), die duerfen nicht zu ``[general] debug`` werden.
 _UEBERSETZBAR = tuple(sorted((k for k in _ANZEIGE if "_" in k or k == "scanpath"), key=len, reverse=True))
+#: Stehen bleibt ausserdem (Pruefung 03.12.2026):
+#:
+#: * ein Name, der im Format 2 gleich heisst, wenn genau sein Abschnitt mit einem Leerzeichen unmittelbar davor steht
+#:   (``[general] quiet_mode``) - das prueft :func:`_ersetzen`. Zehn Schluessel behalten im Format 2 ihren Namen, acht davon
+#:   schreibt :func:`uebersetzen` um; ein zweiter Durchgang machte ``[general] [general] quiet_mode``. Nicht jedes ``] `` davor
+#:   zaehlt: ``[SHADOWMOUNT] quiet_mode`` wird ``[SHADOWMOUNT] [general] quiet_mode``. Rohe Zeilen der Datei
+#:   (``[general]`` und darunter ``quiet_mode = on``) sind keine Meldungstexte und werden nicht erkannt.
+#: * ein Name, der an einem Pfad- oder Dateinamenzeichen haengt: direkt davor ``/``, ``\``, ``-`` oder ``.``, direkt dahinter
+#:   ``/``, ``\``, ``-`` oder eine Endung (Punkt mit ASCII-Buchstabe oder -Ziffer, ``.txt``). ``GUI._t`` schreibt den fertigen
+#:   Satz samt eingesetzter Werte um; aus ``C:\Spiele\scanpath\x.exfat`` wurde ``C:\Spiele\[scan] path\x.exfat``. Ein Punkt am
+#:   Satzende (``update_emulators.``) ist keine Endung. (ASCII-Buchstabe, -Ziffer oder ``_`` daneben: ein anderes Wort.)
+#:
+#: Jedes andere Zeichen neben dem Namen (Leerzeichen, Klammer, Doppelpunkt, ``=``, Anfang oder Ende des Textes ...) gilt als
+#: Satz. Ein Ordner ``C:\Kopie von scanpath`` oder eine Datei ``scanpath (2).exfat`` wird deshalb weiter umgeschrieben - von
+#: einer Erwaehnung nicht zu unterscheiden. Umgekehrt bliebe ein neuer Satz mit ``update_emulators-Schalter`` alt; das meldet
+#: ``test_in_den_vorlagen_bleibt_kein_alter_name`` (tests/test_shadowmount_config.py).
 _MUSTER_ANZEIGE = re.compile(
-    r"(?<![A-Za-z0-9_.-])(" + "|".join(re.escape(k) for k in _UEBERSETZBAR) + r")(?![A-Za-z0-9_])")
+    r"(?<![A-Za-z0-9_./\\-])(" + "|".join(re.escape(k) for k in _UEBERSETZBAR) + r")"
+    r"(?![A-Za-z0-9_/\\-])(?!\.[A-Za-z0-9])")
 
 
 def anzeigename(schluessel: str) -> str:
@@ -441,9 +487,123 @@ def anzeigename(schluessel: str) -> str:
     return _ANZEIGE.get(schluessel, schluessel)
 
 
+def wert_im_format_2(schluessel: str, wert: str) -> str:
+    """Der Wert eines Schluessels der Ansicht so, wie :func:`zurueckschreiben` ihn in die ``config.ini`` schreibt (ohne
+    Anfuehrungszeichen): Ja/Nein als ``on``/``off``, ``mount_read_only`` als ``ro``/``rw``, alles andere unveraendert.
+
+    Fuer Meldungen: Der Mitschnitt-Assistent setzt ``update_emulators`` auf ``0``, in der Datei steht danach ``off``
+    (Pruefung 04.12.2026)."""
+    wahr = _wahrheit(wert)
+    if schluessel == "mount_read_only":
+        return wert if wahr is None else ("ro" if wahr else "rw")
+    if schluessel in _WAHRHEITSWERTE:
+        return _bool_wert(wert)
+    return wert
+
+
+def eintrag_anzeige(eintrag: str) -> str:
+    """Eine Zeile der Ansicht (``schluessel=wert``) als Zeile des Formats 2 samt Abschnitt - so, wie
+    :func:`zurueckschreiben` sie in ``config.ini`` oder ``profiles.ini`` schreibt.
+
+    ``fakelib_exclude=PPSA01234`` und ``fakelib_mode=PPSA01234:disabled`` -> ``[game:PPSA01234] fakelib = disabled``,
+    ``global_fakelib_exclude=PPSA01234`` -> ``[game:PPSA01234] ignore_global_fakelib = on``, ``image_ro=Name`` ->
+    ``[image:Name] mount_mode = ro``, ``image_sector=Name:4096`` -> ``[image:Name] sector_size = 4096``,
+    ``mount_read_only=1`` -> ``[mount] mode = ro``, ``fakelib_default_mode=disabled`` -> ``[fakelib] default_mode = disabled``
+    (Ja/Nein als ``on``/``off``). Was sich so nicht lesen laesst (kein ``=``, unbekannter Schluessel, leerer Teil eines
+    Profil-Eintrags: Titel, Abbildname, Modus oder Groesse), geht durch :func:`uebersetzen`. Die Titel-ID bleibt, wie der
+    Eintrag sie bringt - aus ``sm_gen.fakelib_aus_eintrag`` gross, ein ``[game:ppsa01234]`` der Datei erscheint deshalb als
+    ``[game:PPSA01234]``; den Modus schreibt die Funktion klein, wie :func:`zurueckschreiben`.
+
+    Gedacht fuer Werte in Meldungen: ``GUI._t`` schreibt den fertigen Satz samt eingesetzter Werte um, und aus
+    ``fakelib_mode=PPSA01234:disabled`` wurde ``profiles.ini [game:ID] fakelib=PPSA01234:disabled`` (Pruefung 04.12.2026).
+    Grenzen: Der Rueckfall auf :func:`uebersetzen` ist so schief wie vorher (``fakelib_aus_eintrag`` liefert nie leere Teile),
+    und ein Abbildname ohne Endung, der wie ein alter Schluessel heisst (``image_ro=scanpath``), wird von ``_t`` danach noch
+    umgeschrieben.
+    """
+    text = (eintrag or "").strip()
+    schluessel, gleich, wert = text.partition("=")
+    schluessel, wert = schluessel.strip(), wert.strip()
+    zeile: "tuple[str, str, str] | None" = None
+    if not gleich:
+        pass
+    elif schluessel == "fakelib_mode":
+        titel, modus = _profil_schluessel(wert)
+        if titel and modus:
+            zeile = ("game:" + titel, "fakelib", modus.lower())
+    elif schluessel in ("fakelib_exclude", "global_fakelib_exclude"):
+        if wert:
+            zeile = (("game:" + wert, "ignore_global_fakelib", "on") if schluessel == "global_fakelib_exclude"
+                     else ("game:" + wert, "fakelib", "disabled"))
+    elif schluessel in ("image_ro", "image_rw"):
+        if wert:
+            zeile = ("image:" + wert, "mount_mode", schluessel[-2:])
+    elif schluessel == "image_sector":
+        name, groesse = _profil_schluessel(wert)
+        if name and groesse:
+            zeile = ("image:" + name, "sector_size", groesse)
+    elif schluessel in _NACH_V2:
+        abschnitt, neu = _NACH_V2[schluessel]
+        zeile = (abschnitt, neu, wert_im_format_2(schluessel, wert))
+    if zeile is None:
+        return uebersetzen(text)
+    return "[%s] %s = %s" % (zeile[0], zeile[1], _wert_schreiben(zeile[2]))
+
+
+def _ersetzen(treffer: "re.Match[str]") -> str:
+    """Die neue Schreibweise eines Treffers - oder der Name selbst, wenn er im Format 2 gleich heisst und genau
+    ``[abschnitt] `` (ein Leerzeichen) unmittelbar davor steht, er also schon umgeschrieben ist."""
+    alt = treffer.group(1)
+    neu = _ANZEIGE[alt]
+    if neu.endswith(" " + alt) and treffer.string.endswith(neu[:-len(alt)], 0, treffer.start()):
+        return alt
+    return neu
+
+
+#: Die Ja/Nein-Schluessel und ``mount_read_only`` in der Schreibweise des Formats 2 (``[emulators] update_enabled``) - zu
+#: jedem der alte Name, nach dem :func:`wert_im_format_2` den Wert schreibt.
+_WERT_NACH_V2 = {_ANZEIGE[alt]: alt for alt in _WAHRHEITSWERTE | {"mount_read_only"}}
+#: Ein solcher Name mit ``=`` und einem Wert aus ASCII-Buchstaben und -Ziffern dahinter (``[emulators] update_enabled=0``,
+#: auch mit Leerzeichen oder Tab um das ``=``, nicht ueber das Zeilenende). Wie bei den Namen zaehlt nur, was allein steht:
+#: Haengt der Name links an einem ASCII-Buchstaben, einer -Ziffer, ``_``, ``.``, ``/``, ``\`` oder ``-``
+#: (``D:\Sicherung\[general] debug=1``) oder der Wert rechts an einem Wortzeichen, ``/``, ``\``, ``-`` oder einer Endung
+#: (``.txt``), bleibt der Wert stehen; ein Punkt am Satzende stoert nicht. Links zaehlt wie beim Namen nur ASCII
+#: (``ä[general] debug=1`` wird ``=on``); rechts zaehlt anders als beim Namen jedes Wortzeichen, auch ausserhalb von ASCII
+#: und auch nach einem Punkt: ``=0ä``, ``=0.ä`` und ``=0._x`` bleiben (Pruefung 04.12.2026, Runden 3 und 4).
+#:
+#: Die Form mit Doppelpunkt (``update_enabled: 1 -> off``, Rueckfragen von Aufgabe 7 und vom Mitschnitt) wird nicht erkannt:
+#: Dort steht links der Wert der Datei, wie er dasteht (fehlt er, die Vorgabe: ``on (Vorgabe)`` bzw. ``(Vorgabe)``), rechts
+#: schon der Wert, den das Programm schreibt (``_sm_wert_anzeige``). Ein Ja/Nein-Wert in Dateischreibweise nach ``=``
+#: (``0``/``1``, ``true``/``false``, ``yes``/``no``, auch gross) erscheint im Format 2 dagegen so, wie das Programm ihn
+#: schreibt - auch in den Rueckstellmeldungen des Mitschnitts (``amprmitschnitt.restore_config``, ``restore_todo_wert``):
+#: Steht in der Datei ``update_enabled = 1``, ``true`` oder ``yes``, meldet sie ``=on``. Gleiche Bedeutung fuer
+#: ShadowMount+; die Datei selbst kommt byte-gleich zurueck (gemessen, Pruefung 04.12.2026). Uebersetzte Woerter bleiben,
+#: wie sie sind: ``amprgen.auto_update_emulators`` zeigt ``update_enabled = an`` (de) oder ``= activé`` (fr) - nur englisch
+#: ``on``/``off``.
+_MUSTER_WERT = re.compile(
+    r"(?<![A-Za-z0-9_./\\-])(" + "|".join(re.escape(n) for n in sorted(_WERT_NACH_V2, key=len, reverse=True)) + r")"
+    r"([ \t]*=[ \t]*)([A-Za-z0-9]+)(?![\w/\\-])(?!\.\w)")
+
+
+def _wert_ersetzen(treffer: "re.Match[str]") -> str:
+    """Name und ``=`` wie gefunden, der Wert so, wie :func:`zurueckschreiben` ihn schreibt (``0`` -> ``off``)."""
+    return treffer.group(1) + treffer.group(2) + wert_im_format_2(_WERT_NACH_V2[treffer.group(1)], treffer.group(3))
+
+
 def uebersetzen(text: str) -> str:
-    """Ersetzt in einem Meldungstext die alten Schluesselnamen durch ihre Schreibweise im Format 2."""
-    return _MUSTER_ANZEIGE.sub(lambda m: _ANZEIGE[m.group(1)], text or "")
+    """Ersetzt in einem Meldungstext die alten Schluesselnamen durch ihre Schreibweise im Format 2 - und bei Ja/Nein-
+    Schluesseln und ``[mount] mode`` den Wert nach ``=`` mit: ``update_emulators=0`` -> ``[emulators] update_enabled=off``,
+    ``mount_read_only=1`` -> ``[mount] mode=ro``. Andere Werte (``an``, ``aus``, ``activé``, ``4096``) bleiben.
+
+    Bis zum 04.12.2026 behielt der Wert seine alte Schreibweise; sieben feste Texte nannten im Format 2
+    ``[emulators] update_enabled=0`` (fuenf, vier davon auch ``[emulators] auto_update_ampr=0``),
+    ``[emulators] update_enabled=1`` oder ``[fakelib] enabled=1`` (je einer) (Pruefung 04.12.2026). Ein achter
+    (``smcfg.frage``, "flache Zeilen wie update_emulators=0") aendert sich hier mit, erscheint aber nur, solange kein Format
+    gewaehlt ist - dann schreibt ``GUI._t`` nichts um. Die Texte selbst bleiben bei ``0``/``1``: Im Format 1 gilt das weiter.
+
+    Ein zweiter Durchgang aendert nichts mehr. Haengt ein Name an ``/``, ``\\`` oder ``-``, an einem Punkt davor oder an einer
+    Endung dahinter (Pfad, Dateiname), bleibt er stehen und mit ihm sein Wert (Einzelheiten und Grenzen bei
+    ``_MUSTER_ANZEIGE`` und ``_MUSTER_WERT``)."""
+    return _MUSTER_WERT.sub(_wert_ersetzen, _MUSTER_ANZEIGE.sub(_ersetzen, text or ""))
 
 
 def schluessel_bekannt(schluessel: str) -> bool:

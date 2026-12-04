@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from ps5_validator.utils import abbild_bearbeiten as ab
 from ps5_validator.utils import abbild_direkt
+from ps5_validator.utils.i18n import DEFAULT_LANGUAGE, translate
 from ps5_validator.utils.plattform import temp_ordner_anlegen
 
 logger = logging.getLogger("PS5Converter.abbild_bearbeiten_fenster")
@@ -47,9 +48,24 @@ def format_der_datei(pfad: str) -> str:
     return FORMATE.get(os.path.splitext(str(pfad or ""))[1].lower(), "")
 
 
-def fehlertext(exc: BaseException) -> str:
+def fehlertext(exc: BaseException, t: "Callable[..., str] | None" = None) -> str:
     """Der Text einer Ausnahme fuer die Meldung - bei leerem Text (``str(MemoryError()) == ""``) ihr Name, damit die Meldung
-    nicht mit einem Doppelpunkt endet (Gesamtpruefung 01.12.2026, Runde 2, D2-4)."""
+    nicht mit einem Doppelpunkt endet (Gesamtpruefung 01.12.2026, Runde 2, D2-4).
+
+    ``t``: eine Uebersetzung ``t(schluessel, **werte)`` (im Fenster :meth:`BearbeitenFenster._t_satz`). Traegt eine Ablehnung der
+    Editoren (``abbild_journal.DirektFehler``) einen Schluessel, kommt ihr Satz in der gewaehlten Sprache - vorher stand er auch in
+    englischer Oberflaeche deutsch da (03.12.2026). Fehlt der Schluessel in ``i18n`` oder scheitert die Uebersetzung, bleibt es beim
+    Text der Ausnahme. Andere Ausnahmen mit einem ``schluessel`` (``abbild_bearbeiten.BearbeitenFehler``: ohne Werte, eigene Meldung
+    ueber ``_fehler``) bleiben unberuehrt."""
+    schluessel = getattr(exc, "schluessel", "")
+    if t is not None and isinstance(exc, abbild_direkt.DirektFehler) and isinstance(schluessel, str) and schluessel:
+        try:
+            uebersetzt = t(schluessel, **dict(getattr(exc, "werte", None) or {}))
+        except Exception:  # noqa: BLE001 - die Meldung darf an der Uebersetzung nicht scheitern; dann der deutsche Satz
+            logger.debug("Uebersetzung von %s gescheitert", schluessel, exc_info=True)
+            uebersetzt = ""
+        if uebersetzt and uebersetzt != schluessel:
+            return uebersetzt
     return str(exc) or type(exc).__name__
 
 
@@ -281,6 +297,12 @@ class BearbeitenFenster:
 
     def _status(self, text: str) -> None:
         self.status_var.set(text)
+
+    def _t_satz(self, schluessel: str, **werte: object) -> str:
+        """Der Satz einer Ablehnung (:func:`fehlertext`) in der Sprache der Oberflaeche - ohne die Umschreibung alter
+        ShadowMount-Schluessel, die ``gui._t`` bei Format 2 anhaengt: Die macht der Rahmen (``bearbeiten.direkt_fehler``) schon
+        einmal; zweimal angewandt stand in einem Dateinamen ``[general] [general] quiet_mode`` (Pruefung 03.12.2026, B1)."""
+        return translate(getattr(self.g, "_current_language", DEFAULT_LANGUAGE), schluessel, **werte)
 
     def _fehler(self, exc: "ab.BearbeitenFehler") -> None:
         text = self.t(exc.schluessel)
@@ -596,8 +618,8 @@ class BearbeitenFenster:
             self.direkt = abbild_direkt.oeffnen(bild)
         except Exception as exc:  # noqa: BLE001 - auch ein beschaedigtes Abbild (struct.error, ValueError ...) wird gemeldet (L4)
             self._direkt_schliessen()
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
-                                 parent=self.win)
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
+                                 self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc, self._t_satz)), parent=self.win)
             return
         rueckgaengig = ergebnis == abbild_direkt.ZURUECKGESPIELT
         if ergebnis == abbild_direkt.FREMD:
@@ -629,8 +651,8 @@ class BearbeitenFenster:
             self._direkt_schliessen()
             self.bild = ""
             self._baum_fuellen()                                        # ohne Abbild und Arbeitsordner: nur leeren
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
-                                 parent=self.win)
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
+                                 self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc, self._t_satz)), parent=self.win)
             self._zustand_setzen()
             return False
 
@@ -666,11 +688,12 @@ class BearbeitenFenster:
             ok = True
         except abbild_direkt.DirektPlatzFehlt as exc:
             ok = False
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_platz", detail=exc), parent=self.win)
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
+                                 self.t("bearbeiten.direkt_platz", detail=fehlertext(exc, self._t_satz)), parent=self.win)
         except Exception as exc:  # noqa: BLE001 - nicht nur DirektFehler/OSError: auch ein Lesefehler im Abbild wird gemeldet (L4)
             ok = False
-            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc)),
-                                 parent=self.win)
+            messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
+                                 self.t("bearbeiten.direkt_fehler", fehler=fehlertext(exc, self._t_satz)), parent=self.win)
         if ok:
             self.direkt_offen += 1
         if not self._direkt_baum_sicher_fuellen(auswahl_danach):
@@ -766,7 +789,7 @@ class BearbeitenFenster:
             if fehler is not None:
                 self._zustand_setzen()
                 messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
-                                     self.t("bearbeiten.direkt_fehler", fehler=fehlertext(fehler)), parent=self.win)
+                                     self.t("bearbeiten.direkt_fehler", fehler=fehlertext(fehler, self._t_satz)), parent=self.win)
                 return
             self.direkt_offen = 0
             # Geschrieben ist es; laesst sich das Abbild danach nicht mehr lesen, kommt die Fehlermeldung statt "angewendet"

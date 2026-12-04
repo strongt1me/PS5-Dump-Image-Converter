@@ -23,6 +23,7 @@ import tkinter as tk
 from typing import Any
 
 from ps5_validator.utils import shadowmount_generation as sm_gen
+from ps5_validator.utils.ini_config import anzeigbar
 
 logger = logging.getLogger("PS5Converter.ui.ampr_seite")
 
@@ -204,7 +205,8 @@ class AmprSeite:
         if not self.feld.winfo_exists():
             return
         self.feld.configure(state="normal")
-        self.feld.insert("end", text + "\n")
+        # anzeigbar: ein ungueltiges Byte aus der config.ini als U+FFFD (ini_config.datei_text, 04.12.2026).
+        self.feld.insert("end", anzeigbar(text) + "\n")
         self.feld.see("end")
         self.feld.configure(state="disabled")
 

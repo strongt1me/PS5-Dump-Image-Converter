@@ -93,6 +93,8 @@ class RegelTests(unittest.TestCase):
         for config, soll in faelle:
             with self.subTest(config=config):
                 self.assertEqual(soll, e(config, TITEL))
+                # "UTF-8 mit BOM": Bis zum 04.12.2026 galt ein Eintrag in der ersten Zeile dann nicht.
+                self.assertEqual(soll, e(chr(0xFEFF) + config, TITEL))
         self.assertEqual("", e(d, ""))
 
     def test_alte_fassung_kennt_die_modus_schluessel_nicht(self) -> None:

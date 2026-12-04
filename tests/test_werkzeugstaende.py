@@ -526,6 +526,26 @@ class GplTextTests(unittest.TestCase):
                 self.assertIn("_datas.append((_helloworld, 'helloworld'))",
                               (PROJEKT / spec).read_text(encoding="utf-8"))
 
+    #: Seit 03.12.2026: Apache-2.0 (ps-patch-system, LICENSE des Projekts, 11.357 Bytes) und LGPL-2.1 (libsmb2 in ps5-smbd,
+    #: ``third_party/libsmb2-LICENCE-LGPL-2.1.txt``, 26.530 Bytes) - beide gleich den bekannten Texten von apache.org bzw. der FSF.
+    WEITERE_TEXTE = {
+        "LICENSE-Apache-2.0.txt": ("c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4", "ps-patch-system_"),
+        "LICENSE-LGPL-2.1.txt": ("dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551", "ps5-smbd_v"),
+    }
+
+    def test_die_weiteren_lizenztexte_liegen_bei_ihren_payloads(self) -> None:
+        """Wer ein Payload unter einer anderen Lizenz mitliefert, legt deren Wortlaut bei - und nennt ihn in der Liste."""
+        import hashlib
+        liste = (PROJEKT / "THIRD_PARTY_LICENSES.md").read_text(encoding="utf-8")
+        for name, (summe, payload) in self.WEITERE_TEXTE.items():
+            with self.subTest(name=name):
+                pfad = PROJEKT / "helloworld" / name
+                self.assertTrue(pfad.is_file(), "helloworld/%s fehlt." % name)
+                self.assertEqual(summe, hashlib.sha256(pfad.read_bytes()).hexdigest(), "Der Lizenztext muss unveraendert beiliegen.")
+                self.assertIn("`helloworld/%s`" % name, liste)
+                self.assertTrue(any(p.name.startswith(payload) for p in (PROJEKT / "helloworld").glob("*.elf")),
+                                "Der Text gehoert zu %s* - liegt das Payload nicht mehr bei, gehoert er mit heraus." % payload)
+
     def test_die_lizenzliste_nennt_die_quelle_von_actremotelink(self) -> None:
         """Die beiden Payloads bleiben in ``helloworld`` - und mit ihnen die Quelle."""
         liste = (PROJEKT / "THIRD_PARTY_LICENSES.md").read_text(encoding="utf-8")

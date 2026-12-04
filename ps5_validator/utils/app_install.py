@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Any
@@ -154,11 +155,27 @@ def payload_finden(basis: str | None = None) -> str:
     raise AppInstallFehler(PAYLOAD_NAME + " nicht gefunden")
 
 
+_KENNUNG_FORM = re.compile(r"[A-Z]{4}[0-9]{5}")
+
+#: Vorsilbe der Systemanwendungen. Das Programm legt unter ``/system_ex/app/<ID>`` Dateien ab und darf dort nie in eine Anwendung der
+#: Konsole schreiben (Gesamtpruefung 03.12.2026, KON-5).
+SYSTEM_VORSILBE = "NPXS"
+
+
+def kennung_system(kennung: str) -> bool:
+    """Ist das die Kennung einer Systemanwendung (``NPXS12345``)?"""
+    return isinstance(kennung, str) and kennung.startswith(SYSTEM_VORSILBE)
+
+
 def kennung_gueltig(kennung: str) -> bool:
-    """Prueft die Form einer Title-ID: vier Grossbuchstaben, fuenf Ziffern."""
-    if len(kennung) != 9:
+    """Prueft die Form einer Title-ID: vier Grossbuchstaben, fuenf Ziffern - nur ASCII, und keine Systemanwendung.
+
+    Bis zur Gesamtpruefung vom 03.12.2026 galten ``str.isalpha`` und ``str.isdigit``: Damit kamen auch Umlaute, griechische Buchstaben
+    und arabisch-indische Ziffern durch und landeten im Pfad ``/system_ex/app/<ID>`` auf der Konsole.
+    """
+    if not isinstance(kennung, str) or _KENNUNG_FORM.fullmatch(kennung) is None:
         return False
-    return kennung[:4].isalpha() and kennung[:4].isupper() and kennung[4:].isdigit()
+    return not kennung_system(kennung)
 
 
 #: Die Sätze, die bei einer abgelehnten Kachel im Fenster stehen - als
@@ -347,7 +364,9 @@ def pruefen(ordner: str,
     if not isinstance(kennung, str) or not kennung.strip():
         return None, ["param.json nennt keine titleId."], hinweise
     kennung = kennung.strip()
-    if not kennung_gueltig(kennung):
+    if kennung_system(kennung):
+        fehler.append("titleId %r gehoert zu einer Systemanwendung (NPXS...) - die wird nicht angefasst." % kennung)
+    elif not kennung_gueltig(kennung):
         fehler.append("titleId %r hat nicht die Form ABCD12345." % kennung)
 
     huelle, autoritaet, eboot_fehler = _eboot_beurteilen(eboot)
@@ -411,7 +430,9 @@ def deeplink_pruefen(kennung: str, name: str, uri: str,
     kennung = (kennung or "").strip()
     if not kennung:
         return None, ["Es ist keine Title-ID angegeben."], hinweise
-    if not kennung_gueltig(kennung):
+    if kennung_system(kennung):
+        fehler.append("titleId %r gehoert zu einer Systemanwendung (NPXS...) - die wird nicht angefasst." % kennung)
+    elif not kennung_gueltig(kennung):
         fehler.append("titleId %r hat nicht die Form ABCD12345." % kennung)
 
     if not uri_gueltig(uri):

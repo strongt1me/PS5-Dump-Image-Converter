@@ -40,6 +40,7 @@ from typing import Callable
 from ps5_validator.utils import bibliothek_raster as raster
 from ps5_validator.utils import forge_cli as forge
 from ps5_validator.utils import konsole_ftp as ftp
+from ps5_validator.utils import pfadvergleich
 from ps5_validator.utils import pkg_direkt
 from ps5_validator.utils import plattform
 from ps5_validator.utils import ps5_pkg_optionen as opt
@@ -1223,15 +1224,79 @@ class Ps5PkgFenster:
             self._exfat_edit_unpack_status.configure(text=self.t("ps5pkg.exfat_edit_err_no_tool"),
                                                      fg=self.c.get("fg_error", "red"))
             return
-        self._exfat_edit_unpack_status.configure(text="…", fg=self.c["fg_secondary"])
-        self.win.update_idletasks()
-        ok, ausgabe = ew.exfat_entpacken(self._wurzeln(), quelle, ordner)
-        if ok:
-            self._exfat_edit_unpack_status.configure(
-                text=self.t("ps5pkg.exfat_edit_ok_unpack", pfad=ordner), fg=self.c["fg_secondary"])
-        else:
-            self._exfat_edit_unpack_status.configure(
-                text=self.t("ps5pkg.exfat_edit_err", fehler=ausgabe[:200]), fg=self.c.get("fg_error", "red"))
+        self._exfat_lauf(
+            self._exfat_edit_unpack_status,
+            lambda abbruch, zeile: ew.exfat_entpacken(self._wurzeln(), quelle, ordner, zeile, abbruch),
+            self.t("ps5pkg.exfat_edit_ok_unpack", pfad=ordner))
+
+    def _exfat_lauf(self, status: "tk.Label", arbeit: Callable[..., "tuple[bool, str]"], erfolg: str) -> None:
+        """Fuehrt ``arbeit(abbruch, zeile)`` in einem Faden aus und zeigt das Ergebnis in ``status`` (Gesamtpruefung 03.12.2026, PF-4).
+
+        Vorher lief MkPFS im Bedienfaden: Das Fenster stand bei einem grossen Abbild minutenlang still (Windows meldete "reagiert
+        nicht"), und es liess sich nichts beenden. Jetzt bleibt das Fenster bedienbar, die letzte Ausgabezeile von MkPFS steht im
+        Status, und das Schliessen des Fensters beendet den Lauf samt MkPFS-Prozess. Ein zweiter Lauf wird abgewiesen, solange einer geht.
+
+        Eigenstaendig: auch fuer :class:`pkg_extras_fenster.PkgExtras`, das nur ``g``, ``t``, ``c``, ``F``, ``M``, ``pt`` und ``win`` kennt.
+        """
+        rot = self.c.get("fg_error", "red")
+        if getattr(self, "_exfat_lauf_aktiv", False):
+            status.configure(text=self.t("ps5pkg.exfat_edit_err_busy"), fg=rot)
+            return
+        self._exfat_lauf_aktiv = True
+        status.configure(text="…", fg=self.c["fg_secondary"])
+        abbruch = threading.Event()
+        letzte = [""]
+        ergebnis: "list[tuple[bool, str]]" = []
+
+        def _zeile(text: str) -> None:
+            letzte[0] = text
+
+        def _faden() -> None:
+            try:
+                ergebnis.append(arbeit(abbruch.is_set, _zeile))
+            except Exception as exc:  # noqa: BLE001 - jeder Fehler gehoert in den Status, nicht in den Faden
+                ergebnis.append((False, str(exc) or exc.__class__.__name__))
+
+        # Das Schliessen setzt nur den Abbruch dieses Fensters; der Lauf beendet seinen MkPFS-Prozess samt Nachkommen selbst (alle 0,2 s).
+        # Kein ``ew.alle_beenden()`` beim Fensterschliessen: Das beendete auch den Lauf eines zweiten Fensters (Pruefrunde 03.12.2026);
+        # beim Programmende ruft der Abbau es dagegen auf (``_shutdown`` im Hauptmodul, TK3-1). Das <Destroy>-Binding
+        # steht einmal je Fenster (nicht je Lauf) und greift auf den jeweils laufenden Abbruch zu.
+        self._exfat_abbruch = abbruch
+        if not getattr(self, "_exfat_destroy_gebunden", False):
+            def _schliessen(ereignis: "tk.Event") -> None:
+                if ereignis.widget is self.win:              # <Destroy> kommt auch von jedem Kind des Fensters
+                    laufender = getattr(self, "_exfat_abbruch", None)
+                    if laufender is not None:
+                        laufender.set()
+
+            try:
+                self.win.bind("<Destroy>", _schliessen, add="+")
+                self._exfat_destroy_gebunden = True
+            except tk.TclError:
+                pass
+        faden = threading.Thread(target=_faden, name="exfat-bearbeiten", daemon=True)
+        from ps5_validator.utils import exfat_werkzeuge as _ew
+        _ew.faden_anmelden(faden)           # der Abbau des Programms wartet auf ihn (TK3-1)
+        faden.start()
+
+        def _abfragen() -> None:
+            try:
+                if faden.is_alive():
+                    if letzte[0]:
+                        status.configure(text="… " + letzte[0][-100:], fg=self.c["fg_secondary"])
+                    self.win.after(250, _abfragen)
+                    return
+                self._exfat_lauf_aktiv = False
+                ok, ausgabe = ergebnis[0] if ergebnis else (False, "")
+                if ok:
+                    status.configure(text=erfolg, fg=self.c["fg_secondary"])
+                else:
+                    # Bei Misserfolg steht der Grund am Ende der MkPFS-Ausgabe.
+                    status.configure(text=self.t("ps5pkg.exfat_edit_err", fehler=ausgabe[-400:]), fg=rot)
+            except tk.TclError:
+                self._exfat_lauf_aktiv = False           # das Fenster ist schon weg
+
+        self.win.after(250, _abfragen)
 
     def _exfat_aufbauen(self) -> None:
         from ps5_validator.utils import exfat_werkzeuge as ew
@@ -1249,15 +1314,20 @@ class Ps5PkgFenster:
             self._exfat_edit_pack_status.configure(text=self.t("ps5pkg.exfat_edit_err_no_tool"),
                                                    fg=self.c.get("fg_error", "red"))
             return
-        self._exfat_edit_pack_status.configure(text="…", fg=self.c["fg_secondary"])
-        self.win.update_idletasks()
-        ok, ausgabe = ew.exfat_aufbauen(self._wurzeln(), ordner, ziel)
-        if ok:
-            self._exfat_edit_pack_status.configure(
-                text=self.t("ps5pkg.exfat_edit_ok_pack", pfad=ziel), fg=self.c["fg_secondary"])
-        else:
-            self._exfat_edit_pack_status.configure(
-                text=self.t("ps5pkg.exfat_edit_err", fehler=ausgabe[:200]), fg=self.c.get("fg_error", "red"))
+        if ew.ziel_im_ordner(ordner, ziel):
+            # Das Abbild enthielte sich selbst (und die Pruefung vor dem Bau sahe es als Datei im Ordner).
+            self._exfat_edit_pack_status.configure(text=self.t("ps5pkg.exfat_edit_err_target_in_folder"),
+                                                   fg=self.c.get("fg_error", "red"))
+            return
+
+        def _befund_text(befunde) -> str:
+            # Dieselben Saetze wie vor den Aufgaben (``preflight.vorab_*``), in der gewaehlten Sprache.
+            return " ".join(self.g._vorab_text(b) for b in befunde)
+
+        self._exfat_lauf(
+            self._exfat_edit_pack_status,
+            lambda abbruch, zeile: ew.exfat_aufbauen(self._wurzeln(), ordner, ziel, zeile, abbruch, _befund_text),
+            self.t("ps5pkg.exfat_edit_ok_pack", pfad=ziel))
 
     # -- FFPKG-Metadaten reparieren (Nr. 4) --
     def _ffpkg_rep_waehlen(self) -> None:
@@ -2250,6 +2320,14 @@ class Ps5PkgFenster:
                 if not self.ueberschreiben_var.get():
                     messagebox.showinfo(self.t("ps5pkg.window_title"), self.t("ps5pkg.err_exists", pfad=ordner),
                                         parent=self.win)
+                    return
+                # Liegt das Paket (oder der Spielordner) in dem Ordner, der geleert wuerde, ginge die Quelle mit - oft die einzige Kopie, und
+                # das Entpacken scheiterte danach. Das Hauptprogramm weist denselben Fall mit ``dialog.msg.ziel_enthaelt_quelle`` ab
+                # (Gesamtpruefung 03.12.2026, D-2). Auch umgekehrt: Liegt der Ordner in einer Quelle, die ein Ordner ist.
+                if pfadvergleich.liegt_in(info.pfad, ordner) or pfadvergleich.liegt_in(ordner, info.pfad):
+                    messagebox.showerror(self.t("ps5pkg.window_title"),
+                                         self.t("dialog.msg.ziel_enthaelt_quelle", ziel=ordner, quelle=info.pfad),
+                                         parent=self.win)
                     return
                 # Der alte Ordner wird erst geleert, wenn der Lauf feststeht (``_job_starten``): Die Frage "Quelle nach Erfolg loeschen?"
                 # kann noch mit "Abbrechen" enden - dann muss er unberuehrt bleiben (Pruefung 18.11.2026).

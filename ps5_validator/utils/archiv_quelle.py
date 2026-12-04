@@ -30,6 +30,11 @@ from typing import Callable
 
 from ps5_validator.utils.dlc_emu import ist_dlc_ordnername
 
+try:                                                    # ZIP-Methode 93 (Zstandard): ab Python 3.14 in ``zipfile``
+    from compression.zstd import ZstdError as _ZstdFehler
+except ImportError:                                     # aeltere Python-Fassungen: ``zipfile`` kennt die Methode nicht
+    _ZstdFehler = ValueError
+
 ENDUNGEN = (".zip", ".7z", ".rar")
 #: Name des mitgelieferten 7-Zip-Ordners.
 ORDNER = "7-Zip-26.06"
@@ -81,7 +86,7 @@ def entpackte_groesse(archiv: str, wurzeln: "list[str] | None" = None, popen_ext
         try:
             with zipfile.ZipFile(archiv) as z:
                 return sum(max(0, i.file_size) for i in z.infolist())
-        except (zipfile.BadZipFile, OSError, NotImplementedError, EOFError):
+        except (zipfile.BadZipFile, OSError, NotImplementedError, EOFError, ValueError):        # ValueError: Name nicht UTF-8 trotz Flag 0x800
             return None
     programm = siebenzip_suchen(wurzeln)
     if not programm:
@@ -220,7 +225,7 @@ def zip_ist_aes(archiv: str) -> bool:
     try:
         with zipfile.ZipFile(archiv) as z:
             return any(i.compress_type == 99 for i in z.infolist())
-    except (zipfile.BadZipFile, OSError):
+    except (zipfile.BadZipFile, OSError, NotImplementedError, ValueError):      # NotImplementedError: "version needed" ueber 6.3 (F-5); ValueError: Name nicht UTF-8
         return False
 
 
@@ -237,6 +242,11 @@ def zip_braucht_7zip(archiv: str) -> bool:
     try:
         with zipfile.ZipFile(archiv) as z:
             return any(i.compress_type not in _ZIPFILE_VERFAHREN for i in z.infolist() if not i.is_dir())
+    except (NotImplementedError, ValueError):
+        # ``zipfile`` kennt die noetige ZIP-Version nicht ("zip file version 15.8", z. B. LZMA/PPMd von 7-Zip): ein Fall fuer 7-Zip
+        # statt eines rohen Fehlertextes (Gesamtpruefung 03.12.2026, F-5). Ebenso ein Eintrag mit UTF-8-Flag und ungueltigem Namen
+        # (``UnicodeDecodeError`` ist ein ``ValueError``): 7-Zip liest ihn (Pruefrunde 03.12.2026, B3).
+        return True
     except (zipfile.BadZipFile, OSError):
         return False
 
@@ -324,7 +334,7 @@ def _zip_entpacken(archiv: str, ziel: str, melden: _Melder | None, abbruch: Call
         if "password" in str(exc).lower():
             raise PasswortFehler(str(exc)) from exc
         raise ArchivFehler("ZIP nicht entpackbar: %s" % exc) from exc
-    except (OSError, zlib.error, lzma.LZMAError, EOFError, NotImplementedError) as exc:
+    except (OSError, zlib.error, lzma.LZMAError, EOFError, NotImplementedError, ValueError, _ZstdFehler) as exc:        # ValueError: Name nicht UTF-8 (B3)
         raise ArchivFehler("ZIP nicht entpackbar: %s" % exc) from exc
 
 

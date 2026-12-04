@@ -150,6 +150,7 @@ Tests laufen; keins von beidem ersetzt das andere.
 | `mkpfs/pfs.py` | `build_pfs(eintraege=, reihenfolge=, progress=)`, `scan_liste`, `write_stream_to_offset`, `FileNode.opener`: flaches PFS aus einer Dateiliste | `test_ffpfs_strom.py` |
 | `mkpfs/exfat.py`, `mkpfs/pfs.py` | `unsafe_entry_name`, `_extract_target`: kein Schreiben außerhalb des Ausgabeordners, kein `RecursionError` bei Ordnern im Kreis | `test_mkpfs_pfadausbruch.py` |
 | `mkpfs/exfat.py` | Namen nach UTF-16-Einheiten kürzen; Cluster gegen `cluster_count`, leeres Lesen und kurzer FAT-Eintrag als `ExfatError` | `test_mkpfs_pfadausbruch.py` |
+| `mkpfs/exfat.py` | Schleifenerkennung in `_iter_clusters` (Brent, dazu die ersten 4096 Cluster exakt): `ExfatError` statt falschem Inhalt | `test_gp4_fuzz.py` (`ExfatFatSchleifeTests`) |
 
 Nicht abweichend, sondern **weggelassen**: der ganze Ordner `mkpfs/gui/`
 (18 Dateien). Dieses Projekt bringt seine eigene Oberfläche mit; siehe
@@ -414,5 +415,33 @@ Sektor-Shift und Cluster-Shift höchstens 25, so erlaubt es die exFAT-Spezifikat
 eine Clustergröße von bis zu 2^255 Byte und beim ersten Lesen einen `MemoryError` oder `OverflowError` statt `ExfatError`.
 Die Abbilder des Programms (64 KiB je Cluster) und `--cluster-size` (höchstens 33554432) liegen darunter.
 
+Gesamtprüfung 03.12.2026 (F-6): `_iter_clusters` erkennt jetzt eine **Schleife** in der FAT-Kette (Verfahren nach Brent: eine Marke auf
+Zweierpotenz-Schritten, kein Speicher je Cluster) und wirft `ExfatError("cluster chain loops back to cluster N")`. Vorher prüfte es nur
+`seen > cluster_count + 2` und stieg bei erreichter Restlänge früh aus: Bei gelöschtem NoFatChain-Flag und `FAT[erster] = erster` lieferte
+der Leser denselben Cluster, bis die Länge erreicht war – `data/a.bin` mit 70 000 Byte las als falscher Inhalt ohne Fehler, und Aufgabe 1/5
+baute daraus still ein Abbild. Eine gültige Kette wiederholt nie einen Cluster, die Prüfung ändert sie also nicht (Test: 20 000 wild
+verteilte Cluster). Brent allein sieht eine Schleife erst nach bis zu doppelt so vielen Schritten wie die Kette lang ist; eine kurze Datei
+auf einer Kette `A → B → A` (3 Cluster) war damit schon fertig gelesen. Darum merkt sich `_iter_clusters` die **ersten 4096** Cluster
+zusätzlich genau (`gesehen`, höchstens 4096 Einträge je Aufruf) und wirft `ExfatError("cluster chain visits cluster N twice")` beim ersten
+doppelten. Hinter dem 4096. Cluster kommt eine **Bitmap** über alle Cluster des Volumes dazu (Runde 4, F3: Brent allein erkannte eine Schleife
+bei endlicher Dateilänge nicht immer – 63 von 455 Rasterfällen, ein 1-GiB-Beispiel mit 32-KiB-Clustern lieferte 12 768 doppelte Cluster ohne
+Fehler); sie wird erst dort angelegt (Verzeichnisse und kleine Dateien brauchen sie nie) und nur bis `_SCHLEIFEN_BITMAP_MAX` = 16 Mio. Cluster
+(2 MiB), darüber bleibt Brent zuständig. `cluster_count` steht im Bootsektor und ist nicht verbürgt: Die Bitmap (`_bitmap_cluster`) reicht deshalb
+höchstens so weit, wie das Abbild FAT-Einträge enthält (`(Dateigröße − FAT-Offset) // 4`) – ein erfundener Wert über 16 Mio. in einem kleinen
+Abbild schaltet sie nicht mehr ab (Runde 6, B2) – und seit Runde 8 (R8-3) auch nur so weit, wie Cluster-Daten im Abbild liegen
+(`(Dateigröße − Heap-Offset) / Clustergröße`, aufgerundet): Die FAT allein reichte ab 64 MiB über die Grenze. Ein Cluster dahinter wird nicht
+geprüft: `read_file` wirft beim Lesen seiner Daten, ein Verzeichnis ebenso (seit Runde 11), und hinter der FAT wirft `_fat_next`. Ohne ermittelbare
+Dateigröße bleibt es bei Brent und den ersten 4096. Auch ohne Bitmap bleibt die Menge der ersten 4096 weiter im Gebrauch (Runde 5).
+
+Runde 9 (N1): `read_file` wirft `ExfatError("… truncated: N bytes short")` jetzt bei **jedem zu kurzen Lesen** eines Laufs, nicht erst bei einem
+leeren. Endete das Abbild mitten in einem Cluster, zog der kurze Lauf nur die gelesenen Bytes von der Restlänge ab, und der nächste Lauf las mehr
+als seinen Anteil: Eine Datei auf der Kette 11 → 5 mit 600 Byte kam als 100 Byte aus Cluster 11 und 500 aus Cluster 5 heraus – verschoben und
+ohne Fehler, richtig ist „truncated“.
+
+Runde 11: Auch `_read_directory_entries` wirft jetzt `ExfatError("directory cluster N truncated: …")`, wenn das Abbild in einem
+Verzeichnis-Cluster endet, bevor dessen Ende-Eintrag (Typ 0x00) kam. Vorher endete das Lesen still: Die Einträge dahinter fehlten ohne
+Meldung, und Aufgabe 1/5 hätte ein Abbild ohne diese Dateien gebaut. Steht der Ende-Eintrag noch vor dem Schnitt, bleibt das Verzeichnis gültig.
+
 Beim Fassungswechsel prüfen: Hat die Vorlage `_parse_boot_sector`, `_walk_directory_entries`, `_iter_clusters`, `_fat_next`
-oder `read_file` geändert, die Zutat erneut einbringen und `test_mkpfs_pfadausbruch.py` laufen lassen.
+oder `read_file` geändert, die Zutat erneut einbringen und `test_mkpfs_pfadausbruch.py` sowie `test_gp4_fuzz.py` (Schleifenerkennung)
+laufen lassen.

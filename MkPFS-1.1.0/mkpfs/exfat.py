@@ -185,6 +185,38 @@ class ExfatReader:
             raise ExfatError(f"FAT entry for cluster {cluster} lies beyond the end of the image")
         return struct.unpack("<I", roh)[0]
 
+    #: Hoechste Clusterzahl, fuer die :meth:`_iter_clusters` die Schleifenerkennung hinter dem 4096. Cluster mit einer Bitmap genau fuehrt
+    #: (2 MiB Speicher); darueber (Volumen ab 1 TiB bei 64-KiB-Clustern, oder ein erfundener Wert im Bootsektor) bleibt es bei Brent.
+    _SCHLEIFEN_BITMAP_MAX: int = 16 * 1024 * 1024
+
+    def _bitmap_cluster(self) -> int:
+        """Wie viele Cluster die Schleifen-Bitmap von :meth:`_iter_clusters` fuehrt; ``0``: keine Bitmap, es bleibt bei Brent und der Menge.
+
+        Bis ``_SCHLEIFEN_BITMAP_MAX`` ist es ``cluster_count``. Der Wert steht im Bootsektor und ist nicht verbuergt: ein erfundener Wert darueber
+        schaltete die Bitmap ab, obwohl das Abbild klein ist (Pruefrunde 03.12.2026, Runde 6, B2). Eine Kette erreicht aber nur Cluster, deren
+        FAT-Eintrag im Abbild liegt (dahinter wirft ``_fat_next``), und Daten liefern nur die, deren Daten im Abbild liegen (dahinter wirft
+        ``read_file`` beim Lesen, ein Verzeichnis ebenso, seit Runde 11); auf das Kleinere von beiden wird die Zahl begrenzt. Die FAT allein reichte
+        in jedem Abbild ab 64 MiB ueber die Grenze und schaltete die Bitmap bei einem erfundenen Wert doch ab (Runde 8, R8-3). Laesst sich die
+        Groesse nicht ermitteln: ``0``.
+        """
+        anzahl: int = self.geometry.cluster_count
+        if anzahl <= self._SCHLEIFEN_BITMAP_MAX:
+            return anzahl
+        try:
+            geo: ExfatGeometry = self.geometry
+            merk: int = self._fh.tell()
+            try:
+                self._fh.seek(0, 2)
+                groesse: int = self._fh.tell()
+            finally:
+                self._fh.seek(merk)
+            eintraege: int = (groesse - geo.fat_offset_sectors * geo.bytes_per_sector) // 4
+            daten: int = (groesse - geo.cluster_heap_offset_sectors * geo.bytes_per_sector + geo.cluster_size - 1) // geo.cluster_size
+        except (AttributeError, OSError, ValueError, TypeError, ZeroDivisionError):
+            return 0
+        erreichbar: int = min(anzahl, eintraege, daten)
+        return erreichbar if 0 < erreichbar <= self._SCHLEIFEN_BITMAP_MAX else 0
+
     def _iter_clusters(self, first_cluster: int, no_fat_chain: bool, length: int) -> Iterator[int]:
         """Yield cluster numbers for an allocation.
 
@@ -209,9 +241,49 @@ class ExfatReader:
         remaining: int = (length + cluster_size - 1) // cluster_size if length > 0 else -1
         cluster: int = first_cluster
         seen: int = 0
+        # Schleifenerkennung nach Brent (Gesamtpruefung 03.12.2026, F-6): ein Cluster, der in der FAT auf sich oder einen frueheren
+        # zeigt, lieferte denselben Inhalt wieder und wieder, bis die Laenge erreicht war - ohne Fehler. Die Marke sitzt auf
+        # Zweierpotenz-Schritten; eine Kette ohne Wiederholung (jede gueltige) trifft sie nie, braucht aber keine Menge aller Cluster.
+        marke: int = first_cluster
+        schritte: int = 0
+        grenze: int = 1
+        # Brent braucht bis zu doppelt so viele Schritte wie die Kette lang ist, bis er die Schleife sieht; eine kurze Datei (3 Cluster auf
+        # einer Kette A -> B -> A) war damit schon zu Ende gelesen. Die ersten 4096 Cluster werden deshalb zusaetzlich genau gemerkt
+        # (Pruefrunde 03.12.2026): ein Cluster, der in einer gueltigen Kette zweimal vorkommt, ist immer ein Fehler.
+        gesehen: set[int] = set()
+        # Hinter dem 4096. Cluster kommt eine Bitmap ueber alle Cluster des Volumes dazu (Pruefrunde 03.12.2026, Runde 4, F3): Brent allein sieht
+        # eine Schleife erst nach bis zu doppelt so vielen Schritten wie die Kette lang ist - endete die Datei vorher (``length``), kamen
+        # Cluster doppelt und ohne Fehler (1 GiB mit 32-KiB-Clustern: 12768 doppelte). Die Bitmap ist erst hier da, weil Verzeichnisse und
+        # kleine Dateien (fast alle) sie nie brauchen; bei mehr als ``_SCHLEIFEN_BITMAP_MAX`` Clustern (16 Mio. = 2 MiB) bleibt es bei Brent.
+        bitmap: bytearray | None = None
+        bitmap_versucht: bool = False
         while 2 <= cluster < _FAT_END_OF_CHAIN:
             if cluster - 2 >= self.geometry.cluster_count:
                 raise ExfatError(f"cluster {cluster} outside the volume ({self.geometry.cluster_count} clusters)")
+            if bitmap is None and not bitmap_versucht and len(gesehen) >= 4096:
+                bitmap_versucht = True
+                bits: int = self._bitmap_cluster()
+                if bits > 0:
+                    bitmap = bytearray((bits + 7) // 8)
+                    for frueher in gesehen:
+                        if frueher - 2 < bits:
+                            bitmap[(frueher - 2) >> 3] |= 1 << ((frueher - 2) & 7)
+                    gesehen = set()
+            if bitmap is not None:
+                nummer: int = cluster - 2
+                # Ein Cluster hinter der Bitmap (nur bei einem Bootsektorwert ueber der Abbildgroesse) hat keine Daten im Abbild: ``read_file`` wirft
+                # beim Lesen, ein Verzeichnis ebenso (Runde 11), und hinter der FAT wirft schon ``_fat_next`` - doppelte Daten gibt es nicht.
+                if (nummer >> 3) < len(bitmap):
+                    if bitmap[nummer >> 3] & (1 << (nummer & 7)):
+                        raise ExfatError(f"cluster chain visits cluster {cluster} twice")
+                    bitmap[nummer >> 3] |= 1 << (nummer & 7)
+            else:
+                # Ohne Bitmap (bei einem Volume ueber ``_SCHLEIFEN_BITMAP_MAX`` Clustern) bleibt die Menge der ersten 4096 weiter im Gebrauch: ein
+                # Rueckverweis auf einen frueheren dieser Cluster wird auch dahinter erkannt (Runde 5).
+                if cluster in gesehen:
+                    raise ExfatError(f"cluster chain visits cluster {cluster} twice")
+                if len(gesehen) < 4096:
+                    gesehen.add(cluster)
             yield cluster
             seen += 1
             if remaining > 0 and seen >= remaining:
@@ -219,6 +291,11 @@ class ExfatReader:
             if seen > self.geometry.cluster_count + 2:
                 raise ExfatError("cluster chain exceeds volume size (loop?)")
             cluster = self._fat_next(cluster)
+            if cluster == marke:
+                raise ExfatError(f"cluster chain loops back to cluster {cluster}")
+            schritte += 1
+            if schritte == grenze:
+                marke, schritte, grenze = cluster, 0, grenze * 2
 
     def _read_directory_entries(self, first_cluster: int, no_fat_chain: bool, length: int) -> Iterator[bytes]:
         """Yield 32-byte directory entries from a directory's cluster chain."""
@@ -226,13 +303,15 @@ class ExfatReader:
         for cluster in self._iter_clusters(first_cluster, no_fat_chain, length):
             self._fh.seek(self._cluster_byte_offset(cluster))
             data: bytes = self._fh.read(cluster_size)
-            for off in range(0, len(data), 32):
+            for off in range(0, len(data) - 31, 32):
                 entry: bytes = data[off : off + 32]
-                if len(entry) < 32:
-                    return
                 if entry[0] == _END_OF_DIRECTORY:
                     return
                 yield entry
+            if len(data) < cluster_size:
+                # Das Abbild endet in diesem Verzeichnis, bevor sein Ende-Eintrag kam: Bis zur Pruefrunde 03.12.2026, Runde 11, endete
+                # das Lesen hier still - die Eintraege dahinter fehlten, und Aufgabe 1/5 baute ein Abbild ohne diese Dateien.
+                raise ExfatError(f"directory cluster {cluster} truncated: {len(data)} of {cluster_size} bytes in the image")
 
     def _walk_directory(self, first_cluster: int, no_fat_chain: bool, length: int, rel_dir: str) -> list[ExfatEntry]:
         # Die Cluster der Ordner auf dem Weg hierher stehen am Leser (nicht als Parameter: Unterklassen im Programm
@@ -344,11 +423,14 @@ class ExfatReader:
 
         def lauf_lesen() -> bytes:
             self._fh.seek(self._cluster_byte_offset(lauf_start))
-            gelesen: bytes = self._fh.read(min(lauf_zahl * cluster_size, remaining))
-            if not gelesen:
+            erwartet: int = min(lauf_zahl * cluster_size, remaining)
+            gelesen: bytes = self._fh.read(erwartet)
+            if len(gelesen) < erwartet:
                 # Hinter dem Dateiende: Ein beschaedigtes ``DataLength`` liesse die Schleife sonst mit leeren Lesungen
-                # praktisch endlos weiterdrehen (Gesamtpruefung 01.12.2026, L6).
-                raise ExfatError(f"file '{entry.rel_path}' truncated: {remaining} bytes short")
+                # praktisch endlos weiterdrehen (Gesamtpruefung 01.12.2026, L6). Auch ein kurzes Lesen ist ein Fehler: endet das
+                # Abbild mitten in einem Cluster, las der naechste Lauf mehr als seinen Anteil, und die Datei kam verschoben,
+                # mit fremden Bytes und ohne Fehler heraus (Pruefrunde 03.12.2026, Runde 9, N1).
+                raise ExfatError(f"file '{entry.rel_path}' truncated: {remaining - len(gelesen)} bytes short")
             return gelesen
 
         for cluster in self._iter_clusters(entry.first_cluster, entry.no_fat_chain, entry.length):

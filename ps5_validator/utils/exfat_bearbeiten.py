@@ -37,6 +37,7 @@ from ps5_validator.utils.abbild_journal import (  # noqa: F401  (die alten Namen
     JOURNAL_ENDUNG,
     DirektFehler,
     DirektPlatzFehlt,
+    fehler_bauen,
     journal_lesen,
     journal_pfad,
     journal_schreiben,
@@ -63,6 +64,47 @@ class ExfatBearbeitenFehler(DirektFehler):
 
 class PlatzFehlt(ExfatBearbeitenFehler, DirektPlatzFehlt):
     """Im Abbild ist nicht genug Platz: Es waechst nie - dann bleibt nur, es neu zu bauen."""
+
+
+#: Praefix der Saetze dieses Moduls in ``i18n.STRINGS`` (``direkt.exfat.<Kennung>``).
+PRAEFIX = "direkt.exfat."
+
+#: Die Saetze nur des exFAT-Editors - deutsch; die Uebersetzungen stehen in ``i18n.STRINGS`` unter ``PRAEFIX + Kennung``. Was alle
+#: drei Editoren gleich sagen, steht in ``abbild_journal.MELDUNGEN``. Jede Ablehnung kommt ueber :func:`_fehler` (Waechter:
+#: ``tests/test_editor_meldungen.py``), damit die Oberflaeche sie in der gewaehlten Sprache zeigt (03.12.2026).
+MELDUNGEN: "dict[str, str]" = {
+    "hinter_ende": "Schreiben hinter dem Ende des inneren Abbilds ({pos} + {laenge} > {ende})",
+    "abgeschnitten": "Das Abbild ist abgeschnitten: Die Datei hat {echt} Bytes, das innere exFAT-Abbild reicht bis Byte {soll} – "
+                     "nicht bearbeitbar; erst vollständig übertragen bzw. neu erzeugen.",
+    "kein_exfat": "kein exFAT-Abbild",
+    "nicht_unterstuetzt": "nicht unterstützt: Sektor- oder Clustergröße oder mehrere FATs",
+    "fat_zu_gross": "Die FAT ist zu groß zum Ändern an Ort und Stelle",
+    "fat_abgeschnitten": "Die FAT ist abgeschnitten",
+    "zuordnung_ueber_volumen": "Eine Zuordnung reicht über das Volumen hinaus (Cluster {cluster}, {laenge} Bytes)",
+    "kette_schleife": "Cluster-Kette ohne Ende (Schleife)",
+    "cluster_angeschnitten": "Das Abbild ist abgeschnitten: Cluster {cluster} liegt nur zu {da} von {groesse} Bytes darin",
+    "bitmap_fehlt": "Die Belegungs-Bitmap fehlt im Wurzelverzeichnis",
+    "name_verbotenes_zeichen": "Der Name enthält ein verbotenes Zeichen: {name}",
+    "eintrag_beschaedigt": "Beschädigter Verzeichniseintrag bei Offset {offset}",
+    "name_beschaedigt": "Beschädigter Namenseintrag bei Offset {offset}",
+    "cluster_fehlen": "Im Abbild fehlen {cluster} Cluster ({kib} KiB); es wächst nie – bitte neu bauen",
+    "ordner_voll_ohne_kette": "Der Ordner ist voll und liegt ohne FAT-Kette im Abbild; bitte neu bauen",
+    "verzeichnis_voll": "Kein Platz im Verzeichnis",
+    "cluster_hinter_ende": "Das Abbild ist abgeschnitten: Der belegte Cluster {cluster} liegt hinter dem Dateiende ({ende} "
+                           "Bytes). Speichern füllte die fehlenden Daten mit Nullen – bitte das Abbild neu bauen.",
+    "cluster_angeschnitten_ohne_eintrag": "Das Abbild ist abgeschnitten: Der belegte Cluster {cluster} liegt nur zu {rest} von "
+                                          "{groesse} Bytes im Abbild, kein Eintrag nennt ihn. Speichern füllte die fehlenden Daten "
+                                          "mit Nullen – bitte das Abbild neu bauen.",
+    "cluster_angeschnitten_inhalt_weiter": "Das Abbild ist abgeschnitten: Der belegte Cluster {cluster} liegt nur zu {rest} von "
+                                           "{groesse} Bytes im Abbild, sein Inhalt reicht weiter. Speichern füllte die fehlenden "
+                                           "Daten mit Nullen – bitte das Abbild neu bauen.",
+}
+
+
+def _fehler(kennung: str, klasse: "type[DirektFehler]" = ExfatBearbeitenFehler, **werte: object) -> DirektFehler:
+    """Die Ausnahme zum Satz ``kennung`` (aus :data:`MELDUNGEN`, sonst aus ``abbild_journal.MELDUNGEN``) mit Schluessel und
+    Werten fuer die Uebersetzung; ``str()`` bleibt der deutsche Satz (:func:`abbild_journal.fehler_bauen`)."""
+    return fehler_bauen(klasse, MELDUNGEN, PRAEFIX, kennung, **werte)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -106,8 +148,7 @@ class _Fenster:
 
     def write(self, daten: "bytes | bytearray | memoryview") -> int:
         if self._pos + len(daten) > self._laenge:
-            raise ExfatBearbeitenFehler("Schreiben hinter dem Ende des inneren Abbilds (%d + %d > %d)" % (
-                self._pos, len(daten), self._laenge))
+            raise _fehler("hinter_ende", pos=self._pos, laenge=len(daten), ende=self._laenge)
         self._fh.seek(self._basis + self._pos)
         n = self._fh.write(daten)
         self._pos += len(daten)
@@ -199,12 +240,31 @@ class ExfatAbbild:
         self._daten_cluster: "set[int]" = set()                          # Cluster, in die Dateidaten geschrieben werden
         self._bitmap_platte = b""                                        # die Bitmap, wie sie auf der Platte steht (beim Speichern gelesen)
         try:
+            self._fenster_pruefen()
             self._boot()
             self._fat_laden()
             self._wurzel_lesen()
         except BaseException:
             self._fh.close()
             raise
+
+    def _fenster_pruefen(self) -> None:
+        """In einer PFS-Huelle muss das ganze innere Abbild in der Datei liegen.
+
+        ``_Fenster`` rechnet mit der Laenge aus dem PFS-Inode: War die Datei kuerzer, lieferte ``seek(0, SEEK_END)`` trotzdem das Ende
+        des Fensters, ``_wachstum_pruefen`` sah keinen Schnitt, und jedes Schreiben hinter das echte Ende fuellte die Luecke still mit
+        Nullen - danach meldete kein Leser den Schnitt mehr (Pruefrunde 03.12.2026, Runde 14, F1; als reines PFS lehnte
+        ``pfs_bearbeiten._laenge_pruefen`` dieselbe Datei ab). Geprueft beim Oeffnen und vor jedem Speichern.
+
+        Raises:
+            ExfatBearbeitenFehler: die Datei endet vor dem Ende des inneren Abbilds.
+        """
+        if not isinstance(self._fh, _Fenster):
+            return
+        echt = os.fstat(self._fh.fileno()).st_size
+        soll = self._fh._basis + self._fh._laenge
+        if echt < soll:
+            raise _fehler("abgeschnitten", echt=echt, soll=soll)
 
     def __enter__(self) -> "ExfatAbbild":
         return self
@@ -235,14 +295,14 @@ class ExfatAbbild:
         self._fh.seek(0)
         vbr = self._fh.read(512)
         if len(vbr) < 512 or vbr[3:11] != b"EXFAT   " or struct.unpack_from("<H", vbr, 510)[0] != 0xAA55:
-            raise ExfatBearbeitenFehler("kein exFAT-Abbild")
+            raise _fehler("kein_exfat")
         self.fat_sektor, self.fat_sektoren, self.heap_sektor, self.cluster_anzahl, self.wurzel_cluster = struct.unpack_from(
             "<IIIII", vbr, 80)
         sektor_shift, cluster_shift = vbr[108], vbr[109]
         # Die exFAT-Spezifikation erlaubt hoechstens 32 MiB je Cluster (Summe der Shifts <= 25); ein beschaedigter Wert
         # liesse ``_roh_lesen`` riesige Bloecke lesen (Gesamtpruefung 01.12.2026, L4).
         if not (9 <= sektor_shift <= 12) or sektor_shift + cluster_shift > 25 or vbr[110] != 1:
-            raise ExfatBearbeitenFehler("nicht unterstuetzt: Sektor- oder Clustergroesse oder mehrere FATs")
+            raise _fehler("nicht_unterstuetzt")
         self.sektor = 1 << sektor_shift
         self.cluster_groesse = self.sektor << cluster_shift
 
@@ -252,11 +312,11 @@ class ExfatAbbild:
     def _fat_laden(self) -> None:
         laenge = (self.cluster_anzahl + 2) * 4
         if laenge > _FAT_MAX:
-            raise ExfatBearbeitenFehler("Die FAT ist zu gross zum Aendern in place")
+            raise _fehler("fat_zu_gross")
         self._fh.seek(self.fat_sektor * self.sektor)
         roh = self._fh.read(laenge)
         if len(roh) < laenge:
-            raise ExfatBearbeitenFehler("Die FAT ist abgeschnitten")
+            raise _fehler("fat_abgeschnitten")
         self.fat = bytearray(roh)
 
     def _kette(self, erster: int, ohne_kette: bool = False, laenge: int = 0) -> "list[int]":
@@ -266,21 +326,27 @@ class ExfatAbbild:
         if ohne_kette and laenge > 0:
             anzahl = (laenge + self.cluster_groesse - 1) // self.cluster_groesse
             if erster + anzahl - 2 > self.cluster_anzahl:              # beschaedigte Laenge: nicht ueber das Volumen hinaus (L4)
-                raise ExfatBearbeitenFehler("Zuordnung reicht ueber das Volumen hinaus (Cluster %d, %d Bytes)" % (erster, laenge))
+                raise _fehler("zuordnung_ueber_volumen", cluster=erster, laenge=laenge)
             return list(range(erster, erster + anzahl))
         kette, c = [], erster
         while 2 <= c < self.cluster_anzahl + 2:
             kette.append(c)
             if len(kette) > self.cluster_anzahl:
-                raise ExfatBearbeitenFehler("Cluster-Kette ohne Ende (Schleife)")
+                raise _fehler("kette_schleife")
             c = struct.unpack_from("<I", self.fat, c * 4)[0]
         return kette
 
     def _roh_lesen(self, kette: "list[int]") -> bytearray:
+        """Die Cluster der Kette hintereinander. Jeder muss ganz im Abbild liegen: Ein kurzes Stueck verschob alles Folgende, und
+        ``_verzeichnis_schreiben`` plante einen Eintrag aus Cluster 5 an die Stelle in Cluster 11 - mitten in fremde Daten (Pruefrunde
+        03.12.2026, Runde 11)."""
         roh = bytearray()
         for c in kette:
             self._fh.seek(self._cluster_offset(c))
-            roh += self._fh.read(self.cluster_groesse)
+            daten = self._fh.read(self.cluster_groesse)
+            if len(daten) < self.cluster_groesse:
+                raise _fehler("cluster_angeschnitten", cluster=c, da=len(daten), groesse=self.cluster_groesse)
+            roh += daten
         return roh
 
     def _wurzel_lesen(self) -> None:
@@ -295,7 +361,7 @@ class ExfatAbbild:
             elif typ == _ENTRY_UPCASE:
                 upcase = struct.unpack_from("<IQ", self._wurzel.roh, i + 0x14)
         if bitmap is None:
-            raise ExfatBearbeitenFehler("Die Belegungs-Bitmap fehlt im Wurzelverzeichnis")
+            raise _fehler("bitmap_fehlt")
         self.bitmap_cluster, bitmap_laenge = bitmap
         self.bitmap_kette = self._kette(self.bitmap_cluster, False, bitmap_laenge)
         self.bitmap = bytearray(self._roh_lesen(self.bitmap_kette)[: (self.cluster_anzahl + 7) // 8])
@@ -340,9 +406,9 @@ class ExfatAbbild:
     def _name_pruefen(name: str) -> None:
         if (not name or name in (".", "..") or ExfatAbbild._einheiten(name) > 255 or name != name.strip(" ")
                 or name.endswith(".")):
-            raise ExfatBearbeitenFehler("Unzulaessiger Name: %r" % name)
+            raise _fehler("name_unzulaessig", name=repr(name))
         if any(z in _VERBOTEN or ord(z) < 32 for z in name):
-            raise ExfatBearbeitenFehler("Der Name enthaelt ein verbotenes Zeichen: %r" % name)
+            raise _fehler("name_verbotenes_zeichen", name=repr(name))
 
     # -- Verzeichnisse --------------------------------------------------------------------------------------------------
     def _saetze_lesen(self, roh: bytearray) -> "list[_Satz]":
@@ -357,13 +423,13 @@ class ExfatAbbild:
                 continue
             folge = roh[i + 1]
             if i + 32 * (1 + folge) > len(roh) or folge < 2 or roh[i + 32] != _ENTRY_STREAM:
-                raise ExfatBearbeitenFehler("Beschaedigter Verzeichniseintrag bei Offset %d" % i)
+                raise _fehler("eintrag_beschaedigt", offset=i)
             strom = roh[i + 32: i + 64]
             namen = bytearray()
             for k in range(2, 1 + folge):
                 eintrag = roh[i + 32 * k: i + 32 * (k + 1)]
                 if eintrag[0] != _ENTRY_NAME:
-                    raise ExfatBearbeitenFehler("Beschaedigter Namenseintrag bei Offset %d" % (i + 32 * k))
+                    raise _fehler("name_beschaedigt", offset=i + 32 * k)
                 namen += eintrag[2:32]
             # Die Namenslaenge zaehlt UTF-16-Einheiten, nicht Zeichen (E6): erst die Bytes kuerzen, dann lesen.
             name = bytes(namen)[: 2 * strom[3]].decode("utf-16-le", errors="replace")
@@ -391,7 +457,7 @@ class ExfatAbbild:
         eltern = self._verzeichnis(eltern_rel)
         satz = self._finde(eltern, name)
         if satz is None or not satz.ist_ordner:
-            raise ExfatBearbeitenFehler("Ordner nicht gefunden: %s" % rel)
+            raise _fehler("ordner_nicht_gefunden", pfad=rel)
         v = self._verzeichnis_laden(satz.erster, rel, (eltern, satz), bool(satz.flags & _FLAG_NO_FAT_CHAIN), satz.laenge)
         self._cache[rel] = v
         return v
@@ -456,8 +522,7 @@ class ExfatAbbild:
                 frei.append(c)
         if len(frei) < anzahl:
             fehlen = anzahl - len(frei)
-            raise PlatzFehlt("Im Abbild fehlen %d Cluster (%d KiB); es waechst nie - bitte neu bauen"
-                             % (fehlen, fehlen * self.cluster_groesse // 1024))
+            raise _fehler("cluster_fehlen", PlatzFehlt, cluster=fehlen, kib=fehlen * self.cluster_groesse // 1024)
         return frei
 
     def _kette_eintragen(self, kette: "list[int]") -> None:
@@ -549,7 +614,7 @@ class ExfatAbbild:
         if ort >= 0:
             return ort
         if v.ohne_kette:
-            raise PlatzFehlt("Der Ordner ist voll und liegt ohne FAT-Kette im Abbild; bitte neu bauen")
+            raise _fehler("ordner_voll_ohne_kette", PlatzFehlt)
         zusatz = self._zuteilen(1)
         self._kette_eintragen(zusatz)
         struct.pack_into("<I", self.fat, v.cluster[-1] * 4, zusatz[0])
@@ -561,7 +626,7 @@ class ExfatAbbild:
             self._satz_neu_schreiben(eltern, satz, laenge=len(v.cluster) * self.cluster_groesse)
         ort = self._freier_lauf(v.roh, eintraege)
         if ort < 0:
-            raise ExfatBearbeitenFehler("Kein Platz im Verzeichnis")
+            raise _fehler("verzeichnis_voll")
         return ort
 
     def _satz_neu_schreiben(self, v: _Verzeichnis, satz: _Satz, *, laenge: "int | None" = None, erster: "int | None" = None,
@@ -613,7 +678,7 @@ class ExfatAbbild:
         v, name = self._ziel(rel)
         satz = self._finde(v, name)
         if satz is None:
-            raise ExfatBearbeitenFehler("Nicht gefunden: %s" % rel)
+            raise _fehler("nicht_gefunden", pfad=rel)
         return v, satz
 
     def _inhalt_kette(self, satz: _Satz) -> "list[int]":
@@ -659,7 +724,7 @@ class ExfatAbbild:
         v, satz = self._satz_holen(rel)
         vorhanden = self._finde(v, neuer_name)
         if vorhanden is not None and vorhanden is not satz:
-            raise ExfatBearbeitenFehler("Der Name ist schon vergeben: %s" % neuer_name)
+            raise _fehler("name_vergeben", name=neuer_name)
         zeiten = bytes(v.roh[satz.anfang + 8: satz.anfang + 32])
         flags = v.roh[satz.anfang + 33]
         # ValidDataLength bleibt, wie sie war (E7): Dahinter steht in einem fremden Abbild nicht Geschriebenes, das danach als Inhalt galt.
@@ -710,7 +775,7 @@ class ExfatAbbild:
         v, name = self._ziel(rel)
         self._name_pruefen(name)
         if self._finde(v, name) is not None:
-            raise ExfatBearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+            raise _fehler("name_vergeben", name=name)
         kette = self._zuteilen(1)
         self._kette_eintragen(kette)
         self._plan.schreiben(self._cluster_offset(kette[0]), bytes(self.cluster_groesse))
@@ -730,7 +795,7 @@ class ExfatAbbild:
         v, name = self._ziel(rel)
         self._name_pruefen(name)
         if self._finde(v, name) is not None:
-            raise ExfatBearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+            raise _fehler("name_vergeben", name=name)
         groesse = os.path.getsize(quelle)
         kette = self._zuteilen((groesse + self.cluster_groesse - 1) // self.cluster_groesse)
         if kette:
@@ -747,7 +812,7 @@ class ExfatAbbild:
     def _ersetzen(self, rel: str, quelle: str) -> None:
         v, satz = self._satz_holen(rel)
         if satz.ist_ordner:
-            raise ExfatBearbeitenFehler("Ein Ordner hat keinen Inhalt zum Ersetzen: %s" % rel)
+            raise _fehler("nur_datei_ersetzen", pfad=rel)
         alt = self._inhalt_kette(satz)
         groesse = os.path.getsize(quelle)
         brauche = (groesse + self.cluster_groesse - 1) // self.cluster_groesse
@@ -766,7 +831,7 @@ class ExfatAbbild:
             # Hat sich die Datei seit dem Vormerken geaendert, waere sie still aufgefuellt oder abgeschnitten worden (Gesamtpruefung
             # 14.11.2026, E5) - stattdessen ein Fehler: speichern spielt das Journal zurueck, das Abbild bleibt wie vorher.
             if os.path.getsize(quelle) != groesse:
-                raise ExfatBearbeitenFehler("Die Quelldatei hat sich seit dem Vormerken geaendert: %s" % quelle)
+                raise _fehler("quelle_geaendert", pfad=quelle)
             with open(quelle, "rb") as q:
                 for c in kette:
                     block = q.read(min(self.cluster_groesse, rest))
@@ -820,6 +885,102 @@ class ExfatAbbild:
                 self._plan.schreiben(self._cluster_offset(self.bitmap_kette[k // self.cluster_groesse]) + k % self.cluster_groesse,
                                      stueck)
 
+    def _wachstum_pruefen(self, stellen: "list[tuple[int, bytes]]") -> "int | None":
+        """Schreibt dieser Lauf hinter das Dateiende (ein Abbild ohne Fuellbytes waechst dann), die bisherige Laenge fuers Journal -
+        sonst ``None``.
+
+        Pruefrunde 03.12.2026, Runde 13, gemessen: (E1) War das Abbild mitten in Dateidaten abgeschnitten (oeffnen laesst es sich,
+        die Verwaltung liegt davor), fuellte das Wachsen die fehlenden Cluster mit Nullen - die abgeschnittene Datei las sich danach
+        vollstaendig, mit 10001 Nullbytes am Ende, und kein Leser meldete den Schnitt mehr. Darum: Liegt ganz hinter dem Ende ein
+        belegter Cluster, den dieser Lauf nicht schreibt, wird nicht gespeichert. Ein Abbild ohne Fuellbytes hat keinen solchen -
+        sein letzter belegter Cluster reicht hoechstens ueber das Ende hinaus. Diesen angeschnittenen Cluster prueft
+        ``_datenende_im_cluster``: Reicht der Inhalt seines Eigentuemers ueber das Ende hinaus, fehlt ein Stueck davon, und auch
+        dann wird nicht gespeichert (Runde 13, Nachbefund: ein Schnitt im letzten Cluster einer Datei blieb sonst unbemerkt).
+        (E2) Das Zurueckspielen nach einem Fehler liess das Abbild laenger als vorher; jetzt kuerzt es auf die alte Laenge (wie
+        ``pfs_bearbeiten``).
+        (Runde 14, F1) In einer PFS-Huelle ist das Ende das des Fensters, nicht das der Datei - erst ``_fenster_pruefen``: Ist die
+        Datei inzwischen kuerzer, wird nicht gespeichert. Das Fenster selbst waechst nie (``_Fenster.write`` sperrt alles dahinter).
+        """
+        self._fenster_pruefen()
+        self._fh.seek(0, os.SEEK_END)
+        ende = self._fh.tell()
+        cs = self.cluster_groesse
+        noetig = max([o + len(n) for o, n in stellen] + [self._cluster_offset(c) + cs for c in self._daten_cluster] + [0])
+        if noetig <= ende:
+            return None
+        heap = self._cluster_offset(2)
+        geschrieben = set(self._daten_cluster)
+        for offset, neu in stellen:
+            if neu and offset + len(neu) > heap:
+                von = 2 + max(0, offset - heap) // cs
+                geschrieben.update(range(von, 2 + (offset + len(neu) - 1 - heap) // cs + 1))
+        erster = 2 + max(0, -(-(ende - heap) // cs))                     # der erste Cluster, der ganz hinter dem Ende beginnt
+        letzter = self.cluster_anzahl + 1
+        for i in range((erster - 2) >> 3, min(len(self.bitmap), ((letzter - 2) >> 3) + 1)):
+            if not self.bitmap[i]:
+                continue
+            for bit in range(8):
+                c = 2 + i * 8 + bit
+                if erster <= c <= letzter and self.bitmap[i] & (1 << bit) and c not in geschrieben:
+                    raise _fehler("cluster_hinter_ende", cluster=c, ende=ende)
+        rest = (ende - heap) % cs if ende > heap else 0
+        angeschnitten = 2 + (ende - heap) // cs if rest else 0              # der Cluster, in dem das Ende liegt
+        if rest and angeschnitten <= letzter and self._belegt(angeschnitten) and angeschnitten not in geschrieben:
+            datenende = self._datenende_im_cluster(angeschnitten)
+            if datenende is None or datenende > ende:
+                raise _fehler("cluster_angeschnitten_ohne_eintrag" if datenende is None else "cluster_angeschnitten_inhalt_weiter",
+                              cluster=angeschnitten, rest=rest, groesse=cs)
+        return None if isinstance(self._fh, _Fenster) else self._basis + ende
+
+    def _datenende_im_cluster(self, cluster: int) -> "int | None":
+        """Bis wohin (Offset in ``_fh``) der Inhalt reicht, dem ``cluster`` gehoert - ``None``, wenn ihn kein Eintrag nennt.
+
+        Bitmap, Upcase-Tabelle, Ordner: der ganze Cluster. Eine Datei: ihre Laenge, im letzten Cluster also nur bis zum Datenende.
+        Gesucht wird hinten zuerst - der angeschnittene Cluster ist der letzte belegte, meist der der letzten Datei.
+        """
+        cs = self.cluster_groesse
+        ganz = self._cluster_offset(cluster) + cs
+        if cluster in self.bitmap_kette or cluster in self._wurzel.cluster:
+            return ganz
+        for i in range(0, len(self._wurzel.roh), 32):
+            if self._wurzel.roh[i] == _ENTRY_UPCASE:
+                erster, laenge = struct.unpack_from("<IQ", self._wurzel.roh, i + 0x14)
+                if cluster in self._kette(erster, False, laenge):
+                    return ganz
+        # (Pfad, erster Cluster laut Eintrag); die Wurzel hat keinen Eintrag.
+        offen: "list[tuple[str, int]]" = [("", 0)]
+        # Jeder Ordner nur einmal (an seinem ersten Cluster erkannt): Ein beschaedigtes Abbild, in dem ein Ordner auf einen seiner
+        # Vorfahren zeigt, liesse die Suche sonst endlos laufen - die Pfade werden immer laenger, der Cache greift nie
+        # (Pruefrunde 03.12.2026, Runde 14, Hinweis 3). Schon am Eintrag geprueft, nicht erst nach dem Laden: Sonst laese und cachte jeder
+        # weitere Verweis auf denselben Ordner ihn unter einem neuen Pfad noch einmal (2000 Verweise auf die Wurzel: 12,7 s und 367 MiB;
+        # Runde 15, Hinweis 1).
+        gesehen: "set[int]" = set()
+        while offen:
+            rel, erster = offen.pop()
+            if erster >= 2 and erster in gesehen:
+                continue
+            verzeichnis = self._verzeichnis(rel)
+            # ``cluster`` ist nur bei einem beschaedigten Ordnereintrag ohne ersten Cluster (FirstCluster 0) leer - ein Ordner, der in
+            # diesem Lauf entsteht, bekommt sofort einen (Runde 15, Hinweis 2); ein leerer hat keine Eintraege.
+            if verzeichnis.cluster:
+                if verzeichnis.cluster[0] in gesehen:
+                    continue
+                gesehen.add(verzeichnis.cluster[0])
+            saetze = verzeichnis.saetze
+            for s in reversed(saetze):
+                if s.erster < 2:
+                    continue
+                if s.flags & _FLAG_NO_FAT_CHAIN:                            # zusammenhaengend: gerechnet, ohne Liste
+                    stelle = cluster - s.erster if 0 <= cluster - s.erster < (s.laenge + cs - 1) // cs else -1
+                else:
+                    kette = self._inhalt_kette(s)
+                    stelle = kette.index(cluster) if cluster in kette else -1
+                if stelle >= 0:
+                    return ganz if s.ist_ordner else self._cluster_offset(cluster) + max(0, min(cs, s.laenge - stelle * cs))
+            # Unterordner vorne zuerst auf den Stapel: ``pop`` nimmt dann den letzten zuerst
+            offen.extend(((rel + "/" + s.name) if rel else s.name, s.erster) for s in saetze if s.ist_ordner)
+        return None
+
     def speichern(self) -> None:
         """Schreibt alle geplanten Aenderungen: Journal, Dateidaten, Eintraege/FAT/Bitmap - so, dass ein Abbruch nie ein halbes Abbild
         hinterlaesst. Ohne Aenderungen geschieht nichts."""
@@ -829,6 +990,7 @@ class ExfatAbbild:
         # Mehrfach geplante Stellen (ein Ordnereintrag, der zweimal geaendert wurde) zu einem Bereich: das Journal prueft beim
         # Zurueckspielen jede Stelle auf "alt oder neu" (E3), und geschrieben wird jede Stelle nur noch einmal.
         stellen = stellen_zusammenfassen(self._plan.stellen)
+        laenge_vorher = self._wachstum_pruefen(stellen)
         alte: "list[tuple]" = []
         # Auf der Platte belegte Cluster (geloeschte oder ersetzte Datei), in die jetzt Daten kommen: ihr alter Inhalt geht ins Journal.
         # Gezaehlt wird vor dem Lesen (Gesamtpruefung 14.11.2026, E4) - sonst lagen erst Gigabytes im Speicher, ehe die Grenze griff.
@@ -836,7 +998,7 @@ class ExfatAbbild:
                       if self._bitmap_platte[(c - 2) >> 3] & (1 << ((c - 2) & 7))]
         gesichert = len(zu_sichern) * self.cluster_groesse
         if gesichert > _JOURNAL_DATEN_MAX:
-            raise PlatzFehlt("Der ersetzte Inhalt ist fuer das Journal zu gross (%d MiB); bitte neu bauen" % (gesichert >> 20))
+            raise _fehler("journal_zu_gross", PlatzFehlt, mib=gesichert >> 20)
         # Auch die Datencluster mit ihren neuen Bytes: MkPFS baut exFAT deterministisch, ein Neubau gleicher Lage traegt an allen
         # Verwaltungsstellen die alten Bytes - nur der Inhalt verraet ihn (Gesamtpruefung, R2-J2).
         herkunft = self._neue_clusterbytes()
@@ -850,7 +1012,7 @@ class ExfatAbbild:
             self._fh.seek(offset)
             alte.append((offset, self._fh.read(len(neu)), neu))      # mit den neuen Bytes: das Journal gehoert zu diesem Abbild
         # Das Journal nennt Stellen in der Datei selbst: In einer PFS-Huelle liegt das exFAT ab ``basis``.
-        _journal_schreiben(journal_pfad(self.pfad), [(self._basis + s[0],) + tuple(s[1:]) for s in alte])
+        _journal_schreiben(journal_pfad(self.pfad), [(self._basis + s[0],) + tuple(s[1:]) for s in alte], laenge_vorher=laenge_vorher)
         try:
             for schreiben in self._plan.daten:
                 schreiben(self._fh)

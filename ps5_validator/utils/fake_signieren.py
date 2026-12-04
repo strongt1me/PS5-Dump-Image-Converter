@@ -19,7 +19,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable
 
-from ps5_validator.utils import ps5_backport
+from ps5_validator.utils import file_io, ps5_backport
 from ps5_validator.utils.sicherung import sicherung_anlegen
 
 ENDUNGEN = (".elf", ".self", ".prx", ".sprx")
@@ -147,7 +147,7 @@ def signieren(ordner: str, pfade: list[str], *, sicherung: bool = False,
                     # oder gar nicht: eine halbe .orig galt beim naechsten Lauf sonst als gueltige Sicherung.
                     sicherung_anlegen(voll, alt)
                     ergebnis.gesichert.append(rel)
-            os.replace(zwischen, voll)
+            file_io.datei_ersetzen(zwischen, voll)       # auch auf eine schreibgeschuetzte eboot.bin (stille-2, 03.12.2026)
             ergebnis.signiert.append(rel)
         except (OSError, ps5_backport.BackportFehler, MemoryError) as exc:
             ergebnis.fehler.append((rel, str(exc) or exc.__class__.__name__))

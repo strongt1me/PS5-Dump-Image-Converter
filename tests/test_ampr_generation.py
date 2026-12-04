@@ -363,6 +363,9 @@ class _Netzstueck:
         return self._profil_datei or PS5ConverterGUI._get_config_path(self)
 
     # _ampr_gen_eigene_netze ruft das hier auf - also muss es dran sein.
+    def _ps5_ip(self, default: str = "") -> str:
+        return default
+
     def _ampr_gen_profil_adressen(self):
         from PS5ImageConverter_Pro_FINAL_revised import PS5ConverterGUI
         return PS5ConverterGUI._ampr_gen_profil_adressen(self)

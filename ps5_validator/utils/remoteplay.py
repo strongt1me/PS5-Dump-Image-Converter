@@ -147,7 +147,17 @@ def suchen_in(adressen: "list[str]", zeit: float = 2.5, port: int = PS5_SUCHPORT
         sock.close()
 
 
+#: Antwortstatus einer PS5 auf die Suchanfrage: 200 = an, 620 = Ruhemodus ("Server Standby").
+PS5_STATUS = (200, 620)
+
+
 def _antwort_lesen(daten: bytes, adresse: str) -> "Konsole | None":
+    """Liest eine Antwort auf die Suchanfrage; ``None``, wenn sie nicht nach einer PS5 klingt.
+
+    Bis zur Gesamtpruefung vom 03.12.2026 galt **jeder** nicht leere Text als Konsole (gemessen: ``ERROR unbekannter Befehl`` ergab
+    eine ``Konsole`` mit Status 0). Damit hing der Schutz vor einem Drucker als Konsole ("Antworten gibt nur eine Konsole") an
+    nichts. Jetzt zaehlt eine Antwort nur mit dem Status 200/620 oder mit ``host-type``/``host-id``.
+    """
     text = daten.decode("utf-8", errors="replace")
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     if not zeilen:
@@ -155,7 +165,9 @@ def _antwort_lesen(daten: bytes, adresse: str) -> "Konsole | None":
 
     status = 0
     for teil in zeilen[0].split():
-        if teil.isdigit():
+        # ``str.isdigit`` ist auch fuer "²" und "①" wahr, ``int`` wirft darauf einen ValueError - und ab 4300 Ziffern ebenfalls
+        # (Pruefrunde 03.12.2026): eine fremde UDP-Antwort darf die Suche nicht abbrechen.
+        if teil.isascii() and teil.isdigit() and len(teil) <= 6:
             status = int(teil)
             break
 
@@ -164,6 +176,9 @@ def _antwort_lesen(daten: bytes, adresse: str) -> "Konsole | None":
         if ":" in zeile:
             name, _, wert = zeile.partition(":")
             felder[name.strip().lower()] = wert.strip()
+
+    if status not in PS5_STATUS and not (felder.get("host-type") or felder.get("host-id")):
+        return None
 
     return Konsole(
         adresse=adresse,

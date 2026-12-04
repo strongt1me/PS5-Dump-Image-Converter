@@ -35,6 +35,7 @@ from ps5_validator.utils import abbild_bearbeiten
 from ps5_validator.utils.abbild_journal import (
     DirektFehler,
     DirektPlatzFehlt,
+    fehler_bauen,
     journal_pfad,
     journal_schreiben,
     journal_entfernen,
@@ -59,6 +60,60 @@ class PfsBearbeitenFehler(DirektFehler):
 
 class PfsPlatzFehlt(PfsBearbeitenFehler, DirektPlatzFehlt):
     """Die Verwaltung des PFS ist voll (Inode-Tabelle) - das Abbild selbst waechst bei Bedarf."""
+
+
+#: Praefix der Saetze dieses Moduls in ``i18n.STRINGS`` (``direkt.pfs.<Kennung>``).
+PRAEFIX = "direkt.pfs."
+
+#: Die Saetze nur des PFS-Editors - deutsch; die Uebersetzungen stehen in ``i18n.STRINGS`` unter ``PRAEFIX + Kennung``. Was alle
+#: drei Editoren gleich sagen, steht in ``abbild_journal.MELDUNGEN``. Jede Ablehnung kommt ueber :func:`_fehler` (Waechter:
+#: ``tests/test_editor_meldungen.py``), damit die Oberflaeche sie in der gewaehlten Sprache zeigt (03.12.2026).
+MELDUNGEN: "dict[str, str]" = {
+    "eintrag_beschaedigt": "Verzeichniseintrag beschädigt bei {pos}",
+    "eintrag_nicht_ascii": "Verzeichniseintrag mit Nicht-ASCII-Namen bei {pos}",
+    "zu_klein": "kein PFS-Abbild (zu klein)",
+    "kein_pfs": "kein PFS-Abbild",
+    "kopf_unplausibel": "unplausible Werte im PFS-Kopf",
+    "abgeschnitten": "Abbild abgeschnitten: {laenge} Byte statt der {soll} des Kopfes ({bloecke} Blöcke) – nicht bearbeitbar; "
+                     "erst vollständig übertragen bzw. neu erzeugen",
+    "inodes_passen_nicht": "Die Inode-Zahl passt nicht in die Inode-Tabelle",
+    "inodes_ueber_ende": "Die Inode-Tabelle reicht über das Ende des Abbilds hinaus",
+    "inodes_abgeschnitten": "Die Inode-Tabelle ist abgeschnitten",
+    "ordner_groesse": "unplausible Größe eines Ordners im Abbild ({groesse} Bytes)",
+    "inhalt_ueber_ende": "Ein Inhalt reicht über das Ende des Abbilds hinaus",
+    "inhalt_abgeschnitten": "Ein Inhalt ist abgeschnitten",
+    "modus_fremd": "nicht unterstützt: signiertes, verschlüsseltes oder 64-Bit-PFS (Modus {modus})",
+    "lage_ohne_bloecke": "nicht unterstützt: Inode {nummer} hat Inhalt, aber keine Blöcke – ein fremdes Layout; bitte entpacken "
+                         "und neu bauen",
+    "lage_ausserhalb": "nicht unterstützt: Inode {nummer} liegt außerhalb des Abbilds (Block {block}, {bloecke} Blöcke, ndblock "
+                       "{ndblock}) – ein fremdes Layout; bitte entpacken und neu bauen",
+    "lage_direkt": "nicht unterstützt: Inode {nummer} ist nicht am Stück gespeichert (weitere direkte Blockzeiger) – ein fremdes "
+                   "Layout; bitte entpacken und neu bauen",
+    "lage_indirekt": "nicht unterstützt: Inode {nummer} ist nicht am Stück gespeichert (indirekte Blockzeiger) – ein fremdes "
+                     "Layout; bitte entpacken und neu bauen",
+    "lage_zu_wenig": "nicht unterstützt: Inode {nummer} hat weniger Blöcke als Inhalt ({bloecke} Blöcke, {groesse} Bytes) – ein "
+                     "fremdes Layout; bitte entpacken und neu bauen",
+    "superroot_unvollstaendig": "Superroot ohne flat_path_table oder uroot",
+    "ordner_inode_falsch": "Ordner-Inode {nummer} ist kein Ordner",
+    "zu_tief": "Ordner zu tief verschachtelt",
+    "inode_doppelt": "Inode {nummer} mehrfach oder außerhalb der Tabelle ({name})",
+    "datei_inode_falsch": "Datei-Inode {nummer} ist keine Datei",
+    "eintragstyp_unbekannt": "unbekannter Eintragstyp {typ} bei {name}",
+    "name_doppelt": "doppelter Name {name}",
+    "inodes_lose": "Das Abbild hat Inodes, die nicht im Baum hängen",
+    "leere_ordner": "Ein PFS kennt keine leeren Ordner: {ordner} – bitte eine Datei hineinlegen oder den Ordner löschen",
+    "inodes_voll": "Die Inode-Tabelle kann nicht wachsen: Vor dem ersten Dateiinhalt ist Platz für {platz} Inodes, gebraucht "
+                   "werden {anzahl}; bitte neu bauen",
+    "huelle_innen_abgeschnitten": "Abbild abgeschnitten: Die innere Hülle (Ebene {ebene}) hat {laenge} Byte statt der {soll} "
+                                  "ihres Kopfes ({bloecke} Blöcke) – nicht bearbeitbar; erst vollständig neu erzeugen",
+    "komprimiert": "Das Abbild ist komprimiert (eine Hülle um ein inneres Abbild); direkt ändern geht nur unkomprimiert",
+}
+
+
+def _fehler(kennung: str, klasse: "type[DirektFehler]" = PfsBearbeitenFehler, **werte: object) -> DirektFehler:
+    """Die Ausnahme zum Satz ``kennung`` (aus :data:`MELDUNGEN`, sonst aus ``abbild_journal.MELDUNGEN``) mit Schluessel und
+    Werten fuer die Uebersetzung; ``str()`` bleibt der deutsche Satz (:func:`abbild_journal.fehler_bauen`)."""
+    return fehler_bauen(klasse, MELDUNGEN, PRAEFIX, kennung, **werte)
 
 
 def _ceil(a: int, b: int) -> int:
@@ -91,11 +146,11 @@ def dirents_lesen(blob: bytes) -> "list[tuple[int, int, str]]":
         if ino == 0 and typ == 0 and namlen == 0 and groesse == 0:
             break
         if groesse < 17 or groesse % 8 or namlen < 0 or namlen > groesse - 16 or pos + groesse > len(blob):
-            raise PfsBearbeitenFehler("Verzeichniseintrag beschaedigt bei %d" % pos)
+            raise _fehler("eintrag_beschaedigt", pos=pos)
         try:
             name = bytes(blob[pos + 16:pos + 16 + namlen]).decode("ascii")
         except UnicodeDecodeError as exc:
-            raise PfsBearbeitenFehler("Verzeichniseintrag mit Nicht-ASCII-Namen bei %d" % pos) from exc
+            raise _fehler("eintrag_nicht_ascii", pos=pos) from exc
         aus.append((ino, typ, name))
         pos += groesse
     return aus
@@ -176,22 +231,38 @@ def _kopf_lesen(fh: BinaryIO, basis: int = 0) -> _Kopf:
     fh.seek(basis)
     roh = bytearray(fh.read(0x400))
     if len(roh) < 0x400:
-        raise PfsBearbeitenFehler("kein PFS-Abbild (zu klein)")
+        raise _fehler("zu_klein")
     version, magic = struct.unpack_from("<qq", roh, 0)
     if magic != PFS_MAGIC:
-        raise PfsBearbeitenFehler("kein PFS-Abbild")
+        raise _fehler("kein_pfs")
     modus = struct.unpack_from("<H", roh, 0x1C)[0]
     bs = struct.unpack_from("<I", roh, 0x20)[0]
     inode_anzahl, ndblock, inode_bloecke = struct.unpack_from("<qqq", roh, 0x30)
     if bs < 4096 or bs & (bs - 1) or inode_anzahl <= 0 or inode_bloecke <= 0 or ndblock <= 0:
-        raise PfsBearbeitenFehler("unplausible Werte im PFS-Kopf")
+        raise _fehler("kopf_unplausibel")
     return _Kopf(roh, version, modus, bs, inode_anzahl, ndblock, inode_bloecke)
+
+
+def _laenge_pruefen(fh: BinaryIO, kopf: _Kopf) -> None:
+    """Ein abgeschnittenes Abbild wird nicht bearbeitet.
+
+    Das Speichern fuellte die Datei wieder auf (fehlende Bloecke = Nullen), und Aufgabe 8 sah danach ein formal gesundes Abbild mit
+    genullten Spieldateien (Gesamtpruefung 03.12.2026, F-1; gemessen: 73 728 von 147 456 Byte -> nach "add" + Speichern 151 552 Byte,
+    Validator WARNING statt CORRUPTED).
+
+    Raises:
+        PfsBearbeitenFehler: die Datei ist kuerzer als ``ndblock`` Bloecke.
+    """
+    fh.seek(0, 2)
+    laenge = fh.tell()
+    if laenge < kopf.ndblock * kopf.bs:
+        raise _fehler("abgeschnitten", laenge=laenge, soll=kopf.ndblock * kopf.bs, bloecke=kopf.ndblock)
 
 
 def _inodes_lesen(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "list[_Inode]":
     je_block = kopf.bs // INODE_GROESSE
     if kopf.inode_anzahl > kopf.inode_bloecke * je_block:
-        raise PfsBearbeitenFehler("Inode-Zahl passt nicht in die Inode-Tabelle")
+        raise _fehler("inodes_passen_nicht")
     # Gebraucht wird die Tabelle bis zum letzten Inode; sie muss im Abbild liegen. Sonst liest ein beschaedigter Kopf (riesiges
     # ``inode_bloecke``) ungebremst in den Speicher oder eine abgeschnittene Tabelle endet im ``struct.error`` (Gesamtpruefung
     # 01.12.2026, L4).
@@ -199,11 +270,11 @@ def _inodes_lesen(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "list[_Inode]":
     gebraucht = (letzter // je_block) * kopf.bs + (letzter % je_block + 1) * INODE_GROESSE
     fh.seek(0, 2)
     if basis + kopf.bs + gebraucht > fh.tell():
-        raise PfsBearbeitenFehler("Die Inode-Tabelle reicht ueber das Ende des Abbilds hinaus")
+        raise _fehler("inodes_ueber_ende")
     fh.seek(basis + kopf.bs)
     tabelle = fh.read(gebraucht)
     if len(tabelle) < gebraucht:
-        raise PfsBearbeitenFehler("Die Inode-Tabelle ist abgeschnitten")
+        raise _fehler("inodes_abgeschnitten")
     inodes = []
     for i in range(kopf.inode_anzahl):
         off = (i // je_block) * kopf.bs + (i % je_block) * INODE_GROESSE
@@ -225,10 +296,10 @@ def _bis_dateiende_lesen(fh: BinaryIO, start: int, groesse: int) -> bytes:
     """
     # Das Groessenfeld ist vorzeichenbehaftet: ``read(-1)`` laese den ganzen Rest der Datei in den Speicher.
     if groesse < 0 or groesse > ORDNER_GRENZE:
-        raise PfsBearbeitenFehler("unplausible Groesse eines Ordners im Abbild (%d Bytes)" % groesse)
+        raise _fehler("ordner_groesse", groesse=groesse)
     fh.seek(0, 2)
     if start < 0 or start + groesse > fh.tell():
-        raise PfsBearbeitenFehler("Inhalt reicht ueber das Ende des Abbilds hinaus")
+        raise _fehler("inhalt_ueber_ende")
     fh.seek(start)
     return fh.read(groesse)
 
@@ -238,28 +309,28 @@ def _inhalt(fh: BinaryIO, kopf: _Kopf, inode: _Inode, basis: int = 0) -> bytes:
         return b""
     daten = _bis_dateiende_lesen(fh, basis + inode.erster * kopf.bs, inode.groesse)
     if len(daten) != inode.groesse:
-        raise PfsBearbeitenFehler("Inhalt abgeschnitten")
+        raise _fehler("inhalt_abgeschnitten")
     return daten
 
 
-def _lage_pruefen(inode: _Inode, kopf: _Kopf) -> str:
-    """Liegt der Inhalt dieses Inodes so, wie ein unsigniertes MkPFS-Abbild ihn ablegt - am Stueck ab ``db[0]``? ``""`` = ja, sonst der
-    Grund. Nur dann stimmen die belegten Bereiche, die der Editor daraus ableitet: Ein fremdes Layout (Bloecke verstreut ueber
-    ``db[1..11]``/``ib``, etwa von Game Compressor) hielte er sonst fuer frei und schriebe hinein (Vorbild: Dump Forge,
-    ``pfs/src/read.rs``, Issue #26)."""
+def _lage_pruefen(inode: _Inode, kopf: _Kopf) -> "tuple[str, dict[str, int]]":
+    """Liegt der Inhalt dieses Inodes so, wie ein unsigniertes MkPFS-Abbild ihn ablegt - am Stueck ab ``db[0]``? ``("", {})`` = ja,
+    sonst die Kennung des Grundes (``lage_*`` in :data:`MELDUNGEN`) und ihre Werte. Nur dann stimmen die belegten Bereiche, die der
+    Editor daraus ableitet: Ein fremdes Layout (Bloecke verstreut ueber ``db[1..11]``/``ib``, etwa von Game Compressor) hielte er
+    sonst fuer frei und schriebe hinein (Vorbild: Dump Forge, ``pfs/src/read.rs``, Issue #26)."""
     direkt = struct.unpack_from("<12i", inode.roh, 0x64)
     indirekt = struct.unpack_from("<5i", inode.roh, 0x94)
     if inode.bloecke == 0:
-        return "" if inode.groesse == 0 else "hat Inhalt, aber keine Bloecke"
+        return ("", {}) if inode.groesse == 0 else ("lage_ohne_bloecke", {})
     if direkt[0] < 0 or direkt[0] + inode.bloecke > kopf.ndblock:
-        return "liegt ausserhalb des Abbilds (Block %d, %d Bloecke, ndblock %d)" % (direkt[0], inode.bloecke, kopf.ndblock)
+        return "lage_ausserhalb", {"block": direkt[0], "bloecke": inode.bloecke, "ndblock": kopf.ndblock}
     if inode.bloecke > 1 and any(z != -1 for z in direkt[1:]):
-        return "ist nicht am Stueck gespeichert (weitere direkte Blockzeiger)"
+        return "lage_direkt", {}
     if any(z not in (0, -1) for z in indirekt):
-        return "ist nicht am Stueck gespeichert (indirekte Blockzeiger)"
+        return "lage_indirekt", {}
     if inode.bloecke * kopf.bs < inode.groesse:
-        return "hat weniger Bloecke als Inhalt (%d Bloecke, %d Bytes)" % (inode.bloecke, inode.groesse)
-    return ""
+        return "lage_zu_wenig", {"bloecke": inode.bloecke, "groesse": inode.groesse}
+    return "", {}
 
 
 def _superroot(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "dict[str, int]":
@@ -310,19 +381,19 @@ class PfsAbbild:
         fh = self._fh
         kopf = _kopf_lesen(fh)
         if kopf.modus & (MODE_SIGNIERT | MODE_VERSCHLUESSELT | MODE_64BIT):
-            raise PfsBearbeitenFehler("nicht unterstuetzt: signiertes, verschluesseltes oder 64-Bit-PFS (Modus 0x%X)" % kopf.modus)
+            raise _fehler("modus_fremd", modus="0x%X" % kopf.modus)
+        _laenge_pruefen(fh, kopf)
         self.kopf = kopf
         self.bs = kopf.bs
         self.gross_klein_egal = bool(kopf.modus & MODE_GROSS_KLEIN_EGAL)
         inodes = _inodes_lesen(fh, kopf)
         for nummer, inode in enumerate(inodes):
-            grund = _lage_pruefen(inode, kopf)
+            grund, werte = _lage_pruefen(inode, kopf)
             if grund:
-                raise PfsBearbeitenFehler("nicht unterstuetzt: Inode %d %s - ein fremdes Layout; bitte entpacken und neu bauen"
-                                          % (nummer, grund))
+                raise _fehler(grund, nummer=nummer, **werte)
         sr = _superroot(fh, kopf)
         if "flat_path_table" not in sr or "uroot" not in sr:
-            raise PfsBearbeitenFehler("Superroot ohne flat_path_table oder uroot")
+            raise _fehler("superroot_unvollstaendig")
         self._fpt = inodes[sr["flat_path_table"]]
         self._kollision = inodes[sr["collision_resolver"]] if "collision_resolver" in sr else None
         self._superroot_inode = inodes[0]
@@ -333,32 +404,32 @@ class PfsAbbild:
         def baum(nummer: int, name: str, tiefe: int) -> _Knoten:
             inode = inodes[nummer]
             if not inode.modus & INODE_ORDNER:
-                raise PfsBearbeitenFehler("Ordner-Inode %d ist kein Ordner" % nummer)
+                raise _fehler("ordner_inode_falsch", nummer=nummer)
             if tiefe > 256:
-                raise PfsBearbeitenFehler("Ordner zu tief verschachtelt")
+                raise _fehler("zu_tief")
             knoten = _Knoten(name, True, _Inode(bytearray(inode.roh)))
             for ino, typ, kind in dirents_lesen(_inhalt(fh, kopf, inode)):
                 if kind in (".", ".."):
                     continue
                 if not 0 <= ino < len(inodes) or ino in besucht:
-                    raise PfsBearbeitenFehler("Inode %d mehrfach oder ausserhalb der Tabelle (%s)" % (ino, kind))
+                    raise _fehler("inode_doppelt", nummer=ino, name=kind)
                 besucht.add(ino)
                 if typ == DIRENT_ORDNER:
                     k = baum(ino, kind, tiefe + 1)
                 elif typ == DIRENT_DATEI:
                     if not inodes[ino].modus & INODE_DATEI:
-                        raise PfsBearbeitenFehler("Datei-Inode %d ist keine Datei" % ino)
+                        raise _fehler("datei_inode_falsch", nummer=ino)
                     k = _Knoten(kind, False, _Inode(bytearray(inodes[ino].roh)))
                 else:
-                    raise PfsBearbeitenFehler("unbekannter Eintragstyp %d bei %s" % (typ, kind))
+                    raise _fehler("eintragstyp_unbekannt", typ=typ, name=kind)
                 if kind.upper() in knoten.kinder:
-                    raise PfsBearbeitenFehler("doppelter Name %s" % kind)
+                    raise _fehler("name_doppelt", name=kind)
                 knoten.kinder[kind.upper()] = k
             return knoten
 
         self.wurzel = baum(sr["uroot"], "", 0)
         if len(besucht) != len(inodes):
-            raise PfsBearbeitenFehler("Das Abbild hat Inodes, die nicht im Baum haengen")
+            raise _fehler("inodes_lose")
         # Die Verwaltungszone: alles vor dem ersten Dateiinhalt. Dort legt MkPFS Kopf, Inode-Tabelle, Superroot, Pfadtabelle,
         # Kollisionsliste (oder einen freigehaltenen Block) und die Ordner ab - und dort legt :meth:`speichern` sie neu an, in derselben
         # Reihenfolge. Belegt auf der Platte sind die Zone und die Bereiche aller Inodes.
@@ -425,18 +496,18 @@ class PfsAbbild:
         k = self.wurzel
         for teil in [t for t in rel.strip("/").split("/") if t]:
             if not k.ordner or teil.upper() not in k.kinder:
-                raise PfsBearbeitenFehler("Nicht gefunden: %s" % rel)
+                raise _fehler("nicht_gefunden", pfad=rel)
             k = k.kinder[teil.upper()]
         return k
 
     def _ziel(self, rel: str) -> "tuple[_Knoten, str]":
         rel = rel.strip("/")
         if not rel:
-            raise PfsBearbeitenFehler("Die Wurzel laesst sich nicht aendern")
+            raise _fehler("wurzel_fest")
         eltern, _, name = rel.rpartition("/")
         v = self._knoten(eltern)
         if not v.ordner:
-            raise PfsBearbeitenFehler("Kein Ordner: %s" % eltern)
+            raise _fehler("kein_ordner", pfad=eltern)
         return v, name
 
     @staticmethod
@@ -444,15 +515,15 @@ class PfsAbbild:
         try:
             abbild_bearbeiten.name_pruefen(name)
         except abbild_bearbeiten.BearbeitenFehler as exc:
-            raise PfsBearbeitenFehler("Unzulaessiger Name: %r" % name) from exc
+            raise _fehler("name_unzulaessig", name=repr(name)) from exc
         if not name.isascii():
-            raise PfsBearbeitenFehler("Ein PFS kennt nur ASCII-Namen: %r" % name)
+            raise _fehler("nur_ascii", name=repr(name))
 
     # -- Oeffentlich: Lesen ---------------------------------------------------------------------------------------------
     def auflisten(self, rel: str = "") -> "list[tuple[str, bool, int]]":
         k = self._knoten(rel)
         if not k.ordner:
-            raise PfsBearbeitenFehler("Kein Ordner: %s" % rel)
+            raise _fehler("kein_ordner", pfad=rel)
         return [(kind.name, kind.ordner, 0 if kind.ordner else kind.inode.groesse_logisch)
                 for kind in sorted(k.kinder.values(), key=lambda x: x.name.lower())]
 
@@ -482,10 +553,10 @@ class PfsAbbild:
             v, name = self._ziel(rel)
             k = v.kinder.get(name.upper())
             if k is None:
-                raise PfsBearbeitenFehler("Nicht gefunden: %s" % rel)
+                raise _fehler("nicht_gefunden", pfad=rel)
             vorhanden = v.kinder.get(neuer_name.upper())
             if vorhanden is not None and vorhanden is not k:
-                raise PfsBearbeitenFehler("Der Name ist schon vergeben: %s" % neuer_name)
+                raise _fehler("name_vergeben", name=neuer_name)
             del v.kinder[name.upper()]
             k.name = neuer_name
             v.kinder[neuer_name.upper()] = k
@@ -496,7 +567,7 @@ class PfsAbbild:
             v, name = self._ziel(rel)
             k = v.kinder.pop(name.upper(), None)
             if k is None:
-                raise PfsBearbeitenFehler("Nicht gefunden: %s" % rel)
+                raise _fehler("nicht_gefunden", pfad=rel)
             self._vorgemerkte_freigeben(k)
             self._geaendert = True
             return self._groesse_im_abbild(k)
@@ -518,7 +589,7 @@ class PfsAbbild:
             v, name = self._ziel(rel)
             self._name_pruefen(name)
             if name.upper() in v.kinder:
-                raise PfsBearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+                raise _fehler("name_vergeben", name=name)
             v.kinder[name.upper()] = _Knoten(name, True, _neuer_inode(INODE_ORDNER | RX_NUR, FLAG_NUR_LESEN))
             self._geaendert = True
 
@@ -527,7 +598,7 @@ class PfsAbbild:
             v, name = self._ziel(rel)
             self._name_pruefen(name)
             if name.upper() in v.kinder:
-                raise PfsBearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+                raise _fehler("name_vergeben", name=name)
             k = _Knoten(name, False, _neuer_inode(INODE_DATEI | RX_NUR, FLAG_NUR_LESEN))
             self._inhalt_vormerken(k, quelle)
             v.kinder[name.upper()] = k
@@ -539,9 +610,9 @@ class PfsAbbild:
             v, name = self._ziel(rel)
             k = v.kinder.get(name.upper())
             if k is None:
-                raise PfsBearbeitenFehler("Nicht gefunden: %s" % rel)
+                raise _fehler("nicht_gefunden", pfad=rel)
             if k.ordner:
-                raise PfsBearbeitenFehler("Nur eine Datei hat Inhalt zum Ersetzen: %s" % rel)
+                raise _fehler("nur_datei_ersetzen", pfad=rel)
             self._inhalt_vormerken(k, quelle)
             k.inode.zeit_jetzt()
             self._geaendert = True
@@ -587,8 +658,7 @@ class PfsAbbild:
         ordner, dateien = self._alle()
         leer = [rel for rel, k in ordner if rel and not k.kinder]
         if leer:
-            raise PfsBearbeitenFehler("Ein PFS kennt keine leeren Ordner: %s - bitte eine Datei hineinlegen oder den Ordner loeschen"
-                                      % ", ".join(leer[:5]))
+            raise _fehler("leere_ordner", ordner=", ".join(leer[:5]))
         pfade: "list[tuple[str, bool]]" = [("/" + rel, True) for rel, _k in ordner if rel] + [("/" + rel, False) for rel, _k in dateien]
         je_hash: "dict[int, list[int]]" = {}
         for i, (pfad, _o) in enumerate(pfade):
@@ -609,8 +679,7 @@ class PfsAbbild:
         inode_bloecke = _ceil(anzahl, je_block)
         superroot_block = 1 + inode_bloecke
         if superroot_block + 1 > self._zone_ende:
-            raise PfsPlatzFehlt("Die Inode-Tabelle kann nicht wachsen: Vor dem ersten Dateiinhalt ist Platz fuer %d Inodes, gebraucht "
-                                "werden %d; bitte neu bauen" % ((self._zone_ende - 2) * je_block, anzahl))
+            raise _fehler("inodes_voll", PfsPlatzFehlt, platz=(self._zone_ende - 2) * je_block, anzahl=anzahl)
 
         # Verzeichnisinhalte
         blobs: "dict[int, bytes]" = {}
@@ -757,13 +826,13 @@ class PfsAbbild:
         groesse = k.inode.groesse
         rest = groesse
         if os.path.getsize(k.quelle) != groesse:                      # gewachsen oder geschrumpft seit dem Vormerken (E5)
-            raise PfsBearbeitenFehler("Die Quelldatei hat sich seit dem Vormerken geaendert: %s" % k.quelle)
+            raise _fehler("quelle_geaendert", pfad=k.quelle)
         self._fh.seek(erster * self.bs)
         with open(k.quelle, "rb") as q:
             while rest > 0:
                 stueck = q.read(min(rest, 4 * 1024 * 1024))
                 if not stueck:
-                    raise PfsBearbeitenFehler("Die Quelldatei ist kuerzer geworden: %s" % k.quelle)
+                    raise _fehler("quelle_kuerzer", pfad=k.quelle)
                 self._fh.write(stueck)
                 rest -= len(stueck)
         luecke = bloecke * self.bs - groesse
@@ -793,49 +862,118 @@ def ist_pfs(pfad: str) -> bool:
 
 def huelle_um_exfat(pfad: str) -> "tuple[int, int] | None":
     """Liegt in ``pfad`` (auch mehrfach) ein unkomprimiertes PFS um genau ein exFAT-Abbild? Dann ``(basis, laenge)`` des inneren exFAT
-    in der Datei, sonst ``None``. Komprimierte, signierte oder verschluesselte Huellen geben ``None``."""
+    in der Datei, sonst ``None``. Komprimierte, signierte oder verschluesselte Huellen geben ``None``. Ob die Huellen vollstaendig sind,
+    prueft erst :func:`oeffnen` (:func:`_huellen_pruefen`) - die Erkennung bleibt fuer eine abgeschnittene Datei, solange jede Huelle
+    ihren Inhalt noch enthaelt. Endet eine innere Huelle schon vor oder in ihrem Inhalt, gibt es ``None``, und :func:`oeffnen` lehnt
+    das Abbild als abgeschnitten ab (Pruefrunde 16, H-1)."""
+    try:
+        gefunden = _huelle_suchen(pfad)
+    except _HuelleAbgeschnitten:
+        return None                                            # der Inhalt einer Huelle liegt hinter dem Ende ihrer Datei - nicht erkennbar
+    return gefunden[:2] if gefunden is not None else None
+
+
+class _HuelleAbgeschnitten(PfsBearbeitenFehler):
+    """Eine Huelle ist abgeschnitten (:func:`_huellen_pruefen`). Aus :func:`_huelle_suchen` wird sie nicht verschluckt, wenn eine Huelle
+    schon vor dem Anfang ihres Inhalts endet: Sonst gab die Suche ``None``, und :func:`oeffnen` oeffnete die aeussere Huelle still als
+    flaches PFS mit einer Datei (Pruefrunde 03.12.2026, Runde 16, H-1)."""
+
+
+def _huelle_suchen(pfad: str) -> "tuple[int, int, list[tuple[int, _Kopf, int]]] | None":
+    """Wie :func:`huelle_um_exfat`, dazu je Huelle ``(basis, Kopf, Ende ihrer Datei)``: bei der aeusseren das Dateiende, bei jeder
+    inneren das Ende der Datei, in der sie liegt (``Beginn + Groesse`` aus dem Inode der umgebenden Huelle).
+
+    Scheitert die Suche in einer **inneren** Huelle, deren Datei abgeschnitten ist, ist der Schnitt der Grund - dann wirft sie
+    :class:`_HuelleAbgeschnitten`, statt ``None`` zu geben (sonst oeffnete :func:`oeffnen` die aeussere Huelle still als flaches PFS;
+    Runde 16, H-1). Die aeussere misst :class:`PfsAbbild` selbst (``_laenge_pruefen``).
+
+    Raises:
+        _HuelleAbgeschnitten: eine innere Huelle endet, bevor die Suche durch sie hindurch ist.
+    """
+    ebenen: "list[tuple[int, _Kopf, int]]" = []
+
+    def keine() -> None:
+        if len(ebenen) > 1:
+            _huellen_pruefen(ebenen)                                   # wirft, wenn eine Huelle abgeschnitten ist
+        return None
+
     try:
         with open(pfad, "rb") as fh:
             basis = 0
+            grenze = os.fstat(fh.fileno()).st_size
             for _ in range(4):
                 kopf = _kopf_lesen(fh, basis)
+                ebenen.append((basis, kopf, grenze))
                 if kopf.modus & (MODE_SIGNIERT | MODE_VERSCHLUESSELT | MODE_64BIT):
-                    return None
+                    return keine()
                 inodes = _inodes_lesen(fh, kopf, basis)
                 sr = _superroot(fh, kopf, basis)
                 if "uroot" not in sr:
-                    return None
+                    return keine()
                 uroot = inodes[sr["uroot"]]
-                if _lage_pruefen(uroot, kopf):
-                    return None
+                if _lage_pruefen(uroot, kopf)[0]:                      # [0]: die Kennung des Grundes, "" = am Stueck
+                    return keine()
                 roh = _bis_dateiende_lesen(fh, basis + uroot.erster * kopf.bs, uroot.groesse)
                 eintraege = [e for e in dirents_lesen(roh) if e[2] not in (".", "..")]
                 if len(eintraege) != 1 or eintraege[0][1] != DIRENT_DATEI:
-                    return None
+                    return keine()
                 inner = inodes[eintraege[0][0]]
                 if inner.flags & FLAG_KOMPRIMIERT or inner.bloecke <= 0 or inner.groesse < 16:
-                    return None
-                if _lage_pruefen(inner, kopf):
-                    return None                                        # verstreut: das innere Abbild liegt nicht am Stueck
+                    return keine()
+                if _lage_pruefen(inner, kopf)[0]:
+                    return keine()                                     # verstreut: das innere Abbild liegt nicht am Stueck
                 innen_basis = basis + inner.erster * kopf.bs
+                if innen_basis + 16 > grenze:
+                    # Die Datei dieser Huelle endet vor dem Anfang ihres Inhalts - was dort liegt, gehoert nicht mehr zu ihr (bei einer
+                    # inneren Huelle: Polster der umgebenden).
+                    return keine()
                 fh.seek(innen_basis)
                 kennung = fh.read(16)
                 if kennung[3:11] == EXFAT_KENNUNG:
-                    return innen_basis, inner.groesse
+                    return innen_basis, inner.groesse, ebenen
                 if struct.unpack_from("<q", kennung, 8)[0] != PFS_MAGIC:
-                    return None
+                    return keine()
                 basis = innen_basis                                    # noch eine Huelle
-            return None
+                grenze = innen_basis + inner.groesse                   # ... die nur so weit reicht wie ihre Datei
+            return keine()
+    except _HuelleAbgeschnitten:
+        raise
     except (OSError, PfsBearbeitenFehler, struct.error, IndexError):
-        return None
+        return keine()
+
+
+def _huellen_pruefen(ebenen: "list[tuple[int, _Kopf, int]]") -> None:
+    """Jede Huelle muss ganz in ihrer Datei liegen (``basis + ndblock * bs`` bis zu deren Ende) - die aeussere wie beim reinen PFS
+    (:func:`_laenge_pruefen`), jede innere in der Datei, die die aeussere fuer sie fuehrt.
+
+    Vorher wurde nur die aeussere gemessen: In einer verschachtelten Huelle, deren mittlere Datei vor dem Ende ihres exFAT endete, lag
+    das fehlende Stueck im Polster der aeusseren Huelle - der Editor schrieb dorthin, meldete Erfolg, und danach war die Datei fuer jeden
+    Leser abgeschnitten (Pruefrunde 03.12.2026, Runde 15, F1).
+
+    Raises:
+        PfsBearbeitenFehler: eine Huelle ist abgeschnitten.
+    """
+    for tiefe, (basis, kopf, grenze) in enumerate(ebenen):
+        soll = kopf.ndblock * kopf.bs
+        if basis + soll <= grenze:
+            continue
+        if tiefe == 0:
+            raise _fehler("abgeschnitten", _HuelleAbgeschnitten, laenge=grenze, soll=soll, bloecke=kopf.ndblock)
+        raise _fehler("huelle_innen_abgeschnitten", _HuelleAbgeschnitten, ebene=tiefe + 1, laenge=max(0, grenze - basis), soll=soll,
+                      bloecke=kopf.ndblock)
 
 
 def oeffnen(pfad: str):  # noqa: ANN201 - PfsAbbild oder ExfatAbbild
     """Der passende Editor fuer ein PFS-Abbild: um ein exFAT ein ``ExfatAbbild`` auf das innere Abbild, sonst ein :class:`PfsAbbild`."""
     from ps5_validator.utils import exfat_bearbeiten  # noqa: PLC0415
     journal_zurueckspielen(pfad)                       # vor dem Erkennen: ein halber Lauf darf die Erkennung nicht taeuschen
-    innen = huelle_um_exfat(pfad)
+    innen = _huelle_suchen(pfad)
     if innen is not None:
+        # Eine abgeschnittene Huelle wird nicht bearbeitet - wie das reine PFS (``PfsAbbild._laden``). Vorher nahm der Huellenweg eine
+        # Datei an, die als PFS abgelehnt wurde, und das Speichern fuellte das fehlende Stueck des inneren exFAT still mit Nullen
+        # (Pruefrunde 03.12.2026, Runde 14, F1). Gemessen wird jede Ebene, nicht nur die aeussere (Runde 15, F1). Das innere Abbild
+        # prueft der exFAT-Editor selbst noch einmal (``_fenster_pruefen``).
+        _huellen_pruefen(innen[2])
         editor = exfat_bearbeiten.ExfatAbbild(pfad, basis=innen[0], laenge=innen[1])
         editor.art = "pfs-exfat"
         return editor
@@ -844,7 +982,7 @@ def oeffnen(pfad: str):  # noqa: ANN201 - PfsAbbild oder ExfatAbbild
     if len(kinder) == 1 and not kinder[0].ordner and kinder[0].inode.flags & FLAG_KOMPRIMIERT:
         # Eine komprimierte Huelle (.ffpfsc): Das innere Abbild liegt in PFSC-Bloecken, die sich nicht an Ort und Stelle aendern lassen.
         editor.schliessen()
-        raise PfsBearbeitenFehler("Das Abbild ist komprimiert (eine Huelle um ein inneres Abbild); direkt aendern geht nur unkomprimiert")
+        raise _fehler("komprimiert")
     return editor
 
 

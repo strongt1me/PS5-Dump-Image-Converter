@@ -36,6 +36,7 @@ pruefumgebung.umlenken("smp_konfig")
 
 from ps5_validator.utils.ini_config import (                # noqa: E402
     WIEDERHOLBARE_SCHLUESSEL,
+    datei_text,
     fuer_anzeige,
     fuer_datei,
     mehrfach_schluessel,
@@ -240,6 +241,33 @@ class SicherungTests(unittest.TestCase):
         pfad, fehler = self.gui._smp_sicherung_ablegen("/x/config.ini", "a=1\n")
         self.assertEqual("", pfad)
         self.assertEqual("smpbak.error_write", fehler)
+
+    def test_eine_datei_in_ansi_wird_byte_fuer_byte_gesichert(self):
+        """Eine config.ini, die nicht in UTF-8 vorlag ("ANSI", Pruefung 04.12.2026).
+
+        Der Editor liest sie seitdem verlustfrei (``datei_text``). Bis dahin stand in der Sicherung ``EF BF BD``
+        statt des Umlauts; mit ``encoding="utf-8"`` braeche das verlustfreie Lesen die Sicherung mit
+        ``UnicodeEncodeError`` ab - und der ist kein ``OSError``.
+        """
+        roh = b"# Spiele f\xfcr mich\r\ndebug=1\r\nscanpath=/mnt/k\xe4se\r\n"
+        pfad, fehler = self.gui._smp_sicherung_ablegen("/data/shadowmount/config.ini", datei_text(roh))
+        self.assertEqual("", fehler)
+        with io.open(pfad, "rb") as fh:
+            self.assertEqual(roh, fh.read())
+
+
+class AnzeigeTests(unittest.TestCase):
+    """Ein ungueltiges Byte aus einer Datei der Konsole erscheint im Protokoll als U+FFFD (Pruefung 04.12.2026).
+
+    Das verlustfreie Lesen (``datei_text``) laesst es als Ersatz-Surrogat im Text. Im Protokoll zeigte Tk es falsch,
+    und der Diagnosebericht, der den Protokollschwanz enthaelt, wird streng in UTF-8 geschrieben.
+    """
+
+    def test_protokollzeile_traegt_das_ersatzzeichen(self):
+        gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        zeile = gui._clean_log_text("scanpath: " + datei_text(b"/mnt/f\xfcr") + "\n")
+        self.assertEqual("scanpath: /mnt/f" + chr(0xFFFD) + "r\n", zeile)
+        zeile.encode("utf-8")
 
 
 class SicherungsortTests(unittest.TestCase):

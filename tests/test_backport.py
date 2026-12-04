@@ -43,12 +43,17 @@ VERSION_DATEN = bytes(range(0x40))
 
 
 def baue_elf(ps5_sdk=0x09000040, ps4_sdk=0x11590001, *, mit_param=True,
-             mit_version=False):
+             mit_version=False, plattform="ps5"):
     """Baut ein 64-Bit-ELF mit zwei signierten Segmenten und Modulkopf.
 
     Aufbau: ELF-Kopf (0x40), Programmkopftabelle ab 0x40, ein PT_LOAD ab 0x4000
     mit dem Modulkopf bei +0x90, dahinter ein PT_SCE_COMMENT und wahlweise ein
     PT_SCE_VERSION als letztes Segment.
+
+    ``plattform``: ``"ps5"`` traegt wie echte PS5-Programme ``EI_ABIVERSION`` 2;
+    ``"ps4"`` wie echte PS4-Programme ABI 0 und die Programmkoepfe
+    ``PT_SCE_DYNLIBDATA`` und ``PT_SCE_RELRO`` (Laenge 0). Daran erkennt der
+    BACKPORT, ob er das Spiel bearbeiten darf (``bp.backport_plattform``).
     """
     segment = bytearray(LOAD_GROESSE)
     if mit_param:
@@ -66,6 +71,9 @@ def baue_elf(ps5_sdk=0x09000040, ps4_sdk=0x11590001, *, mit_param=True,
     if mit_param:
         koepfe.append((bp.PT_SCE_MODULE_PARAM, 0x4, LOAD_OFFSET + PARAM_IM_SEGMENT,
                        0x400000 + PARAM_IM_SEGMENT, 0, 0x20, 0x20, 8))
+    if plattform == "ps4":
+        koepfe.append((bp.PT_SCE_DYNLIBDATA, 0x4, LOAD_OFFSET, 0, 0, 0, 0, 0x10))
+        koepfe.append((bp.PT_SCE_RELRO, 0x4, LOAD_OFFSET, 0x400000, 0, 0, 0, 0x4000))
     koepfe.append((bp.PT_SCE_COMMENT, 0x4, COMMENT_OFFSET, 0, 0,
                    COMMENT_GROESSE, 0, 1))
     version_daten = b""
@@ -80,7 +88,8 @@ def baue_elf(ps5_sdk=0x09000040, ps4_sdk=0x11590001, *, mit_param=True,
               else COMMENT_OFFSET + COMMENT_GROESSE)
     puffer = bytearray(gesamt)
 
-    struct.pack_into(bp.ELF_HEADER_FMT, puffer, 0, b"\x7fELF", 2, 1, 1, 0, 0, 0)
+    abi = 0 if plattform == "ps4" else bp.ABI_PS5_AB
+    struct.pack_into(bp.ELF_HEADER_FMT, puffer, 0, b"\x7fELF", 2, 1, 1, 0, abi, 0)
     struct.pack_into(
         bp.ELF_HEADER_EX_FMT, puffer, 16,
         0xFE10,          # ET_SCE_DYNAMIC
@@ -581,6 +590,11 @@ class I18nTests(unittest.TestCase):
 
     def test_benutzte_schluessel_vollstaendig(self):
         benutzt = set(re.findall(r'_t\(\s*["\'](backport\.[a-z_0-9]+)', self.quelle))
+        # Den Grund setzt _backport_plattform_text zur Laufzeit zusammen ("backport.nur_ps5_grund_" + befund.grund): statt
+        # der Vorsilbe zaehlen die Schluessel aller Gruende.
+        self.assertIn("backport.nur_ps5_grund_", benutzt)
+        benutzt.discard("backport.nur_ps5_grund_")
+        benutzt |= {"backport.nur_ps5_grund_" + g for g in bp.PLATTFORM_GRUENDE}
         benutzt |= {f"backport.type_{t}" for t in
                     (bp.TYP_SELF, bp.TYP_ELF, bp.TYP_ELF_GESTRIPPT, bp.TYP_UNBEKANNT)}
         benutzt.add("titlebar.backport")

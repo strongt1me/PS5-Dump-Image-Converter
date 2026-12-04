@@ -534,12 +534,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   manualmente e premere <em>Verifica console</em>.</p>
   <p>In alto la pagina indica nome, stato e firmware della console &ndash; il
   firmware così come lo scrive la console stessa (12.00, 12.02, 12.70 &hellip;).
-  Sotto interroga contemporaneamente tutte le trentatré porte note &ndash; Caricatore ELF (9021
+  Sotto interroga contemporaneamente tutte le trentasette porte note &ndash; Caricatore ELF (9021
   e 9020), Gestore dei payload, Server FTP, Registro del kernel, Gestore PKG,
   Gestore file web, Garlic Save Manager, BFpilot, Server web, ShadowMount+,
   Prospero Manager, ps5upload, CheatRunner, App Dumper, Game Compressor,
   SMPlusGui, aria2, zftpd, gdbsrv, ps5debug-NG, AnyPad PS5, DPI&nbsp;v2 e il
-  PS5 Cooling &amp; System Center (porta&nbsp;8086), PS4Mount (porta&nbsp;8770), NeoEnabler (porta&nbsp;8765), exFAT2AMPR (porta&nbsp;6972), PatchDL (porta&nbsp;12880), Home Hider (porta&nbsp;8090), Kraken Mount (porta&nbsp;8097), NTFS Browser (porta&nbsp;8085), Linux Flasher (porta&nbsp;9077) e PS5 Cleanup (porta&nbsp;9100) &ndash; e per ogni porta mostra versione e scopo; per il server FTP viene letto anche il messaggio di
+  PS5 Cooling &amp; System Center (porta&nbsp;8086), PS4Mount (porta&nbsp;8770), NeoEnabler (porta&nbsp;8765), exFAT2AMPR (porta&nbsp;6972), PatchDL (porta&nbsp;12880), Home Hider (porta&nbsp;8090), Kraken Mount (porta&nbsp;8097), NTFS Browser (porta&nbsp;8085), Linux Flasher (porta&nbsp;9077), PS5 Cleanup (porta&nbsp;9100), Disk Space Analyzer (porta&nbsp;8833), LiveShell (porta&nbsp;9050), PrefBar (porta&nbsp;8998) e ps-patch-system (porta&nbsp;23900) &ndash; e per ogni porta mostra versione e scopo; per il server FTP viene letto anche il messaggio di
   benvenuto, in modo che un servizio bloccato non passi per “in esecuzione”. La
   versione è quella del file incluso che il programma avvia.
   Server FTP, Gestore dei payload, Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App Dumper e ShadowMount+ comunicano da soli la versione in esecuzione (ShadowMount+ solo se la sua interfaccia è raggiungibile da questo PC); se
@@ -568,7 +568,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   senza autenticazione, quindi non in una rete altrui). È un plugin per OnionHEN,
   si trova sulla console nella cartella <code>/data/OnionHEN/plugins</code> e viene avviato da
   OnionHEN &ndash; <em>Avvia selezione</em> quindi non lo
-  invia.
+  invia. Sono inclusi OnionHEN 0.9.0 e 1.0.0-beta2. Secondo le note della 1.0.0-beta2, con essa non si avviano più i
+  plugin compilati con il vecchio SDK dei plugin (v0.0.1/v0.0.2) &ndash; DPI&nbsp;v2 è compilato così e quindi funziona solo
+  con OnionHEN 0.9.0 (non misurato sulla console). La 1.0.0-beta2 inoltre non include più kstuff: ne carichi prima uno
+  proprio (sono inclusi kstuff-lite e kstuff-ng).
   PS4Mount (gasb07, incluso: 0.8.0) esegue i PKG falsi PS4 direttamente da un'unità USB, senza installarli sulla
   console: i file PKG (gioco, aggiornamento, componenti aggiuntivi) vanno nella cartella principale di un'unità
   exFAT; PS4Mount non li sposta, ma li cerca nella cartella principale e nelle cartelle indicate nelle impostazioni
@@ -591,6 +594,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   è prevista solo con il firmware 13.20 e 13.60 (10.01, 12.20 e 12.70 sperimentali) e presuppone un launch hook
   per la memoria verificato; di fabbrica è disattivata. Porta e interfaccia web provengono dalla
   descrizione dell'autore e non sono ancora state misurate sulla console.
+  Dal 3&nbsp;dicembre 2026 sono inclusi altri payload dal mirror di itsPLK; quattro di essi hanno una riga propria.
+  Disk Space Analyzer (porta&nbsp;8833) mostra cosa occupa quanto spazio e disinstalla giochi, aggiornamenti e contenuti
+  aggiuntivi; dal PC mostra la sua pagina solo dopo aver attivato <em>Remote Management</em> nelle sue impostazioni sulla
+  console (di fabbrica disattivato). LiveShell (porta&nbsp;9050) mette sfondi, riquadri e avatar animati nella schermata
+  iniziale; Home Hider include lo stesso motore &ndash; mentre è in esecuzione, anche LiveShell risulta in esecuzione. PrefBar
+  (porta&nbsp;8998) mostra FPS, temperature e frequenze sopra i giochi; la sua pagina non ha accesso protetto, quindi non in una
+  rete altrui. ps-patch-system (porta&nbsp;23900) applica patch XML ai giochi ed è lo strumento richiesto da NeoEnabler; è
+  incluso il suo caricatore per PS5 <code>ps-patch-system_38108724867.elf</code> (il numero è il numero di build dell'autore,
+  che non indica una versione). Due porte sono condivise ciascuna da due payload: sulla 9100 può rispondere ps5-exporter al
+  posto di PS5 Cleanup, sulla 7777 il WelcomeHub Activator al posto di SMPlusGui &ndash; la pagina riconosce entrambi dalla loro
+  risposta e allora non mostra la riga come in esecuzione. Porte e interfacce web dei nuovi servizi provengono dalle
+  descrizioni e dai file degli autori e non sono ancora state misurate sulla console.
   CheatRunner (porta&nbsp;9999) va aggiornato, secondo l'autore, in questo
   ordine, <strong>prima</strong> di inviare la nuova versione: primo,
   sulla console eliminare tutto in <code>/data/cheatrunner</code> tranne le cartelle
@@ -2569,7 +2584,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>14.6 BACKPORT – Abbassare i giochi a un firmware precedente</h3>
-  <p>Un gioco PS5 memorizza con quale pacchetto di sviluppo (SDK) è stato compilato. All’avvio la console lo confronta con il proprio firmware e non avvia nulla che sia troppo recente. Se un gioco richiede il firmware 9.00 mentre la console è al 4.50, toccandolo semplicemente non succede nulla. <strong>BACKPORT</strong> abbassa questa indicazione. Per un gioco PS4 il BACKPORT non crea nulla: un avviso indica, se leggibile, il software di sistema PS4 richiesto dal gioco e quello incluso nel firmware scelto. Vale anche per l’integrazione durante la creazione (l’avviso compare allora nel registro) e per <em>Crea solo la cartella backport</em>.</p>
+  <p>Un gioco PS5 memorizza con quale pacchetto di sviluppo (SDK) è stato compilato. All’avvio la console lo confronta con il proprio firmware e non avvia nulla che sia troppo recente. Se un gioco richiede il firmware 9.00 mentre la console è al 4.50, toccandolo semplicemente non succede nulla. <strong>BACKPORT</strong> abbassa questa indicazione. Il BACKPORT è solo per i giochi PS5. Il programma lo ricava dall’<code>eboot.bin</code> (tipo di intestazioni di programma, marcatore ABI, SDK PS5) e confronta il risultato con il Title-ID. Per un gioco PS4 – anche uno che gira sulla PS5 – il BACKPORT non crea nulla e lo segnala con un avviso. Se la domanda non trova una risposta certa (<code>eboot.bin</code> assente o illeggibile, caratteristiche contraddittorie), non crea nulla nemmeno in quel caso e ne indica il motivo. La versione PS5 di un gioco che esiste anche per PS4 è un gioco PS5 e viene elaborata normalmente. Vale anche per l’integrazione durante la creazione (l’avviso compare allora nel registro) e per <em>Crea solo la cartella backport</em>.</p>
   <p><strong>Dove si trova:</strong> ALTRI STRUMENTI → BACKPORT. Poi scegliere la cartella del gioco.</p>
 
   <h4>La procedura</h4>
@@ -2838,7 +2853,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   finché sono in circolazione entrambe le versioni di ShadowMount+.</p>
 
 
-  <p><strong>ShadowMount+ dalla 1.7beta12 &ndash; nuovo formato di <code>config.ini</code>.</strong> Dalla 1.7beta12 (pre-release dell’08.11.2026) <code>config.ini</code> ha sezioni (<code>[general]</code>, <code>[emulators]</code> &hellip;); le impostazioni per gioco e per immagine sono in un <code>profiles.ini</code> separato. Al primo avvio ShadowMount+ converte da solo un vecchio file e conserva una copia in <code>config-v1-backup/</code>. Il programma chiede quindi <strong>una volta</strong> quale versione è in uso sulla console (precedente o dalla 1.7beta12), ricorda la risposta e scrive il file nel formato giusto &ndash; nell’editor di ShadowMount+, nell’automatismo dell’AMPR EMU Manager, nella registrazione AMPR e nel messaggio su AMPR EMU NG (<code>update_emulators=0</code> diventa allora <code>[emulators] update_enabled=0</code>). La risposta si può cambiare in <em>IMPOSTAZIONI</em> &rarr; <em>ShadowMount+ &ndash; config.ini</em>. Se sulla console si vede chiaramente l’altro formato, il programma segue il file e lo segnala. Le chiavi che nel nuovo formato non esistono più (ad esempio <code>kstuff_*</code>) non vengono scritte. Verificato sul PC con una controparte simulata, non sulla console.</p>
+  <p><strong>ShadowMount+ dalla 1.7beta12 &ndash; nuovo formato di <code>config.ini</code>.</strong> Dalla 1.7beta12 (pre-release dell’08.11.2026) <code>config.ini</code> ha sezioni (<code>[general]</code>, <code>[emulators]</code> &hellip;); le impostazioni per gioco e per immagine sono in un <code>profiles.ini</code> separato. Al primo avvio ShadowMount+ converte da solo un vecchio file e conserva una copia in <code>config-v1-backup/</code>. Il programma chiede quindi <strong>una volta</strong> quale versione è in uso sulla console (precedente o dalla 1.7beta12), ricorda la risposta e scrive il file nel formato giusto &ndash; nell’editor di ShadowMount+, nell’automatismo dell’AMPR EMU Manager, nella registrazione AMPR e nel messaggio su AMPR EMU NG (<code>update_emulators=0</code> diventa allora <code>[emulators] update_enabled=off</code>). La risposta si può cambiare in <em>IMPOSTAZIONI</em> &rarr; <em>ShadowMount+ &ndash; config.ini</em>. Se sulla console si vede chiaramente l’altro formato, il programma segue il file e lo segnala. Le chiavi che nel nuovo formato non esistono più (ad esempio <code>kstuff_*</code>) non vengono scritte. Verificato sul PC con una controparte simulata, non sulla console.</p>
 
   <h3>14.10 WebKit Autoloader &ndash; icona nella schermata iniziale</h3>
   <p>Il WebKit Autoloader crea sulla console un'icona con cui l'accesso si

@@ -360,7 +360,7 @@ def manifest_lesen(roh: bytes | str) -> Manifest:
         raise UpdateFehler("ps5upd.manifest_kaputt")
     try:
         gesamt = int(daten.get("originalFileSize"))
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:            # ``Infinity`` im JSON: ``int`` wirft ``OverflowError`` (Runde 7, N1)
         raise UpdateFehler("ps5upd.manifest_kaputt") from exc
     if not 0 < gesamt <= MAX_GESAMT_BYTES:
         raise UpdateFehler("ps5upd.manifest_kaputt")
@@ -372,7 +372,7 @@ def manifest_lesen(roh: bytes | str) -> Manifest:
         try:
             versatz = int(stueck.get("fileOffset"))
             groesse = int(stueck.get("fileSize"))
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:        # ``Infinity`` im JSON: ``int`` wirft ``OverflowError`` (Runde 7, N1)
             raise UpdateFehler("ps5upd.manifest_kaputt") from exc
         pruefsumme = _hex64(stueck.get("hashValue"))
         url = str(stueck.get("url") or "").strip()
@@ -497,7 +497,7 @@ def _gesamt_aus_inhaltsbereich(fehler: "urllib.error.HTTPError") -> int:
         wert = str(fehler.headers.get("Content-Range") or "")
     except AttributeError:
         return 0
-    treffer = re.search(r"/\s*(\d+)\s*$", wert)
+    treffer = re.search(r"/\s*([0-9]{1,18})\s*$", wert)             # hoechstens 18 Ziffern: ``int`` wirft ab 4300 (Runde 6, B3)
     return int(treffer.group(1)) if treffer else 0
 
 

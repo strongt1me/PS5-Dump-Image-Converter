@@ -36,14 +36,32 @@ from ps5_validator.utils.i18n import STRINGS
 
 
 class _FTP:
-    """Ersatz für eine FTP-Verbindung; merkt sich, was abgelegt wurde."""
+    """Ersatz für eine FTP-Verbindung im Speicher.
+
+    Seit der Gesamtprüfung vom 03.12.2026 (KON-4) geht der Installer über ``<ziel>.tmp`` und wird umbenannt
+    (``konsole_ftp.datei_ablegen``). ``abgelegt`` nennt deshalb, was am Ende dort **liegt** (``STOR <Endname>``) – eine liegen
+    gebliebene Zwischendatei stünde ebenfalls darin und ließe die Prüfungen scheitern.
+    """
 
     def __init__(self) -> None:
-        self.abgelegt: list[str] = []
+        self.dateien: dict[str, bytes] = {}
         self.beendet = False
 
-    def storbinary(self, befehl: str, _fh) -> None:
-        self.abgelegt.append(befehl)
+    @property
+    def abgelegt(self) -> list[str]:
+        return ["STOR %s" % pfad for pfad in self.dateien]
+
+    def storbinary(self, befehl: str, fh) -> None:
+        self.dateien[befehl.split(" ", 1)[1]] = fh.read()
+
+    def rename(self, alt: str, neu: str) -> None:
+        self.dateien[neu] = self.dateien.pop(alt)
+
+    def delete(self, pfad: str) -> None:
+        del self.dateien[pfad]
+
+    def size(self, pfad: str) -> int:
+        return len(self.dateien[pfad])
 
     def quit(self) -> None:
         self.beendet = True
@@ -501,6 +519,26 @@ class SendeanzeigeTests(InstallerwegTests):
         self.assertIn(self._text("webkit.log_usb_groesse_falsch"), text)
         self.assertNotIn(self._text("webkit.log_usb_geprueft"), text)
         self.assertNotIn("[OK] Installer", text)
+        self.assertEqual([], g.ftp.abgelegt, "Die gekürzte Zwischendatei muss weg sein, unter dem Endnamen darf nichts liegen.")
+
+    def test_usb_weg_laesst_einen_vorhandenen_installer_bei_abriss_unberuehrt(self) -> None:
+        """KON-4: Reißt die Verbindung mitten im STOR ab, liegt der bisherige Installer unversehrt da."""
+        g = _gui(offene_ports={2121})
+        self._mit_dialogen(g, True)
+        endname = "/mnt/usb0/%s" % os.path.basename(g._webkit_datei("elf"))
+        g.ftp.dateien[endname] = b"ALTER-INSTALLER"
+        echt = g.ftp.storbinary
+
+        def abreissen(befehl, fh):
+            echt(befehl, fh)
+            g.ftp.dateien[befehl.split(" ", 1)[1]] = b"HALB"
+            raise OSError("Verbindung abgerissen")
+
+        g.ftp.storbinary = abreissen
+        g._webkit_installer_senden()
+        _fertig_abwarten()
+        self.assertEqual({endname: b"ALTER-INSTALLER"}, g.ftp.dateien)
+        self.assertNotIn("[OK] Installer", self._protokoll(g))
 
 
 if __name__ == "__main__":

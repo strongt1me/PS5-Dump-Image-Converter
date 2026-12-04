@@ -170,7 +170,8 @@ def _stueckeln(fassung: str) -> tuple[int | str, ...]:
     teile: list = []
     for stueck in re.split(r"[.\-_]", str(fassung or "")):
         for wort in re.findall(r"\d+|[a-zA-Z]+", stueck):
-            teile.append(int(wort) if wort.isdigit() else wort.lower())
+            # Eine ueberlange Ziffernfolge (``int`` wirft ab 4300 Stellen) bleibt Text - der Vergleich heisst dann "unklar".
+            teile.append(int(wort) if wort.isdigit() and len(wort) <= 18 else wort.lower())
     return tuple(teile)
 
 

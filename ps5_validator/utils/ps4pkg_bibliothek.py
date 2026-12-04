@@ -483,7 +483,8 @@ def einlesen(quellen: Iterable[str], *, rekursiv: bool = True,
 
 def fassung_zahlen(text: str) -> tuple[int, ...]:
     """``"01.09"`` -> ``(1, 9)`` - zum Ordnen; Unlesbares ordnet nach vorn."""
-    teile = re.findall(r"\d+", text or "")
+    # Je Zahl hoechstens 18 Ziffern: ``int`` wirft ab 4300 Stellen ``ValueError``, und ``APP_VER`` kommt aus einer fremden Datei (Pruefrunde 5).
+    teile = re.findall(r"[0-9]{1,18}", text or "")
     return tuple(int(t) for t in teile) if teile else (-1,)
 
 

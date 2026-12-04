@@ -141,7 +141,8 @@ class QuelltextTests(unittest.TestCase):
         cls.haupt = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
 
     def test_fenster_und_einbau_rufen_es_auf(self) -> None:
-        self.assertEqual(2, self.haupt.count("self._backport_param_json(ordner, firmware)"))
+        # Seit der Gesamtpruefung 03.12.2026 (stille-Befund) geben beide Aufrufer ihre Fehlerliste mit (``fehler=param_fehler``).
+        self.assertEqual(2, self.haupt.count("self._backport_param_json(ordner, firmware, fehler=param_fehler)"))
 
     def test_im_fenster_nach_den_dateien_und_vor_den_bibliotheken(self) -> None:
         a = self.haupt.index("# ---- 2b) param.json")

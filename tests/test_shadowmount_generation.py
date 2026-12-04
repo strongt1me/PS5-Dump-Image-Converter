@@ -290,6 +290,19 @@ class ErkennungTests(unittest.TestCase):
         self.assertEqual(befund["generation"], sg.NEU)
         self.assertEqual(len(befund["belege"]), 2)
 
+    def test_format_2_ohne_neue_schluessel_bringt_keinen_widerspruechlichen_hinweis(self) -> None:
+        """Pruefung 04.12.2026: Neben "config.ini hat Abschnitte (Format ab 1.7beta12)" stand "nennt keinen der neuen
+        Schluessel - nach einem Update bleibt die alte Datei stehen". Die Marke der Ansicht bekommt eine stehengebliebene
+        flache Datei nie (``test_eine_flache_datei_bekommt_auch_bei_format_2_keine_marke`` in
+        test_shadowmount_format_abfrage.py)."""
+        ansicht = sg.ANSICHT_FORMAT_2 + " (Ansicht)\nscanpath=/data/homebrew\n"
+        befund = sg.generation_erkennen(config_text=ansicht)
+        self.assertEqual([(sg.NEU, sg.MELDUNGEN["beleg_config_format2"])], befund["belege"])
+        self.assertEqual(sg.NEU, befund["generation"])
+        # Gegenprobe: dieselbe Datei ohne Abschnitte bekommt den Hinweis weiter.
+        befund = sg.generation_erkennen(config_text="scanpath=/data/homebrew\n")
+        self.assertEqual([("", sg.MELDUNGEN["beleg_config_keine_neuen"])], befund["belege"])
+
     def test_die_belege_werden_mitgeliefert(self) -> None:
         """Ohne Beleg waere die Aussage nicht nachpruefbar."""
         befund = sg.generation_erkennen(config_text="auto_update_ampr=0")

@@ -6,6 +6,9 @@ da sie bestehende, bereits genutzte Instanzmethoden wiederverwendet.
 """
 from __future__ import annotations
 
+import unicodedata
+from collections.abc import Iterable
+
 _INVALID_CHARS = '<>:"/\\|?*'
 
 GENERIC_FOLDER_NAMES: frozenset[str] = frozenset({
@@ -23,9 +26,25 @@ PRESET_PPSA_TITLE_VERSION = "PPSA + Title + Version"
 
 
 def sanitize_name(text: str) -> str:
-    """Entfernt unter Windows ungültige Pfadzeichen und normalisiert Leerraum."""
+    """Entfernt unter Windows ungültige Pfadzeichen, Punkte/Leerzeichen am Ende und normalisiert Leerraum.
+
+    Windows streicht Punkte und Leerzeichen am Ende eines Ordnernamens beim Anlegen/Umbenennen still (``Spiel Vol. 2...`` wird zu
+    ``Spiel Vol. 2``). Blieben sie im Namen, ging die Nachkontrolle des Umbenennens von einem ausgebliebenen Umbenennen aus
+    (Gesamtprüfung 03.12.2026, PF-5); ``ausgabename`` macht es ebenso.
+    """
     cleaned = "".join(ch for ch in text if ch not in _INVALID_CHARS).strip()
-    return " ".join(cleaned.split())
+    return " ".join(cleaned.split()).rstrip(". ")
+
+
+def steht_im_ordner(name: str, namen: "Iterable[str]") -> bool:
+    """Steht ``name`` unter ``namen`` (dem Inhalt eines Ordners) - auch, wenn das Dateisystem ihn zerlegt zurückgibt?
+
+    macOS (HFS+) liefert Namen in NFD zurück (``e`` + Akzent statt ``é``, Kana mit abgetrenntem Dakuten); verglichen wird deshalb
+    normalisiert (NFC). Groß-/Kleinschreibung bleibt unterschieden: Die Nachkontrolle soll gerade ein Umbenennen entlarven, das nur
+    die Schreibweise nicht übernommen hat.
+    """
+    gesucht = unicodedata.normalize("NFC", name)
+    return any(unicodedata.normalize("NFC", eintrag) == gesucht for eintrag in namen)
 
 
 def is_generic_folder_name(name: str) -> bool:

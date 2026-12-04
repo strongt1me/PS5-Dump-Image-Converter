@@ -23,6 +23,7 @@ vor dem Ersetzen der Quelle pruefen laesst, ob sie waehrenddessen geaendert wurd
 from __future__ import annotations
 
 import os
+import struct
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator
@@ -33,6 +34,17 @@ LESE_STUECK = 4 * 1024 * 1024
 
 class BaumFehler(RuntimeError):
     """Ein Lesebaum laesst sich nicht aufbauen oder eine Datei darin nicht lesen."""
+
+
+def _fehlertext(fehler: BaseException) -> str:
+    """Der Text zu einem Lesefehler; ein ``MemoryError`` hat keinen eigenen.
+
+    Ein beschaedigter PFSC-Blockversatz wird vom MkPFS-Leser als Lesegroesse benutzt und endet als ``MemoryError`` (Gesamtpruefung
+    03.12.2026, F-2). Der Text nennt beide moeglichen Gruende, statt "Arbeitsspeicher erschoepft" allein zu behaupten.
+    """
+    if isinstance(fehler, MemoryError):
+        return "nicht genug Arbeitsspeicher, oder ein beschaedigter Blockversatz verlangt unplausibel viel davon"
+    return str(fehler)
 
 
 def _exfat_dateien_und_ordner(eintraege: Any) -> "tuple[list[Any], list[str]]":
@@ -211,6 +223,10 @@ class ExfatBaum(_Baum):
     muss ``mkpfs`` schon importierbar sein.
     """
 
+    #: Was ein beschaedigtes Abbild ausser ``ExfatError`` aus dem Leser holen kann: ``RecursionError`` bei Ordnern ab etwa 520 Ebenen Tiefe (das
+    #: vendorte ``_walk_directory`` und ``_exfat_dateien_und_ordner`` sind rekursiv; Pruefrunde 03.12.2026, Runde 4, F4), dazu dieselben Arten wie bei ``PfsBaum``.
+    _FEHLER_ARTEN = (RecursionError, MemoryError, OverflowError, IndexError, struct.error)
+
     def __init__(self, pfad: str, mkpfs_ordner: str = "", ignoriert: "Callable[[str], bool] | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
@@ -260,8 +276,8 @@ class ExfatBaum(_Baum):
             return self._dateien
         try:
             eintraege, ordner = _exfat_dateien_und_ordner(self._leser().root_entries())
-        except self._ExfatError as exc:
-            raise BaumFehler("exFAT-Abbild nicht lesbar: %s" % exc) from exc
+        except (self._ExfatError, *self._FEHLER_ARTEN) as exc:
+            raise BaumFehler("exFAT-Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
         gefunden: list[BaumDatei] = []
         for eintrag in eintraege:
             rel = eintrag.rel_path
@@ -281,8 +297,8 @@ class ExfatBaum(_Baum):
         def lesen(stueck: int) -> Iterator[bytes]:
             try:
                 yield from self._leser().read_file(eintrag, chunk_size=stueck)
-            except (self._ExfatError, ValueError) as exc:        # ValueError: der Griff wurde (Abbruch) schon geschlossen
-                raise BaumFehler("%s: %s" % (eintrag.rel_path, exc)) from exc
+            except (self._ExfatError, ValueError, *self._FEHLER_ARTEN) as exc:        # ValueError: der Griff wurde (Abbruch) schon geschlossen
+                raise BaumFehler("%s: %s" % (eintrag.rel_path, _fehlertext(exc))) from exc
         return lesen
 
     def stempel(self) -> tuple:
@@ -342,7 +358,11 @@ class PfsBaum(_Baum):
             raise BaumFehler("MkPFS nicht gefunden: %s" % exc) from exc
         self._consts, self._pfs = _consts, _pfs
         self._ExfatReader, self._ExfatError, self._EXFAT = ExfatReader, ExfatError, EXFAT_SIGNATURE
-        self._fehler_arten = (ValueError, CompressionError)
+        # ``IndexError``/``struct.error``/``OverflowError``: Ein feindliches Abbild mit einer groesseren logischen Groesse als der Zahl seiner
+        # PFSC-Bloecke (``_offsets[index + 1]``), mit abgeschnittener Offset-Tabelle oder mit Offsets ab 2**63 liefert sie aus dem MkPFS-Leser;
+        # ohne sie ging die Ausnahme am Fangblock vorbei in den Rueckruf (Pruefrunde 03.12.2026).
+        # ``RecursionError``: ein exFAT-Abbild mit Ordnern ab etwa 520 Ebenen Tiefe (das vendorte ``_walk_directory`` ist rekursiv).
+        self._fehler_arten = (ValueError, CompressionError, MemoryError, OverflowError, IndexError, struct.error, RecursionError)
         self._ignoriert = ignoriert
         self._lokal = threading.local()
         self._griffe: list[Any] = []
@@ -424,7 +444,7 @@ class PfsBaum(_Baum):
         except BaumFehler:
             raise
         except (OSError, *self._fehler_arten, self._ExfatError) as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % exc) from exc
+            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
         finally:
             self.ebenen = len(self._huellen)
             fh.close()
@@ -467,7 +487,7 @@ class PfsBaum(_Baum):
                     inode = inodes[nummer]
                     gefunden.append(BaumDatei(rel, max(0, int(inode.logical_size)), self._pfs_leser(kopf, inode, rel)))
         except (*self._fehler_arten, self._ExfatError) as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % exc) from exc
+            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
         if self._ignoriert is not None:
             gefunden = [d for d in gefunden if not any(self._ignoriert(t) for t in d.rel.split("/"))]
         gefunden.sort(key=lambda d: d.rel)
@@ -483,8 +503,9 @@ class PfsBaum(_Baum):
         def lesen(stueck: int) -> Iterator[bytes]:
             try:
                 yield from self._stapel()[1].read_file(eintrag, chunk_size=stueck)
-            except (*self._fehler_arten, self._ExfatError) as exc:
-                raise BaumFehler("%s: %s" % (eintrag.rel_path, exc)) from exc
+            # ``OSError``: ein Offset im Abbild, der ``seek`` unmoeglich macht (negativ: ``[Errno 22]``), kam ohne Dateinamen beim Aufrufer an.
+            except (OSError, *self._fehler_arten, self._ExfatError) as exc:
+                raise BaumFehler("%s: %s" % (eintrag.rel_path, _fehlertext(exc))) from exc
         return lesen
 
     def _pfs_leser(self, kopf: Any, inode: Any, rel: str) -> Callable[[int], Iterator[bytes]]:
@@ -497,8 +518,8 @@ class PfsBaum(_Baum):
                     else:
                         for ab in range(0, len(block), stueck):
                             yield block[ab:ab + stueck]
-            except self._fehler_arten as exc:
-                raise BaumFehler("%s: %s" % (rel, exc)) from exc
+            except (OSError, *self._fehler_arten) as exc:             # OSError: negativer Offset im Abbild -> ``[Errno 22]`` ohne Dateinamen
+                raise BaumFehler("%s: %s" % (rel, _fehlertext(exc))) from exc
         return lesen
 
     def stempel(self) -> tuple:

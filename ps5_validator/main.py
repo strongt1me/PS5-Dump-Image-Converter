@@ -84,7 +84,25 @@ def _progress_bar(done: int, total: int, label: str) -> None:
     print(f"\r[{bar}] {percent:3d}%  {short:<40}", end="", flush=True)
 
 
+def _ausgabe_auf_utf8() -> None:
+    """Stellt stdout/stderr auf UTF-8 mit Ersatzzeichen um - wie ``_prepare_cli_streams`` des Hauptprogramms.
+
+    Ist die Ausgabe umgeleitet, nimmt Windows die Codepage (cp1252): Ein Titel oder Pfad mit Zeichen darueber hinaus - und schon die
+    Balken ``█``/``░`` der Fortschrittsanzeige - warf einen ``UnicodeEncodeError`` statt des Berichts (Gesamtpruefung 03.12.2026, PF-6).
+    """
+    for strom in (sys.stdout, sys.stderr):
+        kodierung = str(getattr(strom, "encoding", "") or "").lower().replace("-", "").replace("_", "")
+        umstellen = getattr(strom, "reconfigure", None)
+        if kodierung == "utf8" or umstellen is None:
+            continue
+        try:
+            umstellen(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _ausgabe_auf_utf8()
     parser = _build_parser()
     args = parser.parse_args(argv)
 

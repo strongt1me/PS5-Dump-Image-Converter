@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import email.message
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -28,6 +29,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -333,6 +335,25 @@ RELEASES = {
         ('v1.3', False, '2026-11-22', ['PS5-Cleanup-1.3.zip', 'ps5cleanup_v1.3.elf']),
         ('v1.2', False, '2026-11-18', ['PS5-Cleanup-1.2.zip', 'ps5cleanup_v1.2.elf']),
     ],
+    # Seit 03.12.2026: Spiegel-Quellen - eine Freigabe mit einem Anhang, so wie ``spiegel_als_freigaben`` sie aus payloads.json baut
+    # (Marke und Anhang aus ``source_direct``, Stand der Liste vom 03.12.2026; Disk Space Analyzer wie beim Autor).
+    'spiegel:kstuff-ng@EchoStretch/kstuff-ng': [('v1.02', False, '2026-12-02', ['kstuff.elf'])],
+    'spiegel:ps5-disk-space-analyzer@igorwojda/ps5-disk-space-analyzer': [
+        ('v1.6.1', False, '2026-12-02', ['disk-space-analyzer-v1.6.1.elf'])],
+    'spiegel:PS5Save@heni0xyz/PS5Save': [('v4', False, '2026-12-02', ['backup.elf'])],
+    'spiegel:PrefBar@X1NONs/PrefBar': [('v0.3.1', False, '2026-12-02', ['Prefbar_V0.3.1.elf'])],
+    'spiegel:orbit-play-ps5@saawant12/orbit-play-ps5': [('v0.8.1', False, '2026-12-02', ['orbit-play-0.8.1-ps5.elf'])],
+    'spiegel:LiveShell@ZiZc3/LiveShell': [('v1.7.0', False, '2026-12-02', ['liveshell.elf'])],
+    'spiegel:ps5-web-browser-fullscreen@owendswang/ps5-web-browser-fullscreen': [
+        ('v0.1b', False, '2026-11-10', ['web-browser-fullscreen-v0.1b.elf'])],
+    'spiegel:ps5-smbd@Marice/ps5-smbd': [('v0.3.0', False, '2026-12-02', ['ps5-smbd.elf'])],
+    'spiegel:WelcomeHubActivator@ghost1372/WelcomeHubActivator': [
+        ('v1.2.0', False, '2026-12-02', ['WelcomeHubActivator-v1.2.0.elf'])],
+    'spiegel:ps5-homeassistant@Marice/ps5-homeassistant': [('v0.3.0', False, '2026-12-02', ['ps5-homeassistant.elf'])],
+    'spiegel:ps5-exporter@Marice/ps5-exporter': [('v0.3.1', False, '2026-12-02', ['ps5-exporter.elf'])],
+    'spiegel:ps-patch-system@illusionyy/ps-patch-system': [
+        ('38108724867', False, '2026-12-02', ['patch-bundle-loader-prospero.elf'])],
+    'spiegel:etaHEN@etaHEN/etaHEN': [('2.5B', False, '2026-12-02', ['etaHEN-2.5B.bin'])],
 }
 
 #: Die ELF-Dateien in helloworld/ am 10.10.2026 (Dump Forge seit 26.11.2026 auf 0.6.0 wie die feste Fassung der Befehlszeile in
@@ -358,6 +379,11 @@ HELLOWORLD = [
     "zftpd-ps5-v1.6.0.elf", "zftpd-ps5-zhttp-v1.6.0.elf",
     # seit 23.11.2026
     "Linux_Flasher_v1.6.4.elf", "NoUpdate_v1.0.0.elf", "ntfs-browser_v1.4.0.elf", "ps5cleanup_v1.3.elf",
+    # seit 03.12.2026 (Spiegel-Quellen)
+    "kstuff-ng_v1.02.elf", "ps5-disk-space-analyzer_v1.6.1.elf", "PS5Save_v4.elf", "PrefBar_v0.3.1.elf",
+    "orbit-play-ps5_v0.8.1.elf", "LiveShell_v1.7.0.elf", "ps5-web-browser-fullscreen_v0.1b.elf", "ps5-smbd_v0.3.0.elf",
+    "WelcomeHubActivator_v1.2.0.elf", "ps5-homeassistant_v0.3.0.elf", "ps5-exporter_v0.3.1.elf",
+    "ps-patch-system_38108724867.elf", "etaHEN-2.5B.elf",
 ]
 #: Der Ordner „PS5 WebKit Autoloader“ am 10.10.2026: fuenf Fassungen, je drei Dateien.
 WEBKIT = sorted("webkit-autoloader-%s_v%s.%s" % (art, fassung, endung)
@@ -551,6 +577,11 @@ class FassungsTests(unittest.TestCase):
             ("20260922", "20260930", "datum8", "neu"),
             ("2026-04-09", "2026-04-10", "datum", "neu"), ("2026-04-09", "2026-04-09", "datum", "aktuell"),
             ("0.1.5-915a65e", "0.1.5-abcdef0", "tag", "aktuell"),
+            # Seit 03.12.2026 (etaHEN, browser-fullscreen): Ein Buchstabe hinter der Zahl ist im Modus "tag" ein Fassungsunterschied -
+            # vorher hiess "2.5C" gegen "2.5B" still "aktuell".
+            ("2.5B", "2.5C", "tag", "unklar"), ("2.5B", "2.5B", "tag", "aktuell"), ("0.1b", "0.1b", "tag", "aktuell"),
+            ("2.5B", "2.6", "tag", "neu"), ("4", "5", "tag", "neu"), ("38108724867", "38200000001", "tag", "neu"),
+            ("0.1.5-915a65e", "0.1.5", "tag", "unklar"),
         ]
         for lokal, neu, modus, soll in tabelle:
             self.assertEqual(soll, wu.vergleichen(lokal, neu, modus), (lokal, neu, modus))
@@ -623,6 +654,14 @@ class FreigabenTests(unittest.TestCase):
         self.assertTrue(wu.adresse_der_quelle("codeberg:a/b").startswith("https://codeberg.org/api/v1/repos/a/b/"))
         self.assertEqual("", wu.adresse_der_quelle(""))
         self.assertEqual("", wu.seite_der_quelle(""))
+        # Spiegel-Quellen: die Liste des Spiegels als Adresse, die Freigaben-Seite des Autors als Seite (seit 03.12.2026).
+        self.assertEqual(("spiegel", "Name@a/b"), wu.quelle_zerlegen("spiegel:Name@a/b"))
+        self.assertEqual("https://github.com/a/b/releases", wu.seite_der_quelle("spiegel:Name@a/b"))
+        self.assertEqual(wu.SPIEGEL_ADRESSE, wu.adresse_der_quelle("spiegel:Name@a/b"))
+        self.assertTrue(wu.SPIEGEL_ADRESSE.startswith("https://raw.githubusercontent.com/itsPLK/ps5-payloads-mirror/"))
+        for kaputt in ("spiegel:ohne-repo", "spiegel:@a/b", "spiegel:Name@a", "spiegel:Na me@a/b", "spiegel:N@a/b/c"):
+            self.assertEqual("", wu.seite_der_quelle(kaputt), kaputt)
+            self.assertEqual("", wu.adresse_der_quelle(kaputt), kaputt)
 
 
 # ---------------------------------------------------------------------------
@@ -639,7 +678,7 @@ class TabelleTests(unittest.TestCase):
 
     def test_jeder_eintrag_ist_wohlgeformt(self) -> None:
         modi = {"zahl", "nur_zahl", "tag", "rc", "datum8", "datum"}
-        quellform = re.compile(r"^(codeberg:)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+        quellform = re.compile(r"^(codeberg:|spiegel:[A-Za-z0-9_.-]+@)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         for w in wu.WERKZEUGE:
             with self.subTest(w.schluessel):
                 self.assertIn(w.gruppe, wu.GRUPPEN)
@@ -1744,6 +1783,31 @@ class UpdateOrdnerTests(unittest.TestCase):
         self.assertEqual(os.path.join(self.eins, "OnionHEN_v0.0.13.elf"),
                          wu.beste_datei("onionhen_v*.elf", [self.eins]))
 
+    def test_eintraege_mit_eigenem_modus_sortieren_nach_ihrer_fassung(self) -> None:
+        """Pruefrunde 16, H-5: Ohne den Modus des Eintrags entschied der Name - "PS5Save_v4" lag vor "PS5Save_v10", eine elfstellige
+        Lauf-Nummer vor einer zwoelfstelligen."""
+        faelle = (
+            ("PS5Save_v*.elf", ("PS5Save_v4.elf", "PS5Save_v10.elf"), "PS5Save_v10.elf"),
+            ("ps-patch-system_*.elf", ("ps-patch-system_38108724867.elf", "ps-patch-system_100000000000.elf"),
+             "ps-patch-system_100000000000.elf"),
+            ("etaHEN-*.elf", ("etaHEN-2.5B.elf", "etaHEN-2.5C.elf", "etaHEN-2.10A.elf"), "etaHEN-2.10A.elf"),
+        )
+        for muster, namen, erwartet in faelle:
+            with self.subTest(muster=muster):
+                ordner = os.path.join(self.tmp, muster.split("*")[0].strip("_-"))
+                os.makedirs(ordner)
+                self._legen(ordner, *namen)
+                self.assertEqual("tag", next(w for w in wu.WERKZEUGE if w.muster == muster).modus)
+                self.assertEqual(os.path.join(ordner, erwartet), wu.beste_datei(muster, [ordner]))
+        # Ein Name, der zur Vorlage nicht passt, liegt unter jeder lesbaren Fassung.
+        ordner = os.path.join(self.tmp, "fremd")
+        os.makedirs(ordner)
+        self._legen(ordner, "PS5Save_v4.elf", "PS5Save_vzzz.elf")
+        self.assertEqual(os.path.join(ordner, "PS5Save_v4.elf"), wu.beste_datei("PS5Save_v*.elf", [ordner]))
+        # Gegenprobe: Ein Muster ohne eigenen Modus sortiert wie bisher.
+        self.assertIs(wu.datei_schluessel, wu._sortierung_fuer("ps5upload-*.elf"))
+        self.assertIs(wu.datei_schluessel, wu._sortierung_fuer("gibt-es-nicht_*.elf"))
+
     def test_zwischendateien_zaehlen_nie(self) -> None:
         self._legen(self.zwei, "elfldr-ps5_v0.27.elf.teil", ".abc.teil")
         self.assertEqual("", wu.beste_datei("elfldr*", [self.zwei]))
@@ -1931,6 +1995,229 @@ class NetzTests(unittest.TestCase):
                       for k in ast.walk(klasse) if isinstance(k, ast.Attribute) and k.attr == "urlopen")
         self.assertGreaterEqual(insgesamt, 3)
         self.assertEqual(insgesamt, in_netz, "urlopen ausserhalb der Klasse Netz")
+
+
+# ---------------------------------------------------------------------------
+# Spiegel-Quellen (seit 03.12.2026)
+# ---------------------------------------------------------------------------
+#: Gekuerzt aus payloads.json des itsPLK-Spiegels vom 03.12.2026, dazu Eintraege, die nicht genommen werden duerfen.
+KSTUFF_SUMME = "8c98e80dd2d8f36aadec31cfffc6cd11ca461e8fe5d12c14c4fc8d352d881b3c"
+SPIEGEL_LISTE = [
+    {"name": "kstuff-ng", "filename": "kstuff-ng_v1.02.elf", "version": "v1.02", "last_update": "2026-12-02",
+     "url": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/payloads-mirror/kstuff-ng_v1.02.elf",
+     "source_direct": "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.02/kstuff.elf", "checksum": KSTUFF_SUMME},
+    {"name": "etaHEN", "filename": "etaHEN_2.5B.bin", "version": "2.5B", "last_update": "2026-12-02",
+     "source_direct": "https://github.com/etaHEN/etaHEN/releases/download/2.5B/etaHEN-2.5B.bin", "checksum": "AB" * 32},
+    # Zeigt auf ein anderes Repo als die Quelle - nie nehmen.
+    {"name": "fremd", "source_direct": "https://github.com/anderer/repo/releases/download/v1/kstuff.elf", "checksum": "a" * 64},
+    # Die Freigabe ist ein Archiv (der Spiegel packt aus) - nicht ladbar.
+    {"name": "archiv", "source_direct": "https://github.com/drakmor/ShadowMountPlus/releases/download/1.7beta12/SMP.zip",
+     "extract_file": "shadowmountplus.elf", "checksum": "b" * 64},
+    {"name": "ohne-summe", "source_direct": "https://github.com/a/b/releases/download/v1/x.elf", "checksum": "kurz"},
+    {"name": "schraeg", "source_direct": "https://github.com/a/b/releases/download/v1/x%2F..%2Fy.elf", "checksum": "c" * 64},
+    {"name": "spiegelkopie", "source_direct": "https://github.com/itsPLK/ps5-payloads-mirror/releases/download/m/x.elf",
+     "checksum": "d" * 64},
+    "kein Eintrag", 5, None,
+]
+
+
+class SpiegelTests(unittest.TestCase):
+
+    def test_ein_eintrag_wird_zur_freigabe_des_autors(self) -> None:
+        roh = wu.spiegel_als_freigaben(SPIEGEL_LISTE, "spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+        freigaben = wu.freigaben_lesen(json.loads(json.dumps(roh)))
+        self.assertEqual(1, len(freigaben))
+        f = freigaben[0]
+        self.assertEqual(("v1.02", False, False, "2026-12-02"), (f.tag, f.vorab, f.entwurf, f.datum))
+        self.assertEqual("https://github.com/EchoStretch/kstuff-ng/releases/tag/v1.02", f.seite)
+        self.assertEqual([("kstuff.elf", "sha256:" + KSTUFF_SUMME,
+                           "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.02/kstuff.elf")],
+                         [(a.name, a.digest, a.adresse) for a in f.anhaenge])
+        self.assertTrue(wu.adresse_erlaubt(f.anhaenge[0].adresse), "geladen wird beim Autor, nicht beim Spiegel")
+        # Die Pruefsumme der Liste wird klein geschrieben (wie die Digests von GitHub).
+        eta = wu.spiegel_als_freigaben(SPIEGEL_LISTE, "spiegel:etaHEN@etaHEN/etaHEN")
+        self.assertEqual("sha256:" + "ab" * 32, eta[0]["assets"][0]["digest"])
+
+    def test_unbrauchbares_wird_nicht_genommen(self) -> None:
+        for quelle in ("spiegel:fremd@EchoStretch/kstuff-ng", "spiegel:archiv@drakmor/ShadowMountPlus", "spiegel:ohne-summe@a/b",
+                       "spiegel:schraeg@a/b", "spiegel:spiegelkopie@EchoStretch/kstuff-ng"):
+            self.assertEqual([], wu.spiegel_als_freigaben(SPIEGEL_LISTE, quelle), quelle)
+        self.assertIsNone(wu.spiegel_als_freigaben(SPIEGEL_LISTE, "spiegel:gibt-es-nicht@a/b"), "unbekannter Name")
+        self.assertIsNone(wu.spiegel_als_freigaben({"payloads": SPIEGEL_LISTE}, "spiegel:kstuff-ng@EchoStretch/kstuff-ng"))
+        self.assertIsNone(wu.spiegel_als_freigaben(SPIEGEL_LISTE, "EchoStretch/kstuff-ng"), "keine Spiegel-Quelle")
+        self.assertIsNone(wu.spiegel_als_freigaben(SPIEGEL_LISTE, "spiegel:kstuff-ng"), "ohne Repo")
+
+    def test_das_urteil_aus_dem_spiegel(self) -> None:
+        etahen = wu.werkzeug("etahen")
+        freigaben = wu.freigaben_lesen(wu.spiegel_als_freigaben(SPIEGEL_LISTE, etahen.quelle))
+        self.assertEqual(wu.STATUS_AKTUELL, wu.beurteilen(etahen, wu.Lokal("2.5B"), freigaben).status)
+        self.assertEqual(wu.STATUS_UNKLAR, wu.beurteilen(etahen, wu.Lokal("2.5A"), freigaben).status,
+                         "Ein anderer Buchstabe ist kein sicheres Aelter oder Neuer")
+        befund = wu.beurteilen(etahen, wu.Lokal("2.4"), freigaben)
+        self.assertEqual(wu.STATUS_NEU, befund.status)
+        self.assertEqual([("etaHEN-2.5B.bin", "etaHEN-2.5B.elf", "sha256:" + "ab" * 32)],
+                         [(t.anhang, t.ziel, t.digest) for t in befund.teile])
+        self.assertTrue(wu.ziel_erlaubt(befund.teile[0].ziel))
+
+    def _urlopen(self, daten: bytes, zaehler: list, status: int = 200):  # noqa: ANN202
+        def urlopen(anfrage, timeout=None):                                 # noqa: ANN001, ANN202
+            zaehler.append((anfrage.full_url, timeout))
+            return _Antwort(daten, {}, status)
+        return urlopen
+
+    def test_die_liste_wird_je_netz_einmal_gelesen(self) -> None:
+        zaehler: list = []
+        netz = wu.Netz()
+        with mock.patch.object(wu.urllib.request, "urlopen", self._urlopen(json.dumps(SPIEGEL_LISTE).encode(), zaehler)):
+            a = netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng", 'W/"alt"')
+            b = netz.abfragen("spiegel:etaHEN@etaHEN/etaHEN")
+            c = netz.abfragen("spiegel:gibt-es-nicht@a/b")
+        self.assertEqual([(wu.SPIEGEL_ADRESSE, wu.FRIST)], zaehler, "eine Anfrage fuer alle Spiegel-Quellen, mit Zeitgrenze")
+        self.assertEqual((200, ""), (a.status, a.etag), "ohne ETag - es gibt keine bedingte Anfrage an den Spiegel")
+        self.assertEqual(["v1.02"], [f.tag for f in wu.freigaben_lesen(a.text)])
+        self.assertEqual(["2.5B"], [f.tag for f in wu.freigaben_lesen(b.text)])
+        self.assertEqual(404, c.status)
+        # Ein neues Netz (eine neue Pruefung im Fenster) liest wieder.
+        with mock.patch.object(wu.urllib.request, "urlopen", self._urlopen(json.dumps(SPIEGEL_LISTE).encode(), zaehler)):
+            wu.Netz().abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+        self.assertEqual(2, len(zaehler))
+
+    def test_die_gemerkte_liste_laeuft_ab(self) -> None:
+        zaehler: list = []
+        netz = wu.Netz()
+        with mock.patch.object(wu.urllib.request, "urlopen", self._urlopen(json.dumps(SPIEGEL_LISTE).encode(), zaehler)):
+            with mock.patch.object(wu.time, "monotonic", return_value=1000.0):
+                netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+            with mock.patch.object(wu.time, "monotonic", return_value=1000.0 + wu.SPIEGEL_MERKEN - 1):
+                netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+            self.assertEqual(1, len(zaehler))
+            with mock.patch.object(wu.time, "monotonic", return_value=1000.0 + wu.SPIEGEL_MERKEN + 1):
+                netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+            self.assertEqual(2, len(zaehler))
+
+    def test_gleichzeitige_pruefung_liest_die_liste_einmal(self) -> None:
+        zaehler: list = []
+        sperre = threading.Lock()
+        roh = json.dumps(SPIEGEL_LISTE).encode()
+
+        def urlopen(anfrage, timeout=None):                                 # noqa: ANN001, ANN202
+            with sperre:
+                zaehler.append(anfrage.full_url)
+            time.sleep(0.05)                                                # die anderen Faeden warten derweil an der Sperre
+            return _Antwort(roh)
+        werkzeuge = [wu.werkzeug("kstuff-ng"), wu.werkzeug("etahen"), wu.werkzeug("liveshell")]
+        with mock.patch.object(wu.urllib.request, "urlopen", urlopen):
+            befunde, speicher = wu.pruefen(werkzeuge, bestand_aus(), wu.Netz(), {}, heute="2026-12-03", parallel=6)
+        self.assertEqual([wu.SPIEGEL_ADRESSE], zaehler)
+        self.assertEqual([wu.STATUS_AKTUELL, wu.STATUS_AKTUELL, wu.STATUS_FEHLER], [b.status for b in befunde])
+        self.assertEqual(wu.MELDUNG_NICHT_GEFUNDEN, befunde[2].meldung, "LiveShell steht nicht in dieser gekuerzten Liste")
+        self.assertEqual("", speicher["spiegel:kstuff-ng@EchoStretch/kstuff-ng"]["etag"])
+
+    def test_netzfehler_werden_geworfen_und_kurz_gemerkt(self) -> None:
+        zaehler: list = []
+
+        def weg(anfrage, timeout=None):                                     # noqa: ANN001, ANN202
+            zaehler.append(anfrage.full_url)
+            raise urllib.error.URLError("weg")
+        netz = wu.Netz()
+        with mock.patch.object(wu.urllib.request, "urlopen", weg):
+            with mock.patch.object(wu.time, "monotonic", return_value=50.0):
+                for quelle in ("spiegel:kstuff-ng@EchoStretch/kstuff-ng", "spiegel:etaHEN@etaHEN/etaHEN"):
+                    with self.assertRaises(urllib.error.URLError):
+                        netz.abfragen(quelle)
+            self.assertEqual(1, len(zaehler), "die gleichzeitig gefragten Quellen warten nicht je einmal auf denselben Fehler")
+            with mock.patch.object(wu.time, "monotonic", return_value=50.0 + wu.SPIEGEL_FEHLER_MERKEN + 1):
+                with self.assertRaises(urllib.error.URLError):
+                    netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+            self.assertEqual(2, len(zaehler), "ein neuer Versuch wenig spaeter fragt wieder")
+        # Durch pruefen: "netz: ..." und der gespeicherte Stand bleibt.
+        with mock.patch.object(wu.urllib.request, "urlopen", weg):
+            befunde, _s = wu.pruefen([wu.werkzeug("kstuff-ng")], bestand_aus(), wu.Netz(), {}, heute="2026-12-03")
+        self.assertEqual((wu.STATUS_FEHLER, wu.MELDUNG_NETZ), (befunde[0].status, befunde[0].meldung))
+
+    def test_andere_antworten_des_spiegels(self) -> None:
+        quelle = "spiegel:kstuff-ng@EchoStretch/kstuff-ng"
+        for code in (404, 429, 500):
+            with mock.patch.object(wu.urllib.request, "urlopen", side_effect=_fehler(code)):
+                self.assertEqual(code, wu.Netz().abfragen(quelle).status, code)
+        for roh in (b"kein json", b'{"payloads": []}', b"\xff\xfe"):
+            with mock.patch.object(wu.urllib.request, "urlopen", return_value=_Antwort(roh)):
+                self.assertEqual((200, ""), tuple(wu.Netz().abfragen(quelle)[:2]), roh)
+        with mock.patch.object(wu, "SPIEGEL_GRENZE", 100), \
+                mock.patch.object(wu.urllib.request, "urlopen", return_value=_Antwort(json.dumps(SPIEGEL_LISTE).encode())):
+            self.assertEqual((200, ""), tuple(wu.Netz().abfragen(quelle)[:2]), "zu gross: nicht gelesen")
+        with self.assertRaises(ValueError):
+            wu.Netz().abfragen("spiegel:ohne-repo")
+
+    def test_kaputte_http_antworten_werden_gemerkt(self) -> None:
+        """Pruefrunde 16, B-1: ``http.client.HTTPException`` ist keine ``OSError`` - sie flog am Merken vorbei, und jede Spiegel-Quelle
+        las die Liste erneut (13 Quellen, 13 Anfragen)."""
+        class _Abbruch(_Antwort):
+            def read(self, *_a):                                            # noqa: ANN001, ANN202
+                raise http.client.IncompleteRead(b"[", 1000)
+        faelle = {
+            "IncompleteRead beim Lesen": lambda: _Abbruch(b""),
+            "BadStatusLine beim Oeffnen": http.client.BadStatusLine(""),
+            "LineTooLong beim Oeffnen": http.client.LineTooLong("header line"),
+        }
+        for name, ausgang in faelle.items():
+            with self.subTest(name):
+                zaehler: list = []
+
+                def urlopen(anfrage, timeout=None, ausgang=ausgang):         # noqa: ANN001, ANN202
+                    zaehler.append(anfrage.full_url)
+                    if isinstance(ausgang, BaseException):
+                        raise ausgang
+                    return ausgang()
+                netz = wu.Netz()
+                with mock.patch.object(wu.urllib.request, "urlopen", urlopen), \
+                        mock.patch.object(wu.time, "monotonic", return_value=70.0):
+                    for quelle in ("spiegel:kstuff-ng@EchoStretch/kstuff-ng", "spiegel:etaHEN@etaHEN/etaHEN"):
+                        with self.assertRaises(urllib.error.URLError):
+                            netz.abfragen(quelle)
+                self.assertEqual(1, len(zaehler))
+        # Durch pruefen: "netz", ein Abruf fuer alle Spiegel-Quellen der Tabelle.
+        zaehler = []
+
+        def bricht(anfrage, timeout=None):                                   # noqa: ANN001, ANN202
+            zaehler.append(anfrage.full_url)
+            raise http.client.IncompleteRead(b"", 10)
+        spiegel = [w for w in wu.WERKZEUGE if w.quelle.startswith(wu.SPIEGEL_PRAEFIX)]
+        self.assertGreaterEqual(len(spiegel), 13)
+        with mock.patch.object(wu.urllib.request, "urlopen", bricht):
+            befunde, _s = wu.pruefen(spiegel, bestand_aus(), wu.Netz(), {}, heute="2026-12-03", parallel=6)
+        self.assertEqual(1, len(zaehler))
+        self.assertEqual({(wu.STATUS_FEHLER, wu.MELDUNG_NETZ)}, {(b.status, b.meldung) for b in befunde})
+
+    def test_eine_zu_tief_verschachtelte_liste_ist_unlesbar_und_wird_gemerkt(self) -> None:
+        """Pruefrunde 16, B-1: ``json.loads`` wirft bei tiefer Verschachtelung ``RecursionError`` (keine ``ValueError``)."""
+        roh = b"[" * 200_000 + b"]" * 200_000
+        self.assertLessEqual(len(roh), wu.SPIEGEL_GRENZE, "Voraussetzung: unter der Groessengrenze")
+        with self.assertRaises(RecursionError):
+            json.loads(roh)
+        zaehler: list = []
+        netz = wu.Netz()
+        with mock.patch.object(wu.urllib.request, "urlopen", self._urlopen(roh, zaehler)), \
+                mock.patch.object(wu.time, "monotonic", return_value=80.0):
+            for quelle in ("spiegel:kstuff-ng@EchoStretch/kstuff-ng", "spiegel:etaHEN@etaHEN/etaHEN"):
+                self.assertEqual((200, ""), tuple(netz.abfragen(quelle)[:2]))
+        self.assertEqual(1, len(zaehler))
+
+    def test_eine_unlesbare_liste_gilt_nur_kurz(self) -> None:
+        """Pruefrunde 16, H-4: Eine unlesbare Liste (200 ohne Liste) ist ein Fehler - sie galt 300 s statt 30 s."""
+        for roh in (b"kein json", b'{"payloads": []}'):
+            with self.subTest(roh=roh):
+                zaehler: list = []
+                netz = wu.Netz()
+                with mock.patch.object(wu.urllib.request, "urlopen", self._urlopen(roh, zaehler)):
+                    with mock.patch.object(wu.time, "monotonic", return_value=1000.0):
+                        netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+                    with mock.patch.object(wu.time, "monotonic", return_value=1000.0 + wu.SPIEGEL_FEHLER_MERKEN - 1):
+                        netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+                    self.assertEqual(1, len(zaehler), "innerhalb der Frist gemerkt")
+                    with mock.patch.object(wu.time, "monotonic", return_value=1000.0 + wu.SPIEGEL_FEHLER_MERKEN + 1):
+                        netz.abfragen("spiegel:kstuff-ng@EchoStretch/kstuff-ng")
+                    self.assertEqual(2, len(zaehler), "nach der kurzen Frist wird wieder gefragt")
 
 
 if __name__ == "__main__":

@@ -251,7 +251,8 @@ class AutomatikTests(unittest.TestCase):
         self.assertIn("elif not fester_weg:", rumpf)
 
     def test_die_config_wird_nur_einmal_gelesen(self) -> None:
-        """Zweimal abholen kostet eine FTP-Runde und bringt nichts."""
+        """Zweimal abholen kostet eine FTP-Runde. Nachgelesen wird nur direkt vor dem Schreiben in Schritt 6
+        (``_sm_grundlage_pruefen``, Pruefung 04.12.2026) - dazwischen liegen Rueckfragen, in denen sich die Datei aendern kann."""
         rumpf = self._rumpf()
         self.assertEqual(rumpf.count("self._ampr_gen_config_lesen(ftp)"), 1)
 

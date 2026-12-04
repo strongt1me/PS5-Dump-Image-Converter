@@ -625,6 +625,7 @@ class BauenTests(unittest.TestCase):
         g._backport_fakelib_minimal = lambda: False
         g._backport_fakelib_auswahl = lambda basis, firmware, ordner: [satz_lib, os.path.join(os.path.dirname(satz_lib), "libSceFoo.sprx")]
         g._fakelib_ordnername = lambda: "fakelib"
+        g._backport_nur_ps5 = lambda *a, **k: False             # die Plattform pruefen eigene Tests (test_backport_nur_ps5)
         return g
 
     def _satz(self) -> str:

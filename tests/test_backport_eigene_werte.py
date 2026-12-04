@@ -22,6 +22,7 @@ pruefumgebung.umlenken("backport_eigene_werte")
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import ps5_backport as b           # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
+from test_backport import baue_elf                          # noqa: E402
 
 PARAM = (b'{"requiredSystemSoftwareVersion": "0x1360000000000000", '
          b'"sdkVersion": "0x1100000000000000", "titleId": "PPSA00000"}')
@@ -117,6 +118,7 @@ class ParamJson(unittest.TestCase):
         self.addCleanup(shutil.rmtree, ordner, True)
         (ordner / "spiel" / "sce_sys").mkdir(parents=True)
         (ordner / "spiel" / "sce_sys" / "param.json").write_bytes(PARAM)
+        (ordner / "spiel" / "eboot.bin").write_bytes(baue_elf())        # ein PS5-Programm (BACKPORT nur fuer PS5-Spiele)
         eigene = b.EigeneWerte(verlangt_fw="4.50")
         erg = b.backport_ordner_bauen(str(ordner / "spiel"), str(ordner / "aus"), "PPSA00000", 4,
                                       str(ordner / "keine_libs"), eigene=eigene,
@@ -181,6 +183,7 @@ class Hauptmodul(unittest.TestCase):
         gui._backport_korrekturen_vorbereiten = lambda *_a: None
         gui._backport_fremdlibs_klaeren = lambda *_a, **_k: None
         gui._backport_korrekturen_anwenden = lambda *_a, **_k: set()
+        gui._backport_nur_ps5 = lambda *_a, **_k: False          # die Plattform pruefen eigene Tests (test_backport_nur_ps5)
         self.assertTrue(gui._integration_backport(str(ordner)), gui.protokoll)
         self.assertTrue(any("Eigener Zielwert in der Einstellungsdatei unbrauchbar" in z for z in gui.protokoll), gui.protokoll)
         neu = (ordner / "sce_sys" / "param.json").read_bytes()

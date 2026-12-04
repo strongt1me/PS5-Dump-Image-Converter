@@ -92,6 +92,12 @@ class _Ftp:
         self.roh_stor = getattr(self, "roh_stor", []) + [pfad]
         self.dateien[pfad] = daten
 
+    def size(self, pfad):
+        """Seit 03.12.2026 fragt ``datei_ablegen`` nach dem ``STOR`` die Groesse der Zwischendatei; eine fehlende antwortet mit 550."""
+        if pfad not in self.dateien:
+            raise ftplib.error_perm("550 %s: No such file or directory" % pfad)
+        return len(self.dateien[pfad])
+
     def rename(self, alt, neu):
         """Wie ftpsrv (``rename(2)``): ersetzt ein vorhandenes Ziel. Seit 23.11.2026 schreibt das Programm ueber ``<ziel>.tmp`` +
         Umbenennen (``konsole_ftp.datei_ablegen``); ``stor`` nennt danach den endgueltigen Namen."""
@@ -230,6 +236,18 @@ class LesenSchreibenTests(unittest.TestCase):
         self.assertEqual(sm_gen.NEU, befund["generation"])
         self.assertFalse(befund["widerspruch"])
 
+    def test_eine_flache_datei_bekommt_auch_bei_format_2_keine_marke(self) -> None:
+        """Gemerkt ist Format 2, auf der Konsole steht eine flache Datei: Sie wird gelesen, wie sie ist, ohne die Marke der
+        Ansicht, und das Gemerkte richtet sich nach ihr. Darauf verlaesst sich ``generation_erkennen``: Den Hinweis auf eine
+        stehengebliebene alte Datei laesst es nur bei der Marke weg (Pruefung 04.12.2026)."""
+        gui = _gui({"shadowmount_config_format": "v2"}, root=None)
+        text = gui._ampr_gen_config_lesen(_Ftp({CONFIG: V1_CONFIG}))
+        self.assertEqual(V1_CONFIG, text)
+        self.assertNotIn(sm_gen.ANSICHT_FORMAT_2, text)
+        self.assertEqual("v1", gui.einstellungen["shadowmount_config_format"])
+        belege = [beleg for _kennung, beleg in sm_gen.generation_erkennen(config_text="# Vorlage\ndebug=1\n")["belege"]]
+        self.assertEqual([sm_gen.MELDUNGEN["beleg_config_keine_neuen"]], belege)
+
     def test_format_1_bleibt_wie_es_ist(self) -> None:
         gui = _gui({"shadowmount_config_format": "v1"})
         self.assertEqual(V1_CONFIG, gui._ampr_gen_config_lesen(_Ftp({CONFIG: V1_CONFIG})))
@@ -341,6 +359,18 @@ class LesenSchreibenTests(unittest.TestCase):
         gui._ampr_gen_config_schreiben(ftp, text, {"debug": "on"})
         self.assertEqual([], ftp.geschrieben())
 
+    def test_zur_ansicht_gehoert_die_datei_selbst(self) -> None:
+        """Der Mitschnitt-Assistent sichert die config.ini und stellt sie Byte fuer Byte zurueck - im Format 2 die Datei mit
+        Abschnitten, nicht die Ansicht (Pruefung 04.12.2026). Passt der gemerkte Stand nicht zur Ansicht, gibt es keine Datei."""
+        for fmt, datei in (("v2", V2_CONFIG), ("v1", V1_CONFIG)):
+            with self.subTest(format=fmt):
+                gui = _gui({"shadowmount_config_format": fmt})
+                text = gui._ampr_gen_config_lesen(_Ftp({CONFIG: datei}))
+                self.assertEqual(datei, gui._sm_datei_zur_ansicht(text))
+                self.assertIsNone(gui._sm_datei_zur_ansicht(text + "x=1\n"), "fremde Ansicht")
+        self.assertIsNone(_gui({"shadowmount_config_format": "v2"})._sm_datei_zur_ansicht("debug=1\n"),
+                          "ohne gemerkten Stand")
+
     def test_der_mitschnitt_stellt_die_alten_werte_im_neuen_format_wieder_her(self) -> None:
         gui = _gui({"shadowmount_config_format": "v2"})
         ftp = _Ftp({CONFIG: V2_CONFIG})
@@ -353,15 +383,175 @@ class LesenSchreibenTests(unittest.TestCase):
         self.assertIn(("emulators", "path"), aktiv, "alles andere bleibt")
 
 
+class _Halt(BaseException):
+    """Haelt die Automatik vor dem Ablegen an - am ``except Exception`` vorbei."""
+
+
+V2_OHNE_DEBUG = V2_CONFIG.replace("[general]\ndebug = on\n\n", "")
+V1_OHNE_DEBUG = V1_CONFIG.replace("debug=1\r\n", "")
+
+
+class GrundlageTests(unittest.TestCase):
+    """Vor dem Schreiben wird nachgelesen (``_sm_grundlage_pruefen``, Pruefung 04.12.2026).
+
+    Zwischen Lesen und Schreiben liegen in Aufgabe 7 (Schritt 2 bis 6) und im Mitschnitt-Assistenten Rueckfragen. Bis zum
+    04.12.2026 schrieben beide auf dem alten Stand: Wer die config.ini in der Zeit aenderte, verlor die Aenderung (gemessen
+    in beiden Formaten). Den Mitschnitt-Assistenten pruefen ``test_ampr_mitschnitt_shadowmount.GrundlageTests``.
+    """
+
+    def setUp(self) -> None:
+        info = mock.patch.object(APP.messagebox, "showinfo")
+        info.start()
+        self.addCleanup(info.stop)
+
+    def test_unveraendert_kein_einwand_und_der_stand_kommt_aus_dieser_verbindung(self) -> None:
+        for fmt, datei in (("v2", V2_CONFIG), ("v1", V1_CONFIG)):
+            with self.subTest(format=fmt):
+                gui = _gui({"shadowmount_config_format": fmt})
+                ftp = _Ftp({CONFIG: datei})
+                text = gui._ampr_gen_config_lesen(ftp)
+                gui._sm_stand = dict(gui._sm_stand, config="; zweite Konsole\n" + datei)
+                gui._sm_grundlage_pruefen(ftp, text)
+                self.assertEqual(datei, gui._sm_stand["config"], "Der Stand stammt nicht aus dieser Verbindung.")
+                self.assertEqual([], ftp.geschrieben())
+
+    def test_fehlt_die_datei_weiter_ist_das_kein_einwand(self) -> None:
+        for fmt in ("v2", "v1"):
+            with self.subTest(format=fmt):
+                gui = _gui({"shadowmount_config_format": fmt})
+                gui._sm_grundlage_pruefen(_Ftp({}), "")
+
+    def test_veraendert_einwand_mit_der_datei_und_nichts_geschrieben(self) -> None:
+        for fmt, datei, neu in (("v2", V2_OHNE_DEBUG, V2_OHNE_DEBUG + "\n[general]\ndebug = on\n"),
+                                ("v1", V1_OHNE_DEBUG, V1_OHNE_DEBUG + "debug=1\r\n"),
+                                ("v1 angelegt", "", "debug=1\r\n")):
+            with self.subTest(format=fmt):
+                gui = _gui({"shadowmount_config_format": fmt.split()[0]})
+                ftp = _Ftp({CONFIG: datei} if datei else {})
+                text = gui._ampr_gen_config_lesen(ftp)
+                ftp.dateien[CONFIG] = neu.encode("utf-8")
+                with self.assertRaises(sc.GrundlageVeraendert) as fang:
+                    gui._sm_grundlage_pruefen(ftp, text)
+                self.assertEqual(gui._t("smcfg.grundlage_veraendert", pfad=CONFIG, profiles=PROFILES), str(fang.exception))
+                self.assertIn(CONFIG, str(fang.exception))
+                self.assertEqual([], ftp.geschrieben())
+
+    def test_eine_aenderung_nur_in_profiles_ini_nennt_die_meldung_mit(self) -> None:
+        """Im Format 2 gehoert profiles.ini zur Ansicht: Ein neuer Eintrag je Spiel ist ein Einwand, auch wenn config.ini
+        Byte fuer Byte gleich bleibt - die Meldung darf dann nicht nur config.ini nennen (Pruefung 04.12.2026, Runde 1)."""
+        gui = _gui({"shadowmount_config_format": "v2"})
+        ftp = _Ftp({CONFIG: V2_CONFIG, PROFILES: "[game:PPSA01234]\nfakelib = full\n"})
+        text = gui._ampr_gen_config_lesen(ftp)
+        ftp.dateien[PROFILES] += b"\n[game:PPSA05555]\nfakelib = disabled\n"
+        with self.assertRaises(sc.GrundlageVeraendert) as fang:
+            gui._sm_grundlage_pruefen(ftp, text)
+        self.assertIn(PROFILES, str(fang.exception))
+        self.assertIn(CONFIG, str(fang.exception))
+        self.assertEqual(V2_CONFIG, ftp.text(CONFIG))
+        self.assertEqual([], ftp.geschrieben())
+
+    def test_ein_lesefehler_ist_kein_einwand_sondern_ein_fehler(self) -> None:
+        gui = _gui({"shadowmount_config_format": "v1"})
+        ftp = _FtpGestoert({CONFIG: V1_CONFIG}, EOFError("Verbindung weg"), None, False)
+        with self.assertRaises(EOFError):
+            gui._sm_grundlage_pruefen(ftp, V1_CONFIG)
+        self.assertEqual([], ftp.geschrieben())
+
+    # -- Aufgabe 7, Schritt 6 -------------------------------------------------
+
+    def _automatik(self, fmt: str, datei: str, waehrend=None):
+        """Aufgabe 7 bis vor das Ablegen; ``waehrend(ftp)`` laeuft, solange die Frage nach der config.ini offen ist."""
+        gui = _gui({"shadowmount_config_format": fmt})
+        ftp = _Ftp({CONFIG: datei})
+        gui._smgen_texte = lambda: None
+        gui._ampr_gen_adresse_finden = lambda *_a: "10.0.0.5"
+        gui._ampr_ftp_connect = lambda *_a: ftp
+        gui._ps5_ftp_port = lambda: 2121
+        gui._ampr_ftp_is_dir = lambda *_a: False
+        gui._ampr_ftp_list_entries = lambda *_a: []
+        gui._ampr_gen_log_lesen = lambda _ftp: ""
+        gui._ampr_ablage_wahl = lambda: sm_gen.ORT_BACKPORT
+        gui._ampr_gen_spiele_finden = lambda _ftp: [{
+            "pfad": "/data/homebrew/GAME", "title_id": "PPSA01234", "scanpath": "/data/homebrew",
+            "name": "Spiel", "quelle": "Ordner"}]
+        eintrag = {"lib": "libSceAmpr.sprx", "version": "1.0", "variant": "release", "path": "x"}
+        gui._ampr_alle_fassungen = lambda: [eintrag]
+        gui._ampr_gen_fassungen_waehlen = lambda *_a: [eintrag]
+        gui._ampr_gen_zstd_vertraeglich = lambda *_a: True
+        gui._ampr_gen_config_pruefen = lambda *_a: [("update_emulators", "1", "0")]
+        gui._ampr_gen_auto_update = lambda _g, _o, _t, _l, abweichungen, _m: abweichungen
+        fragen: list = []
+
+        def _frage(_fenster, titel, *_a, **_k) -> str:
+            fragen.append(titel)
+            if titel == gui._t("amprgen.q_config"):
+                if waehrend:
+                    waehrend(ftp)
+                return "ja"
+            return "weiter"
+
+        gui._ampr_gen_frage = _frage
+        meldungen: list = []
+
+        def _melde(text: str) -> None:
+            meldungen.append(text)
+            if text == gui._t("amprgen.step_place"):
+                raise _Halt()
+
+        with self.assertRaises(_Halt):
+            gui._ampr_gen_automatik(sm_gen.NEU, None, _melde)
+        self.assertIn(gui._t("amprgen.q_config"), fragen, "Die Frage nach der config.ini kam nicht.")
+        return gui, ftp, meldungen
+
+    def test_aufgabe_7_schreibt_nicht_ueber_eine_aenderung_waehrend_der_rueckfragen(self) -> None:
+        for fmt, datei, zusatz in (("v2", V2_OHNE_DEBUG, b"\n[general]\ndebug = on\n"),
+                                   ("v1", V1_OHNE_DEBUG, b"debug=1\r\n")):
+            with self.subTest(format=fmt):
+                def _aendern(ftp) -> None:
+                    ftp.dateien[CONFIG] += zusatz
+
+                gui, ftp, meldungen = self._automatik(fmt, datei, _aendern)
+                self.assertIn("!! " + gui._t("smcfg.grundlage_veraendert", pfad=CONFIG, profiles=PROFILES), meldungen)
+                self.assertEqual([], ftp.geschrieben(), "Die Aenderung waehrend der Rueckfragen wurde ueberschrieben.")
+                self.assertEqual(datei.encode("utf-8") + zusatz, ftp.dateien[CONFIG])
+                self.assertNotIn(gui._t("amprgen.config_written", count=1), meldungen)
+
+    def test_aufgabe_7_schreibt_ohne_aenderung_wie_bisher(self) -> None:
+        """Gegenprobe: Steht die Datei noch so da, schreibt Schritt 6 wie bisher und meldet es."""
+        for fmt, datei, danach in (("v2", V2_OHNE_DEBUG, "update_enabled = off"), ("v1", V1_OHNE_DEBUG, "update_emulators=0")):
+            with self.subTest(format=fmt):
+                gui, ftp, meldungen = self._automatik(fmt, datei)
+                self.assertEqual([CONFIG], ftp.geschrieben())
+                self.assertIn(danach, ftp.text(CONFIG).splitlines())
+                self.assertIn(gui._t("amprgen.config_written", count=1), meldungen)
+                self.assertFalse([m for m in meldungen if m.startswith("!! ")], meldungen)
+
+
 class TextTests(unittest.TestCase):
     def test_meldungen_nennen_im_neuen_format_die_neuen_schluessel(self) -> None:
         neu = _gui({"shadowmount_config_format": "v2"})._t("ampr.ng_update_emulators")
-        self.assertIn("[emulators] update_enabled=0", neu)
+        self.assertIn("[emulators] update_enabled=off", neu)
+        self.assertNotIn("update_enabled=0", neu)
         self.assertNotIn(" update_emulators", neu)
         alt = _gui({"shadowmount_config_format": "v1"})._t("ampr.ng_update_emulators")
         self.assertIn("update_emulators=0", alt)
         offen = _gui()._t("ampr.ng_update_emulators")
         self.assertIn("update_emulators=0", offen, "solange nicht gefragt wurde, bleibt es beim Gewohnten")
+
+    def test_werte_bekommen_die_neuen_namen_pfade_und_fertige_saetze_nicht(self) -> None:
+        """Pruefung 03.12.2026: ``_t`` schreibt den Satz samt eingesetzter Werte um. Ein Schluessel als Wert soll den neuen Namen
+        zeigen; ein Pfad darin wurde aber zu ``C:\\Spiele\\[scan] path\\...``, und ein schon uebersetzter Satz als Wert bekam den
+        Abschnitt ein zweites Mal (``[emulators] [emulators] auto_update_ampr``)."""
+        from ps5_validator.utils.i18n import STRINGS
+        gui = _gui({"shadowmount_config_format": "v2"})
+        pfad = r"C:\Spiele\scanpath\quiet_mode.txt"
+        self.assertEqual(STRINGS["direkt.nicht_gefunden"]["de"].format(pfad=pfad), gui._t("direkt.nicht_gefunden", pfad=pfad))
+        self.assertTrue(gui._t("amprgen.place_key_off", schluessel="quiet_mode").startswith("[general] quiet_mode steht auf aus"))
+        innen = gui._t("amprgen.auto_update_ampr", zustand="an")
+        self.assertEqual(1, innen.count("[emulators] auto_update_ampr"), innen)
+        aussen = gui._t("direkt.nicht_gefunden", pfad=innen)
+        self.assertEqual(STRINGS["direkt.nicht_gefunden"]["de"].format(pfad=innen), aussen)
+        self.assertNotIn("[emulators] [emulators]", aussen)
 
     def test_ng_hinweis_fragt_zuerst_und_nennt_dann_die_richtigen_schluessel(self) -> None:
         gui = _gui()
@@ -369,8 +559,44 @@ class TextTests(unittest.TestCase):
                 mock.patch.object(APP.messagebox, "showinfo") as info:
             gui._ampr_ng_hinweis()
         self.assertEqual(1, frage.call_count)
-        self.assertIn("[emulators] update_enabled=0", info.call_args.args[1])
-        self.assertTrue(any("[emulators] update_enabled=0" in z for z in gui.protokoll))
+        self.assertIn("[emulators] update_enabled=off", info.call_args.args[1])
+        self.assertTrue(any("[emulators] update_enabled=off" in z for z in gui.protokoll))
+
+    #: Die festen Texte, die im Format 2 einen Ja/Nein-Schluessel mit Wert zeigen (Messung 04.12.2026), und was sie dort zeigen.
+    #: ``smcfg.frage`` nennt auch einen, erscheint aber nur, solange kein Format gewaehlt ist (dann schreibt ``_t`` nichts um).
+    FESTE_TEXTE = {
+        "ampr.ng_update_emulators": ("[emulators] update_enabled=off", "[emulators] auto_update_ampr=off"),
+        "ampr_pack.konsole_fakelib": ("[fakelib] enabled=on",),
+        "amprgen.variante_ng": ("[emulators] update_enabled=off",),
+        "amprmitschnitt.sm_config_fehlt": ("[emulators] update_enabled=on",),
+        "assetpack_tool.ask_lib_ueber_sm": ("[emulators] update_enabled=off", "[emulators] auto_update_ampr=off"),
+        "assetpack_tool.pack_hinweis": ("[emulators] update_enabled=off", "[emulators] auto_update_ampr=off"),
+        "assetpack_tool.pack_lib_ueber_sm": ("[emulators] update_enabled=off", "[emulators] auto_update_ampr=off"),
+    }
+
+    def test_feste_texte_nennen_im_format_2_on_und_off(self) -> None:
+        """Pruefung 04.12.2026: Diese sieben Texte nannten im Format 2 ``[emulators] update_enabled=0``,
+        ``[emulators] auto_update_ampr=0``, ``[emulators] update_enabled=1`` oder ``[fakelib] enabled=1``, die Datei schreibt
+        ``off``/``on``. Im Format 1 und solange nicht gefragt wurde, bleibt jeder Text wortgleich."""
+        import re
+        from ps5_validator.utils.i18n import STRINGS
+        alt_wert = re.compile(r"(update_enabled|auto_update_ampr|\[fakelib\] enabled)[ \t]*=[ \t]*[01](?!\w)(?!\.\w)")
+        for sprache in ("de", "en", "es", "it", "fr"):
+            gui_v2, gui_v1, gui_offen = (_gui({"shadowmount_config_format": "v2"}), _gui({"shadowmount_config_format": "v1"}),
+                                        _gui())
+            for gui in (gui_v2, gui_v1, gui_offen):
+                gui._current_language = sprache
+            for schluessel, erwartet in self.FESTE_TEXTE.items():
+                with self.subTest(schluessel=schluessel, sprache=sprache):
+                    roh = STRINGS[schluessel][sprache]
+                    # bis zum 04.12.2026 nur die Namen umgeschrieben - das muss die Pruefung sehen
+                    self.assertTrue(alt_wert.search(sc._MUSTER_ANZEIGE.sub(sc._ersetzen, roh)))
+                    neu = gui_v2._t(schluessel)
+                    for teil in erwartet:
+                        self.assertIn(teil, neu)
+                    self.assertIsNone(alt_wert.search(neu), neu)
+                    self.assertEqual(roh, gui_v1._t(schluessel))
+                    self.assertEqual(roh, gui_offen._t(schluessel))
 
     def test_die_texte_der_frage_gibt_es_in_jeder_sprache(self) -> None:
         from ps5_validator.utils.i18n import STRINGS
@@ -406,10 +632,16 @@ class EditorFormat2Tests(unittest.TestCase):
         self.app.__dict__.pop("_sm_stand", None)
         self.ftp = _Ftp({CONFIG: V2_CONFIG})
         ftp = self.ftp
+        # Zurueck ueber addCleanup, nicht erst in tearDown: Scheitert das Oeffnen des Fensters unten, laeuft tearDown
+        # nicht, und Attrappe samt bejahender Rueckfragen blieben fuer den ganzen Prozess stehen (gemessen 04.12.2026
+        # am Schwestertest in test_shadowmount_editor.py).
         self._echtes_ftp = ftplib.FTP
+        self.addCleanup(setattr, ftplib, "FTP", self._echtes_ftp)
         ftplib.FTP = lambda: ftp
         self.fragen: "list[str]" = []
         self._echte = (messagebox.askyesno, messagebox.showwarning, messagebox.showinfo)
+        for name, echt in zip(("askyesno", "showwarning", "showinfo"), self._echte):
+            self.addCleanup(setattr, messagebox, name, echt)
         messagebox.askyesno = lambda *a, **k: (self.fragen.append(a[1] if len(a) > 1 else "") or True)
         messagebox.showwarning = lambda *a, **k: None
         messagebox.showinfo = lambda *a, **k: None
@@ -425,8 +657,7 @@ class EditorFormat2Tests(unittest.TestCase):
         self.knoepfe = {str(b.cget("text")).upper(): b for b in self._sammle(self.fenster, "Button")}
 
     def tearDown(self) -> None:
-        ftplib.FTP = self._echtes_ftp
-        messagebox.askyesno, messagebox.showwarning, messagebox.showinfo = self._echte
+        # FTP und Rueckfragen stellt addCleanup zurueck (siehe setUp).
         self.app.__dict__.pop("_sm_format_cache", None)
         self.app.__dict__.pop("_sm_stand", None)
         if self.fenster.winfo_exists():
@@ -511,6 +742,37 @@ class EditorFormat2Tests(unittest.TestCase):
 
         self._ablauf(lambda: self._druecken("LADEN"), _fremd_aendern, lambda: self._druecken("SCHREIBEN"))
         self.assertEqual([], self.ftp.stor, "profiles.ini hat sich seit dem Laden geaendert - nichts ueberschreiben")
+
+
+@unittest.skipUnless(TK_DA, "Ohne Anzeige laesst sich kein Fenster oeffnen")
+class EditorAufraeumenTests(unittest.TestCase):
+    """Scheitert schon das Oeffnen des Fensters, bleibt nichts von den Attrappen stehen (Gegenprobe 04.12.2026).
+
+    Bis dahin stellte erst tearDown ``ftplib.FTP`` und die Rueckfragen zurueck; tearDown laeuft nicht, wenn setUp
+    scheitert. Gemessen am Schwestertest in test_shadowmount_editor.py: danach sprach jeder Test mit echtem ftplib mit
+    der Attrappe, und jede Rueckfrage wurde bejaht.
+    """
+
+    def test_gescheitertes_oeffnen_hinterlaesst_keine_attrappe(self) -> None:
+        echt = (ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo)
+
+        def _zurueck() -> None:
+            ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo = echt
+
+        # Sonst risse ein roter Waechter alle Folgetests mit.
+        self.addCleanup(_zurueck)
+
+        class _OhneFenster(EditorFormat2Tests):
+            # Ein Editor, der kein Fenster oeffnet: setUp scheitert an "Es wurde kein Editorfenster geoeffnet".
+            app = mock.Mock(spec=["_show_remote_ini_editor"])
+
+        ergebnis = unittest.TestResult()
+        _OhneFenster("test_ein_zweites_schreiben_bleibt_moeglich").run(ergebnis)
+        self.assertEqual(1, len(ergebnis.failures), "Der Ausfall in setUp kam nicht an: %s" % (ergebnis.errors,))
+        self.assertIn("Es wurde kein Editorfenster geoeffnet", ergebnis.failures[0][1])
+        jetzt = (ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo)
+        for name, vorher, nachher in zip(("ftplib.FTP", "askyesno", "showwarning", "showinfo"), echt, jetzt):
+            self.assertIs(vorher, nachher, "%s blieb nach dem gescheiterten setUp als Attrappe stehen." % name)
 
 
 if __name__ == "__main__":

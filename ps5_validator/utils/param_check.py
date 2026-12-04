@@ -177,12 +177,14 @@ OHNE_WARNUNG = frozenset({"conceptId"})
 _VERSIONSFELDER = frozenset({"contentVersion", "masterVersion",
                              "originContentVersion", "targetContentVersion"})
 
-RE_TITLE_ID = re.compile(r"^[A-Z]{4}\d{5}$")
-RE_CONTENT_ID = re.compile(r"^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Za-z0-9_\-]{16}$")
-RE_VERSION_LANG = re.compile(r"^\d{2}\.\d{3}\.\d{3}$")
-RE_VERSION_KURZ = re.compile(r"^\d{2}\.\d{2}$")
-RE_HEX64 = re.compile(r"^0x[0-9A-Fa-f]{16}$")
-RE_DATUM = re.compile(r"^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$")
+# ``[0-9]`` statt ``\d`` (das auch andere Ziffern als 0-9 annimmt) und ``\Z`` statt ``$`` (das auch vor einem Zeilenende am Schluss passt):
+# ``"PPSA01234\n"`` galt sonst als gueltige titleId, und die Reparatur liess sie stehen (Pruefrunde 03.12.2026, Runde 8).
+RE_TITLE_ID = re.compile(r"^[A-Z]{4}[0-9]{5}\Z")
+RE_CONTENT_ID = re.compile(r"^[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_00-[A-Za-z0-9_\-]{16}\Z")
+RE_VERSION_LANG = re.compile(r"^[0-9]{2}\.[0-9]{3}\.[0-9]{3}\Z")
+RE_VERSION_KURZ = re.compile(r"^[0-9]{2}\.[0-9]{2}\Z")
+RE_HEX64 = re.compile(r"^0x[0-9A-Fa-f]{16}\Z")
+RE_DATUM = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}:[0-9]{2})?\Z")
 
 
 #: Der Einzeiler, der nach der param.json-Prüfung im sichtbaren
@@ -1074,8 +1076,8 @@ LOADER_MAX_TITLE_ID = 32
 LOADER_MAX_TITLE_NAME = 256
 
 #: Eine Title-ID, wie der Loader sie verlangt: genau vier Grossbuchstaben A-Z und fuenf Ziffern 0-9, nichts davor oder
-#: danach. Anders als :data:`RE_TITLE_ID` ohne ``$`` (das in Python auch vor einem Zeilenende am Schluss passt) und ohne
-#: ``\d`` (das auch andere Ziffern als 0-9 annimmt) - ``'CUSA17678\n'`` galt sonst als gueltig (Gesamtpruefung, A3).
+#: danach. Ohne ``$`` (das in Python auch vor einem Zeilenende am Schluss passt) und ohne ``\d`` (das auch andere Ziffern
+#: als 0-9 annimmt) - ``'CUSA17678\n'`` galt sonst als gueltig (Gesamtpruefung, A3). Seit Runde 8 (03.12.2026) ist :data:`RE_TITLE_ID` ebenso streng.
 _RE_LOADER_TITLE_ID = re.compile(r"[A-Z]{4}[0-9]{5}")
 
 #: Was die ``param.json`` eines PS4-Spiels in Ordnung bringt (``Befund.json_abhilfe``, :func:`ps4_param_json_richten`).
@@ -1851,15 +1853,22 @@ def _als_ganzzahl(wert: object) -> "int | None":
     """
     if isinstance(wert, bool):
         return None
+    zahl: "int | None" = None
     if isinstance(wert, float):
-        return int(wert) if wert.is_integer() and wert >= 0 else None
-    if isinstance(wert, str):
+        if wert.is_integer() and wert >= 0:
+            zahl = int(wert)
+    elif isinstance(wert, str):
+        # Hoechstens 64 Bit, fuehrende Nullen zaehlen nicht mit: ``int`` wirft ab 4300 Ziffern ``ValueError`` (Pruefrunde 03.12.2026, Runde 7,
+        # N2), aus 3600 Hexziffern wurde eine Zahl, die ``str`` nicht schreibt (Runde 8, R8-2) - und ``0x00000000000000010`` (16) wurde zur
+        # Vorgabe 0, weil die Grenze die Stellen zaehlte statt den Wert (Runde 9, B3).
         text = wert.strip()
-        if re.fullmatch(r"[0-9]+", text):
-            return int(text)
-        if re.fullmatch(r"0[xX][0-9A-Fa-f]+", text):
-            return int(text, 16)
-    return None
+        dezimal = re.fullmatch(r"0*([0-9]{1,20})", text)
+        sechzehn = None if dezimal else re.fullmatch(r"0[xX]0*([0-9A-Fa-f]{1,16})", text)
+        if dezimal:
+            zahl = int(dezimal.group(1))
+        elif sechzehn:
+            zahl = int(sechzehn.group(1), 16)
+    return zahl if zahl is not None and zahl < 1 << 64 else None
 
 
 def _als_version(wert: object, muster: "re.Pattern[str]") -> str:
@@ -1880,6 +1889,8 @@ def _als_version(wert: object, muster: "re.Pattern[str]") -> str:
         return ""
     if isinstance(wert, (int, float)):
         if isinstance(wert, float) and not wert.is_integer():
+            if wert != wert or wert in (float("inf"), float("-inf")):   # NaN/Infinity (JSON kennt sie als Wert): ``round`` wirft (Runde 7, N2)
+                return ""
             if lang:
                 return ""
             hundertstel = round(wert * 100)
@@ -1893,7 +1904,7 @@ def _als_version(wert: object, muster: "re.Pattern[str]") -> str:
         return f"{ganz:02d}.000.000" if lang else f"{ganz:02d}.00"
     if isinstance(wert, str):
         teile = wert.strip().split(".")
-        if not re.fullmatch(r"[0-9]+", teile[0]) or int(teile[0]) > 99:
+        if not re.fullmatch(r"[0-9]{1,18}", teile[0]) or int(teile[0]) > 99:
             return ""
         text = ".".join([f"{int(teile[0]):02d}"] + teile[1:])
         return text if muster.match(text) else ""

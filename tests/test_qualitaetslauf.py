@@ -509,8 +509,6 @@ class TaskTempBereinigungTests(unittest.TestCase):
         # Ohne eingehaengtes Laufwerk darf das Beenden nur auf den Arbeiter warten.
         arbeiter = threading.Thread(target=lambda: time.sleep(0.05))
         gui._task_thread = arbeiter
-        gui._active_mount_drive = None
-        gui._active_osf_exe = None
         gui.is_running = True
         arbeiter.start()
         gui._force_dismount_all()

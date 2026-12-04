@@ -327,11 +327,12 @@ class VerdrahtungTests(unittest.TestCase):
 
 
 class Ps4SpielTests(unittest.TestCase):
-    """PS4-Spiele bekommen keinen BACKPORT (29.11.2026).
+    """PS4-Spiele bekommen keinen BACKPORT (29.11.2026; seit 03.12.2026 nach der eboot.bin, ``bp.backport_plattform``).
 
     Gemessen an Yu-Gi-Oh! Legacy of the Duelist Link Evolution (CUSA17678): Der Backport-Ordner enthielt nur einen
-    vollen FW4-Satz PS5-Ersatzbibliotheken, die Programme blieben unberuehrt (PS5-SDK 0). Das Spiel hat PS4-SDK 7.00 und
-    braucht auf PS5 4.xx gar keinen Backport.
+    vollen FW4-Satz PS5-Ersatzbibliotheken, die Programme blieben unberuehrt (PS5-SDK 0).
+
+    ``bp.ps4_titel`` (Kenndateien, PKG-Werkzeug) bleibt wie bisher; die Tests dazu stehen hier weiter.
     """
 
     def setUp(self) -> None:
@@ -346,14 +347,15 @@ class Ps4SpielTests(unittest.TestCase):
 
     def _eboot(self, ps4_sdk: int) -> None:
         with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
-            datei.write(baue_elf(ps5_sdk=0, ps4_sdk=ps4_sdk))
+            datei.write(baue_elf(ps5_sdk=0, ps4_sdk=ps4_sdk, plattform="ps4"))
 
     def test_erkennung_an_param_sfo_ohne_param_json(self) -> None:
         self.assertTrue(bp.ps4_titel(self.spiel))
         with open(os.path.join(self.spiel, "sce_sys", "param.json"), "w", encoding="utf-8") as datei:
             json.dump(PARAM, datei)
         self.assertFalse(bp.ps4_titel(self.spiel), "Mit param.json ist es ein PS5-Spiel.")
-        self.assertIsNone(bp.ps4_titel_pruefen(self.spiel, 4))
+        # Der BACKPORT fragt die eboot.bin: Ohne sie ist nichts sicher - kein BACKPORT.
+        self.assertEqual((bp.PLATTFORM_UNKLAR, bp.GRUND_KEINE_EBOOT), bp.backport_plattform(self.spiel)[:2])
 
     def _param_json(self, titel_id: str) -> None:
         with open(os.path.join(self.spiel, "sce_sys", "param.json"), "w", encoding="utf-8") as datei:
@@ -366,15 +368,16 @@ class Ps4SpielTests(unittest.TestCase):
             with self.subTest(titel_id=titel_id):
                 self._param_json(titel_id)
                 self.assertTrue(bp.ps4_titel(self.spiel))
-                self.assertEqual(0x07008001, bp.ps4_titel_pruefen(self.spiel, 4).ps4_sdk)
+                self.assertFalse(bp.backport_plattform(self.spiel).erlaubt)
 
     def test_ps5_programm_bleibt_ps5_spiel(self) -> None:
-        """Im Zweifel PS5: ein PS5-Programm (PS5-SDK ungleich 0) gilt nie als PS4, auch mit param.sfo und CUSA-Kennung."""
+        """``ps4_titel``: ein PS5-Programm (PS5-SDK ungleich 0) gilt nie als PS4, auch mit param.sfo und CUSA-Kennung. Der BACKPORT
+        nimmt es dann trotzdem nicht: Title-ID und Programm widersprechen sich (im Zweifel kein BACKPORT, 03.12.2026)."""
         with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
             datei.write(baue_elf(ps5_sdk=0x09000040, ps4_sdk=0x07008001))
         self._param_json("CUSA17678")
         self.assertFalse(bp.ps4_titel(self.spiel))
-        self.assertIsNone(bp.ps4_titel_pruefen(self.spiel, 4))
+        self.assertEqual((bp.PLATTFORM_UNKLAR, bp.GRUND_TITEL_ID), bp.backport_plattform(self.spiel)[:2])
 
     def test_unlesbare_eboot_entscheidet_die_title_id(self) -> None:
         with open(os.path.join(self.spiel, "eboot.bin"), "wb") as datei:
@@ -399,29 +402,14 @@ class Ps4SpielTests(unittest.TestCase):
         Path(sfo).write_bytes(b"\0PSF\x01\x01\0\0")
         self.assertFalse(bp.ps4_titel(self.spiel), "Im Zweifel PS5.")
 
-    def test_eigener_ps4_wert_ist_nicht_der_stand_der_firmware(self) -> None:
-        """B3 (01.12.2026): Verglichen wird mit dem festen PS4-Stand der Firmware, nicht mit dem eigenen Wert."""
-        self._eboot(0x07008001)
-        eigene = bp.EigeneWerte(ps4_sdk="0x01000000")
-        self.assertNotEqual(bp.sdk_paar(4)[1], bp.ziel_werte(4, eigene).ps4_sdk)
-        befund = bp.ps4_titel_pruefen(self.spiel, 4, eigene)
-        self.assertEqual(bp.sdk_paar(4)[1], befund.ziel_ps4)
-        self.assertFalse(befund.noetig)
-
-    def test_niedriger_ps4_stand_braucht_keinen_backport(self) -> None:
-        self._eboot(0x07008001)
-        befund = bp.ps4_titel_pruefen(self.spiel, 4)
-        self.assertEqual((0x07008001, bp.ziel_werte(4, None).ps4_sdk), (befund.ps4_sdk, befund.ziel_ps4))
-        self.assertFalse(befund.noetig)
-
-    def test_hoeherer_ps4_stand_waere_noetig(self) -> None:
-        self._eboot(0x11590001)
-        self.assertTrue(bp.ps4_titel_pruefen(self.spiel, 4).noetig)
-
-    def test_unlesbare_eboot_gilt_nicht_als_noetig(self) -> None:
-        befund = bp.ps4_titel_pruefen(self.spiel, 4)
-        self.assertEqual(0, befund.ps4_sdk)
-        self.assertFalse(befund.noetig)
+    def test_ein_ps4_spiel_ist_fuer_den_backport_ps4_gleich_welcher_ps4_stand(self) -> None:
+        """Seit 03.12.2026 kein Vergleich "noetig/nicht noetig" mehr: PS4 ist PS4, der BACKPORT ist nur fuer PS5-Spiele."""
+        for sdk in (0x07008001, 0x11590001):
+            with self.subTest(sdk=hex(sdk)):
+                self._eboot(sdk)
+                befund = bp.backport_plattform(self.spiel)
+                self.assertEqual(bp.PLATTFORM_PS4, befund.art)
+                self.assertFalse(befund.erlaubt)
 
     def test_der_ordner_bekommt_nichts(self) -> None:
         for sdk in (0x07008001, 0x11590001):
@@ -429,7 +417,7 @@ class Ps4SpielTests(unittest.TestCase):
                 self._eboot(sdk)
                 ziel = bp.einfuegen_ordner_pfad(self.ausgabe, "CUSA17678", 4)
                 erg = bp.backport_ordner_bauen(self.spiel, self.ausgabe, "CUSA17678", 4, BASIS, ziel_ordner=ziel)
-                self.assertIsNotNone(erg["ps4"])
+                self.assertEqual(bp.PLATTFORM_PS4, erg["gesperrt"].art)
                 self.assertEqual((0, 0, 0), (erg["gepatcht"], erg["bibliotheken"], erg["fehler"]))
                 self.assertFalse(os.path.exists(ziel), "Kein Ordner, keine PS5-Ersatzbibliotheken.")
 
@@ -462,17 +450,19 @@ class Ps4VerdrahtungTests(unittest.TestCase):
             cls.quelle = datei.read().replace("\r\n", "\n")
 
     def test_beide_knoepfe_und_die_auswahl_sperren_ps4_spiele(self) -> None:
-        self.assertIn("def _backport_ps4_sperre(", self.quelle)
-        self.assertEqual(3, self.quelle.count("self._backport_ps4_sperre(ordner, "),
-                         "Start im Spielordner, Backport-Ordner und Einbau beim Erstellen")
+        self.assertIn("def _backport_nur_ps5(", self.quelle)
+        self.assertEqual(4, self.quelle.count("self._backport_nur_ps5(ordner"),
+                         "Start im Spielordner, noch einmal vor dem Arbeitsfaden, Backport-Ordner und Einbau beim Erstellen")
         auswahl = self.quelle[self.quelle.find("def _backport_fakelib_auswahl("):]
         auswahl = auswahl[:auswahl.find("\n    def ", 10)]
-        self.assertIn("if ps5_backport.ps4_titel(ordner):\n            return []", auswahl)
+        self.assertIn("if not ps5_backport.backport_plattform(ordner).erlaubt:\n            return []", auswahl)
+        for alt in ("_backport_ps4_sperre", "ps4_titel_pruefen", "backport.ps4_titel_"):
+            self.assertNotIn(alt, self.quelle, "die alte Sperre mit dem Urteil 'nicht noetig/hoeher' ist ersetzt")
 
     def test_texte_in_allen_sprachen_mit_gleichen_platzhaltern(self) -> None:
         import re
-        for schluessel in ("backport.ps4_titel_title", "backport.ps4_titel_nicht_noetig", "backport.ps4_titel_hoeher",
-                           "backport.ps4_titel_unlesbar"):
+        for schluessel in ["backport.nur_ps5_title", "backport.nur_ps5_ps4", "backport.nur_ps5_unklar"] + [
+                "backport.nur_ps5_grund_" + grund for grund in bp.PLATTFORM_GRUENDE]:
             sollen = set(re.findall(r"\{(\w+)\}", STRINGS[schluessel]["de"]))
             for sprache in ("de", "en", "es", "it", "fr"):
                 with self.subTest(schluessel=schluessel, sprache=sprache):

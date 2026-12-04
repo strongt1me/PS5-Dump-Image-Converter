@@ -407,7 +407,12 @@ class FremdesLayoutTests(_Grundlage):
         """Gesamtpruefung 01.12.2026, Runde 2, D2-4: ``fh.read(groesse)`` war nur gegen ``ndblock`` begrenzt."""
         self._uroot_riesig(self.bild)
         self.assertTrue(pb.ist_pfs(self.bild), "der Kopf allein bleibt ein PFS")
-        with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+        # Der Kopf nennt hier 1 TiB; dass die Datei kuerzer ist, faengt ``_laenge_pruefen`` (gp4 F-1) ab. Gemeint ist die Grenze fuer
+        # die Groesse des Ordnerinhalts - darum wird die Laengenpruefung fuer diesen Fall ausgeschaltet.
+        with mock.patch.object(pb, "_laenge_pruefen"):
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Größe"):
+                pb.PfsAbbild(self.bild)
+        with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "abgeschnitten"):
             pb.PfsAbbild(self.bild)
         gut = self.bauen(SPIEL)
         Path(gut).write_bytes(Path(gut).read_bytes()[:self.bs * 3])  # abgeschnitten: weiter als PFS erkannt
@@ -417,11 +422,11 @@ class FremdesLayoutTests(_Grundlage):
         """Das Groessenfeld ist vorzeichenbehaftet, und ``read(-1)`` liest bis zum Dateiende - ``_lage_pruefen`` laesst eine
         negative Groesse durch (Gesamtpruefung 01.12.2026, Runde 2)."""
         with open(self.bild, "rb") as fh:
-            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Größe"):
                 pb._bis_dateiende_lesen(fh, 0, -1)
             self.assertEqual(b"", pb._bis_dateiende_lesen(fh, 0, 0))
             # Runde 3: Das Dateiende allein genuegt nicht - in einem Abbild von 40 GB bestaende auch eine Groesse von 20 GB.
-            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Groesse"):
+            with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "unplausible Größe"):
                 pb._bis_dateiende_lesen(fh, 0, pb.ORDNER_GRENZE + 1)
             with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "Ende des Abbilds"):
                 pb._bis_dateiende_lesen(fh, 0, os.path.getsize(self.bild) + 1)
@@ -580,6 +585,151 @@ class HuelleTests(unittest.TestCase):
         self.assertTrue(aj.journal_zurueckspielen(bild))
         self.assertEqual(vorher, hashlib.sha256(Path(bild).read_bytes()).hexdigest())
         self.assertEqual(self.inhalt, self.gelesen(bild))
+
+    # Pruefrunde 03.12.2026, Runde 14, F1: Eine abgeschnittene Huelle wurde als Huelle angenommen (``huelle_um_exfat`` misst keine
+    # Dateigroesse, ``_Fenster`` rechnet mit der Laenge aus dem Inode), und das Speichern fuellte das fehlende Stueck des inneren exFAT
+    # still mit Nullen - danach meldeten weder PfsBaum noch MkPFS verify den Schnitt. Dieselbe Datei lehnte der Weg als reines PFS ab.
+    def _abschneiden(self, bild: str, laenge: int) -> bytes:
+        with open(bild, "r+b") as fh:
+            fh.truncate(laenge)
+        return Path(bild).read_bytes()
+
+    def test_eine_in_den_daten_abgeschnittene_huelle_wird_nicht_geoeffnet(self) -> None:
+        bild = self.huelle(False)
+        basis, laenge = pb.huelle_um_exfat(bild)
+        for schnitt in (basis + laenge - 50_000, os.path.getsize(bild) - 1):
+            with self.subTest(schnitt=schnitt):
+                # Jedes Mal aus der heilen Huelle geschnitten - sonst verlaengerte der zweite Schnitt die schon gekuerzte Datei mit
+                # Nullen (Runde 15, Hinweis 4).
+                bild = self.huelle(False)
+                vorher = self._abschneiden(bild, schnitt)
+                self.assertIsNotNone(pb.huelle_um_exfat(bild), "die Erkennung bleibt - abgelehnt wird beim Oeffnen")
+                with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "abgeschnitten"):
+                    pb.oeffnen(bild)
+                self.assertEqual(vorher, Path(bild).read_bytes())
+
+    def test_der_exfat_editor_selbst_lehnt_ein_fenster_hinter_dem_dateiende_ab(self) -> None:
+        bild = self.huelle(False)
+        basis, laenge = pb.huelle_um_exfat(bild)
+        eb.ExfatAbbild(bild, basis=basis, laenge=laenge).schliessen()        # Gegenprobe: vollstaendig geht es auf
+        vorher = self._abschneiden(bild, basis + laenge - 1)
+        with self.assertRaisesRegex(eb.ExfatBearbeitenFehler, "abgeschnitten"):
+            eb.ExfatAbbild(bild, basis=basis, laenge=laenge)
+        self.assertEqual(vorher, Path(bild).read_bytes())
+
+    def test_wird_die_huelle_nach_dem_oeffnen_kuerzer_wird_nicht_gespeichert(self) -> None:
+        bild = self.huelle(False)
+        basis, laenge = pb.huelle_um_exfat(bild)
+        editor = pb.oeffnen(bild)
+        try:
+            editor.loeschen("data/b.bin")
+            editor.hinzufuegen("data/c.bin", self._quelle(b"neu" * 1000))
+            editor._fh._fh.truncate(basis + laenge - 50_000)               # dieselbe Datei, ueber den Griff des Editors gekuerzt
+            vorher = Path(bild).read_bytes()
+            with self.assertRaisesRegex(eb.ExfatBearbeitenFehler, "abgeschnitten"):
+                editor.speichern()
+        finally:
+            editor.schliessen()
+        self.assertEqual(vorher, Path(bild).read_bytes(), "keine Nullen nachgefuellt, kein Byte geschrieben")
+        self.assertFalse(os.path.exists(aj.journal_pfad(bild)))
+
+    # Pruefrunde 03.12.2026, Runde 15: Gemessen wurde nur die aeussere Huelle (F1), und ein Schnitt im Polster hinter dem inneren exFAT
+    # war ungetestet (die Test-Huelle oben hat 64-KiB-Cluster und kein Polster; Hinweis 4).
+    def _einhuellen(self, quelle: str, name: str) -> str:
+        ziel = os.path.join(self.tmp, name)
+        mp.build_pfs_stream_single_file(source_file=Path(quelle), output_path=Path(ziel), block_size=65536,
+                                        pfs_version=consts.PFS_VERSION_PS5, case_insensitive=True, zlib_level=6, threshold_gain=0,
+                                        min_file_gain=0, min_compress_size=0, cpu_count=1, compress=False)
+        return ziel
+
+    def _exfat_4k(self) -> str:
+        ziel = os.path.join(self.tmp, "innen_4k.exfat")
+        with open(ziel, "wb") as fh:
+            for stueck in iter_exfat_image(Path(self.tmp, "quelle"), cluster_size=4096):
+                fh.write(stueck)
+        return ziel
+
+    def test_eine_verschachtelte_huelle_mit_abgeschnittener_mitte_wird_nicht_geoeffnet(self) -> None:
+        # Fehlen der mittleren Huelle 100 Byte ihres exFAT, liegt das Stueck im Polster der aeusseren: Der Editor schrieb dorthin,
+        # meldete Erfolg, und danach las PfsBaum "truncated read" - die Datei war fuer jeden Leser abgeschnitten.
+        mitte = self._einhuellen(self._exfat_4k(), "mitte.ffpfs")
+        basis, laenge = pb.huelle_um_exfat(mitte)
+        self._abschneiden(mitte, basis + laenge - 100)
+        bild = self._einhuellen(mitte, "aussen.ffpfs")
+        innen = pb.huelle_um_exfat(bild)
+        self.assertIsNotNone(innen, "die Erkennung bleibt - abgelehnt wird beim Oeffnen")
+        self.assertLessEqual(innen[0] + innen[1], os.path.getsize(bild),
+                             "Voraussetzung: das Fenster des exFAT-Editors liegt ganz in der Datei (sein eigener Schutz greift nicht)")
+        vorher = Path(bild).read_bytes()
+        with self.assertRaisesRegex(pb.PfsBearbeitenFehler, r"abgeschnitten.*Ebene 2"):
+            pb.oeffnen(bild)
+        self.assertEqual(vorher, Path(bild).read_bytes())
+        self.assertFalse(os.path.exists(aj.journal_pfad(bild)))
+
+    def test_eine_vollstaendige_verschachtelte_huelle_wird_weiter_geaendert(self) -> None:
+        # Gegenprobe zur abgeschnittenen Mitte.
+        bild = self._einhuellen(self._einhuellen(self._exfat_4k(), "mitte.ffpfs"), "aussen.ffpfs")
+        neu = _zufall(4096, 7)
+        editor = pb.oeffnen(bild)
+        try:
+            self.assertEqual("pfs-exfat", editor.art)
+            editor.ersetzen("sce_sys/param.json", self._quelle(neu))
+            editor.speichern()
+            self.assertEqual([], editor.pruefen())
+        finally:
+            editor.schliessen()
+        erwartet = dict(self.inhalt)
+        erwartet["sce_sys/param.json"] = neu
+        self.assertEqual(erwartet, self.gelesen(bild))
+
+    def test_ein_schnitt_im_polster_hinter_dem_inneren_abbild_wird_abgelehnt(self) -> None:
+        # Gemessen wird gegen ndblock * bs, nicht gegen das Ende des inneren exFAT - wie der Validator (ffpfs_validator) und das reine PFS.
+        bild = self._einhuellen(self._exfat_4k(), "polster.ffpfs")
+        basis, laenge = pb.huelle_um_exfat(bild)
+        self.assertLess(basis + laenge, os.path.getsize(bild), "Voraussetzung: hinter dem inneren Abbild liegt Polster")
+        for schnitt in (basis + laenge, os.path.getsize(bild) - 1):
+            with self.subTest(schnitt=schnitt):
+                bild = self._einhuellen(self._exfat_4k(), "polster.ffpfs")
+                vorher = self._abschneiden(bild, schnitt)
+                with self.assertRaisesRegex(pb.PfsBearbeitenFehler, "abgeschnitten"):
+                    pb.oeffnen(bild)
+                self.assertEqual(vorher, Path(bild).read_bytes())
+
+    # Pruefrunde 03.12.2026, Runde 16, H-1/H-2: Endete die mittlere Huelle schon vor dem Anfang ihres exFAT (oder in ihren eigenen
+    # Verwaltungsdaten), las die Suche Polster der aeusseren, gab "keine Huelle" zurueck, und ``oeffnen`` oeffnete die aeussere still als
+    # flaches PFS mit einer Datei. Ungetestet waren auch "1 Byte zu kurz" und der Schnitt im Polster einer inneren Ebene.
+    def test_eine_mitte_die_vor_ihrem_inhalt_endet_wird_abgelehnt(self) -> None:
+        mitte = self._einhuellen(self._exfat_4k(), "mitte.ffpfs")
+        basis, laenge = pb.huelle_um_exfat(mitte)
+        voll = os.path.getsize(mitte)
+        self.assertLess(basis + laenge, voll, "Voraussetzung: die mittlere Huelle hat Polster hinter ihrem exFAT")
+        faelle = {"am Anfang des exFAT": basis, "davor": basis - 1, "in den Verwaltungsdaten": 70_000, "im Kopfblock": 4096,
+                  "im Polster": basis + laenge, "1 Byte zu kurz": voll - 1}
+        for name, schnitt in faelle.items():
+            with self.subTest(name):
+                mitte = self._einhuellen(self._exfat_4k(), "mitte.ffpfs")
+                self._abschneiden(mitte, schnitt)
+                bild = self._einhuellen(mitte, "aussen.ffpfs")
+                vorher = Path(bild).read_bytes()
+                with self.assertRaisesRegex(pb.PfsBearbeitenFehler, r"abgeschnitten.*Ebene 2"):
+                    pb.oeffnen(bild)
+                self.assertEqual(vorher, Path(bild).read_bytes())
+                self.assertFalse(os.path.exists(aj.journal_pfad(bild)))
+
+    def test_eine_vollstaendige_doppelte_huelle_um_eine_andere_datei_bleibt_ein_flaches_pfs(self) -> None:
+        # Gegenprobe: Nur ein Schnitt macht aus "keine Huelle um ein exFAT" eine Ablehnung.
+        datei = os.path.join(self.tmp, "text.bin")
+        Path(datei).write_bytes(_zufall(300_000, 3))
+        bild = self._einhuellen(self._einhuellen(datei, "mitte.ffpfs"), "aussen.ffpfs")
+        self.assertIsNone(pb.huelle_um_exfat(bild))
+        editor = pb.oeffnen(bild)
+        try:
+            self.assertIsInstance(editor, pb.PfsAbbild)
+            kinder = list(editor.wurzel.kinder.values())
+            self.assertEqual(1, len(kinder), "die mittlere Huelle als eine Datei")
+            self.assertFalse(kinder[0].ordner)
+        finally:
+            editor.schliessen()
 
     def test_eine_komprimierte_huelle_wird_abgelehnt(self) -> None:
         bild = self.huelle(True)

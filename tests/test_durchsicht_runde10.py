@@ -384,9 +384,12 @@ class ArbeitskopieTests(unittest.TestCase):
 class _UebertragungsFtp:
     """Speicher-FTP fuer die Bibliotheksuebertragung (H9-8, H12-7b)."""
 
-    def __init__(self, dateien=None, *, umbenennen_scheitert: bool = False) -> None:
+    def __init__(self, dateien=None, *, umbenennen_scheitert: bool = False, speichert: "int | None" = None,
+                 lehnt_stor_ab: "Exception | None" = None) -> None:
         self.dateien = dict(dateien or {})
         self.umbenennen_scheitert = umbenennen_scheitert
+        self.speichert = speichert              # Zahl der Byte, die der Server wirklich ablegt (None = alle)
+        self.lehnt_stor_ab = lehnt_stor_ab      # Der Server weist STOR ab, ohne ein Byte zu lesen
         self.retr: list = []
 
     def retrbinary(self, befehl, schreiber, blocksize=8192, rest=None):
@@ -395,14 +398,21 @@ class _UebertragungsFtp:
         return "226"
 
     def storbinary(self, befehl, strom, blocksize=8192, callback=None, rest=None):
+        if self.lehnt_stor_ab is not None:
+            raise self.lehnt_stor_ab            # wie ftplib: vor dem ersten strom.read()
         daten = b""
         while True:
             block = strom.read(blocksize)
             if not block:
                 break
             daten += block
-        self.dateien[befehl.split(" ", 1)[1]] = daten
+        self.dateien[befehl.split(" ", 1)[1]] = daten if self.speichert is None else daten[: self.speichert]
         return "226"
+
+    def size(self, pfad):
+        if pfad not in self.dateien:
+            raise ftplib.error_perm("550 %s: No such file" % pfad)
+        return len(self.dateien[pfad])
 
     def rename(self, alt, neu):
         if alt not in self.dateien:
@@ -499,6 +509,34 @@ class BibliothekUebertragungTests(unittest.TestCase):
         self.assertTrue(_schleife_bis(lambda: not _faden_laeuft("bibliothek-transfer")))
         self.assertEqual({self.ENTFERNT: b"ALT"}, ftp.dateien,
                          "Auf der Konsole fehlt danach das alte Abbild.")
+
+    # -- Gesamtpruefung 03.12.2026 (gp4), KON-1/KON-2: wie konsole_ftp.datei_ablegen
+
+    def _hochladen(self, ftp, inhalt: bytes) -> None:
+        self._ersetzen(self.app, "_ftp_datei_vorhanden", lambda _ftp, _pfad: True)
+        self._ersetzen(self.app, "_ask_yesno_threadsafe", lambda *_a, **_k: True)
+        quelle = _ordner(self, "r10_bib_") / "Spiel.ffpfsc"
+        quelle.write_bytes(inhalt)
+        self._uebertragen("hoch", str(quelle), lambda *_a, **_k: ftp)
+        self.assertTrue(_schleife_bis(lambda: not _faden_laeuft("bibliothek-transfer")))
+
+    def test_abgelehntes_stor_laesst_eine_fremde_zwischendatei_stehen(self) -> None:
+        fremd = self.ENTFERNT + kf.ZWISCHEN_ENDUNG
+        ftp = _UebertragungsFtp({self.ENTFERNT: b"ALT", fremd: b"FREMD"}, lehnt_stor_ab=ftplib.error_perm("550 Zugriff verweigert"))
+        self._hochladen(ftp, b"NEU")
+        self.assertEqual({self.ENTFERNT: b"ALT", fremd: b"FREMD"}, ftp.dateien,
+                         "Eine .tmp, die dieser Lauf nicht angelegt hat, wurde geloescht.")
+
+    def test_gekuerzte_datei_ersetzt_das_abbild_nicht(self) -> None:
+        ftp = _UebertragungsFtp({self.ENTFERNT: b"ALT"}, speichert=2)
+        self._hochladen(ftp, b"NEUNEU")
+        self.assertEqual({self.ENTFERNT: b"ALT"}, ftp.dateien,
+                         "Eine gekuerzte Datei trat an die Stelle des alten Abbilds - oder ihre .tmp blieb liegen.")
+
+    def test_gegenprobe_ein_vollstaendiger_upload_ersetzt_das_abbild(self) -> None:
+        ftp = _UebertragungsFtp({self.ENTFERNT: b"ALT"})
+        self._hochladen(ftp, b"NEUNEU")
+        self.assertEqual({self.ENTFERNT: b"NEUNEU"}, ftp.dateien)
 
 
 def _alle(widget):

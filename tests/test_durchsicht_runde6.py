@@ -447,6 +447,7 @@ class SchreibschutzTests(unittest.TestCase):
         gui._set_status = lambda *_a, **_k: None
         gui._backport_ziel_deckung_melden = lambda *_a: None
         gui._backport_fakelib_basis = lambda: ""
+        gui._backport_nur_ps5 = lambda *_a, **_k: False          # die Plattform pruefen eigene Tests (test_backport_nur_ps5)
         with tempfile.TemporaryDirectory(prefix="runde6_") as ordner:
             datei = Path(ordner, "eboot.bin")
             datei.write_bytes(b"x")

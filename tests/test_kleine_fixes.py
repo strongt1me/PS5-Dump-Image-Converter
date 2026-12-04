@@ -1124,8 +1124,11 @@ class UmbenennenTests(unittest.TestCase):
         cls.quelle = QUELLDATEI.read_text(encoding="utf-8")
 
     def _rumpf(self) -> str:
+        # Die ganze Methode bis zur naechsten (feste 9000 Zeichen schnitten seit der Pruefrunde 03.12.2026, PF-5,
+        # das Nachziehen des Quellfelds ab - die Methode war gewachsen, der Code nicht falsch).
         stelle = self.quelle.index("def _render_dump_rename_window")
-        return self.quelle[stelle:stelle + 9000]
+        ende = self.quelle.find("\n    def ", stelle + 1)
+        return self.quelle[stelle:ende if ende > 0 else len(self.quelle)]
 
     def test_reine_schreibweise_wird_zugelassen(self):
         rumpf = self._rumpf()

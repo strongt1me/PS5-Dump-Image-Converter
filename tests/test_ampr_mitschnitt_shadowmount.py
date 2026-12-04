@@ -44,6 +44,7 @@ import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("ampr_mitschnitt_shadowmount")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
+from ps5_validator.utils import shadowmount_config as sm_cfg  # noqa: E402
 from ps5_validator.utils import shadowmount_generation as sm  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
@@ -718,6 +719,30 @@ class AblaufTests(_KonsolenTest):
         self.assertNotIn("!! " + _text("amprmitschnitt.sm_excluded", title_id=TITEL, datei="config.ini",
                                        eintrag="fakelib_exclude=%s" % TITEL), self.zeilen)
 
+    def test_format_2_nennt_eintrag_und_belege_wie_in_der_datei(self) -> None:
+        """Ab 1.7beta12 (Format 2) - Pruefung 04.12.2026.
+
+        Vorher stand hier „profiles.ini [game:ID] fakelib=PPSA01234:disabled“ (der Eintrag der Ansicht, von ``_t`` mit
+        umgeschrieben) und "config.ini nennt update_emulators" (Beleg an ``_t`` vorbei).
+        """
+        self.app._sm_format_gespeichert = lambda: sm_cfg.FORMAT_V2
+        self._ablegen(CONFIG, "[config]\r\nversion = 2\r\n\r\n[scan]\r\npath = /data/homebrew\r\n\r\n"
+                              "[emulators]\r\nupdate_enabled = on\r\n")
+        self._ablegen(sm_cfg.PROFILES_PFAD, "[game:%s]\r\nfakelib = disabled\r\n" % TITEL)
+        vorher = (self._lesen(CONFIG), self._lesen(sm_cfg.PROFILES_PFAD))
+        self.assertIsNone(self._pruefen("stop"))
+        self.app._ampr_gen_frage.assert_called_once()
+        frage = self.app._ampr_gen_frage.call_args.args
+        zeile = "[game:%s] fakelib = disabled" % TITEL
+        self.assertIn("„%s“" % zeile, frage[2])
+        self.assertIn("!! " + _text("amprmitschnitt.sm_excluded", title_id=TITEL, datei="profiles.ini", eintrag=zeile),
+                      self.zeilen)
+        self.assertIn("   - config.ini nennt [emulators] update_enabled", self.zeilen)
+        alles = "\n".join(self.zeilen + [frage[2]])
+        self.assertNotIn("=" + TITEL, alles)
+        self.assertNotIn("nennt update_emulators", alles)
+        self.assertEqual(vorher, (self._lesen(CONFIG), self._lesen(sm_cfg.PROFILES_PFAD)))
+
     def test_hauptschalter_aus(self) -> None:
         self._ablegen(CONFIG, VORLAGE + "backport_fakelib=0\r\n")
         self._pruefen("umstellen")
@@ -746,6 +771,341 @@ class AblaufTests(_KonsolenTest):
         self._pruefen("lassen")
         self.assertIn(_text("amprmitschnitt.sm_config_fehlt"), self.zeilen)
         self.app._ampr_gen_frage.assert_called_once()
+
+    def test_pfade_mit_einem_byte_ausserhalb_utf8_brechen_nicht_ab(self) -> None:
+        """Eine config.ini in "ANSI" mit einem Umlaut in ``emulators_path`` und ``scanpath`` (Pruefung 04.12.2026).
+
+        Seitdem wird verlustfrei gelesen (``ini_config.datei_text``); in FTP-Befehle gehen solche Pfade aber wie bis
+        dahin mit U+FFFD. Ein Ersatz-Surrogat dort braeche mit ``UnicodeEncodeError`` ab: ftplib kodiert streng, und
+        ``_ampr_ftp_is_dir`` wie ``_ampr_mitschnitt_datei_da`` fangen nur ftplib-Fehler."""
+        self._ablegen(CONFIG, b"emulators_path=/data/f\xfcr\r\nscanpath=/mnt/f\xfcr\r\n" + VORLAGE.encode("utf-8"))
+        # Der ganze Ablauf: Am eingetragenen Emulator-Ordner liegt nichts, also gibt es nichts zu fragen.
+        self.assertEqual([SPIEL + "/fakelib"], self._pruefen(), "\n".join(self.zeilen))
+        text = self.app._ampr_gen_config_lesen(self.ftp)
+        self.assertEqual("/data/f" + chr(0xFFFD) + "r", self.app._ampr_gen_config_pfad(text, sm.ORT_EMUS))
+        # Der Backport im letzten Suchpfad wird gefunden - der Pfad mit dem Umlaut davor bricht nichts ab.
+        spiel = {"pfad": "/mnt/usb0/GAME", "title_id": TITEL, "scanpath": "/mnt/usb0", "quelle": "Ordner"}
+        backport = "/data/homebrew/backports/%s" % TITEL
+        self._ablegen(backport + "/fakelib/libSceAmpr.sprx", b"X")
+        self.assertEqual(backport, self.app._ampr_mitschnitt_backport_finden(self.ftp, spiel, TITEL, text)[0])
+
+
+class Format2Tests(_KonsolenTest):
+    """Umstellen und Zurueckstellen ab ShadowMount+ 1.7beta12 (Format 2) - Pruefung 04.12.2026.
+
+    Bis dahin brach die Umstellung hier ab: Das Programm schrieb ``update_enabled = off`` und verglich danach ``off`` mit
+    ``0`` als Text ("Umstellung nicht wirksam"). Die Sicherung enthielt die flache Ansicht statt der config.ini, und das
+    Zurueckstellen schrieb nur die Unterschiede zurueck: Ein Kommentar in der Zeile ging verloren, ein vorher fehlender
+    Schluessel blieb als ``# update_enabled = off`` stehen, und aus ``1`` wurde ``on`` - das galt dann als "nicht
+    vollstaendig". Die Meldungen nannten ``on -> 0`` statt ``on -> off``.
+    """
+
+    KOPF = "[config]\r\nversion = 2\r\n\r\n[scan]\r\npath = /data/homebrew\r\n\r\n"
+    #: (Name, config.ini, Emulator-Datei da, globale Datei da, Zeile danach in der Datei, Zeile in der Frage, Meldung)
+    FAELLE = (
+        ("an", KOPF + "[emulators]\r\nupdate_enabled = on\r\n", True, False, "update_enabled = off",
+         "   [emulators] update_enabled: on -> off", "[emulators] update_enabled=off"),
+        ("eins", KOPF + "[emulators]\r\nupdate_enabled = 1\r\n", True, False, "update_enabled = off",
+         "   [emulators] update_enabled: 1 -> off", "[emulators] update_enabled=off"),
+        ("Kommentar in der Zeile", KOPF + "[emulators]\r\nupdate_enabled=on   # an\r\n", True, False,
+         "update_enabled = off", "   [emulators] update_enabled: on -> off", "[emulators] update_enabled=off"),
+        ("Vorgabe", KOPF, True, False, "update_enabled = off",
+         "   [emulators] update_enabled: (Vorgabe) -> off", "[emulators] update_enabled=off"),
+        ("Hauptschalter", KOPF + "[fakelib]\r\nenabled = off\r\n", False, False, "enabled = on",
+         "   [fakelib] enabled: off -> on", "[fakelib] enabled=on"),
+        ("globale fakelib", KOPF + "[fakelib]\r\nglobal_enabled = on\r\nglobal_priority = global\r\n", False, True,
+         "global_priority = game", "   [fakelib] global_priority: global -> game", "[fakelib] global_priority=game"),
+    )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.app._sm_format_gespeichert = lambda: sm_cfg.FORMAT_V2
+
+    def _neu(self, name: str, config: str, emus: bool, global_da: bool) -> None:
+        """Jeder Fall auf einer frischen Konsole (gleiche Stube, eigene Sicherung)."""
+        for fern in (CONFIG, EMUS + "/libSceAmpr.sprx", GLOBAL + "/libSceAmpr.sprx"):
+            if self._da(fern):
+                (self.konsole / fern.lstrip("/")).unlink()
+        self._ablegen(CONFIG, config)
+        if emus:
+            self._ablegen(EMUS + "/libSceAmpr.sprx", b"RELEASE-EMUS")
+        if global_da:
+            self._ablegen(GLOBAL + "/libSceAmpr.sprx", b"RELEASE-GLOBAL")
+        self.rueckweg = {"config": None, "dateien": [], "sicherung": str(self.basis / ("vorher_" + name))}
+        self.zeilen.clear()
+        self.app._log_lines.clear()
+        self.app.__dict__.pop("_sm_stand", None)
+
+    def test_umstellen_wirkt_und_zurueck_kommt_die_datei_byte_fuer_byte(self) -> None:
+        for name, config, emus, global_da, danach, frage_zeile, meldung in self.FAELLE:
+            with self.subTest(fall=name):
+                self._neu(name, config, emus, global_da)
+                vorher = self._lesen(CONFIG)
+                self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"), "\n".join(self.zeilen))
+                self.assertIn(frage_zeile, self.app._ampr_gen_frage.call_args.args[2].splitlines())
+                self.assertIn(danach, self._lesen(CONFIG).decode("utf-8").splitlines())
+                kopie = Path(self.rueckweg["sicherung"], "shadowmount_config.ini")
+                self.assertEqual(vorher, kopie.read_bytes(), "Gesichert wird die config.ini selbst, nicht die Ansicht.")
+                self.assertIn(_text("amprmitschnitt.sm_switched", changes=meldung, path=str(kopie)), self.zeilen)
+
+                self.zeilen.clear()
+                self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+                self.assertEqual(vorher, self._lesen(CONFIG), "Die config.ini ist nicht Byte fuer Byte zurueck.")
+                self.assertIn(_text("amprmitschnitt.restore_done") + "\n", self.app._log_lines)
+
+    def test_zwischendurch_geaendert_zaehlt_beim_zurueckstellen_die_bedeutung(self) -> None:
+        """Hat jemand die Datei waehrend der Aufnahme geaendert, kommen nur die eigenen Schluessel zurueck - ``1`` steht
+        danach als ``on`` da (``sm_cfg.zurueckschreiben``) und gilt als zurueckgestellt; die fremde Aenderung bleibt."""
+        self._neu("geaendert", self.KOPF + "[emulators]\r\nupdate_enabled = 1\r\n", True, False)
+        self.assertIsNotNone(self._pruefen("umstellen"), "\n".join(self.zeilen))
+        pfad = self.konsole / CONFIG.lstrip("/")
+        pfad.write_bytes(pfad.read_bytes() + b"\r\n[general]\r\ndebug = on\r\n")
+        self.zeilen.clear()
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        werte = {(a.lower(), k.lower()): w for a, k, w in sm_cfg.eintraege(self._lesen(CONFIG).decode("utf-8"))}
+        self.assertEqual("on", werte[("emulators", "update_enabled")])
+        self.assertEqual("on", werte[("general", "debug")], "Fremde Aenderung verloren.")
+        self.assertNotIn("!! ", "\n".join(self.zeilen), "Das Zurueckstellen meldet nichts als unvollstaendig.")
+
+    def test_ohne_config_ini_bleibt_es_eine_datei_im_format_2(self) -> None:
+        """Nur profiles.ini da, keine config.ini (leer gelesen): Zurueck kommt wie bis zum 04.12.2026 eine config.ini mit
+        ``[config]`` und dem eigenen Schluessel auskommentiert - keine leere Datei ohne Abschnitte (Pruefung 04.12.2026)."""
+        self._neu("ohne_config", "", True, False)
+        (self.konsole / CONFIG.lstrip("/")).unlink()
+        self._ablegen(sm_cfg.PROFILES_PFAD, "[game:PPSA99999]\r\nfakelib = full\r\n")
+        self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"), "\n".join(self.zeilen))
+        self.assertEqual(b"", Path(self.rueckweg["sicherung"], "shadowmount_config.ini").read_bytes())
+        self.zeilen.clear()
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        text = self._lesen(CONFIG).decode("utf-8")
+        self.assertEqual(sm_cfg.FORMAT_V2, sm_cfg.format_erkennen(text), repr(text))
+        self.assertNotIn(("emulators", "update_enabled"), [(a.lower(), k.lower()) for a, k, _w in sm_cfg.eintraege(text)])
+
+    def test_passt_der_gemerkte_stand_nicht_wird_keine_ansicht_hochgeladen(self) -> None:
+        """Liest im Spalt zwischen Nachlesen und Sichern eine andere Stelle neu (hier: der gemerkte Stand ist weg), gibt es
+        keinen sicheren Weg zur Datei: Gesichert wird wie frueher die Ansicht, zurueckgestellt nur nach Schluesseln - nie
+        die flache Ansicht als config.ini, die machte aus dem Format 2 eine Datei ohne Abschnitte. (Waehrend der Rueckfrage
+        heilt das Nachlesen den Stand, siehe ``GrundlageTests``.)"""
+        self._neu("ohne_stand", self.KOPF + "[emulators]\r\nupdate_enabled = on\r\n", True, False)
+        echt = PS5ConverterGUI._sm_grundlage_pruefen
+
+        def _im_spalt(app, ftp, text) -> None:
+            echt(app, ftp, text)
+            app.__dict__.pop("_sm_stand", None)
+
+        with mock.patch.object(PS5ConverterGUI, "_sm_grundlage_pruefen", _im_spalt):
+            self.assertIsNotNone(self._pruefen("umstellen"), "\n".join(self.zeilen))
+        self.assertIsNone(self.rueckweg["config"]["datei_vorher"])
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        text = self._lesen(CONFIG).decode("utf-8")
+        self.assertEqual(sm_cfg.FORMAT_V2, sm_cfg.format_erkennen(text), text)
+        werte = {(a.lower(), k.lower()): w for a, k, w in sm_cfg.eintraege(text)}
+        self.assertEqual("on", werte[("emulators", "update_enabled")])
+
+    def test_format_1_meldet_weiter_wie_bisher(self) -> None:
+        """Gegenprobe: vor 1.7beta12 bleiben Frage und Meldung wortgleich (``0``, alter Name)."""
+        self.app._sm_format_gespeichert = lambda: sm_cfg.FORMAT_V1
+        self._neu("format1", VORLAGE, True, False)
+        self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"))
+        self.assertIn("   update_emulators: (Vorgabe) -> 0", self.app._ampr_gen_frage.call_args.args[2].splitlines())
+        kopie = Path(self.rueckweg["sicherung"], "shadowmount_config.ini")
+        self.assertIn(_text("amprmitschnitt.sm_switched", changes="update_emulators=0", path=str(kopie)), self.zeilen)
+        self.assertEqual(VORLAGE.encode("utf-8"), kopie.read_bytes())
+
+    def test_config_ini_mit_bom(self) -> None:
+        """Eine config.ini in "UTF-8 mit BOM" (Pruefung 04.12.2026).
+
+        Bis dahin stand waehrend der Aufnahme ein zweites ``[config]`` vor der Datei (die Marke danach mitten darin),
+        und im Format 1 uebersah die Frage ein ``backport_fakelib=0`` in der ersten Zeile - die Umstellung haengte nur
+        ``update_emulators=0`` an. Jetzt wie ohne Marke, die Marke bleibt vorn, und zurueck kommt die Datei Byte fuer
+        Byte."""
+        bom = b"\xef\xbb\xbf"
+        for name, config, emus, global_da, danach, frage_zeile, _meldung in self.FAELLE:
+            with self.subTest(fall=name):
+                self._neu("bom_" + name, chr(0xFEFF) + config, emus, global_da)
+                vorher = self._lesen(CONFIG)
+                self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"), "\n".join(self.zeilen))
+                self.assertIn(frage_zeile, self.app._ampr_gen_frage.call_args.args[2].splitlines())
+                jetzt = self._lesen(CONFIG)
+                self.assertTrue(jetzt.startswith(bom + b"[config]"), jetzt[:40])
+                self.assertEqual(1, jetzt.count(b"[config]"), jetzt)
+                self.assertEqual(1, jetzt.count(bom), jetzt)
+                self.assertIn(danach, jetzt.decode("utf-8").splitlines())
+                self.zeilen.clear()
+                self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+                self.assertEqual(vorher, self._lesen(CONFIG))
+        self.app._sm_format_gespeichert = lambda: sm_cfg.FORMAT_V1
+        self._neu("bom_format1", chr(0xFEFF) + "backport_fakelib=0\r\n" + VORLAGE, True, False)
+        vorher = self._lesen(CONFIG)
+        self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"), "\n".join(self.zeilen))
+        self.assertIn("   backport_fakelib: 0 -> 1", self.app._ampr_gen_frage.call_args.args[2].splitlines())
+        jetzt = self._lesen(CONFIG)
+        self.assertTrue(jetzt.startswith(bom + b"backport_fakelib=1\n"), jetzt[:40])
+        self.assertEqual(1, jetzt.count(b"\nbackport_fakelib=") + jetzt.startswith(bom + b"backport_fakelib="), jetzt)
+        self.zeilen.clear()
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        self.assertEqual(vorher, self._lesen(CONFIG))
+
+    def test_nur_die_marke_ist_eine_leere_datei(self) -> None:
+        """Besteht config.ini oder profiles.ini nur aus der Byte-Order-Mark (und Leerzeilen), ist die Ansicht leer wie
+        bei einer leeren Datei. Bis zum 04.12.2026 kam die Ansicht-Marke, und ``generation_erkennen`` nannte als Beleg
+        "config.ini hat Abschnitte" (Pruefung 04.12.2026)."""
+        bom = chr(0xFEFF)
+        profiles = self.konsole / sm_cfg.PROFILES_PFAD.lstrip("/")
+        for config, profile in ((bom, None), (bom + "\r\n", bom), ("", bom + "\n")):
+            with self.subTest(config=config, profile=profile):
+                self._neu("nur_marke", config, False, False)
+                if profile is None:
+                    profiles.unlink(missing_ok=True)
+                else:
+                    self._ablegen(sm_cfg.PROFILES_PFAD, profile)
+                self.assertEqual("", self.app._ampr_gen_config_lesen(self.ftp))
+                self.assertEqual(sm_cfg.FORMAT_V2, self.app._sm_stand["format"])
+                self.assertEqual(config, self.app._sm_stand["config"], "Der Text der Datei bleibt samt Marke gemerkt.")
+
+    def test_config_ini_in_ansi(self) -> None:
+        """Eine config.ini, die ein Windows-Editor als "ANSI" gespeichert hat - ``FC`` ist kein gueltiges UTF-8.
+
+        Bis zum 04.12.2026 wurde mit Ersatzzeichen gelesen: Waehrend der Aufnahme, in der Sicherung und nach dem
+        Zurueckstellen stand ``EF BF BD`` an der Stelle des Umlauts, in beiden Formaten. Jetzt bleibt jedes Byte."""
+        ansi = b"# Spiele f\xfcr mich (ANSI)\r\n"
+        faelle = (("v2", sm_cfg.FORMAT_V2,
+                   self.KOPF.encode("utf-8") + ansi + b"[emulators]\r\nupdate_enabled = on\r\n"),
+                  ("v1", sm_cfg.FORMAT_V1, ansi + VORLAGE.encode("utf-8")))
+        for name, fmt, roh in faelle:
+            with self.subTest(fall=name):
+                self.app._sm_format_gespeichert = (lambda f=fmt: f)
+                self._neu("ansi_" + name, roh, True, False)
+                self.assertEqual([SPIEL + "/fakelib"], self._pruefen("umstellen"), "\n".join(self.zeilen))
+                # Im Format 1 schreibt merge_flat_ini die Zeilen mit LF (schon immer so) - verglichen wird die Zeile.
+                self.assertIn(ansi.rstrip(b"\r\n"), [z.rstrip(b"\r") for z in self._lesen(CONFIG).split(b"\n")],
+                              "Die Zeile in ANSI hat sich beim Umstellen geaendert.")
+                kopie = Path(self.rueckweg["sicherung"], "shadowmount_config.ini")
+                self.assertEqual(roh, kopie.read_bytes(), "Die Sicherung ist nicht Byte fuer Byte die Datei.")
+                self.zeilen.clear()
+                self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+                self.assertEqual(roh, self._lesen(CONFIG), "Die config.ini ist nicht Byte fuer Byte zurueck.")
+
+
+class GrundlageTests(_KonsolenTest):
+    """Aendert sich die config.ini waehrend der Rueckfrage, bleibt die Aenderung erhalten (Pruefung 04.12.2026).
+
+    Bis dahin schrieb die Umstellung auf dem Stand von vor der Frage: Eine Aenderung in der Zwischenzeit (Editor,
+    FTP-Programm, zweites Fenster) war nach dem Umstellen weg und blieb es nach dem Zurueckstellen; im Format 2 wurde sie
+    auskommentiert, wenn eine andere Stelle zwischendurch gelesen hatte. Sicherung und Rueckweg konnten aus dem gemerkten
+    Stand einer zweiten Konsole stammen. Gemessen in allen Faellen - und das Zurueckstellen meldete trotzdem Erfolg.
+    """
+
+    V2 = Format2Tests.KOPF + "[emulators]\r\nupdate_enabled = on\r\n"
+
+    def _lauf(self, fmt: str, config: str, waehrend) -> "list[str] | None":
+        """Umstellen; ``waehrend(pfad)`` laeuft, solange die Rueckfrage offen ist."""
+        self.app._sm_format_gespeichert = lambda: fmt
+        self._ablegen(CONFIG, config)
+        self._ablegen(EMUS + "/libSceAmpr.sprx", b"RELEASE-EMUS")
+        pfad = self.konsole / CONFIG.lstrip("/")
+
+        def _antwort(*_args, **_kwargs) -> str:
+            waehrend(pfad)
+            return "umstellen"
+
+        self.app._ampr_gen_frage = mock.Mock(side_effect=_antwort)
+        return self._pruefen()
+
+    def _nichts_geschrieben(self, ziele, erwartet: bytes, meldung: str) -> None:
+        self.assertIsNone(ziele, "Der Assistent laeuft weiter, obwohl nicht umgestellt wurde.")
+        self.assertIn(meldung, self.zeilen)
+        self.assertEqual(erwartet, self._lesen(CONFIG), "Die Aenderung waehrend der Rueckfrage ist weg.")
+        self.assertIsNone(self.rueckweg["config"], "Ohne Schreiben gibt es nichts zurueckzustellen.")
+        self.assertFalse(Path(self.rueckweg["sicherung"], "shadowmount_config.ini").exists())
+        self.zeilen.clear()
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        self.assertEqual(erwartet, self._lesen(CONFIG), "Das Zurueckstellen hat die Aenderung ueberschrieben.")
+
+    def test_format_2_aenderung_waehrend_der_rueckfrage_bleibt_erhalten(self) -> None:
+        def _aendern(pfad: Path) -> None:
+            pfad.write_bytes(pfad.read_bytes() + b"\r\n[general]\r\ndebug = on\r\n")
+
+        ziele = self._lauf(sm_cfg.FORMAT_V2, self.V2, _aendern)
+        self._nichts_geschrieben(ziele, (self.V2 + "\r\n[general]\r\ndebug = on\r\n").encode("utf-8"),
+                                 "!! " + _text("smcfg.grundlage_veraendert", pfad=CONFIG, profiles=sm_cfg.PROFILES_PFAD))
+
+    def test_format_1_aenderung_waehrend_der_rueckfrage_bleibt_erhalten(self) -> None:
+        def _aendern(pfad: Path) -> None:
+            pfad.write_bytes(pfad.read_bytes() + b"debug=1\r\n")
+
+        ziele = self._lauf(sm_cfg.FORMAT_V1, VORLAGE, _aendern)
+        self._nichts_geschrieben(ziele, (VORLAGE + "debug=1\r\n").encode("utf-8"),
+                                 "!! " + _text("smcfg.grundlage_veraendert", pfad=CONFIG, profiles=sm_cfg.PROFILES_PFAD))
+
+    def test_liest_eine_andere_stelle_dazwischen_wird_nichts_auskommentiert(self) -> None:
+        """Ein zweites Fenster liest die geaenderte Datei: Bis zum 04.12.2026 schrieb die Umstellung dann die alte Ansicht
+        gegen den neuen Stand - aus ``debug = on`` wurde ``# debug = on``."""
+        def _aendern_und_lesen(pfad: Path) -> None:
+            pfad.write_bytes(pfad.read_bytes() + b"\r\n[general]\r\ndebug = on\r\n")
+            zweite = self.app._ampr_ftp_connect("127.0.0.1", self.stube.port)
+            try:
+                self.app._ampr_gen_config_lesen(zweite)
+            finally:
+                zweite.quit()
+
+        ziele = self._lauf(sm_cfg.FORMAT_V2, self.V2, _aendern_und_lesen)
+        self._nichts_geschrieben(ziele, (self.V2 + "\r\n[general]\r\ndebug = on\r\n").encode("utf-8"),
+                                 "!! " + _text("smcfg.grundlage_veraendert", pfad=CONFIG, profiles=sm_cfg.PROFILES_PFAD))
+
+    def test_ein_lesefehler_beim_nachlesen_schreibt_nichts(self) -> None:
+        fehler = EOFError("Verbindung weg")
+
+        def _abriss(_pfad: Path) -> None:
+            self.app._ampr_gen_config_lesen = mock.Mock(side_effect=fehler)
+
+        ziele = self._lauf(sm_cfg.FORMAT_V2, self.V2, _abriss)
+        del self.app._ampr_gen_config_lesen
+        self._nichts_geschrieben(ziele, self.V2.encode("utf-8"),
+                                 "!! " + _text("amprmitschnitt.sm_switch_failed", error=fehler))
+
+    def test_der_stand_einer_zweiten_konsole_wird_weder_gesichert_noch_zurueckgelegt(self) -> None:
+        """Waehrend der Rueckfrage liest eine andere Stelle die config.ini einer zweiten Konsole mit gleicher Ansicht (nur ein
+        Kommentar anders). Bis zum 04.12.2026 landete deren Datei in der Sicherung und beim Zurueckstellen auf dieser."""
+        hier = self.V2.encode("utf-8")
+
+        def _zweite_konsole(_pfad: Path) -> None:
+            fremd = dict(self.app._sm_stand)
+            fremd["config"] = "; zweite Konsole\r\n" + fremd["config"]
+            self.assertEqual(fremd["ansicht"], sm_cfg.ansicht(fremd["config"], fremd["profiles"]), "gleiche Ansicht")
+            self.app._sm_stand = fremd
+
+        self.assertIsNotNone(self._lauf(sm_cfg.FORMAT_V2, self.V2, _zweite_konsole), "\n".join(self.zeilen))
+        self.assertEqual(hier, Path(self.rueckweg["sicherung"], "shadowmount_config.ini").read_bytes())
+        self.assertNotIn("zweite Konsole", self._lesen(CONFIG).decode("utf-8"))
+        self.zeilen.clear()
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        self.assertEqual(hier, self._lesen(CONFIG), "Nicht die Datei dieser Konsole zurueckgelegt.")
+
+    def test_ist_der_gemerkte_stand_waehrend_der_rueckfrage_weg_kommt_trotzdem_die_datei_zurueck(self) -> None:
+        def _weg(_pfad: Path) -> None:
+            self.app.__dict__.pop("_sm_stand", None)
+
+        self.assertIsNotNone(self._lauf(sm_cfg.FORMAT_V2, self.V2, _weg), "\n".join(self.zeilen))
+        self.assertEqual(self.V2, self.rueckweg["config"]["datei_vorher"])
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        self.assertEqual(self.V2.encode("utf-8"), self._lesen(CONFIG))
+
+    def test_nur_ein_kommentar_dazu_bleibt_stehen(self) -> None:
+        """Gegenprobe: Ein neuer Kommentar aendert die Ansicht nicht - umgestellt wird, und der Kommentar bleibt, weil der
+        frisch gelesene Stand die Grundlage ist; zurueck kommt die Datei samt Kommentar Byte fuer Byte."""
+        mit_kommentar = (self.V2 + "# von Hand ergaenzt\r\n").encode("utf-8")
+
+        def _kommentar(pfad: Path) -> None:
+            pfad.write_bytes(mit_kommentar)
+
+        self.assertIsNotNone(self._lauf(sm_cfg.FORMAT_V2, self.V2, _kommentar), "\n".join(self.zeilen))
+        danach = self._lesen(CONFIG).decode("utf-8")
+        self.assertIn("# von Hand ergaenzt", danach)
+        self.assertIn("update_enabled = off", danach.splitlines())
+        self.assertEqual(mit_kommentar, Path(self.rueckweg["sicherung"], "shadowmount_config.ini").read_bytes())
+        self.assertTrue(self._zurueck(), "\n".join(self.zeilen))
+        self.assertEqual(mit_kommentar, self._lesen(CONFIG))
 
 
 class OhneSizeTests(_KonsolenTest):
@@ -782,6 +1142,24 @@ class ZurueckstellenTests(_KonsolenTest):
         self.assertIn(_text("amprmitschnitt.restore_todo_ordner",
                             path=SPIEL + "/fakelib2"), protokoll)
         self.assertIn(self.rueckweg["sicherung"], protokoll)
+
+    def test_warnung_beim_beenden_traegt_kein_ersatz_surrogat(self) -> None:
+        """Der gemerkte Text fuer die Warnung beim Beenden geht an messagebox - wie das Protokoll ueber anzeigbar.
+
+        Pruefrunde 04.12.2026: Ein alter Wert aus einer config.ini nicht in UTF-8 (``an`` + Byte FC) stand dort als
+        Ersatz-Surrogat; bis zum verlustfreien Lesen stand an dieser Stelle U+FFFD.
+        """
+        roh = b"update_emulators=an\xfc\r\nscanpath=/data/homebrew\r\n"
+        text = roh.decode("utf-8", "surrogateescape")
+        self.rueckweg = {"config": {"vorher": text, "geschrieben": None, "datei_vorher": text,
+                                    "datei_geschrieben": None, "werte": {"update_emulators": "an" + chr(0xDCFC)}},
+                         "dateien": [], "sicherung": str(self.basis / "sicherung")}
+        self.stube.schliessen()
+        self.app._ps5_ftp_port = lambda: 1          # dort horcht niemand
+        self.assertFalse(self._zurueck())
+        offen = self.app._mitschnitt_rueckstellung_offen
+        self.assertIn("an" + chr(0xFFFD), offen)
+        self.assertEqual([], [hex(ord(z)) for z in offen if 0xD800 <= ord(z) <= 0xDFFF])
 
     def test_nichts_zu_tun_heisst_keine_verbindung(self) -> None:
         anmeldungen = self.stube.anmeldungen

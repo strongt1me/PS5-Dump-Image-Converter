@@ -83,6 +83,8 @@ MELDUNGEN: dict[str, str] = {
                           "vermutlich aus einem unvollständigen Dump gebaut und startet auf "
                           "der Konsole nicht."),
     "pfs_innen_dateien_unlesbar": "nicht lesbar ({fehler})",
+    "pfs_innen_exfat_unlesbar": ("Das exFAT-Abbild im Container lässt sich nicht lesen ({fehler}). Die Spieldateien - auch die "
+                                 "Pflichtdateien - konnten nicht geprüft werden; das Abbild ist vermutlich beschädigt."),
     "pfs_nesting_exfat_leer": "falsch aufgebaut (exFAT-Abbild ohne Dateien)",
     "pfs_exfat_leer": "Das exFAT-Abbild im Container enthält keine Dateien.",
     "pfs_nesting_ohne_mkpfs": "nicht geprüft (mkpfs nicht verfügbar)",
@@ -459,8 +461,13 @@ class FfpfsValidator(BaseValidator):
 
         Gelesen werden nur die Verzeichnisbloecke des Abbilds, nicht die
         Nutzdaten; bei einem 117-GB-Container sind das rund 16 Sekunden.
-        Scheitert das Auslesen, bleibt es beim Vermerk - die uebrige
-        Pruefung soll daran nicht haengen.
+        Fehlt mkpfs (``ImportError``), bleibt es beim Vermerk - die uebrige
+        Pruefung soll daran nicht haengen. Ist das innere exFAT dagegen nicht
+        lesbar (beschaedigtes Verzeichnis, fehlende Bootsignatur), ist das
+        Abbild defekt: Ohne lesbare Spieldateien liesse sich auch kein
+        Pflichtfile pruefen, und ein gruenes "OK" hielt den Anwender fuer
+        "geprueft" - bis die Konsole den Fehler zeigt (Gesamtpruefung
+        03.12.2026, stille-1).
 
         Args:
             view:   Logische Sicht von mkpfs auf das innere Abbild.
@@ -474,6 +481,8 @@ class FfpfsValidator(BaseValidator):
         except Exception as exc:
             result.summary["inner_files"] = self._text("pfs_innen_dateien_unlesbar", fehler=exc)
             self._log.info(f"exFAT-Innenebene nicht lesbar: {exc}")
+            if not isinstance(exc, ImportError):
+                result.set_failed(self._text("pfs_innen_exfat_unlesbar", fehler=exc))
             return
 
         result.summary["inner_files"] = len(eintraege)

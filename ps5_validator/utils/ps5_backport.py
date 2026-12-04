@@ -40,6 +40,8 @@ import struct
 import zlib
 from typing import Any, NamedTuple
 
+from ps5_validator.utils import file_io
+
 # --------------------------------------------------------------------------
 # Dateikennungen
 # --------------------------------------------------------------------------
@@ -432,7 +434,7 @@ def param_json_anpassen(ordner: str, firmware: int,
     try:
         with open(zwischen, "wb") as datei:
             datei.write(neu)
-        os.replace(zwischen, pfad)
+        file_io.datei_ersetzen(zwischen, pfad)       # auch eine schreibgeschuetzte param.json (stille-3, 03.12.2026)
     except OSError:
         try:
             if os.path.isfile(zwischen):
@@ -2069,7 +2071,8 @@ def firmware_ordner_fuer(basis: str, hauptversion: int) -> str:
         return ""
     for name in eintraege:
         kopf = name.split(".", 1)[0]
-        if not kopf.isdigit() or int(kopf) != int(hauptversion):
+        # ``isdigit`` ist auch fuer "²" wahr, ``int`` wirft dort: ein Ordnername wie ``²`` darf die Suche nicht abbrechen.
+        if not (kopf.isascii() and kopf.isdigit()) or int(kopf) != int(hauptversion):
             continue
         pfad = os.path.join(wurzel, name)
         if not ist_firmware_bestand(pfad):
@@ -2338,7 +2341,10 @@ def titel_id_aus_param(spielordner: str) -> str:
     try:
         with open(pfad, "r", encoding="utf-8-sig", errors="replace") as datei:
             daten = json.load(datei)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
+        # RecursionError: eine tief verschachtelte (kaputte) param.json. Ungefangen starb daran der Analysefaden des
+        # BACKPORT-Fensters, und "Pruefen"/"Starten" blieben gesperrt (Pruefung 03.12.2026, A1; wie
+        # ampr_assetpakete.title_id_aus_param_json_bytes).
         return ""
     if not isinstance(daten, dict):
         return ""
@@ -2350,17 +2356,177 @@ def titel_id_aus_param(spielordner: str) -> str:
     return ""
 
 
-class Ps4Befund(NamedTuple):
-    """Ergebnis von :func:`ps4_titel_pruefen` fuer ein PS4-Spiel."""
-    #: PS4-SDK der ``eboot.bin`` (0 = nicht lesbar, etwa verschluesselt).
-    ps4_sdk: int
-    #: PS4-SDK, den die Zielfirmware fuer PS4-Spiele mitbringt (fester Wert aus :func:`sdk_paar`, kein eigener Wert).
-    ziel_ps4: int
+#: Programmkopf, den der PS5-Linker fuer den schreibgeschuetzten Bereich nach dem Binden anlegt; der PS4-Linker legt
+#: ``PT_SCE_RELRO`` an (openprospero ``docs/research/s12-format-prospero.md`` Z. 169; gemessen an 45 Spielordnern).
+PT_GNU_RELRO = 0x6474E552
+#: Ab diesem ``EI_ABIVERSION`` (Byte 8 des ELF-Kopfs) ist ein Programm fuer die PS5 gebaut: kstuff ``uelf/fself.c:108``
+#: (``is_ps4 = abi < 2``), shadPS4 verlangt 0 fuer die PS4, onionHEN schreibt 2 fuer die PS5.
+ABI_PS5_AB = 2
+
+#: Ergebnis von :func:`backport_plattform` (:attr:`PlattformBefund.art`). Nur ``PLATTFORM_PS5`` bekommt den BACKPORT.
+PLATTFORM_PS5 = "ps5"
+PLATTFORM_PS4 = "ps4"
+PLATTFORM_UNKLAR = "unklar"
+
+#: Warum sich die Plattform nicht sicher sagen laesst (:attr:`PlattformBefund.grund`; Text ``backport.nur_ps5_grund_<grund>``).
+GRUND_KEINE_EBOOT = "keine_eboot"
+GRUND_UNLESBAR = "unlesbar"
+GRUND_SDK_UNLESBAR = "sdk_unlesbar"
+GRUND_WIDERSPRUCH = "widerspruch"
+GRUND_TITEL_ID = "titel_id"
+PLATTFORM_GRUENDE = (GRUND_KEINE_EBOOT, GRUND_UNLESBAR, GRUND_SDK_UNLESBAR, GRUND_WIDERSPRUCH, GRUND_TITEL_ID)
+
+#: Mehr Programmkoepfe hat keine echte Datei; schuetzt vor einem beschaedigten Kopf (wie ``programm_sdk``).
+_MAX_PROGRAMMKOEPFE = 4096
+
+
+class Programmmerkmale(NamedTuple):
+    """Was der Kopf eines Programms ueber seine Plattform verraet (:func:`programmmerkmale_lesen`).
+
+    Gemessen (Recherche 03.12.2026) an 45 Spielordnern mit 171 Modulen, ohne Ausnahme: PS4-Programme tragen
+    ``PT_SCE_DYNLIBDATA``, ``PT_SCE_RELRO``, ABI 0 und PS5-SDK 0; PS5-Programme kein ``PT_SCE_DYNLIBDATA``,
+    ``PT_GNU_RELRO``, ABI 2 und ein PS5-SDK ungleich 0 - auch die PS5-Fassungen von Cross-Gen-Spielen.
+    """
+    #: ``EI_ABIVERSION``.
+    abi: int
+    dynlibdata: bool
+    sce_relro: bool
+    gnu_relro: bool
+    #: PS5-SDK aus dem Modulkopf; ``None``, wenn er nicht lesbar ist (etwa ein verschluesseltes Segment).
+    ps5_sdk: "int | None"
+
+    def zeichen(self) -> "tuple[list[str], list[str]]":
+        """(Zeichen fuer PS4, Zeichen fuer PS5) - kurze Texte fuers Protokoll."""
+        ps4: list[str] = []
+        ps5: list[str] = []
+        if self.dynlibdata:
+            ps4.append("PT_SCE_DYNLIBDATA")
+        if self.sce_relro:
+            ps4.append("PT_SCE_RELRO")
+        if self.gnu_relro:
+            ps5.append("PT_GNU_RELRO")
+        (ps5 if self.abi >= ABI_PS5_AB else ps4).append(f"ABI {self.abi}")
+        if self.ps5_sdk == 0:
+            ps4.append("PS5-SDK 0")
+        elif self.ps5_sdk is not None:
+            ps5.append(f"PS5-SDK {firmware_text(self.ps5_sdk)}")
+        return ps4, ps5
+
+
+def programmmerkmale_lesen(pfad: str) -> "Programmmerkmale | None":
+    """ELF-Kopf und Programmkoepfe einer ``eboot.bin`` (ELF oder SELF) und ihr PS5-SDK; ``None``, wenn das nicht lesbar ist.
+
+    Gelesen werden nur die ersten 64 KiB und der Modulkopf (``programm_sdk.sdk_wort_lesen``), auch bei einer ``eboot.bin``
+    von 300 MB. Bei einer SELF liegt der ELF-Kopf samt Programmkoepfen unverschluesselt hinter der Segmenttabelle.
+    """
+    from ps5_validator.utils import programm_sdk                # importiert dieses Modul - erst hier laden
+    try:
+        with open(pfad, "rb") as datei:
+            def lesen(ab: int, laenge: int) -> bytes:
+                datei.seek(ab)
+                return datei.read(laenge)
+
+            kopf = lesen(0, programm_sdk.KOPF)
+            typ = dateityp(kopf)
+            if typ == TYP_SELF:
+                elf = 0x20 + struct.unpack_from("<H", kopf, 0x18)[0] * 0x20
+            elif typ == TYP_ELF:
+                elf = 0
+            else:
+                return None
+            if kopf[elf:elf + 4] != b"\x7fELF":
+                return None
+            abi = kopf[elf + 8]
+            phoff = struct.unpack_from("<Q", kopf, elf + E_PHOFF_OFFSET)[0]
+            phentsize = struct.unpack_from("<H", kopf, elf + 0x36)[0]
+            phnum = struct.unpack_from("<H", kopf, elf + E_PHNUM_OFFSET)[0]
+            if not 0 < phnum <= _MAX_PROGRAMMKOEPFE or phentsize < 4:
+                return None
+            arten: set[int] = set()
+            for i in range(phnum):
+                stelle = elf + phoff + i * phentsize
+                if stelle + 4 > len(kopf):
+                    return None                    # ein Programmkopf ausserhalb des Kopfs: nichts davon ist zu trauen
+                arten.add(struct.unpack_from("<I", kopf, stelle)[0])
+            ps5_sdk = programm_sdk.sdk_wort_lesen(lesen)
+    except (OSError, struct.error, IndexError):
+        return None
+    return Programmmerkmale(abi=abi, dynlibdata=PT_SCE_DYNLIBDATA in arten, sce_relro=PT_SCE_RELRO in arten,
+                            gnu_relro=PT_GNU_RELRO in arten, ps5_sdk=ps5_sdk)
+
+
+class PlattformBefund(NamedTuple):
+    """Ergebnis von :func:`backport_plattform`."""
+    #: ``PLATTFORM_PS5``, ``PLATTFORM_PS4`` oder ``PLATTFORM_UNKLAR``.
+    art: str
+    #: Bei ``PLATTFORM_UNKLAR`` der Grund (``GRUND_*``), sonst leer.
+    grund: str = ""
+    #: Title-ID aus ``param.json``, sonst aus ``param.sfo``; leer, wenn keine lesbar ist.
+    titel_id: str = ""
+    #: Die gelesenen Merkmale der ``eboot.bin`` als kurzer Text (``"PT_GNU_RELRO, ABI 2, PS5-SDK 9.00"``).
+    merkmale: str = ""
 
     @property
-    def noetig(self) -> bool:
-        """Verlangt das Spiel einen hoeheren PS4-Stand als die Zielfirmware? Unlesbar zaehlt nicht als noetig."""
-        return self.ps4_sdk > self.ziel_ps4
+    def erlaubt(self) -> bool:
+        """Darf der BACKPORT das Spiel bearbeiten? Nur ein sicher erkanntes PS5-Programm."""
+        return self.art == PLATTFORM_PS5
+
+
+def _eboot_pfad(spielordner: str) -> str:
+    """Die ``eboot.bin`` an der Wurzel des Spielordners (Gross-/Kleinschreibung egal); ``""``, wenn es keine gibt."""
+    try:
+        with os.scandir(str(spielordner or "")) as eintraege:
+            for eintrag in eintraege:
+                if eintrag.name.lower() == EBOOT_NAME and eintrag.is_file():
+                    return eintrag.path
+    except OSError:
+        pass
+    return ""
+
+
+def backport_plattform(spielordner: str) -> PlattformBefund:
+    """Darf der BACKPORT dieses Spiel bearbeiten? Nur, wenn sein Programm sicher fuer die PS5 gebaut ist.
+
+    Nutzerwunsch 03.12.2026: "Der Backport soll bitte nur fuer Spiele, die ausschliesslich fuer die PS5 sind" - bestaetigt
+    in der Lesart "jedes PS5-Programm, auch die PS5-Fassung eines Cross-Gen-Spiels" (GTA5 PPSA04264 laeuft mit dem
+    BACKPORT auf FW 4). Ein PS4-Spiel bekommt nichts: Seine PS5-SDK-Angabe ist 0, und PS5-Ersatzbibliotheken passen nicht
+    zu ihm (Yu-Gi-Oh CUSA17678, 29.11.2026, bekam einen vollen FW4-Satz).
+
+    Entscheidet die ``eboot.bin`` selbst (:class:`Programmmerkmale`), nicht ``param.json``/``param.sfo``: PS4-Spiele tragen
+    oft auch eine ``param.json`` (PS4 FFPFSC, dieses Programm, neuere Pakete), und welche Kenndatei da ist, haengt am
+    Werkzeug, das den Dump gezogen hat. Die Title-ID dient nur als Gegenprobe. Im Zweifel - keine oder unlesbare
+    ``eboot.bin``, unlesbares SDK, widerspruechliche Merkmale, Title-ID einer anderen Konsole - ist der Befund
+    ``PLATTFORM_UNKLAR``: kein BACKPORT, der Aufrufer sagt warum. Ohne lesbares SDK koennte der BACKPORT die ``eboot.bin``
+    ohnehin nicht herabsetzen, und Ersatzbibliotheken allein helfen nicht (die Firmware prueft das SDK beim Start).
+
+    :func:`ps4_titel` bleibt fuer die Kenndateien (``param.sfo``/``param.json``) und das PKG-Werkzeug zustaendig; nur der
+    BACKPORT fragt hier.
+    """
+    titel = titel_id_aus_param(spielordner)
+    if not titel:
+        from ps5_validator.utils import ampr_assetpakete
+        titel = ampr_assetpakete.title_id_aus_sfo(spielordner)
+    pfad = _eboot_pfad(spielordner)
+    if not pfad:
+        return PlattformBefund(PLATTFORM_UNKLAR, GRUND_KEINE_EBOOT, titel)
+    merkmale = programmmerkmale_lesen(pfad)
+    if merkmale is None:
+        return PlattformBefund(PLATTFORM_UNKLAR, GRUND_UNLESBAR, titel)
+    fuer_ps4, fuer_ps5 = merkmale.zeichen()
+    text = ", ".join(fuer_ps4 + fuer_ps5)
+    if fuer_ps4 and fuer_ps5:
+        return PlattformBefund(PLATTFORM_UNKLAR, GRUND_WIDERSPRUCH, titel, text)
+    if fuer_ps4:
+        art = PLATTFORM_PS4
+    elif merkmale.ps5_sdk is None:
+        return PlattformBefund(PLATTFORM_UNKLAR, GRUND_SDK_UNLESBAR, titel, text)
+    else:
+        art = PLATTFORM_PS5
+    from ps5_validator.utils import ps4_werkzeug
+    laut_titel = ps4_werkzeug.plattform(titel)
+    if laut_titel and laut_titel != art:
+        return PlattformBefund(PLATTFORM_UNKLAR, GRUND_TITEL_ID, titel, text)
+    return PlattformBefund(art, "", titel, text)
 
 
 def _eboot_sdk(spielordner: str) -> "tuple[int, int] | None":
@@ -2387,8 +2553,10 @@ def ps4_titel(spielordner: str) -> bool:
     ein anderes Werkzeug (PS4 FFPFSC) oder das Spiel selbst (neuere Pakete bringen eine mit). Auch eine ``param.json``
     trifft hier also auf ein PS4-Spiel; die Erkennung haengt nicht an ihr. Dann entscheidet das Programm: ``eboot.bin`` mit
     PS5-SDK 0 und PS4-SDK ungleich 0 ist PS4. Ist sie nicht lesbar (etwa verschluesselt), entscheidet die Title-ID der
-    ``param.json`` (``CUSA``/``PUSA``), ohne eine solche die der ``param.sfo``. Im Zweifel gilt PS5 - sonst bekaeme ein PS5-Spiel keinen Backport mehr
-    (Gesamtpruefung 01.12.2026, B1).
+    ``param.json`` (``CUSA``/``PUSA``), ohne eine solche die der ``param.sfo``. Im Zweifel gilt PS5 (Gesamtpruefung 01.12.2026, B1).
+
+    Der BACKPORT fragt seit dem 03.12.2026 nicht mehr hier, sondern :func:`backport_plattform` - an den Merkmalen der
+    ``eboot.bin``, und im Zweifel ohne Backport.
     """
     sce = os.path.join(str(spielordner or ""), "sce_sys")
     if not os.path.isfile(os.path.join(sce, "param.sfo")):
@@ -2407,23 +2575,6 @@ def ps4_titel(spielordner: str) -> bool:
         from ps5_validator.utils import ampr_assetpakete
         plattform = ps4_werkzeug.plattform(ampr_assetpakete.title_id_aus_sfo(spielordner))
     return plattform == "ps4"
-
-
-def ps4_titel_pruefen(spielordner: str, firmware: int, eigene: "EigeneWerte | None" = None) -> "Ps4Befund | None":
-    """Fuer ein PS4-Spiel (:func:`ps4_titel`): dessen PS4-SDK gegen den PS4-Stand der Zielfirmware; sonst ``None``.
-
-    Der BACKPORT ist fuer PS5-Spiele gebaut: Er setzt die PS5-SDK-Angabe herab (die bei PS4-Programmen 0 ist) und legt
-    PS5-Ersatzbibliotheken ab. Fuer ein PS4-Spiel passt beides nicht - der Aufrufer legt dann nichts an und sagt, ob
-    ueberhaupt ein Backport noetig waere (:attr:`Ps4Befund.noetig`).
-    """
-    if not ps4_titel(spielordner):
-        return None
-    # Was die Firmware mitbringt, ist ihr fester Wert - ein eigener PS4-SDK aus den Einstellungen (``eigene``) ist das, was
-    # der BACKPORT in PS5-Spiele schreibt, nicht der Stand der Konsole (Gesamtpruefung 01.12.2026, B3).
-    ziel_ps4 = sdk_paar(firmware)[1]
-    sdk = _eboot_sdk(spielordner)
-    ps4_sdk = sdk[1] if sdk is not None else 0
-    return Ps4Befund(int(ps4_sdk), int(ziel_ps4))
 
 
 def backport_ordner_pfad(ausgabe: str, titel_id: str) -> str:
@@ -2509,8 +2660,9 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
         eigene: eigene Zielwerte statt der Stufentabelle, siehe :class:`EigeneWerte`.
 
     Returns:
-        ``{"ziel", "gepatcht", "nachkorrigiert", "fehler", "bibliotheken", "fehlermeldungen", "abgebrochen", "ps4"}`` -
-        ``ps4`` ist bei einem PS4-Spiel der :class:`Ps4Befund`, dann ist nichts angelegt worden; sonst ``None``.
+        ``{"ziel", "gepatcht", "nachkorrigiert", "fehler", "bibliotheken", "fehlermeldungen", "abgebrochen", "gesperrt"}`` -
+        ``gesperrt`` ist der :class:`PlattformBefund`, wenn das Spiel kein sicher erkanntes PS5-Spiel ist
+        (:func:`backport_plattform`); dann ist nichts angelegt worden. Sonst ``None``.
         ``nachkorrigiert`` zaehlt Dateien, deren SDK schon niedrig genug war, die aber Spielvorgaben oder libc-Flags
         nachgetragen bekamen (:data:`ERG_NACHKORRIGIERT`); sie liegen wie die gepatchten im Ergebnis.
 
@@ -2533,11 +2685,12 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
         return bool(abbruch is not None and abbruch())
 
     ergebnis: dict[str, Any] = {"ziel": ziel, "gepatcht": 0, "nachkorrigiert": 0, "fehler": 0, "bibliotheken": 0,
-                                "fehlermeldungen": [], "abgebrochen": False, "ps4": None}
-    # Ein PS4-Spiel bekommt nichts - weder PS5-Ersatzbibliotheken noch einen Ordner (siehe ps4_titel).
-    befund = ps4_titel_pruefen(spielordner, firmware, eigene)
-    if befund is not None:
-        ergebnis["ps4"] = befund
+                                "fehlermeldungen": [], "abgebrochen": False, "gesperrt": None}
+    # Nur ein PS5-Spiel bekommt etwas - ein PS4-Spiel oder eines, dessen Plattform nicht sicher ist, weder PS5-Ersatzbibliotheken
+    # noch einen Ordner (siehe backport_plattform).
+    befund = backport_plattform(spielordner)
+    if not befund.erlaubt:
+        ergebnis["gesperrt"] = befund
         return ergebnis
     os.makedirs(ziel, exist_ok=True)
 
@@ -2597,6 +2750,9 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
             shutil.copy2(param_quelle, os.path.join(ziel, "sce_sys", "param.json"))
             param_json_anpassen(ziel, firmware, eigene)
         except (OSError, BackportFehler) as exc:
+            # Wie bei jeder anderen Fehlerstelle dieser Funktion zaehlt der Fehler mit - bis zum 03.12.2026 stand er nur in
+            # ``fehlermeldungen``, und die Fertigmeldung sagte "0 Fehler" (stille-3).
+            ergebnis["fehler"] += 1
             ergebnis["fehlermeldungen"].append(("sce_sys/param.json", str(exc)))
 
     # Eigene fakelib des Spiels zuerst (fakelib2 vor fakelib: das spaetere gewinnt), dann der Satz der Firmware.

@@ -130,6 +130,23 @@ class VerschachtelungsTests(unittest.TestCase):
         self.assertEqual(ergebnis.summary.get("inner_kind"), "exfat")
         self.assertIn("in Ordnung", ergebnis.summary["nesting"])
 
+    def test_unlesbares_inneres_exfat_ist_kein_ok(self):
+        """Gesamtpruefung 03.12.2026, stille-1: Dieselbe Nutzlast (Nullen mit Kennung, ohne lesbares Verzeichnis) ergab ein gruenes
+        "OK" - die Pflichtdateien wurden gar nicht geprueft. Jetzt ist das innere exFAT-Abbild als defekt gemeldet."""
+        basis = Path(self._tmp.name)
+        roh = basis / "PPSA00003.exfat"
+        nutzlast = bytearray(2 * 1024 * 1024)
+        nutzlast[3:11] = b"EXFAT   "
+        roh.write_bytes(bytes(nutzlast))
+        ziel = basis / "kaputt_exfat.ffpfsc"
+        _mkpfs("pack", "file", "--compress", "--no-verify-structure",
+               "--no-adjust-output-file-extension", "--version", "PS5",
+               "--inode-bits", "32", "--block-size", "65536", str(roh), str(ziel))
+        ergebnis = self._pruefen(ziel)
+        self.assertEqual("FAILED", ergebnis.status, ergebnis.errors)
+        self.assertTrue(any("lässt sich nicht lesen" in str(f) for f in ergebnis.errors), ergebnis.errors)
+        self.assertIn("nicht lesbar", str(ergebnis.summary.get("inner_files")))
+
     def test_eingebettetes_ufs2_gilt_als_richtig(self):
         """Aufgabe 4 bettet eine .ffpkg (UFS2-Abbild) genauso ein."""
         basis = Path(self._tmp.name)

@@ -77,10 +77,18 @@ def _paar(*, ampr: bool, backport: bool) -> PS5ConverterGUI:
 
 
 def _dump_anlegen(ziel: Path) -> None:
-    """Legt einen kleinen Dump an, wie ihn die Integration erwartet."""
+    """Legt einen kleinen Dump an, wie ihn die Integration erwartet - mit einem PS5-Programm.
+
+    Seit dem 03.12.2026 bearbeitet der BACKPORT nur sicher erkannte PS5-Spiele. Mit der frueheren Zufalls-eboot unter CUSA00001
+    blieb er gesperrt, und ``test_backport_legt_ersatzbibliotheken_dazu`` war nur noch gruen, weil der PlayGo-Stub eine .sprx in
+    fakelib legte (Pruefrunde 14, gemessen).
+    """
+    if str(PROJEKT / "tests") not in sys.path:
+        sys.path.insert(0, str(PROJEKT / "tests"))
+    from test_backport import baue_elf
     (ziel / "sce_sys").mkdir(parents=True, exist_ok=True)
-    (ziel / "sce_sys" / "param.json").write_text('{"titleId":"CUSA00001"}', encoding="utf-8")
-    (ziel / "eboot.bin").write_bytes(b"\x7fELF" + os.urandom(2048))
+    (ziel / "sce_sys" / "param.json").write_text('{"titleId":"PPSA00001"}', encoding="utf-8")
+    (ziel / "eboot.bin").write_bytes(baue_elf())
     (ziel / "sce_module").mkdir(exist_ok=True)
     (ziel / "sce_module" / "libc.prx").write_bytes(os.urandom(1024))
 
@@ -223,14 +231,17 @@ class IntegrationsablaufTests(unittest.TestCase):
                         "ampr_emu.index fehlt")
 
     def test_backport_legt_ersatzbibliotheken_dazu(self) -> None:
-        g = _gui(ampr=False, backport=True)
+        # Ohne PlayGo-Stub: Der legte sonst selbst eine .sprx in fakelib, und der Test blieb gruen, auch wenn der BACKPORT nichts tat.
+        g = _gui(ampr=False, backport=True, playgo=False)
         if not g._backport_fakelib_basis():
             self.skipTest("keine Ersatzbibliotheken mitgeliefert")
+        vorher = (self.dump / "eboot.bin").read_bytes()
         ergebnis = g._integration_anwenden(str(self.dump))
         self.assertTrue(ergebnis, "".join(g._log_lines[-4:]))
         fakelib = Path(ergebnis) / g._fakelib_ordnername()
         self.assertTrue(fakelib.is_dir(), "fakelib-Ordner fehlt")
-        self.assertTrue(any(fakelib.glob("*.sprx")), "keine Ersatzbibliothek kopiert")
+        self.assertTrue([p for p in fakelib.glob("*.sprx") if p.name != "libScePlayGo.sprx"], "keine Ersatzbibliothek kopiert")
+        self.assertNotEqual(vorher, (Path(ergebnis) / "eboot.bin").read_bytes(), "das Programm wurde nicht herabgesetzt")
 
     def test_beide_zusammen_und_ampr_gewinnt_die_reihenfolge(self) -> None:
         """Der AMPR-Einbau muss NACH dem Backport laufen.
@@ -343,16 +354,42 @@ class Ps4SpielBeimErstellenTests(unittest.TestCase):
             (spiel / "sce_sys" / "param.sfo").write_bytes(b"\0PSF\x01\x01\0\0")
             # Vom Programm selbst angelegt (_ensure_param_json) - darf die Erkennung nicht kippen (B1).
             (spiel / "sce_sys" / "param.json").write_text('{"titleId":"CUSA17678"}', encoding="utf-8")
-            eboot = baue_elf(ps5_sdk=0, ps4_sdk=0x07008001)
+            eboot = baue_elf(ps5_sdk=0, ps4_sdk=0x07008001, plattform="ps4")
             (spiel / "eboot.bin").write_bytes(eboot)
             vorher = sorted(p.relative_to(spiel) for p in spiel.rglob("*"))
             self.assertTrue(g._integration_backport(str(spiel)))
             self.assertEqual(vorher, sorted(p.relative_to(spiel) for p in spiel.rglob("*")))
             self.assertEqual(eboot, (spiel / "eboot.bin").read_bytes())
         text = "\n".join(g._log_lines)
-        # Bis zum ersten Platzhalter: Im Protokoll stehen die Werte eingesetzt. (Der Text trug bis B5 eine Klammer, an der
-        # hier geteilt wurde - ohne sie suchte der Test den ganzen Satz samt "{sdk}" und war immer rot.)
-        self.assertIn(STRINGS["backport.ps4_titel_nicht_noetig"]["de"].split("{")[0], text)
+        # Seit 03.12.2026 nur "nur fuer PS5-Spiele" - kein Urteil "nicht noetig" (ob ein PS4-Spiel auf niedrigerer Firmware
+        # startet, ist nicht belegt).
+        self.assertIn(STRINGS["backport.nur_ps5_ps4"]["de"].format(titel="CUSA17678"), text)
+        self.assertNotIn("nicht nötig", text)
+        kein_satz = STRINGS["main.integrate_backport_no_libs"]["de"].split("{")[0].strip()
+        self.assertNotIn(kein_satz, text)
+
+    def test_unklares_programm_laeuft_ohne_backport_weiter(self) -> None:
+        """Pruefung 03.12.2026, Runde 13 (Testluecke): Ist die eboot.bin nicht lesbar, gibt es keinen BACKPORT, aber den Hinweis
+        mit Grund - der Bau laeuft weiter (Rueckgabe True), und nichts im Spielordner wird angefasst."""
+        g = _gui(ampr=False, backport=True)
+        g.backport_fw_var = _Var("4")
+        with TemporaryDirectory() as tmp:
+            spiel = Path(tmp) / "PPSA01234"
+            (spiel / "sce_sys").mkdir(parents=True)
+            (spiel / "sce_sys" / "param.json").write_text('{"titleId":"PPSA01234"}', encoding="utf-8")
+            (spiel / "eboot.bin").write_bytes(b"kein Programm " * 10)
+
+            def inhalt() -> dict:
+                return {p.relative_to(spiel): p.read_bytes() for p in spiel.rglob("*") if p.is_file()}
+            vorher = inhalt()
+            befund = ps5_backport.backport_plattform(str(spiel))
+            self.assertEqual((ps5_backport.PLATTFORM_UNKLAR, ps5_backport.GRUND_UNLESBAR), befund[:2])
+            self.assertTrue(g._integration_backport(str(spiel)))
+            self.assertEqual(vorher, inhalt())
+            erwartet = g._backport_plattform_text(str(spiel), befund)
+        self.assertTrue(erwartet)
+        text = "\n".join(g._log_lines)
+        self.assertIn(erwartet, text)
         kein_satz = STRINGS["main.integrate_backport_no_libs"]["de"].split("{")[0].strip()
         self.assertNotIn(kein_satz, text)
 

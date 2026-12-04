@@ -139,7 +139,7 @@ class ZipBaum(_Baum):
         if griff is None:
             try:
                 griff = zipfile.ZipFile(self.pfad)
-            except (zipfile.BadZipFile, OSError) as exc:
+            except (zipfile.BadZipFile, OSError, NotImplementedError, ValueError) as exc:       # NotImplementedError: "version needed" ueber 6.3 (F-5); ValueError: Name nicht UTF-8
                 raise BaumFehler("Kein lesbares ZIP-Archiv: %s" % exc) from exc
             self._lokal.zip = griff
             with self._sperre:
@@ -234,8 +234,9 @@ class ZipBaum(_Baum):
                         yield daten
             except zipfile.BadZipFile as exc:
                 raise BaumFehler("%s ist im Archiv beschaedigt: %s" % (info.filename, exc)) from exc
-            except (RuntimeError, NotImplementedError, EOFError, zlib.error, lzma.LZMAError, ValueError) as exc:
+            except (RuntimeError, NotImplementedError, EOFError, OSError, zlib.error, lzma.LZMAError, ValueError, aq._ZstdFehler) as exc:
                 # zlib.error/LZMAError: beschaedigte oder falsch entschluesselte Daten - als BaumFehler, den jeder Aufrufer kennt.
+                # OSError: ein beschaedigter BZip2-Strom wirft ``OSError("Invalid data stream")`` ohne Dateinamen (Runde 4, F5).
                 raise BaumFehler("%s laesst sich im Archiv nicht lesen: %s" % (info.filename, exc)) from exc
         return lesen
 

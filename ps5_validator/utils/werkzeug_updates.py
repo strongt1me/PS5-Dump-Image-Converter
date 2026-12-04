@@ -40,12 +40,16 @@ der ETag spart nur die Daten, nicht die Anfrage. Deshalb fragt :func:`pruefen` e
 juenger als :data:`FRISCH_SEKUNDEN` ist, gar nicht erst; es gilt ihr gespeicherter Stand, und der Aufrufer erfaehrt das
 ueber ``melden("frisch", ...)``. Scheitert eine Quelle (Netz weg, Grenze erreicht), gilt ihr letzter gespeicherter Stand
 - mit dem Datum dazu.
+
+**Spiegel-Quellen** (``spiegel:<Name>@<owner/repo>``, seit 03.12.2026): Payloads, deren Fassung aus der Liste des itsPLK-Spiegels
+(``payloads.json``) gelesen wird - eine Datei fuer alle, keine Anfrage an die GitHub-Schnittstelle (:data:`SPIEGEL_PRAEFIX`).
 """
 from __future__ import annotations
 
 import datetime
 import fnmatch
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -54,6 +58,7 @@ import shutil
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -61,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, NamedTuple, Sequence
 
 from ps5_validator.utils import ampr_updates
+from ps5_validator.utils.werkzeugstaende import SPIEGEL_ADRESSE
 
 logger = logging.getLogger("PS5Converter.utils.werkzeug_updates")
 
@@ -143,6 +149,23 @@ _ERLAUBTE_ENDUNGEN = (".elf", ".exe", ".py")
 #: Eine Fassung, die in einen Dateinamen eingesetzt wird, darf nur das enthalten.
 _SICHER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,40}")
 
+#: Payloads, deren Fassung das Programm aus der Liste des itsPLK-Spiegels liest (``payloads.json``), statt beim Autor nachzufragen:
+#: ``spiegel:<Name in der Liste>@<Besitzer/Repo des Autors>`` (seit 03.12.2026). Eine einzige Datei fuer alle diese Quellen, nicht
+#: ueber die GitHub-Schnittstelle - sie zaehlt nicht gegen die 60 Anfragen je Stunde. Geladen wird die Datei des Autors
+#: (``source_direct``), geprueft gegen die SHA-256 der Liste (``checksum``). Der Spiegel kann dem Autor hinterherhinken (03.12.2026:
+#: Disk Space Analyzer 1.5.0 im Spiegel, 1.6.1 beim Autor) - dann heisst es "neuer", nie "neu".
+SPIEGEL_PRAEFIX = "spiegel:"
+#: So lange haelt ein :class:`Netz` die gelesene Liste (Sekunden): Eine Pruefung fragt sie einmal, nicht je Quelle.
+SPIEGEL_MERKEN = 300
+#: So lange gilt ein Fehler beim Lesen der Liste (Sekunden) - die gleichzeitig gefragten Spiegel-Quellen warten nicht je einmal auf
+#: dieselbe Zeitgrenze, und ein neuer Versuch wenig spaeter fragt wieder.
+SPIEGEL_FEHLER_MERKEN = 30
+#: Groesser ist die Liste nie (03.12.2026: 29 KB fuer 41 Eintraege).
+SPIEGEL_GRENZE = 4 * 1024 * 1024
+_SPIEGEL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,80}")
+_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+_HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+
 
 # ---------------------------------------------------------------------------
 # Fassungen
@@ -152,13 +175,19 @@ _STUFEN = {"alpha": 0, "beta": 1, "rc": 2}
 _NACHSILBE = r"(?:[-_.]?(?:alpha|beta|rc)\d*(?:[-_.]?fix\d+)?|-\d+(?![\w]))"
 _DATEI_FASSUNG = re.compile(r"[-_]v?(\d+(?:\.\d+)+%s?)" % _NACHSILBE, re.IGNORECASE)
 _TAG_FASSUNG = re.compile(r"^[vV]?(\d+(?:\.\d+)*%s?)" % _NACHSILBE, re.IGNORECASE)
-_ZAHLEN = re.compile(r"(\d+(?:\.\d+)*)")
-_STUFE = re.compile(r"[-_.]?(alpha|beta|rc)(\d*)(?:[-_.]?fix(\d+))?", re.IGNORECASE)
-_BAU = re.compile(r"-(\d+)$")
-_RC = re.compile(r"rc(\d+)", re.IGNORECASE)
+# Die Zahlen, die ``_zerlegen`` und ``_schluessel`` mit ``int`` wandeln, haben hoechstens 18 ASCII-Ziffern: ``int`` wirft ab 4300 Ziffern
+# ``ValueError``, und die Marken kommen aus dem Netz (Pruefrunde 03.12.2026, Runde 6, B3). Geht eine Zahl hinter 18 Ziffern weiter
+# (``_ZIFFER``), ist die Fassung unlesbar: abgeschnitten wurde sie zu einer anderen Zahl, und der Rest zaehlte als Anhang (Runde 8, R8-1).
+_ZAHLEN = re.compile(r"([0-9]{1,18}(?:\.[0-9]{1,18})*)")
+_STUFE = re.compile(r"[-_.]?(alpha|beta|rc)([0-9]{0,18})(?:[-_.]?fix([0-9]{1,18}))?", re.IGNORECASE)
+_BAU = re.compile(r"-([0-9]{1,18})$")
+_RC = re.compile(r"rc([0-9]{1,18})(?![0-9])", re.IGNORECASE)
+_ZIFFER = re.compile(r"[0-9]")
 _ACHT_ZIFFERN = re.compile(r"(?<!\d)(\d{8})(?!\d)")
 _DATUM = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _ORDNER_FASSUNG = re.compile(r"-(\d+(?:\.\d+)+)$")
+#: Ein Rest, der nur eine Bau-Kennung ist (Commit-Kuerzel ``915a65e``) - im Modus ``tag`` kein Fassungsunterschied.
+_BAUKENNUNG = re.compile(r"[0-9a-f]{7,40}")
 _STELLEN = 6
 
 
@@ -168,12 +197,16 @@ def _zerlegen(fassung: str) -> tuple[tuple, str]:
     treffer = _ZAHLEN.match(text)
     if not treffer:
         return (), ""
+    rest = text[treffer.end():]
+    if _ZIFFER.match(rest):
+        return (), ""                                                # eine Stelle mit mehr als 18 Ziffern
     zahlen = [int(z) for z in treffer.group(1).split(".")]
     zahlen += [0] * (_STELLEN - len(zahlen))
-    rest = text[treffer.end():]
     stufe, nummer, fix, bau = 3, 0, 0, 0
     stufentreffer = _STUFE.match(rest)
     if stufentreffer:
+        if _ZIFFER.match(rest, stufentreffer.end()):
+            return (), ""                                            # eine Stufen- oder fix-Nummer mit mehr als 18 Ziffern
         stufe = _STUFEN[stufentreffer.group(1).lower()]
         nummer = int(stufentreffer.group(2) or 0)
         fix = int(stufentreffer.group(3) or 0)
@@ -252,8 +285,8 @@ def fassung_aus_tag(tag: str, modus: str = "zahl", datum: str = "") -> str:
 
 def _schluessel(fassung: str, modus: str) -> tuple[Any, ...]:
     if modus in ("rc", "datum8"):
-        zahl = re.sub(r"\D", "", fassung or "")
-        return (int(zahl),) if zahl else ()
+        zahl = re.sub(r"[^0-9]", "", fassung or "")
+        return (int(zahl),) if 0 < len(zahl) <= 18 else ()          # mehr als 18 Ziffern: unlesbar, nicht abgeschnitten (Runde 8, R8-1)
     if modus == "datum":
         return (fassung,) if _DATUM.fullmatch(fassung or "") else ()
     schluessel = fassungsschluessel(fassung)
@@ -271,6 +304,13 @@ def vergleichen(lokal: str, neu: str, modus: str = "zahl") -> str:
         return "neu"
     if b < a:
         return "neuer"
+    if modus == "tag":
+        # Die ganze Marke ist die Fassung: Was hinter der Zahl steht, unterscheidet Fassungen (etaHEN "2.5B" -> "2.5C", "v0.1b"), es sei
+        # denn, beide Reste sind Bau-Kennungen (Commit-Kuerzel wie bei "0.1.5-915a65e") - die sagen nichts ueber neuer oder aelter.
+        rest_a, rest_b = _zerlegen(lokal)[1], _zerlegen(neu)[1]
+        if rest_a == rest_b or (_BAUKENNUNG.fullmatch(rest_a) and _BAUKENNUNG.fullmatch(rest_b)):
+            return "aktuell"
+        return "unklar"
     if modus != "zahl":
         return "aktuell"
     return "aktuell" if _zerlegen(lokal)[1] == _zerlegen(neu)[1] else "unklar"
@@ -347,7 +387,7 @@ def freigaben_lesen(roh: "str | bytes | list") -> list[Freigabe]:
             if isinstance(a, dict) and a.get("name"):
                 try:
                     groesse = int(a.get("size") or a.get("groesse") or 0)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):       # ``Infinity`` im JSON: ``int`` wirft ``OverflowError`` (Runde 7, N1)
                     groesse = 0
                 anhaenge.append(Anhang(
                     name=str(a["name"]), groesse=groesse, digest=str(a.get("digest") or ""),
@@ -378,25 +418,73 @@ def freigaben_als_roh(freigaben: list[Freigabe]) -> list[dict]:
 
 
 def quelle_zerlegen(quelle: str) -> tuple[str, str]:
-    """``("github", "owner/repo")`` bzw. ``("codeberg", "owner/repo")``; ``("", "")`` ohne Quelle."""
+    """``("github", "owner/repo")``, ``("codeberg", "owner/repo")`` bzw. ``("spiegel", "Name@owner/repo")``; ``("", "")`` ohne
+    Quelle."""
     quelle = str(quelle or "").strip()
     if not quelle:
         return "", ""
     if quelle.startswith("codeberg:"):
         return "codeberg", quelle[len("codeberg:"):]
+    if quelle.startswith(SPIEGEL_PRAEFIX):
+        return "spiegel", quelle[len(SPIEGEL_PRAEFIX):]
     return "github", quelle
 
 
+def _spiegel_teile(quelle: str) -> tuple[str, str]:
+    """``("Name", "owner/repo")`` einer Spiegel-Quelle; ``("", "")``, wenn es keine ist oder ein Teil nicht passt."""
+    art, rest = quelle_zerlegen(quelle)
+    name, _, repo = rest.partition("@")
+    if art != "spiegel" or not _SPIEGEL_NAME.fullmatch(name) or not _REPO.fullmatch(repo):
+        return "", ""
+    return name, repo
+
+
 def seite_der_quelle(quelle: str) -> str:
-    """Die Freigaben-Seite im Browser (``""`` ohne Quelle)."""
+    """Die Freigaben-Seite im Browser (``""`` ohne Quelle) - beim Spiegel die des Autors."""
     art, repo = quelle_zerlegen(quelle)
+    if art == "spiegel":
+        repo = _spiegel_teile(quelle)[1]
+        return _SEITEN["github"] % repo if repo else ""
     return _SEITEN[art] % repo if art else ""
 
 
 def adresse_der_quelle(quelle: str, anzahl: int = FREIGABEN_JE_QUELLE) -> str:
-    """Die Adresse der Schnittstelle (``""`` ohne Quelle); ``anzahl`` Freigaben je Antwort (GitHub hoechstens 100)."""
+    """Die Adresse der Schnittstelle (``""`` ohne Quelle); ``anzahl`` Freigaben je Antwort (GitHub hoechstens 100). Beim Spiegel die
+    Liste ``payloads.json`` - fuer alle Spiegel-Quellen dieselbe."""
     art, repo = quelle_zerlegen(quelle)
+    if art == "spiegel":
+        return SPIEGEL_ADRESSE if _spiegel_teile(quelle)[1] else ""
     return _ADRESSEN[art] % (repo, max(1, min(int(anzahl), 100))) if art else ""
+
+
+def spiegel_als_freigaben(liste: Any, quelle: str) -> "list[dict] | None":
+    """Der Eintrag einer Spiegel-Quelle aus ``payloads.json`` in der Form der Releases-Schnittstelle (eine Freigabe, ein Anhang) - rein,
+    ohne Netz. ``None``, wenn die Liste keinen Eintrag dieses Namens hat; ``[]``, wenn der Eintrag nicht brauchbar ist.
+
+    Brauchbar ist nur ein Eintrag, dessen ``source_direct`` eine Freigabe-Datei genau des Repos der Quelle ist
+    (``https://github.com/<owner>/<repo>/releases/download/<Marke>/<Anhang>``), mit einer SHA-256 als ``checksum`` und ohne
+    ``extract_file`` (dann ist die Freigabe ein Archiv). Marke und Anhang kommen aus dieser Adresse, nicht aus ``version`` oder
+    ``filename`` des Spiegels: Verglichen und geladen wird, was der Autor veroeffentlicht hat.
+    """
+    name, repo = _spiegel_teile(quelle)
+    if not name or not isinstance(liste, list):
+        return None
+    eintrag = next((e for e in liste if isinstance(e, dict) and e.get("name") == name), None)
+    if eintrag is None:
+        return None
+    adresse = str(eintrag.get("source_direct") or "")
+    vorn = "https://github.com/%s/releases/download/" % repo
+    if not adresse.startswith(vorn) or eintrag.get("extract_file"):
+        return []
+    marke, _, anhang = adresse[len(vorn):].partition("/")
+    marke, anhang = urllib.parse.unquote(marke), urllib.parse.unquote(anhang)
+    pruefsumme = str(eintrag.get("checksum") or "")
+    if not marke or not anhang or "/" in anhang or "\\" in anhang or not _HEX64.fullmatch(pruefsumme):
+        return []
+    return [{"tag_name": marke, "name": marke, "prerelease": False, "draft": False,
+             "published_at": str(eintrag.get("last_update") or "")[:10],
+             "html_url": "https://github.com/%s/releases/tag/%s" % (repo, urllib.parse.quote(marke)),
+             "assets": [{"name": anhang, "size": 0, "digest": "sha256:" + pruefsumme.lower(), "browser_download_url": adresse}]}]
 
 
 # ---------------------------------------------------------------------------
@@ -536,6 +624,41 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
        vorab=True, hinweis="updates.hinweis_vorab"),
     _p("onionhen", "OnionHEN", "aydencharles/onionHEN", "OnionHEN_v*.elf", _d("OnionHEN.elf", "OnionHEN_v{f}.elf"),
        vorab=True, hinweis="updates.hinweis_vorab"),
+    # --- Seit 03.12.2026 aus dem itsPLK-Spiegel (``spiegel:<Name>@<Repo des Autors>``): Die Fassung steht in dessen Liste, geladen wird
+    # die Datei des Autors. Keine Anfrage an die GitHub-Schnittstelle - die Tabelle bliebe sonst nicht unter 60 je Stunde. Die Zielnamen
+    # folgen den Dateinamen des Spiegels (``werkzeugstaende`` gleicht so ohne Sonderfall ab); nur etaHEN liegt als ``.elf`` statt ``.bin``
+    # (abgelegt werden nur .elf/.exe/.py; die Datei ist ein ELF). Modus "tag", wo die Marke keine Punktzahl traegt oder einen Buchstaben
+    # hinter der Zahl ("v4", "v0.1b", "2.5B", die Lauf-Nummer "38108724867").
+    _p("kstuff-ng", "kstuff-ng", "spiegel:kstuff-ng@EchoStretch/kstuff-ng", "kstuff-ng_v*.elf",
+       _d("kstuff.elf", "kstuff-ng_v{f}.elf"), hinweis="updates.hinweis_spiegel"),
+    _p("disk-space-analyzer", "PS5 Disk Space Analyzer", "spiegel:ps5-disk-space-analyzer@igorwojda/ps5-disk-space-analyzer",
+       "ps5-disk-space-analyzer_v*.elf", _d("disk-space-analyzer-v{f}.elf", "ps5-disk-space-analyzer_v{f}.elf"),
+       hinweis="updates.hinweis_spiegel"),
+    _p("ps5save", "PS5Save", "spiegel:PS5Save@heni0xyz/PS5Save", "PS5Save_v*.elf", _d("backup.elf", "PS5Save_v{f}.elf"),
+       modus="tag", hinweis="updates.hinweis_spiegel"),
+    _p("prefbar", "PrefBar", "spiegel:PrefBar@X1NONs/PrefBar", "PrefBar_v*.elf", _d("Prefbar_V{f}.elf", "PrefBar_v{f}.elf"),
+       hinweis="updates.hinweis_spiegel"),
+    _p("orbit-play", "Orbit Play (PS5-Helfer)", "spiegel:orbit-play-ps5@saawant12/orbit-play-ps5", "orbit-play-ps5_v*.elf",
+       _d("orbit-play-{f}-ps5.elf", "orbit-play-ps5_v{f}.elf"), hinweis="updates.hinweis_spiegel"),
+    _p("liveshell", "LiveShell", "spiegel:LiveShell@ZiZc3/LiveShell", "LiveShell_v*.elf", _d("liveshell.elf", "LiveShell_v{f}.elf"),
+       hinweis="updates.hinweis_spiegel"),
+    _p("browser-fullscreen", "PS5 Web Browser Fullscreen",
+       "spiegel:ps5-web-browser-fullscreen@owendswang/ps5-web-browser-fullscreen", "ps5-web-browser-fullscreen_v*.elf",
+       _d("web-browser-fullscreen-v{f}.elf", "ps5-web-browser-fullscreen_v{f}.elf"), modus="tag", hinweis="updates.hinweis_spiegel"),
+    _p("smbd", "ps5-smbd", "spiegel:ps5-smbd@Marice/ps5-smbd", "ps5-smbd_v*.elf", _d("ps5-smbd.elf", "ps5-smbd_v{f}.elf"),
+       hinweis="updates.hinweis_spiegel"),
+    _p("welcomehub", "WelcomeHub Activator", "spiegel:WelcomeHubActivator@ghost1372/WelcomeHubActivator",
+       "WelcomeHubActivator_v*.elf", _d("WelcomeHubActivator-v{f}.elf", "WelcomeHubActivator_v{f}.elf"),
+       hinweis="updates.hinweis_spiegel"),
+    _p("homeassistant", "ps5-homeassistant", "spiegel:ps5-homeassistant@Marice/ps5-homeassistant", "ps5-homeassistant_v*.elf",
+       _d("ps5-homeassistant.elf", "ps5-homeassistant_v{f}.elf"), hinweis="updates.hinweis_spiegel"),
+    _p("exporter", "ps5-exporter", "spiegel:ps5-exporter@Marice/ps5-exporter", "ps5-exporter_v*.elf",
+       _d("ps5-exporter.elf", "ps5-exporter_v{f}.elf"), hinweis="updates.hinweis_spiegel"),
+    _p("ps-patch-system", "PS Patch System (Loader)", "spiegel:ps-patch-system@illusionyy/ps-patch-system",
+       "ps-patch-system_*.elf", _d("patch-bundle-loader-prospero.elf", "ps-patch-system_{f}.elf"), modus="tag",
+       hinweis="updates.hinweis_spiegel"),
+    _p("etahen", "etaHEN", "spiegel:etaHEN@etaHEN/etaHEN", "etaHEN-*.elf", _d("etaHEN-{f}.bin", "etaHEN-{f}.elf"), modus="tag",
+       hinweis="updates.hinweis_spiegel"),
     _p("np-fake-signin", "NP Fake Signin", "earthonion/np-fake-signin", "np-fake-signin-v*.elf",
        _d("np-fake-signin-ps5.elf", "np-fake-signin-v{f}.elf")),
     _p("garlic-savemgr", "garlic-savemgr", "earthonion/garlic-savemgr", "garlic-savemgr_v*.elf",
@@ -1127,12 +1250,21 @@ class Netz:
 
     AGENT = "PS5DumpImageConverter"
 
+    def __init__(self) -> None:
+        # Die Liste des Spiegels: einmal gelesen fuer alle Spiegel-Quellen einer Pruefung (die Faeden von :func:`pruefen` fragen
+        # gleichzeitig - die Sperre laesst nur einen lesen, die anderen nehmen seine Antwort).
+        self._spiegel_sperre = threading.Lock()
+        self._spiegel: "tuple[float, Any, int, str] | None" = None      # (Zeitpunkt, Liste, Status, Fehlertext)
+
     def abfragen(self, quelle: str, etag: str = "", anzahl: int = FREIGABEN_JE_QUELLE) -> Antwort:
         """Die Freigaben einer Quelle. Mit ``etag`` fragt es bedingt nach (Antwort 304 = unveraendert).
 
         Auch die bedingte Anfrage zaehlt bei GitHub ohne Anmeldung gegen die Grenze (gemessen 01.12.2026) - wie oft gefragt
-        wird, regelt :func:`pruefen` ueber :data:`FRISCH_SEKUNDEN`, nicht der ETag.
+        wird, regelt :func:`pruefen` ueber :data:`FRISCH_SEKUNDEN`, nicht der ETag. Eine Spiegel-Quelle antwortet aus der Liste des
+        Spiegels (:meth:`_spiegel_abfragen`), ohne ETag.
         """
+        if quelle_zerlegen(quelle)[0] == "spiegel":
+            return self._spiegel_abfragen(quelle)
         adresse = adresse_der_quelle(quelle, anzahl)
         if not adresse:
             raise ValueError("Quelle ohne Adresse: %r" % quelle)
@@ -1168,6 +1300,65 @@ class Netz:
                 return Antwort(429 if (fehler.code in (403, 429) and grenze) else fehler.code, "", "", zurueck)
             finally:
                 fehler.close()
+
+    def _spiegel_liste(self) -> "tuple[Any, int, str]":
+        """``(Liste, Status, Fehlertext)`` der Spiegel-Liste - je :class:`Netz` hoechstens alle :data:`SPIEGEL_MERKEN` Sekunden einmal
+        gelesen (ein Fehler gilt :data:`SPIEGEL_FEHLER_MERKEN` Sekunden). Status 200 mit ``None`` als Liste: unlesbar oder zu gross -
+        das zaehlt als Fehler und gilt ebenfalls nur kurz (Pruefrunde 16, H-4).
+
+        Gemerkt wird jeder Netz-, HTTP- und Lesefehler, auch die, die keine ``OSError`` sind: ``http.client.HTTPException`` (abgebrochene
+        Uebertragung ``IncompleteRead``, ``BadStatusLine``) und ``RecursionError`` aus ``json.loads`` bei tief verschachtelter Liste. Sonst
+        flog er am Merken vorbei, und jede Spiegel-Quelle einer Pruefung las die Liste erneut (Pruefrunde 16, B-1). Programm- und
+        Speicherfehler (``MemoryError``, ``TypeError`` ...) werden bewusst nicht gemerkt, sondern fliegen weiter.
+        """
+        with self._spiegel_sperre:
+            jetzt = time.monotonic()
+            gemerkt = self._spiegel
+            if gemerkt is not None:
+                fehler = gemerkt[3] or gemerkt[2] != 200 or not isinstance(gemerkt[1], list)
+                frist = SPIEGEL_FEHLER_MERKEN if fehler else SPIEGEL_MERKEN
+                if 0 <= jetzt - gemerkt[0] < frist:
+                    return gemerkt[1], gemerkt[2], gemerkt[3]
+            liste: Any = None
+            status, fehlertext = 0, ""
+            anfrage = urllib.request.Request(SPIEGEL_ADRESSE, headers={"User-Agent": self.AGENT, "Accept": "application/json"})
+            try:
+                with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+                    status = int(getattr(antwort, "status", 200) or 200)
+                    daten = antwort.read(SPIEGEL_GRENZE + 1)
+                if status == 200 and len(daten) <= SPIEGEL_GRENZE:
+                    try:
+                        liste = json.loads(daten.decode("utf-8", "replace"))
+                    except (ValueError, RecursionError):        # RecursionError: "[[[[...]]]]" tiefer als der Stapel
+                        liste = None
+            except urllib.error.HTTPError as fehler:
+                status = fehler.code
+                fehler.close()
+            except (OSError, ValueError, http.client.HTTPException) as fehler:
+                # URLError, Zeitgrenze, Verbindung, abgebrochene oder kaputte HTTP-Antwort - wie bei GitHub eine Ausnahme
+                fehlertext = str(fehler).strip() or type(fehler).__name__
+            self._spiegel = (time.monotonic(), liste, status, fehlertext)
+            return liste, status, fehlertext
+
+    def _spiegel_abfragen(self, quelle: str) -> Antwort:
+        """Die Antwort fuer eine Spiegel-Quelle in der Form der Releases-Schnittstelle (:func:`spiegel_als_freigaben`).
+
+        Ein Netzfehler wird geworfen wie bei :meth:`abfragen` (``pruefen`` macht daraus "netz: ..."); ein anderer Status als 200 bleibt
+        der Status; eine unlesbare Liste ist 200 ohne Liste ("antwort"); ein Name, den die Liste nicht kennt, ist 404.
+        """
+        if not _spiegel_teile(quelle)[0]:
+            raise ValueError("Quelle ohne Adresse: %r" % quelle)
+        liste, status, fehlertext = self._spiegel_liste()
+        if fehlertext:
+            raise urllib.error.URLError(fehlertext)
+        if status != 200:
+            return Antwort(status)
+        if not isinstance(liste, list):
+            return Antwort(200, "")
+        freigaben = spiegel_als_freigaben(liste, quelle)
+        if freigaben is None:
+            return Antwort(404)
+        return Antwort(200, json.dumps(freigaben))
 
     def laden(self, adresse: str, pfad: str, fortschritt: "Callable[[int, int], None] | None" = None,
               abbruch: "threading.Event | None" = None, grenze: "int | None" = None) -> tuple[int, str]:
@@ -1746,6 +1937,10 @@ def beste_datei(muster: str, ordner_liste: Sequence[str]) -> str:
 
     Bei gleichem Namen gewinnt der Ordner weiter vorn (der mitgelieferte), bei gleicher Fassung und verschiedenem
     Namen der Name. Die Ordner muessen nicht existieren.
+
+    Gehoert das Muster zu genau einem Eintrag der Tabelle mit eigenem Modus (``tag``, ``rc``, ``datum8``, ``datum``), wird nach
+    dessen Fassung sortiert wie in :func:`lokale_fassung` - sonst gewaenne ``PS5Save_v4.elf`` gegen ``PS5Save_v10.elf`` und eine
+    elfstellige Lauf-Nummer gegen eine zwoelfstellige (Name statt Zahl; Pruefrunde 16, H-5).
     """
     if not muster:
         return ""
@@ -1758,4 +1953,24 @@ def beste_datei(muster: str, ordner_liste: Sequence[str]) -> str:
                 gesehen[name.lower()] = os.path.join(ordner, name)
     if not gesehen:
         return ""
-    return gesehen[max(gesehen, key=lambda n: datei_schluessel(n))]
+    return gesehen[max(gesehen, key=_sortierung_fuer(muster))]
+
+
+def _sortierung_fuer(muster: str) -> "Callable[[str], tuple[Any, ...]]":
+    """Sortierschluessel fuer die Dateien eines Musters: :func:`datei_schluessel`, ausser das Muster gehoert zu genau einem Eintrag
+    mit eigenem Modus - dann dessen Fassung (unlesbare Namen zuunterst, bei Gleichstand der Name).
+
+    Verglichen wird ohne Gross-/Kleinschreibung wie in :func:`beste_datei`, das die Namen klein uebergibt (``ps5save_v10.elf``
+    gegen die Vorlage ``PS5Save_v{f}.elf``)."""
+    eintraege = [w for w in WERKZEUGE if not w.lokal and w.muster and w.muster.lower() == muster.lower()]
+    if len(eintraege) != 1 or eintraege[0].modus in ("zahl", "nur_zahl"):
+        return datei_schluessel
+    w = eintraege[0]
+    vorlage = _vorlage(w).lower()
+
+    def schluessel(name: str) -> tuple[Any, ...]:
+        stamm = os.path.basename(name).lower()
+        fassung = fassung_aus_datei(stamm, w.modus, vorlage)
+        wert = _schluessel(fassung, w.modus) if fassung else ()
+        return (1, wert, stamm.lower()) if wert else (0, (), stamm.lower())
+    return schluessel

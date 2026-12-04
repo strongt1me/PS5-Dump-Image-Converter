@@ -337,6 +337,69 @@ class AnyPadTests(unittest.TestCase):
         self.assertTrue(kd.version_aus_dateiname(dateien[0].name), dateien[0].name)
 
 
+class SpiegelDiensteTests(unittest.TestCase):
+    """Die Dienste mit Weboberflaeche aus dem itsPLK-Spiegel (03.12.2026) und die zwei Ports, die sie mit anderen teilen.
+
+    Ports und Seiten aus den READMEs, Quelltexten und ELFs der Autoren; an der Konsole nicht nachgemessen.
+    """
+
+    #: (Schluessel, Port, Weboberflaeche, Muster der mitgelieferten Datei)
+    ERWARTET = (
+        ("diskspace", 8833, "/", "ps5-disk-space-analyzer_v*.elf"),
+        ("liveshell", 9050, "/", "LiveShell_v*.elf"),
+        ("prefbar", 8998, "/", "PrefBar_v*.elf"),
+        ("pspatch", 23900, "/", "ps-patch-system_*.elf"),
+    )
+
+    def test_port_weboberflaeche_und_muster(self):
+        ordner = PROJEKT / "helloworld"
+        for schluessel, port, web, muster in self.ERWARTET:
+            with self.subTest(dienst=schluessel):
+                eintrag = kd.dienst(schluessel)
+                self.assertIsNotNone(eintrag, "%s fehlt im Katalog" % schluessel)
+                self.assertEqual((port, web, muster), (eintrag.port, eintrag.web, eintrag.payload_muster))
+                self.assertEqual("http://10.0.0.5:%d/" % port, kd.web_adresse(eintrag, "10.0.0.5"))
+                self.assertEqual(1, len(list(ordner.glob(muster))), "genau eine Datei je Muster")
+                for sprache in ("de", "en", "es", "it", "fr"):
+                    self.assertTrue(STRINGS[eintrag.name_schluessel][sprache])
+                    self.assertTrue(STRINGS[eintrag.zweck_schluessel][sprache])
+
+    def test_9100_mit_ps5_exporter_ist_nicht_ps5_cleanup(self):
+        """ps5-exporter belegt 9100 wie die Seite von PS5 Cleanup; seine Antwort auf "/" beginnt mit "ps5-exporter <Fassung>"
+        (im ELF gelesen). Gegenprobe: die Seite von PS5 Cleanup gilt weiter als PS5 Cleanup."""
+        import dataclasses
+        cleanup = kd.dienst("ps5cleanup")
+        with _Webseite(titel="ps5-exporter 0.3.1", groesse=100) as seite:
+            eintrag = dataclasses.replace(cleanup, port=seite.port)
+            self.assertEqual((False, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+        with _Webseite(titel="PS5 Cleanup", groesse=100) as seite:
+            eintrag = dataclasses.replace(cleanup, port=seite.port)
+            self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+
+    def test_7777_mit_welcomehub_ist_nicht_smplusgui(self):
+        """WelcomeHubActivator nimmt 7777 wie SMPlusGui; seine Seite heisst im ELF "Payload". Gegenprobe: SMPlusGui."""
+        import dataclasses
+        smplus = kd.dienst("smplusgui")
+        with _Webseite(titel="Payload", groesse=100) as seite:
+            eintrag = dataclasses.replace(smplus, port=seite.port)
+            self.assertEqual((False, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+        with _Webseite(titel="SMPlusGui by Karner", groesse=100) as seite:
+            eintrag = dataclasses.replace(smplus, port=seite.port)
+            self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+
+    def test_die_beiliegenden_dateien_tragen_die_merkmale(self):
+        """Die Muster oben stammen aus diesen Zeichenketten - liegt eine neue Fassung bei, die sie nicht mehr traegt, faellt es hier
+        auf: "ps5-exporter %s" (Antwort auf "/"), die Seite des Aktivators und die Ports von LiveShell und Orbit Play."""
+        ordner = PROJEKT / "helloworld"
+        faelle = (("ps5-exporter_v*.elf", b"ps5-exporter %s"), ("WelcomeHubActivator_v*.elf", b"<title>Payload</title>"),
+                  ("LiveShell_v*.elf", b"http://127.0.0.1:9050/"), ("SMPlusGui_v*.elf", b"<title>SMPlusGui by Karner</title>"))
+        for muster, merkmal in faelle:
+            with self.subTest(muster=muster):
+                dateien = sorted(ordner.glob(muster))
+                self.assertTrue(dateien, muster)
+                self.assertIn(merkmal, dateien[-1].read_bytes())
+
+
 class AbfrageTests(unittest.TestCase):
 
     def test_offener_port_wird_erkannt(self):
@@ -643,16 +706,35 @@ class VersionTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(erwartet, kd.version_aus_dateiname(name))
 
+    #: Dateien, deren Freigabe beim Autor keine Fassungsnummer traegt - dort bleibt die Spalte bewusst leer.
+    OHNE_FASSUNG = {
+        # Die Freigabe heisst nach der Laufnummer des Baus ("38108724867", 11.10.2026), eine Fassung nennt der Autor nicht.
+        "ps-patch-system_*.elf": "pspatch",
+    }
+
     def test_jede_mitgelieferte_datei_nennt_eine_version(self):
         """Sonst bliebe die Spalte bei einem Dienst leer, obwohl eine Datei beiliegt."""
+        import fnmatch
         ordner = PROJEKT / "helloworld"
         for eintrag in kd.KATALOG:
             muster = eintrag.payload_muster or eintrag.datei_muster
             for datei in ordner.glob(muster) if muster else ():
                 if not kd.version_aus_dateiname(datei.name) and eintrag.version_muster:
                     continue  # Fassung wird per Laufzeit-API gemessen, nicht aus dem Dateinamen
+                if any(fnmatch.fnmatch(datei.name, m) and eintrag.schluessel == s for m, s in self.OHNE_FASSUNG.items()):
+                    continue
                 with self.subTest(datei=datei.name):
                     self.assertTrue(kd.version_aus_dateiname(datei.name))
+
+    def test_die_ausnahmen_ohne_fassung_sind_nicht_veraltet(self):
+        """Jede Ausnahme trifft eine beiliegende Datei, die wirklich keine Fassung im Namen traegt."""
+        ordner = PROJEKT / "helloworld"
+        for muster, schluessel in self.OHNE_FASSUNG.items():
+            with self.subTest(muster=muster):
+                self.assertEqual(muster, kd.dienst(schluessel).payload_muster)
+                dateien = sorted(ordner.glob(muster))
+                self.assertTrue(dateien, "zu %s liegt keine Datei mehr bei" % muster)
+                self.assertEqual([""] * len(dateien), [kd.version_aus_dateiname(d.name) for d in dateien])
 
     def test_der_ftpsrv_nennt_seine_version_im_gruss(self):
         """Der Gruss kommt in zwei Stuecken - gelesen wird bis zur Version."""

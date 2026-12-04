@@ -112,7 +112,10 @@ AUTO_VORGABE = True
 AUTO_ZULETZT = "ng_auto_zuletzt"
 AUTO_ABSTAND_STUNDEN = 24
 
-_FASSUNG = re.compile(r"(\d+(?:\.\d+)+)")
+#: Hoechstens 18 ASCII-Ziffern je Zahl: ``int`` wirft ab 4300 Ziffern ``ValueError`` (Pruefrunde 03.12.2026, Runde 6, B3 - eine Marke aus dem Netz).
+#: Davor und dahinter keine weitere Ziffer und keine weitere Stelle: sonst wurde aus einer laengeren Folge ein Stueck davon gelesen, etwa
+#: ``1.5.6`` aus dem Ende einer Folge von 19 Ziffern (Runde 8, R8-1).
+_FASSUNG = re.compile(r"(?<![0-9])(?<![0-9]\.)([0-9]{1,18}(?:\.[0-9]{1,18})+)(?!\.?[0-9])")
 _DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 
 
@@ -248,7 +251,7 @@ def angebote_lesen(rohtext: str) -> list[Angebot]:
 def _groesse(anhang: dict) -> int:
     try:
         return int(anhang.get("size") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):                   # ``Infinity`` im JSON ist ``float('inf')``: ``int`` wirft ``OverflowError`` (Runde 7, N1)
         return 0
 
 

@@ -19,6 +19,7 @@ from ps5_validator.utils.abbild_journal import (  # noqa: F401  (fuer die Oberfl
     ZURUECKGESPIELT,
     DirektFehler,
     DirektPlatzFehlt,
+    direkt_fehler,
     journal_pfad,
     journal_zurueckspielen,
     zurueckspielen,
@@ -40,7 +41,7 @@ def oeffnen(pfad: str):  # noqa: ANN201 - ExfatAbbild, Ufs2Abbild oder PfsAbbild
     """Der Editor fuer ``pfad``. Ein Format, das sich nicht direkt aendern laesst, ist ein :class:`DirektFehler`."""
     from ps5_validator.utils import exfat_bearbeiten, pfs_bearbeiten, ufs2_bearbeiten  # noqa: PLC0415
     if not os.path.isfile(pfad):
-        raise DirektFehler("Keine Datei: %s" % pfad)
+        raise direkt_fehler("keine_datei", pfad=pfad)
     journal_zurueckspielen(pfad)
     if _ist_exfat(pfad):
         return exfat_bearbeiten.ExfatAbbild(pfad)
@@ -48,4 +49,4 @@ def oeffnen(pfad: str):  # noqa: ANN201 - ExfatAbbild, Ufs2Abbild oder PfsAbbild
         return ufs2_bearbeiten.Ufs2Abbild(pfad)
     if pfs_bearbeiten.ist_pfs(pfad):
         return pfs_bearbeiten.oeffnen(pfad)
-    raise DirektFehler("Unbekanntes Format: weder exFAT noch UFS2 noch PFS")
+    raise direkt_fehler("unbekanntes_format")

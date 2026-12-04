@@ -282,6 +282,9 @@ class HandgebauteAbbilderTests(unittest.TestCase):
         self._mit_datei(b, 3, groesse, indirekt=[0, 0, dreifach])
         self._wurzel(b, (3, "gross.bin"))
         leser = _leser(b)
+        # Die Pruefung auf unplausible Loecher (mehr Nullen als das Abbild gross ist, gp4 F-3) hat ihren eigenen Test; hier geht es
+        # um die Zeigerstufen, die man nur mit gut einer Milliarde Loch-Bytes erreicht - das Abbild wird dafuer als gross ausgegeben.
+        leser._ende = 8 * groesse
         gelesen = 0
         letzter = b""
         for stueck in leser.lesen(leser.inode(3), 1 << 20):

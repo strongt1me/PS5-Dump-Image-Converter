@@ -37,6 +37,7 @@ import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("debuglauf_befunde")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
+from test_backport import baue_elf                          # noqa: E402
 
 GUI = APP.PS5ConverterGUI
 HAUPTDATEI = PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"
@@ -277,9 +278,12 @@ class PfadLiegtInTests(unittest.TestCase):
         frage = [k.lineno for k in ast.walk(methode)
                  if isinstance(k, ast.Call)
                  and getattr(k.func, "attr", "") in ("askyesno", "_ask_yesno_threadsafe")]
+        # Seit der Pruefrunde 03.12.2026 (F-B) loescht der Faden ueber ``self._altes_ergebnis_entfernen`` (leert auch
+        # Verweisordner richtig) statt ``_rmtree_force`` direkt - beide Wege zaehlen als "Loeschen".
         loeschen = [k.lineno for k in ast.walk(methode)
                     if isinstance(k, ast.Call)
-                    and getattr(k.func, "id", "") == "_rmtree_force"]
+                    and (getattr(k.func, "id", "") == "_rmtree_force"
+                         or getattr(k.func, "attr", "") == "_altes_ergebnis_entfernen")]
         self.assertTrue(sperre, "Die Sperre 'Ziel enthaelt Quelle' fehlt.")
         self.assertTrue(frage and loeschen, "Rueckfrage/Loeschen nicht gefunden - "
                                             "der Test misst sonst nichts.")
@@ -2221,6 +2225,8 @@ class BackportPlatzImFadenTests(_TempTest):
 
     def test_gemessen_wird_im_faden_und_das_fenster_bleibt_bedienbar(self) -> None:
         app = _app()
+        # Ein PS5-Programm: Seit dem 03.12.2026 bearbeitet der BACKPORT nur sicher erkannte PS5-Spiele.
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())
         freigabe = threading.Event()
         self.addCleanup(freigabe.set)
         messung: dict = {}
@@ -2291,6 +2297,7 @@ class BackportPlatzImFadenTests(_TempTest):
     def test_ein_selbst_ergaenzter_firmware_satz_ist_waehlbar(self) -> None:
         """Das Fenster bot fest 4 bis 7 an - beim Erstellen galt der Bestand."""
         app = _app()
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())   # ein PS5-Programm (BACKPORT nur fuer PS5-Spiele)
         gefragt_fuer: list = []
         fragen: list = []
 
@@ -2322,6 +2329,108 @@ class BackportPlatzImFadenTests(_TempTest):
             start.invoke()
             self._in_schleife(lambda: bool(fragen))
         self.assertEqual(gefragt_fuer, [8], "Gestartet wurde nicht fuer Firmware 8.")
+
+
+@unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
+class BackportNurPs5FensterTests(_TempTest):
+    """Pruefung 03.12.2026 zu "BACKPORT nur fuer PS5-Spiele", am echten Fenster.
+
+    A1: Eine tief verschachtelte ``param.json`` liess den Analysefaden sterben (``RecursionError`` aus ``json.load``) - "Pruefen"
+    und "Starten" blieben fuer immer gesperrt. A2: Wurde das Spiel zwischen der Pruefung und dem Bau getauscht (waehrend der
+    Ordnerdialog offen war), meldete "Backport-Ordner" "0 herabgesetzt" fuer einen Ordner, den es nicht gibt.
+    """
+
+    _in_schleife = staticmethod(BackportPlatzImFadenTests._in_schleife)
+    _widgets = staticmethod(BackportPlatzImFadenTests._widgets)
+
+    def _fenster(self, app):
+        vorher = {str(w) for w in _WURZEL.winfo_children()}
+        app._render_backport_window(self.basis)
+        fenster = [w for w in _WURZEL.winfo_children() if str(w) not in vorher and isinstance(w, tk.Toplevel)][-1]
+        self.addCleanup(lambda: fenster.winfo_exists() and fenster.destroy())
+        return fenster
+
+    def _knopf(self, fenster, schluessel: str):
+        treffer = [w for w in self._widgets(fenster)
+                   if w.__class__.__name__ == "Button" and str(w.cget("text")) == _app()._t(schluessel)]
+        self.assertEqual(1, len(treffer), schluessel)
+        return treffer[0]
+
+    def test_tief_verschachtelte_param_json_haelt_die_pruefung_nicht_an(self) -> None:
+        app = _app()
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())
+        _schreiben(os.path.join(self.basis, "sce_sys", "param.json"), b"[" * 200000 + b"]" * 200000)
+        fenster = self._fenster(app)
+        start = self._knopf(fenster, "backport.action_start")
+        self._in_schleife(lambda: str(start.cget("state")) == "normal")
+        self.assertEqual("normal", str(start.cget("state")), "Die Pruefung kam nicht zurueck - der Analysefaden starb.")
+        self.assertEqual("normal", str(self._knopf(fenster, "backport.action_analyse").cget("state")))
+
+    def test_ein_waehrend_der_ordnerwahl_getauschtes_spiel_bekommt_keinen_ordner(self) -> None:
+        app = _app()
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())
+        _schreiben(os.path.join(self.basis, "sce_sys", "param.json"), json.dumps({"titleId": "PPSA01234"}).encode())
+        ausgabe = tempfile.mkdtemp(prefix="dbg_befund_aus_")
+        self.addCleanup(shutil.rmtree, ausgabe, True)
+        meldungen: list = []
+        korrigiert: list = []
+
+        def _ordnerwahl(**_k) -> str:
+            # Waehrend der Dialog offen ist, wird aus dem PS5-Spiel ein PS4-Spiel.
+            _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf(ps5_sdk=0, ps4_sdk=0x07008001, plattform="ps4"))
+            return ausgabe
+
+        with mock.patch.object(APP.ps5_backport, "fakelib_dateien", lambda *_a, **_k: ["libc.prx"]), \
+                mock.patch.object(APP.filedialog, "askdirectory", _ordnerwahl), \
+                mock.patch.object(APP.messagebox, "askyesno", lambda *_a, **_k: False), \
+                mock.patch.object(APP.messagebox, "showinfo", lambda titel, text, **_k: meldungen.append((titel, text))), \
+                mock.patch.object(app, "_backport_korrekturen_anwenden", lambda ziel, *_a, **_k: korrigiert.append(ziel)):
+            fenster = self._fenster(app)
+            start = self._knopf(fenster, "backport.action_start")
+            self._in_schleife(lambda: str(start.cget("state")) == "normal")
+            self._knopf(fenster, "backport.action_folder").invoke()
+            self._in_schleife(lambda: bool(meldungen))
+        self.assertEqual(1, len(meldungen), meldungen)
+        titel, text = meldungen[0]
+        self.assertEqual(app._t("backport.nur_ps5_title"), titel, text)
+        # PS4-Programm unter einer PPSA-Title-ID: nicht sicher erkennbar (Title-ID einer anderen Konsole) - gesperrt, mit Grund.
+        befund = APP.ps5_backport.backport_plattform(self.basis)
+        self.assertEqual((APP.ps5_backport.PLATTFORM_UNKLAR, APP.ps5_backport.GRUND_TITEL_ID), befund[:2])
+        self.assertEqual(app._backport_plattform_text(self.basis, befund), text)
+        self.assertEqual([], [str(p) for p in Path(ausgabe).rglob("*") if p.is_file()], "Es wurde trotzdem etwas angelegt.")
+        self.assertEqual([], korrigiert, "Die Korrekturen liefen auf einen Ordner, den es nicht gibt.")
+        self.assertEqual("normal", str(start.cget("state")))
+
+    def test_ein_waehrend_der_rueckfrage_getauschtes_spiel_wird_nicht_bearbeitet(self) -> None:
+        """Runde 13, Hinweis 4: Zwischen der Pruefung in ``_starten`` und dem Arbeitsfaden liegen Platzmessung und Rueckfrage."""
+        app = _app()
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())
+        _schreiben(os.path.join(self.basis, "sce_sys", "param.json"), json.dumps({"titleId": "PPSA01234"}).encode())
+        ps4 = baue_elf(ps5_sdk=0, ps4_sdk=0x07008001, plattform="ps4")
+        meldungen: list = []
+        gestartet: list = []
+
+        def _frage(titel, *_a, **_k) -> bool:
+            if titel == app._t("backport.confirm_title"):
+                _schreiben(os.path.join(self.basis, "eboot.bin"), ps4)   # waehrend die Rueckfrage offen ist: ein PS4-Programm
+            return True
+
+        with mock.patch.object(app, "_backport_platz_messen", lambda *_a, **_k: (1, 1 << 50)), \
+                mock.patch.object(APP.ps5_backport, "fakelib_dateien", lambda *_a, **_k: ["libc.prx"]), \
+                mock.patch.object(APP.messagebox, "askyesno", _frage), \
+                mock.patch.object(APP.messagebox, "showinfo", lambda titel, text, **_k: meldungen.append((titel, text))), \
+                mock.patch.object(app, "_backport_worker", lambda *a, **_k: gestartet.append(a)):
+            fenster = self._fenster(app)
+            start = self._knopf(fenster, "backport.action_start")
+            self._in_schleife(lambda: str(start.cget("state")) == "normal")
+            start.invoke()
+            self._in_schleife(lambda: bool(meldungen) or bool(gestartet))
+        self.assertEqual([], gestartet, "Der BACKPORT-Faden lief fuer ein PS4-Programm an.")
+        self.assertEqual(1, len(meldungen), meldungen)
+        self.assertEqual(app._t("backport.nur_ps5_title"), meldungen[0][0], meldungen[0][1])
+        self.assertEqual(app._backport_plattform_text(self.basis, APP.ps5_backport.backport_plattform(self.basis)), meldungen[0][1])
+        self.assertEqual(ps4, Path(self.basis, "eboot.bin").read_bytes(), "Das Programm wurde angefasst.")
+        self.assertEqual("normal", str(start.cget("state")))
 
 
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
@@ -2444,6 +2553,7 @@ class BackportAbbruchTests(_TempTest):
 
     def test_schliessen_bei_laufendem_backport_fragt_und_haelt_an(self) -> None:
         app = _app()
+        _schreiben(os.path.join(self.basis, "eboot.bin"), baue_elf())   # ein PS5-Programm (BACKPORT nur fuer PS5-Spiele)
         gestartet = threading.Event()
         freigabe = threading.Event()
         self.addCleanup(freigabe.set)

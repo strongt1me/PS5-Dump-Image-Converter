@@ -113,7 +113,8 @@ def ps4_fassung(sfo: dict) -> str:
     kandidaten = [k for k in kandidaten if k]
     if not kandidaten:
         return ""
-    return max(kandidaten, key=lambda text: tuple(int(z) for z in re.findall(r"\d+", text)))
+    # Je Zahl hoechstens 18 Ziffern: ``int`` wirft ab 4300 Stellen ``ValueError`` (APP_VER/VERSION kommen aus einer fremden param.sfo).
+    return max(kandidaten, key=lambda text: tuple(int(z) for z in re.findall(r"[0-9]{1,18}", text)))
 
 
 #: Die Kennung eines UFS2-Abbilds (.ffpkg): Superblock bei 65536, Magic darin

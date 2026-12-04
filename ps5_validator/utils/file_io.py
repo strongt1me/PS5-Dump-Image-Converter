@@ -18,6 +18,36 @@ def _weiterreichen(fehler: OSError) -> None:
     raise fehler
 
 
+def datei_ersetzen(zwischen: str, ziel: str) -> None:
+    """``os.replace`` - auch auf eine schreibgeschuetzte Zieldatei.
+
+    Unter Windows scheitert ``os.replace`` an einem Ziel mit Schreibschutz-Attribut (``[WinError 5]``). Dumps aus Abbildern
+    tragen es oft: ``robocopy /COPY:DAT`` und UFS2Tool/Dokan uebernehmen es. Der BACKPORT der ELF-Dateien war seit 24.09.2026
+    (H7-5) dagegen geschuetzt; das Fake-Signieren, die ``param.json`` und der Bau eines ``.exfat`` nicht - der Bau meldete
+    Erfolg, das Spiel startete nie (Gesamtpruefung 03.12.2026, stille-2/3). Das Attribut wird nur im Fehlerfall
+    zurueckgesetzt, und nur an der Datei, die gleich ersetzt wird; ein fehlendes Ziel oder ein anderer Fehler bleibt ein Fehler.
+
+    Raises:
+        OSError: ``zwischen`` fehlt, oder das Ersetzen scheitert auch nach dem Zuruecksetzen; der Inhalt des Ziels bleibt dann, wie er war
+            - und sein Schreibschutz auch (Pruefrunde 03.12.2026: vorher blieb das Attribut nach dem zweiten Fehlschlag entfernt).
+    """
+    try:
+        os.replace(zwischen, ziel)
+    except PermissionError:
+        if not os.path.isfile(ziel):
+            raise
+        alt = stat.S_IMODE(os.stat(ziel).st_mode)
+        os.chmod(ziel, stat.S_IWRITE | stat.S_IREAD)
+        try:
+            os.replace(zwischen, ziel)
+        except OSError:
+            try:
+                os.chmod(ziel, alt)
+            except OSError:
+                pass
+            raise
+
+
 def get_all_files(root: str | Path) -> list[Path]:
     """Alle Dateien in einem Verzeichnis rekursiv auflisten.
 

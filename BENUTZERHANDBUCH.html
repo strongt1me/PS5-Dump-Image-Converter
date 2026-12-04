@@ -537,12 +537,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   selbst ein und drücken <em>Konsole prüfen</em>.</p>
   <p>Oben nennt die Seite Name, Zustand und Firmware der Konsole &ndash; die
   Firmware so, wie die Konsole sie selbst schreibt (12.00, 12.02, 12.70 &hellip;).
-  Darunter fragt sie alle dreiunddreißig bekannten Ports gleichzeitig ab &ndash; ELF-Loader (9021
+  Darunter fragt sie alle siebenunddreißig bekannten Ports gleichzeitig ab &ndash; ELF-Loader (9021
   und 9020), Payload-Manager, FTP-Server, Kernel-Protokoll, PKG Manager,
   Web-Dateimanager, Garlic Save Manager, BFpilot, Webserver, ShadowMount+,
   Prospero Manager, ps5upload, CheatRunner, App Dumper, Game Compressor,
   SMPlusGui, aria2, zftpd, gdbsrv, ps5debug-NG, AnyPad PS5, DPI&nbsp;v2 und das
-  PS5 Cooling &amp; System Center (Port&nbsp;8086), PS4Mount (Port&nbsp;8770), NeoEnabler (Port&nbsp;8765), exFAT2AMPR (Port&nbsp;6972), PatchDL (Port&nbsp;12880), Home Hider (Port&nbsp;8090), Kraken Mount (Port&nbsp;8097), NTFS Browser (Port&nbsp;8085), Linux Flasher (Port&nbsp;9077) und PS5 Cleanup (Port&nbsp;9100) &ndash; und zeigt zu jedem Port, Version und Zweck; beim FTP-Server wird der Gruß
+  PS5 Cooling &amp; System Center (Port&nbsp;8086), PS4Mount (Port&nbsp;8770), NeoEnabler (Port&nbsp;8765), exFAT2AMPR (Port&nbsp;6972), PatchDL (Port&nbsp;12880), Home Hider (Port&nbsp;8090), Kraken Mount (Port&nbsp;8097), NTFS Browser (Port&nbsp;8085), Linux Flasher (Port&nbsp;9077), PS5 Cleanup (Port&nbsp;9100), Disk Space Analyzer (Port&nbsp;8833), LiveShell (Port&nbsp;9050), PrefBar (Port&nbsp;8998) und ps-patch-system (Port&nbsp;23900) &ndash; und zeigt zu jedem Port, Version und Zweck; beim FTP-Server wird der Gruß
   mitgelesen, damit ein hängender Dienst nicht als „läuft“ durchgeht. Die
   Version ist die der mitgelieferten Datei, die das Programm startet.
   FTP-Server, Payload-Manager, das Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App Dumper und ShadowMount+ nennen ihre laufende Version selbst (ShadowMount+ nur, wenn seine Schnittstelle von diesem PC aus erreichbar ist); weicht
@@ -572,7 +572,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   ohne Anmeldung, also nicht im fremden Netz). Es ist ein Plugin für OnionHEN,
   liegt auf der Konsole im Ordner <code>/data/OnionHEN/plugins</code> und wird von
   OnionHEN gestartet &ndash; <em>Ausgewähltes starten</em> schickt es deshalb
-  nicht.
+  nicht. Mitgeliefert sind OnionHEN 0.9.0 und 1.0.0-beta2. Laut den Notizen der 1.0.0-beta2 starten unter ihr keine
+  Plugins mehr, die mit dem älteren Plugin-SDK (v0.0.1/v0.0.2) gebaut sind &ndash; DPI&nbsp;v2 ist so gebaut und läuft
+  demnach nur unter OnionHEN 0.9.0 (an der Konsole nicht nachgemessen). Die 1.0.0-beta2 bringt außerdem kein kstuff mehr
+  mit: Laden Sie vorher ein eigenes (mitgeliefert sind kstuff-lite und kstuff-ng).
   PS4Mount (gasb07, mitgeliefert: 0.8.0) spielt PS4-Fake-PKGs direkt von einem USB-Laufwerk, ohne sie auf der
   Konsole zu installieren: Die PKG-Dateien (Spiel, Update, Add-ons) gehören in den Hauptordner eines
   exFAT-Laufwerks; PS4Mount verschiebt sie nicht, sondern sucht sie im Hauptordner und in den Ordnern, die in den Einstellungen
@@ -594,6 +597,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   nur auf Firmware 13.20 und 13.60 vorgesehen (10.01, 12.20 und 12.70 experimentell) und setzt einen geprüften
   Launch-Hook für den Speicher voraus; ab Werk ist er aus. Port und Weboberfläche stammen aus der
   Beschreibung des Autors und sind an der Konsole noch nicht nachgemessen.
+  Seit dem 3.&nbsp;Dezember 2026 liegen weitere Payloads aus dem Spiegel von itsPLK bei; vier davon haben eine eigene Zeile.
+  Der Disk Space Analyzer (Port&nbsp;8833) zeigt, was wie viel Speicher belegt, und deinstalliert Spiele, Updates und
+  Zusatzinhalte; vom PC aus zeigt er seine Seite erst, wenn auf der Konsole in seinen Einstellungen <em>Remote Management</em>
+  eingeschaltet ist (ab Werk aus). LiveShell (Port&nbsp;9050) legt animierte Hintergründe, Kacheln und Avatare auf den
+  Startbildschirm; Home Hider bringt dieselbe Engine mit &ndash; läuft er, steht auch LiveShell als laufend da. PrefBar
+  (Port&nbsp;8998) blendet über Spielen FPS, Temperaturen und Takte ein; seine Seite hat keine Anmeldung, also nicht im fremden
+  Netz. ps-patch-system (Port&nbsp;23900) wendet XML-Spielpatches an und ist das Werkzeug, das NeoEnabler voraussetzt;
+  mitgeliefert ist sein PS5-Lader <code>ps-patch-system_38108724867.elf</code> (die Zahl ist die Baunummer des Autors, eine
+  Version nennt er nicht). Zwei Ports teilen sich je zwei Payloads: Auf 9100 kann statt PS5 Cleanup ps5-exporter antworten,
+  auf 7777 statt SMPlusGui der WelcomeHub Activator &ndash; die Seite erkennt beide an ihrer Antwort und zeigt die Zeile dann
+  nicht als laufend. Ports und Weboberflächen der neuen Dienste stammen aus den Beschreibungen und Dateien der Autoren und
+  sind an der Konsole noch nicht nachgemessen.
   CheatRunner (Port&nbsp;9999) aktualisieren Sie laut Autor in dieser
   Reihenfolge, <strong>bevor</strong> Sie die neue Fassung senden: Erstens
   auf der Konsole in <code>/data/cheatrunner</code> alles l&ouml;schen au&szlig;er den Ordnern
@@ -2579,7 +2594,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>14.6 BACKPORT – Spiele auf ältere Firmware herabsetzen</h3>
-  <p>Ein PS5-Spiel merkt sich, mit welchem Entwicklungspaket (SDK) es gebaut wurde. Die Konsole vergleicht das beim Start mit ihrer eigenen Firmware und startet nichts, was zu neu ist. Verlangt ein Spiel Firmware 9.00, während Ihre Konsole auf 4.50 steht, passiert beim Antippen schlicht nichts. <strong>BACKPORT</strong> setzt diese Angabe herab. Bei einem PS4-Spiel legt BACKPORT nichts an: Ein Hinweis nennt, soweit lesbar, die PS4-Systemsoftware, die das Spiel verlangt, und die, die die gewählte Firmware mitbringt. Das gilt auch beim Einbau während des Erstellens (der Hinweis steht dann im Protokoll) und bei <em>Nur Backport-Ordner erstellen</em>.</p>
+  <p>Ein PS5-Spiel merkt sich, mit welchem Entwicklungspaket (SDK) es gebaut wurde. Die Konsole vergleicht das beim Start mit ihrer eigenen Firmware und startet nichts, was zu neu ist. Verlangt ein Spiel Firmware 9.00, während Ihre Konsole auf 4.50 steht, passiert beim Antippen schlicht nichts. <strong>BACKPORT</strong> setzt diese Angabe herab. BACKPORT ist nur für PS5-Spiele. Ob ein Spiel eines ist, liest das Programm an der <code>eboot.bin</code> ab (Art der Programmköpfe, ABI-Kennung, PS5-SDK) und hält das Ergebnis gegen die Title-ID. Bei einem PS4-Spiel – auch einem, das auf der PS5 läuft – legt BACKPORT nichts an und sagt das in einem Hinweis. Lässt sich die Frage nicht sicher beantworten (keine oder unlesbare <code>eboot.bin</code>, widersprüchliche Merkmale), legt es ebenfalls nichts an und nennt den Grund. Die PS5-Fassung eines Spiels, das es auch für die PS4 gibt, ist ein PS5-Spiel und wird ganz normal bearbeitet. Das gilt auch beim Einbau während des Erstellens (der Hinweis steht dann im Protokoll) und bei <em>Nur Backport-Ordner erstellen</em>.</p>
   <p><strong>Zu finden unter:</strong> WEITERE TOOLS → BACKPORT. Danach den Spielordner auswählen.</p>
 
   <h4>Der Ablauf</h4>
@@ -2848,7 +2863,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   solange beide ShadowMount+-Fassungen im Umlauf sind.</p>
 
 
-  <p><strong>ShadowMount+ ab 1.7beta12 &ndash; neues Format der <code>config.ini</code>.</strong> Seit 1.7beta12 (Vorabfassung vom 08.11.2026) hat die <code>config.ini</code> Abschnitte (<code>[general]</code>, <code>[emulators]</code> &hellip;); Einstellungen je Spiel und je Abbild stehen in einer eigenen <code>profiles.ini</code>. Beim ersten Start wandelt ShadowMount+ eine alte Datei selbst um und legt eine Sicherung in <code>config-v1-backup/</code> ab. Das Programm fragt deshalb <strong>einmal</strong>, welche Fassung auf der Konsole läuft (vor oder ab 1.7beta12), merkt sich die Antwort und schreibt die Datei im passenden Format &ndash; im ShadowMount+-Editor, in der Automatik des AMPR EMU Managers, im AMPR-Mitschnitt und bei der Meldung zu AMPR EMU NG (aus <code>update_emulators=0</code> wird dann <code>[emulators] update_enabled=0</code>). Die Antwort lässt sich unter <em>EINSTELLUNGEN</em> &rarr; <em>ShadowMount+ &ndash; config.ini</em> ändern. Liegt auf der Konsole erkennbar das andere Format, richtet sich das Programm nach der Datei und sagt es. Schlüssel, die es im neuen Format nicht mehr gibt (zum Beispiel <code>kstuff_*</code>), schreibt das Programm nicht. Am PC mit gestellter Gegenstelle geprüft, nicht an der Konsole.</p>
+  <p><strong>ShadowMount+ ab 1.7beta12 &ndash; neues Format der <code>config.ini</code>.</strong> Seit 1.7beta12 (Vorabfassung vom 08.11.2026) hat die <code>config.ini</code> Abschnitte (<code>[general]</code>, <code>[emulators]</code> &hellip;); Einstellungen je Spiel und je Abbild stehen in einer eigenen <code>profiles.ini</code>. Beim ersten Start wandelt ShadowMount+ eine alte Datei selbst um und legt eine Sicherung in <code>config-v1-backup/</code> ab. Das Programm fragt deshalb <strong>einmal</strong>, welche Fassung auf der Konsole läuft (vor oder ab 1.7beta12), merkt sich die Antwort und schreibt die Datei im passenden Format &ndash; im ShadowMount+-Editor, in der Automatik des AMPR EMU Managers, im AMPR-Mitschnitt und bei der Meldung zu AMPR EMU NG (aus <code>update_emulators=0</code> wird dann <code>[emulators] update_enabled=off</code>). Die Antwort lässt sich unter <em>EINSTELLUNGEN</em> &rarr; <em>ShadowMount+ &ndash; config.ini</em> ändern. Liegt auf der Konsole erkennbar das andere Format, richtet sich das Programm nach der Datei und sagt es. Schlüssel, die es im neuen Format nicht mehr gibt (zum Beispiel <code>kstuff_*</code>), schreibt das Programm nicht. Am PC mit gestellter Gegenstelle geprüft, nicht an der Konsole.</p>
 
   <h3>14.10 WebKit Autoloader &ndash; Kachel auf den Startbildschirm</h3>
   <p>Der WebKit Autoloader legt auf der Konsole eine Kachel an, &uuml;ber die

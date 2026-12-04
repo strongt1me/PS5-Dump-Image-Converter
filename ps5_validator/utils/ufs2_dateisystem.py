@@ -19,6 +19,7 @@ Abbilds (Zeiger hinter dem Ende, Zyklus im Verzeichnisbaum, abgeschnittene Datei
 """
 from __future__ import annotations
 
+import os
 import struct
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -213,6 +214,7 @@ class Ufs2Leser:
             raise Ufs2Fehler("Inode %d ist keine Datei" % inode.nummer)
         groesse = inode.groesse
         geliefert = 0
+        loecher = 0                           # Bytes, die als Loch (Zeiger 0) zu Nullen wurden
         lauf_start = -1                       # Byte-Offset im Abbild des laufenden zusammenhaengenden Stuecks (-1 = keins)
         lauf_laenge = 0
 
@@ -227,6 +229,13 @@ class Ufs2Leser:
         for nummer, zeiger in enumerate(self._bloecke(inode)):
             laenge = min(self.bsize, groesse - nummer * self.bsize)
             if zeiger == 0:                                    # Loch: Nullen
+                # Mehr Nullen, als das ganze Abbild gross ist, sind keine Sparse-Datei eines Spiels, sondern eine verdorbene Groessenangabe:
+                # ``di_size`` wurde nie gegen die belegten Bloecke geprueft, und ein Inode mit 64 GiB lieferte Gigabytes an Nullen ohne
+                # Fehler (Gesamtpruefung 03.12.2026, F-3; gemessen an einem 256-KB-Abbild).
+                loecher += laenge
+                if loecher > self._ende:
+                    raise Ufs2Fehler("Inode %d: mehr als %d Bytes Loch (Zeiger 0) bei einem Abbild von %d Bytes - die Groessenangabe "
+                                     "(%d Bytes) ist unplausibel" % (inode.nummer, self._ende, self._ende, groesse))
                 yield from leeren()
                 rest = laenge
                 while rest > 0:
@@ -303,6 +312,10 @@ class Ufs2Leser:
                         raise Ufs2Fehler("Verzeichnis (Inode %d): unbrauchbare Namenslaenge %d bei %d" % (inode.nummer, namlen, pos))
                 else:
                     name = daten[pos + 8:pos + 8 + namlen].decode("utf-8", errors="replace")
+                    if not nachsichtig and ("/" in name or "\x00" in name):
+                        # In UFS2 ist ein Name kein Pfad: Mit "/" wuerde ``sce_sys/x`` als EIN Name zum Pfad ``sce_sys/x`` und
+                        # eine Datei wanderte still in einen anderen Ordner (Gesamtpruefung 03.12.2026, F-7).
+                        raise Ufs2Fehler("Verzeichnis (Inode %d): unbrauchbarer Name %r bei %d" % (inode.nummer, name, pos))
                     if name not in (".", ".."):
                         eintraege.append((name, ino, typ))
             pos += reclen
@@ -336,3 +349,104 @@ class Ufs2Leser:
         ergebnis.ordner.sort()
         ergebnis.uebersprungen.sort()
         return ergebnis
+
+
+#: Zeichen, die Windows in einem Namen nicht speichert (wie ``konsole_ftp``; ``:`` legte einen Datenstrom an, ``\`` fuehrt aus dem Ordner).
+_WINDOWS_VERBOTEN = frozenset('<>:"|?*\\')
+
+#: Namen, die Windows als Geraet liest (auch mit Endung: ``nul.txt``); wie ``ausgabename._GERAETE``.
+_WINDOWS_GERAETE = frozenset({"CON", "PRN", "AUX", "NUL"} | {"%s%s" % (art, z) for art in ("COM", "LPT") for z in "0123456789¹²³"})
+
+
+def unter_windows() -> bool:
+    """Ob das Programm unter Windows laeuft (eigene Funktion, damit Tests den Wert ersetzen koennen)."""
+    return os.name == "nt"
+
+
+def name_unsicher(name: str, *, windows: "bool | None" = None) -> bool:
+    """Laesst sich dieser **einzelne** Name (eine Komponente aus einem UFS2-Verzeichnis) nicht sicher in ein Ordnerabbild schreiben?
+
+    Unter FreeBSD ist ein Name beliebig ausser ``/`` und NUL; ``UFS2Tool extract`` setzt ihn ungeprueft mit dem Zielordner zusammen:
+    ``..\\..\\x`` schrieb unter Windows zwei Ebenen oberhalb, ein absoluter Name ersetzte den Zielordner, ``eboot:x`` legte einen
+    NTFS-Datenstrom an (gemessen, Gesamtpruefung 03.12.2026, SIC-1). Ueberall unsicher: leer, ``.``, ``..``, ``/``, NUL und
+    Steuerzeichen; unter Windows zusaetzlich ``<>:"|?*\\`` und ein Punkt oder Leerzeichen am Ende (Windows liesse es still fallen).
+
+    Args:
+        windows: ``None`` = das laufende System (:func:`unter_windows`).
+    """
+    if windows is None:
+        windows = unter_windows()
+    if name in ("", ".", "..") or "/" in name or any(ord(z) < 32 for z in name):
+        return True
+    if windows:
+        if any(z in _WINDOWS_VERBOTEN for z in name):
+            return True
+        if name.rstrip(" .") != name:
+            return True
+        if name.split(".", 1)[0].strip().upper() in _WINDOWS_GERAETE:
+            return True                                      # ``CON``, ``nul.txt``, ``COM1``: Geraete, keine Dateien (Pruefrunde 03.12.2026)
+    return False
+
+
+_UPCASE: "Callable[[int], int] | None | bool" = None
+
+
+def _upcase_funktion() -> "Callable[[int], int] | None":
+    """``RtlUpcaseUnicodeChar`` aus ``ntdll`` - die Tabelle, nach der Windows (NTFS) Namen gleichsetzt; ``None`` ausserhalb von Windows."""
+    global _UPCASE
+    if _UPCASE is None:
+        try:
+            import ctypes                                                   # noqa: PLC0415
+            funktion = ctypes.WinDLL("ntdll").RtlUpcaseUnicodeChar          # type: ignore[attr-defined]
+            funktion.argtypes = [ctypes.c_ushort]
+            funktion.restype = ctypes.c_ushort
+            _UPCASE = funktion
+        except (ImportError, OSError, AttributeError):
+            _UPCASE = False
+    return _UPCASE or None
+
+
+def _namensschluessel(pfad: str) -> "str | tuple[int, ...]":
+    """Was Windows an einem Namen als gleich ansieht: gleiche Schluessel = dieselbe Datei.
+
+    ``str.casefold`` ist nicht diese Gleichsetzung: ``straße`` und ``strasse``, ``k`` und das Kelvin-Zeichen (U+212A), ``s`` und ``ſ``
+    oder ``σ`` und ``ς`` liegen auf NTFS nebeneinander (gemessen an echten Dateien, Pruefrunde 03.12.2026, B8) - ``casefold`` meldete
+    dort eine Kollision und das Entpacken brach ab. Genau diese Tabelle hat ``RtlUpcaseUnicodeChar`` (je UTF-16-Einheit); wo es sie
+    nicht gibt (Tests auf anderen Systemen), bleibt ``casefold``.
+    """
+    funktion = _upcase_funktion()
+    if funktion is None:
+        return pfad.casefold()
+    roh = pfad.encode("utf-16-le", "surrogatepass")
+    return tuple(funktion(einheit) for einheit in struct.unpack("<%dH" % (len(roh) // 2), roh))
+
+
+def namenskollisionen(baum: Ufs2Baum, *, windows: "bool | None" = None) -> list[str]:
+    """Pfade im Baum, die Windows als denselben Namen ansieht (Gross-/Kleinschreibung nach der NTFS-Tabelle, :func:`_namensschluessel`).
+
+    UFS2 unterscheidet Gross und Klein (``A.bin`` und ``a.bin`` nebeneinander); NTFS bildet beide auf eine Datei ab, und das Entpacken
+    schriebe die zweite ueber die erste. Nicht auf Windows: leere Liste. Jeder Fund ist ``"a.bin / A.bin"`` (die Schreibweisen).
+    """
+    if windows is None:
+        windows = unter_windows()
+    if not windows:
+        return []
+    gruppen: "dict[str | tuple[int, ...], dict[str, None]]" = {}
+    for pfad in [*baum.ordner, *(e.rel for e in baum.dateien)]:
+        if pfad:
+            gruppen.setdefault(_namensschluessel(pfad), {}).setdefault(pfad)
+    return [" / ".join(schreibweisen) for schreibweisen in gruppen.values() if len(schreibweisen) > 1]
+
+
+def unsichere_namen(baum: Ufs2Baum, *, windows: "bool | None" = None) -> list[str]:
+    """Die Namen (Komponenten) im Baum, die :func:`name_unsicher` meldet - jeder Name einmal, in der Reihenfolge des Fundes.
+
+    Geprueft werden Dateien, Ordner und Uebergangenes; ein Ordner mit unsicherem Namen zaehlt einmal, nicht fuer jede Datei darin.
+    """
+    gefunden: dict[str, None] = {}
+    pfade = list(baum.ordner) + [e.rel for e in baum.dateien] + list(baum.uebersprungen)
+    for pfad in pfade:
+        for teil in pfad.split("/"):
+            if name_unsicher(teil, windows=windows):
+                gefunden.setdefault(teil)
+    return list(gefunden)

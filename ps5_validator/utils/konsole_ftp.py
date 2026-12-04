@@ -225,6 +225,16 @@ def verbinden(adresse: str, port: int = FTP_PORT,
     return verbindung
 
 
+def _groesse_lesen(wert: object) -> int:
+    """Die Groessenangabe einer Auflistung als Zahl; was keine (ASCII-)Zahl bis 18 Stellen ist, zaehlt als 0.
+
+    ``str.isdigit`` ist auch fuer ``²`` wahr, und ``int`` wirft dort ``ValueError`` (ebenso ab 4300 Ziffern) - eine einzige
+    unleserliche Zeile des Servers liess sonst die ganze Auflistung scheitern.
+    """
+    text = str(wert if wert is not None else "").strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 18 else 0
+
+
 def auflisten(verbindung: ftplib.FTP, pfad: str) -> list[Eintrag]:
     """Inhalt eines Ordners.
 
@@ -249,7 +259,7 @@ def auflisten(verbindung: ftplib.FTP, pfad: str) -> list[Eintrag]:
         return sorted(
             (Eintrag(name=name,
                      ordner=merkmale.get("type") == "dir",
-                     groesse=int(merkmale.get("size", 0) or 0))
+                     groesse=_groesse_lesen(merkmale.get("size", 0)))
              for name, merkmale in verbindung.mlsd()
              if name not in (".", "..")),
             key=lambda e: (not e.ordner, e.name.lower()))
@@ -275,7 +285,7 @@ def auflisten(verbindung: ftplib.FTP, pfad: str) -> list[Eintrag]:
         eintraege.append(Eintrag(
             name=name,
             ordner=zeile.startswith("d"),
-            groesse=int(teile[4]) if teile[4].isdigit() else 0,
+            groesse=_groesse_lesen(teile[4]),
         ))
     return sorted(eintraege, key=lambda e: (not e.ordner, e.name.lower()))
 
@@ -488,7 +498,15 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
 # ZWISCHEN zwei Dateien, auch beim Senden.
 # ---------------------------------------------------------------------------
 class GroesseFalsch(FtpFehler):
-    """Nach dem Senden hat die Datei auf der Konsole eine andere Groesse - ein neuer Versuch klaert, was dort liegt."""
+    """Nach dem Senden hat die Datei auf der Konsole eine andere Groesse - ein neuer Versuch klaert, was dort liegt.
+
+    ``erwartet`` und ``ist`` (Byte) stehen zur Verfuegung, wo der Aufrufer die Meldung in der Sprache des Anwenders selbst bildet.
+    """
+
+    def __init__(self, text: str = "", erwartet: "int | None" = None, ist: "int | None" = None) -> None:
+        super().__init__(text)
+        self.erwartet = erwartet
+        self.ist = ist
 
 
 def ist_netzfehler(fehler: BaseException) -> bool:
@@ -662,6 +680,28 @@ def wiederverbinden(adresse: str, port: int, versuch: int, versuche: int, pause:
         return verbindung, versuch
 
 
+def _lokale_dateien(wurzel: Path) -> "list[Path]":
+    """Alle Dateien unter ``wurzel``, sortiert. Ein Ordner, der sich nicht auflisten laesst, ist ein Fehler.
+
+    ``Path.rglob`` verschluckt ihn: Der Ordner ging dann ohne diesen Unterordner an die Konsole, ``dateien_gesamt`` und ``bytes_gesamt``
+    stimmten mit dem Gesendeten ueberein, und der Lauf meldete "fertig" (Gesamtpruefung 03.12.2026, stille-5; gemessen mit gesperrtem
+    Unterordner).
+
+    Raises:
+        FtpFehler: ein Ordner war nicht lesbar - es wurde nichts gesendet.
+    """
+    fehler: "list[OSError]" = []
+    gefunden: "list[Path]" = []
+    for ordner, _unter, namen in os.walk(wurzel, onerror=fehler.append):
+        for name in namen:
+            pfad = Path(ordner) / name
+            if pfad.is_file():
+                gefunden.append(pfad)
+    if fehler:
+        raise FtpFehler("Ordner nicht lesbar, es wurde nichts gesendet: %s (%s)" % (getattr(fehler[0], "filename", "") or wurzel, fehler[0]))
+    return sorted(gefunden)
+
+
 def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
                   port: int = FTP_PORT,
                   auf_fortschritt: "Callable[[Fortschritt], None] | None" = None,
@@ -687,7 +727,7 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
     if not quelle.is_dir():
         raise FtpFehler("Kein Ordner: %s" % quelle)
 
-    dateien = [p for p in sorted(quelle.rglob("*")) if p.is_file()]
+    dateien = _lokale_dateien(quelle)
     stand = Fortschritt(dateien_gesamt=len(dateien),
                         bytes_gesamt=sum(p.stat().st_size for p in dateien))
 
@@ -906,6 +946,24 @@ def umbenennen(verbindung: ftplib.FTP, alt: str, neu: str) -> None:
     _still_loeschen(verbindung, beiseite)
 
 
+class _Lesemerker:
+    """Reicht ``read`` an ``eingabe`` weiter und merkt sich, ob gelesen wurde und wie viele Byte.
+
+    ``storbinary`` liest erst, wenn der Server ``STOR`` angenommen hat - ``gelesen`` heisst also "die Zwischendatei ist von diesem Lauf".
+    """
+
+    def __init__(self, eingabe: IO[bytes]) -> None:
+        self._eingabe = eingabe
+        self.gelesen = False
+        self.bytes = 0
+
+    def read(self, n: int = -1) -> bytes:
+        self.gelesen = True
+        daten = self._eingabe.read(n)
+        self.bytes += len(daten)
+        return daten
+
+
 def datei_ablegen(verbindung: ftplib.FTP, eingabe: IO[bytes], ziel: str,
                   callback: "Callable[[bytes], None] | None" = None) -> None:
     """Legt eine Datei auf der Konsole ab - nie halb, und nie gar nicht.
@@ -924,19 +982,31 @@ def datei_ablegen(verbindung: ftplib.FTP, eingabe: IO[bytes], ziel: str,
         eingabe: zum Lesen geoeffnete Datei (oder ``io.BytesIO``).
         callback: wie bei ``storbinary`` - bekommt jeden gesendeten Block.
 
+    Nach dem ``STOR`` fragt die Funktion die Groesse der Zwischendatei (``SIZE``) und vergleicht sie mit den gesendeten Byte: Ein
+    Server, der mit ``226`` quittiert, aber weniger gespeichert hat, soll nicht eine gekuerzte Datei an den Platz der alten setzen
+    (Gesamtpruefung 03.12.2026, KON-2; gemessen mit einer Attrappe: 5000 gesendet, 300 gespeichert, keine Ausnahme).
+    Die Zwischendatei wird nur geloescht, wenn der Server das ``STOR`` angenommen hat - lehnt er es vorher ab (550, 425, 421),
+    liegt dort, wenn ueberhaupt etwas, eine Datei, die dieser Lauf nicht angelegt hat (KON-1).
+
     Raises:
         FtpFehler: nichts abgelegt; ``ziel`` ist unveraendert.
         ErsetzenUnvollstaendig: siehe :func:`umbenennen`.
     """
     zwischen = ziel + ZWISCHEN_ENDUNG
+    merker = _Lesemerker(eingabe)
     try:
         if callback is None:
-            verbindung.storbinary("STOR %s" % zwischen, eingabe)
+            verbindung.storbinary("STOR %s" % zwischen, merker)
         else:
-            verbindung.storbinary("STOR %s" % zwischen, eingabe,
+            verbindung.storbinary("STOR %s" % zwischen, merker,
                                   callback=callback)
+        tatsaechlich = groesse_fern(verbindung, zwischen)
+        if tatsaechlich is not None and tatsaechlich != merker.bytes:
+            raise GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (zwischen, tatsaechlich, merker.bytes),
+                                erwartet=merker.bytes, ist=tatsaechlich)
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-        _still_loeschen(verbindung, zwischen)
+        if merker.gelesen:                   # der Server hat STOR angenommen: die Zwischendatei ist von diesem Lauf
+            _still_loeschen(verbindung, zwischen)
         raise FtpFehler("%s nicht schreibbar: %s" % (ziel, fehler)) from fehler
     try:
         umbenennen(verbindung, zwischen, ziel)

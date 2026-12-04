@@ -300,6 +300,28 @@ class DirektTests(unittest.TestCase):
         fehler.assert_called_once()
         self.assertEqual(0, self.f.direkt_offen)
 
+    def test_ablehnungen_kommen_in_der_gewaehlten_sprache(self) -> None:
+        """03.12.2026: Die Saetze der Editoren kamen auch in englischer Oberflaeche deutsch (``fehlertext`` mit ``self.t``)."""
+        self.oeffnen()
+        with mock.patch.object(self.app, "_current_language", "en"):
+            self.f.baum.selection_set("data/mittel.pak")
+            with mock.patch.object(fz.simpledialog, "askstring", return_value="GROSS.BIN"), \
+                    mock.patch.object(fz.messagebox, "showerror") as fehler:
+                self.f._umbenennen()
+            self.assertEqual("The image could not be changed: The name is already taken: GROSS.BIN", fehler.call_args[0][1])
+            gross = os.path.join(self.tmp, "riesig.bin")
+            Path(gross).write_bytes(_inh("riesig", 4 * CL))
+            self.f.baum.selection_set("data")
+            with mock.patch.object(fz.filedialog, "askopenfilenames", return_value=(gross,)), \
+                    mock.patch.object(fz.messagebox, "showerror") as fehler:
+                self.f._hinzufuegen()
+            text = fehler.call_args[0][1]
+            self.assertIn("The image is short of", text)
+            self.assertIn("it never grows", text)
+            for deutsch in ("Abbild", "fehlen", "bitte", "nicht genug"):
+                self.assertNotIn(deutsch, text)
+        self.assertEqual(0, self.f.direkt_offen)
+
     def test_neuer_ordner_und_ersetzen(self) -> None:
         self.oeffnen()
         ersatz = os.path.join(self.tmp, "ersatz.bin")

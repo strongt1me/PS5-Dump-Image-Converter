@@ -31,19 +31,29 @@ from __future__ import annotations
 
 import ftplib
 import json
+import lzma
 import posixpath
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass
 from typing import Callable
 
 from ps5_validator.utils import konsole_ftp
+
+try:                                                    # ZIP-Methode 93 (Zstandard): ab Python 3.14 in ``zipfile``
+    from compression.zstd import ZstdError as _ZstdFehler
+except ImportError:                                     # aeltere Python-Fassungen: ``zipfile`` kennt die Methode nicht
+    _ZstdFehler = ValueError
 
 #: Wo Homebrew-Apps auf der Konsole liegen - dort liest ShadowMount+ sie ein.
 ZIEL_BASIS = "/data/homebrew"
 
 #: Ein App-Ordner heisst wie eine Title-ID: vier Grossbuchstaben, fuenf Ziffern.
 _ORDNER_RE = re.compile(r"^[A-Z]{4}\d{5}$")
+
+#: Soviel einer ``param.json`` wird gelesen; die echten haben wenige KiB.
+_PARAM_HOECHSTENS = 4 * 1024 * 1024
 
 #: Leere Ordner, die eine App fuer die eigenen Dateien des Anwenders erwartet.
 #: ProsperoEden (README v1.000.010): Schluessel unter ``assets/keys``,
@@ -143,7 +153,7 @@ def paket_lesen(zip_pfad: str) -> AppPaket:
     """
     try:
         archiv = zipfile.ZipFile(zip_pfad)
-    except (OSError, zipfile.BadZipFile) as fehler:
+    except (OSError, zipfile.BadZipFile, NotImplementedError, ValueError) as fehler:        # NotImplementedError: ZIP-Version unbekannt (F-5); ValueError: Name nicht UTF-8 (B3)
         raise PaketFehler("apppaket.grund_kein_zip", fehler=fehler) from fehler
     with archiv:
         eintraege = [e for e in archiv.infolist() if not e.is_dir()]
@@ -169,8 +179,16 @@ def paket_lesen(zip_pfad: str) -> AppPaket:
         kennung = praefix.rstrip("/").split("/")[-1]
 
         try:
-            daten = json.loads(archiv.read(praefix + "sce_sys/param.json").decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, KeyError, zipfile.BadZipFile) as fehler:
+            with archiv.open(praefix + "sce_sys/param.json") as quelle:
+                roh = quelle.read(_PARAM_HOECHSTENS + 1)                     # begrenzt, was das ZIP angibt, ist nicht massgebend
+            if len(roh) > _PARAM_HOECHSTENS:
+                raise ValueError("param.json ist groesser als %d Byte" % _PARAM_HOECHSTENS)
+            daten = json.loads(roh.decode("utf-8"))
+        # Ein feindliches oder kaputtes ZIP wirft hier mehr als ``BadZipFile``: ``RuntimeError`` (verschluesselt), ``NotImplementedError``
+        # (Methode unbekannt), ``zlib.error``/``LZMAError``/``EOFError`` (Daten kaputt), ``RecursionError`` (tief verschachteltes JSON).
+        # Der Aufrufer faengt nur ``PaketFehler`` - alles andere waere eine Ausnahme im Tk-Rueckruf ohne Meldung (Pruefrunde 03.12.2026).
+        except (ValueError, UnicodeDecodeError, KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError,
+                zlib.error, lzma.LZMAError, EOFError, RecursionError, OSError, _ZstdFehler) as fehler:
             raise PaketFehler("apppaket.grund_param", fehler=fehler) from fehler
         if not isinstance(daten, dict):
             raise PaketFehler("apppaket.grund_param", fehler=type(daten).__name__)

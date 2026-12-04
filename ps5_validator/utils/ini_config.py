@@ -42,13 +42,122 @@ WIEDERHOLBARE_SCHLUESSEL: tuple[str, ...] = (
 #: gebräuchlich.
 MEHRFACH_TRENNER = " | "
 
+#: Byte-Order-Mark am Dateianfang (U+FEFF), wie sie Windows-Editoren bei
+#: "UTF-8 mit BOM" schreiben. Wer die Datei mit ``decode("utf-8")`` liest,
+#: hat sie als erstes Zeichen im Text, und weder ``str.strip`` noch ``\s``
+#: in einem regulären Ausdruck übergehen sie: Bis zum 04.12.2026 hieß der
+#: erste Schlüssel einer solchen Datei U+FEFF + ``backport_fakelib`` – der
+#: Eintrag galt als fehlend, und eine Änderung hängte ihn ein zweites Mal
+#: an. Gelesen wird deshalb ohne sie (:func:`ohne_bom`), geschrieben wird
+#: sie an ihrer Stelle wieder (:func:`merge_flat_ini`): Die Datei behält
+#: ihre Kodierung, wie der Anwender sie gespeichert hat.
+#: (Als ``chr`` geschrieben: Das Zeichen selbst ist im Quelltext unsichtbar.)
+BOM = chr(0xFEFF)
+
+
+def ohne_bom(text: str) -> str:
+    """``text`` ohne eine Byte-Order-Mark am Anfang (siehe :data:`BOM`)."""
+    text = text or ""
+    return text[len(BOM):] if text.startswith(BOM) else text
+
+
+#: Das Ersatzzeichen U+FFFD, als das ein Byte erscheint, das kein gültiges
+#: UTF-8 ist (Anzeige und Protokoll, siehe :func:`anzeigbar`).
+ERSATZZEICHEN = chr(0xFFFD)
+
+
+def datei_text(roh: bytes) -> str:
+    """Der Text einer Konfigurationsdatei der Konsole – verlustfrei.
+
+    Gelesen wird UTF-8. Ein Byte, das kein gültiges UTF-8 ist – etwa ein
+    Umlaut aus einer Datei, die ein Windows-Editor als "ANSI" gespeichert
+    hat –, bleibt als Ersatz-Surrogat U+DC80..U+DCFF im Text stehen
+    (``surrogateescape``), und :func:`datei_bytes` macht wieder genau dieses
+    Byte daraus. Bis zum 04.12.2026 wurde mit ``"replace"`` gelesen: Aus
+    einem ANSI-``ü`` (``FC``) wurde U+FFFD, und jedes Zurückschreiben legte
+    ``EF BF BD`` an seine Stelle – auch in Zeilen, die niemand angefasst
+    hatte. Gültiges UTF-8 liest sich wie bisher.
+
+    Der Text gehört in den Schreibweg, nicht auf den Bildschirm: Tk gibt ein
+    solches Surrogat aus Eingabefeld und Tabelle verändert zurück, und eine
+    Datei mit ``encoding="utf-8"`` lehnt es ab. Für Anzeige und Protokoll
+    gibt es :func:`anzeigbar`.
+    """
+    return bytes(roh or b"").decode("utf-8", "surrogateescape")
+
+
+def datei_bytes(text: str) -> bytes:
+    """Die Bytes zu einem Text aus :func:`datei_text` – Byte für Byte die gelesenen.
+
+    Ein Surrogat, das nicht aus dem Lesen stammen kann (außerhalb
+    U+DC80..U+DCFF), wird zu :data:`ERSATZZEICHEN`, statt den Schreibweg mit
+    ``UnicodeEncodeError`` abzubrechen.
+    """
+    text = text or ""
+    try:
+        return text.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        return "".join(
+            ERSATZZEICHEN if 0xD800 <= ord(z) <= 0xDFFF and not 0xDC80 <= ord(z) <= 0xDCFF else z
+            for z in text).encode("utf-8", "surrogateescape")
+
+
+def anzeigbar(text: str) -> str:
+    """``text`` für Bildschirm und Protokoll: jedes ungültige Byte als :data:`ERSATZZEICHEN`.
+
+    Das ist genau der Text, den das Lesen mit ``"replace"`` bis zum
+    04.12.2026 ergab. Ein Text ohne Surrogate kommt unverändert zurück.
+    """
+    text = text or ""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return datei_bytes(text).decode("utf-8", "replace")
+    return text
+
+
+def wert_nach_bearbeitung(neu: str, alt: str, mehrfach: bool = False) -> str:
+    """Der Wert, der nach dem Bearbeiten im Editor gilt: ``neu`` aus dem Eingabefeld, ``alt`` wie gelesen.
+
+    Das Eingabefeld zeigt :func:`anzeigbar` – ein Byte, das kein UTF-8 war, steht dort als
+    :data:`ERSATZZEICHEN`. Was der Anwender nicht geändert hat, soll seine gelesenen Bytes behalten:
+
+    * Ist ``neu`` genau die Anzeige von ``alt``, gilt ``alt``.
+    * Bei einem wiederholbaren Schlüssel (``mehrfach``, eine Zeile mit :data:`MEHRFACH_TRENNER`) Teil für Teil:
+      Jeder Teil, der der Anzeige eines alten Teils gleicht, wird dieser alte Teil (jeder alte höchstens einmal).
+      Sonst verlöre ``/data/f`` + Byte FC sein Byte, nur weil daneben ``/mnt/usb0`` geändert wurde (Prüfrunde
+      04.12.2026). Getrennt und verbunden wird wie in :func:`fuer_datei`; ändert sich dabei nichts, kommt ``neu``
+      unverändert zurück.
+
+    Ein Teil, den der Anwender selbst geändert hat, wird so geschrieben, wie er dasteht – samt eines U+FFFD daraus.
+    """
+    neu, alt = str(neu or ""), str(alt or "")
+    if neu == anzeigbar(alt):
+        return alt
+    if not mehrfach:
+        return neu
+    trenner = MEHRFACH_TRENNER.strip()
+    frei: list[str | None] = [t.strip() for t in alt.split(trenner)]
+    teile: list[str] = []
+    ersetzt = False
+    for teil in (t.strip() for t in neu.split(trenner)):
+        for stelle, roh in enumerate(frei):
+            if roh is not None and anzeigbar(roh) == teil:
+                ersetzt = ersetzt or roh != teil
+                teile.append(roh)
+                frei[stelle] = None
+                break
+        else:
+            teile.append(teil)
+    return MEHRFACH_TRENNER.join(teile) if ersetzt else neu
+
 
 def parse_flat_ini(text: str) -> dict[str, str]:
     """Parst eine flache INI-artige Textdatei in ein Dict. Wiederholte Schlüssel
     überschreiben den vorherigen Wert (letzter gewinnt), da die PS5-seitigen
     Parser der Referenz-Tools ebenso funktionieren."""
     result: dict[str, str] = {}
-    for raw_line in text.splitlines():
+    for raw_line in ohne_bom(text).splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or line.startswith(";"):
             continue
@@ -75,7 +184,7 @@ def parse_flat_ini_multi(text: str) -> dict[str, list[str]]:
         Je Schlüssel die Werte in der Reihenfolge ihres Auftretens.
     """
     ergebnis: dict[str, list[str]] = {}
-    for rohzeile in text.splitlines():
+    for rohzeile in ohne_bom(text).splitlines():
         zeile = rohzeile.strip()
         if not zeile or zeile.startswith(("#", ";")) or "=" not in zeile:
             continue
@@ -146,7 +255,7 @@ def mehrfach_schluessel(text: str) -> set[str]:
     """
     gesehen: set[str] = set()
     mehrfach: set[str] = set()
-    for rohzeile in text.splitlines():
+    for rohzeile in ohne_bom(text).splitlines():
         zeile = rohzeile.strip()
         if not zeile or zeile.startswith(("#", ";")) or "=" not in zeile:
             continue
@@ -179,6 +288,10 @@ def merge_flat_ini(original: str, data: dict[str, "str | list[str]"],
       * Bei einem wiederholbaren Schlüssel darf die **Liste** länger sein als
         die Vorlage Zeilen hat; was darüber hinausgeht, kommt in den
         Anhängeblock.
+      * Eine Byte-Order-Mark am Anfang (:data:`BOM`) bleibt am Anfang; die
+        erste Zeile wird ohne sie gelesen (seit 04.12.2026 – vorher galt
+        eine aktive erste Zeile als unbekannter Schlüssel ``U+FEFF…`` und
+        blieb stehen, während der Wert noch einmal angehängt wurde).
 
     Args:
         original: Der unveränderte Text der geladenen Datei.
@@ -192,6 +305,8 @@ def merge_flat_ini(original: str, data: dict[str, "str | list[str]"],
     behandelt: set[str] = set()
     verbraucht: dict[str, int] = {}
     ausgabe: list[str] = []
+    bom = BOM if (original or "").startswith(BOM) else ""
+    original = ohne_bom(original)
     # Welche Schlüssel stehen mehrfach aktiv in der Vorlage? Für sie darf ein
     # einzelner Wert nicht in jede Zeile geschrieben werden - siehe unten.
     wiederholt = mehrfach_schluessel(original)
@@ -275,7 +390,7 @@ def merge_flat_ini(original: str, data: dict[str, "str | list[str]"],
         for schluessel, einzeln in ueberzaehlig:
             ausgabe.append(f"{schluessel}={einzeln}")
 
-    return "\n".join(ausgabe) + "\n"
+    return bom + "\n".join(ausgabe) + "\n"
 
 
 def render_flat_ini(data: dict[str, "str | list[str]"],

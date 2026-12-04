@@ -41,9 +41,37 @@ FEHLER = "fehler"
 #: Wie oft eine Abfrage wiederholt wird, bevor sie als gescheitert gilt.
 VERSUCHE = 3
 
-_ZAHLEN = re.compile(r"\d+")
-#: Ein Zusatz in Klammern, etwa die Fassung einer eingebetteten Bibliothek.
-_KLAMMERN = re.compile(r"\([^)]*\)")
+#: Eine Zahl aus ASCII-Ziffern. Mit ``int`` gewandelt werden hoechstens 18 davon: ``int`` wirft ab 4300 Ziffern ``ValueError`` (Pruefrunde
+#: 03.12.2026, Runde 6, B3 - ein Tag aus dem Netz). Eine laengere Folge macht die Fassung unlesbar; ``[0-9]{1,18}`` zerlegte sie in Stuecke,
+#: die als eigene Stellen zaehlten (Runde 8, R8-1).
+_ZAHLEN = re.compile(r"[0-9]+")
+_HOECHSTENS_ZIFFERN = 18
+#: Eine Fassungsnummer mit Punkt in einer Antwort der Quelle - aus ASCII-Ziffern, je Stelle hoechstens 18 und nie ein Stueck einer laengeren
+#: Folge (dieselben Grenzen wie ``ampr_updates._FASSUNG``). ``\d+(?:\.\d+)+`` rechnete auf einer langen Ziffernfolge quadratisch (20000 Ziffern
+#: = 2,7 s, gemessen in der Pruefrunde 03.12.2026, Runde 9, N2) und nahm fremde Ziffern (``"١.٢"``) an.
+_NUMMER_MIT_PUNKT = re.compile(r"(?<![0-9])(?<![0-9]\.)([0-9]{1,18}(?:\.[0-9]{1,18})+)(?!\.?[0-9])")
+
+
+def _ohne_klammern(text: str) -> str:
+    """``text`` ohne Zusaetze in Klammern, etwa die Fassung einer eingebetteten Bibliothek - jede ``(`` bis zur naechsten ``)``.
+
+    Dasselbe wie ``re.sub(r"\\([^)]*\\)", " ", text)``, aber linear: das Muster suchte von jeder ``(`` ohne ``)`` dahinter bis zum Ende
+    (20000 ``(`` = 0,13 s, quadratisch; Runde 9, N2). Gibt es hinter einer ``(`` keine ``)``, dann auch hinter keiner spaeteren.
+    """
+    teile: "list[str]" = []
+    pos = 0
+    while True:
+        auf = text.find("(", pos)
+        if auf == -1:
+            break
+        zu = text.find(")", auf + 1)
+        if zu == -1:
+            break
+        teile.append(text[pos:auf])
+        teile.append(" ")
+        pos = zu + 1
+    teile.append(text[pos:])
+    return "".join(teile)
 
 #: Die Saetze dieses Moduls - als Vorgabe deutsch. Das Diagnosefenster reicht
 #: ueber ``texte=`` die uebersetzten herein (i18n ``aktualisierung.*``); bis
@@ -65,10 +93,23 @@ MELDUNGEN: dict[str, str] = {
     "anzahl_mehr": "{anzahl} Aktualisierungen verfügbar",
     "alles_aktuell": "alles auf dem Stand der abgefragten Quellen",
     "keine_antwort": "keine Quelle hat geantwortet",
+    "keine_lesbare_antwort": "keine Quelle hat eine lesbare Fassung gemeldet",
     "nichts_abfragbar": "nichts abfragbar",
     "nicht_abfragbar": "{anzahl} nicht abfragbar",
     "ohne_quelle_anzahl": "{anzahl} ohne abfragbare Quelle",
+    "eigene_unlesbar_anzahl": "{anzahl} ohne auslesbare eigene Fassung",
+    # Die Gruende, die dieses Modul selbst nennt (ein Fehler der Verbindung bringt seinen eigenen Text mit). Bis zur Pruefrunde 03.12.2026,
+    # Runde 10 (B) standen sie auch im englischen Bericht deutsch da: "(not queryable: Antwort ohne lesbare Fassungsangabe)".
+    "grund_unlesbar": "Antwort ohne lesbare Fassungsangabe",
+    "grund_leer": "Antwort ohne Fassungsangabe",
+    "grund_keine_antwort": "keine Antwort",
 }
+
+#: Die Gruende aus :data:`MELDUNGEN`, wie sie in ``Befund.hinweis`` stehen; :meth:`Befund.text` uebersetzt sie.
+ANTWORT_UNLESBAR = MELDUNGEN["grund_unlesbar"]
+ANTWORT_LEER = MELDUNGEN["grund_leer"]
+KEINE_ANTWORT = MELDUNGEN["grund_keine_antwort"]
+_GRUENDE = {ANTWORT_UNLESBAR: "grund_unlesbar", ANTWORT_LEER: "grund_leer", KEINE_ANTWORT: "grund_keine_antwort"}
 
 
 def _satz(texte: "dict[str, str] | None", kennung: str, **werte) -> str:
@@ -118,7 +159,8 @@ class Befund:
         elif self.zustand == VORAUS:
             kern = _satz(texte, "voraus", fassung=fassung, neueste=self.neueste)
         elif self.zustand == FEHLER:
-            kern = _satz(texte, "fehler", fassung=fassung, grund=self.hinweis)
+            grund = _satz(texte, _GRUENDE[self.hinweis]) if self.hinweis in _GRUENDE else self.hinweis
+            kern = _satz(texte, "fehler", fassung=fassung, grund=grund)
         elif self.hinweis:
             kern = _satz(texte, "hinweis", fassung=fassung, hinweis=self.hinweis)
         elif self.neueste:
@@ -153,9 +195,18 @@ def fassung_teile(text: str) -> tuple[int, ...]:
     Returns:
         Vier Zahlen; fehlende Stellen sind 0.
     """
-    ohne_zusatz = _KLAMMERN.sub(" ", str(text or ""))
-    zahlen = [int(t) for t in _ZAHLEN.findall(ohne_zusatz)][:4]
+    ziffern = _ZAHLEN.findall(_ohne_klammern(str(text or "")))[:4]
+    if any(len(z) > _HOECHSTENS_ZIFFERN for z in ziffern):
+        return (0, 0, 0, 0)                                          # unlesbar - :func:`beurteile` meldet dann "unbekannt"
+    zahlen = [int(z) for z in ziffern]
     return tuple(zahlen + [0] * (4 - len(zahlen)))
+
+
+def _lesbar(text: object) -> bool:
+    """Ob ``text`` eine Fassungszahl traegt, die :func:`fassung_teile` lesen kann: mindestens eine Zahl ausserhalb von Klammern, keine der
+    ersten vier mit mehr als ``_HOECHSTENS_ZIFFERN`` Ziffern."""
+    ziffern = _ZAHLEN.findall(_ohne_klammern(str(text or "")))[:4]
+    return bool(ziffern) and all(len(z) <= _HOECHSTENS_ZIFFERN for z in ziffern)
 
 
 def vergleiche(hier: str, dort: str) -> int:
@@ -188,7 +239,12 @@ def beurteile(teil: Bestandteil, neueste: str = "", fehler: str = "") -> Befund:
     if not neueste:
         return Befund(teil.name, teil.fassung, "", UNBEKANNT,
                       teil.quelle, teil.hinweis)
-    if not _ZAHLEN.search(str(teil.fassung or "")):
+    if not _lesbar(neueste):
+        # Eine Antwort ohne lesbare Zahl ("latest", oder eine mit mehr als 18 Ziffern) zaehlt wie eine leere: bis zum 03.12.2026 galt sie als
+        # 0.0.0.0 und die eigene Fassung als "neuer als die Quelle" (Pruefrunde 03.12.2026, Runde 8, R8-1). "nicht abfragbar" wie bei
+        # :func:`hole_fassung` - als UNBEKANNT stand sie unter "keine abfragbare Quelle", obwohl die Quelle geantwortet hatte (Runde 9, B2).
+        return Befund(teil.name, teil.fassung, "", FEHLER, teil.quelle, ANTWORT_UNLESBAR)
+    if not _lesbar(teil.fassung):
         # Steht hier keine Zahl ("vorhanden", "gefunden"), laesst sich
         # nichts vergleichen. Ohne diese Ausnahme galt jede solche
         # Angabe als 0.0.0.0 - und damit als veraltet, was schlicht
@@ -219,7 +275,7 @@ def _lies_github(rohtext: str) -> str:
     """
     daten = json.loads(rohtext)
     text = "%s %s" % (daten.get("tag_name") or "", daten.get("name") or "")
-    kandidaten = re.findall(r"\d+(?:\.\d+)+", text)
+    kandidaten = _NUMMER_MIT_PUNKT.findall(text)
     if not kandidaten:
         return str(daten.get("tag_name") or daten.get("name") or "").strip()
     return max(kandidaten, key=fassung_teile)
@@ -263,10 +319,10 @@ def hole_fassung(teil: Bestandteil, holen, versuche: int = VERSUCHE) -> tuple[st
             fassung = _lies_github(rohtext) if teil.art == GITHUB else _lies_pypi(rohtext)
             if fassung:
                 return fassung, ""
-            letzter = "Antwort ohne Fassungsangabe"
+            letzter = ANTWORT_LEER
         except Exception as exc:                     # noqa: BLE001 - Grund melden
             letzter = str(exc)[:120]
-    return "", letzter or "keine Antwort"
+    return "", letzter or KEINE_ANTWORT
 
 
 def pruefe(teile: list[Bestandteil], holen, versuche: int = VERSUCHE) -> list[Befund]:
@@ -300,19 +356,32 @@ def zusammenfassung(befunde: list[Befund],
         return _satz(texte, "nichts_zu_pruefen")
     veraltet = sum(1 for b in befunde if b.zustand == VERALTET)
     fehler = sum(1 for b in befunde if b.zustand == FEHLER)
-    offen = sum(1 for b in befunde if b.zustand == UNBEKANNT)
+    # UNBEKANNT mit lesbarer "neueste": Die Quelle hat geantwortet, nur die eigene Fassung ist nicht auslesbar (tkinterdnd2 bringt kein
+    # __version__ mit). Bis zur Pruefrunde 03.12.2026 (Runde 12, D) zaehlte so ein Befund als "ohne abfragbare Quelle", und der Kopf
+    # sagte "keine Quelle hat eine lesbare Fassung gemeldet" - direkt ueber der Zeile "verfuegbar: 0.4.2".
+    eigene_unlesbar = sum(1 for b in befunde if b.zustand == UNBEKANNT and b.neueste)
+    offen = sum(1 for b in befunde if b.zustand == UNBEKANNT and not b.neueste)
     beantwortet = sum(1 for b in befunde if b.zustand in (AKTUELL, VERALTET, VORAUS))
     if veraltet:
         kern = (_satz(texte, "anzahl_eins") if veraltet == 1
                 else _satz(texte, "anzahl_mehr", anzahl=veraltet))
     elif beantwortet:
         kern = _satz(texte, "alles_aktuell")
+    elif eigene_unlesbar:
+        kern = ""                                                       # die Zahl dahinter sagt es
     else:
         # Keine einzige Quelle hat geantwortet - offline, oder GitHub/PyPI
         # brachen ab. Bis zum 24.09.2026 stand dann trotzdem "alles auf dem
-        # Stand" in der ersten Zeile (Durchsicht, U2-7).
-        kern = _satz(texte, "keine_antwort" if fehler else "nichts_abfragbar")
-    teile = [kern]
+        # Stand" in der ersten Zeile (Durchsicht, U2-7). Hat eine geantwortet,
+        # aber ohne lesbare Fassung, stand bis zur Pruefrunde 03.12.2026
+        # (Runde 11) ebenfalls "keine Quelle hat geantwortet".
+        if any(b.zustand == FEHLER and b.hinweis in (ANTWORT_UNLESBAR, ANTWORT_LEER) for b in befunde):
+            kern = _satz(texte, "keine_lesbare_antwort")
+        else:
+            kern = _satz(texte, "keine_antwort" if fehler else "nichts_abfragbar")
+    teile = [kern] if kern else []
+    if eigene_unlesbar:
+        teile.append(_satz(texte, "eigene_unlesbar_anzahl", anzahl=eigene_unlesbar))
     if fehler:
         teile.append(_satz(texte, "nicht_abfragbar", anzahl=fehler))
     if offen:

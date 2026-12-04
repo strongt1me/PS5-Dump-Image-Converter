@@ -270,6 +270,20 @@ def _sdk_in_ufs2(fh: Any) -> str:
         return sdk_text(sdk_wort_lesen(lambda ab, laenge: leser.datei_bereich(name, ab, laenge)))
 
 
+def _exfat_cluster(fh: Any, leser: Any, mk: _Mkpfs, cluster: int, noetig: int, kurz_erlaubt: bool = False) -> bytes:
+    """Ein ganzer Cluster aus dem Abbild; ``ExfatError``, wenn davon weniger als ``noetig`` Bytes im Abbild liegen - mit ``kurz_erlaubt``
+    stattdessen das kurze Stueck (der Aufrufer erkennt es an der Laenge und hoert dort auf).
+
+    Wie ``ExfatReader.read_file`` (Pruefrunde 03.12.2026, Runde 9, N1): Endete das Abbild mitten in einem Cluster, kam ein kurzes Stueck
+    zurueck, und das Zusammensetzen verschob alles Folgende - aus fremden Bytes wurde still ein SDK oder ein Bild (Runde 10).
+    """
+    fh.seek(leser._cluster_byte_offset(cluster))
+    daten = fh.read(leser.geometry.cluster_size)
+    if len(daten) < noetig and not kurz_erlaubt:
+        raise mk.exfat.ExfatError(f"cluster {cluster} truncated: {len(daten)} of {noetig} bytes in the image")
+    return daten
+
+
 def _sdk_in_exfat(fh: Any, mk: _Mkpfs) -> str:
     """Das SDK der ``eboot.bin`` an der Wurzel eines exFAT-Abbilds (Datei oder Ansicht).
 
@@ -300,8 +314,7 @@ def _sdk_in_exfat(fh: Any, mk: _Mkpfs) -> str:
                 continue
             if nummer > letzter:
                 break
-            fh.seek(leser._cluster_byte_offset(cluster))
-            teile.append(fh.read(groesse))
+            teile.append(_exfat_cluster(fh, leser, mk, cluster, min(groesse, eintrag.length - nummer * groesse)))
         return b"".join(teile)[anfang - erster * groesse:][:ende - anfang]
 
     return sdk_text(sdk_wort_lesen(lesen))
@@ -429,10 +442,20 @@ def _sce_sys_in_exfat(fh: Any, mk: _Mkpfs, namen: "set[str]") -> "dict[str, byte
     for eintrag in ordner.children:
         if eintrag.is_dir or eintrag.name.lower() not in namen or not 0 < eintrag.length <= SCE_SYS_HOECHSTENS:
             continue
+        # Je Datei: Ein abgeschnittenes Bild bricht nicht die ganze Suche ab (seit Runde 10 war dann das Ergebnis leer, und die PNG-Pruefung
+        # vor dem Paketbau schwieg auch zu einem kaputten Bild, das ganz im Abbild lag - Runde 11, A). Endet das Abbild in einer Datei,
+        # bleibt ihr echter Anfang (die PNG-Pruefung meldet ihn als abgeschnitten); verschoben wird nichts. Eine unlesbare Kette: nur diese
+        # Datei fehlt.
         teile: list[bytes] = []
-        for cluster in leser._iter_clusters(eintrag.first_cluster, eintrag.no_fat_chain, eintrag.length):
-            fh.seek(leser._cluster_byte_offset(cluster))
-            teile.append(fh.read(groesse))
+        try:
+            for nummer, cluster in enumerate(leser._iter_clusters(eintrag.first_cluster, eintrag.no_fat_chain, eintrag.length)):
+                noetig = min(groesse, eintrag.length - nummer * groesse)
+                daten = _exfat_cluster(fh, leser, mk, cluster, noetig, kurz_erlaubt=True)
+                teile.append(daten[:noetig])
+                if len(daten) < noetig:
+                    break
+        except mk.exfat.ExfatError:
+            continue
         ergebnis[eintrag.name.lower()] = b"".join(teile)[:eintrag.length]
     return ergebnis
 

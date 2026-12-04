@@ -51,11 +51,63 @@ SEKTOR = 512
 
 
 class DirektFehler(RuntimeError):
-    """Das Abbild laesst sich so nicht direkt aendern (Format, Name unzulaessig, Pfad fehlt, beschaedigt)."""
+    """Das Abbild laesst sich so nicht direkt aendern (Format, Name unzulaessig, Pfad fehlt, beschaedigt).
+
+    ``str()`` ist der deutsche Satz (Protokoll, Tests). ``schluessel`` und ``werte`` tragen ihn in jede Sprache der Oberflaeche:
+    ``i18n.translate(sprache, schluessel, **werte)`` (seit 03.12.2026; vorher kam die Ablehnung auch in englischer Oberflaeche
+    deutsch). Ohne Schluessel zeigt die Oberflaeche den Text selbst. Gebaut wird sie mit :func:`fehler_bauen`.
+    """
+
+    def __init__(self, text: str = "", schluessel: str = "", werte: "dict[str, Any] | None" = None) -> None:
+        super().__init__(text)
+        self.schluessel = schluessel
+        self.werte: "dict[str, Any]" = dict(werte or {})
 
 
 class DirektPlatzFehlt(DirektFehler):
     """Im Abbild ist nicht genug Platz (oder die Verwaltung des Formats ist voll) - dann bleibt nur, es neu zu bauen."""
+
+
+#: Praefix der gemeinsamen Saetze in ``i18n.STRINGS`` (``direkt.<Kennung>``).
+PRAEFIX = "direkt."
+
+#: Die Saetze, die alle drei Editoren (und das Journal) gleich sagen - deutsch; die Uebersetzungen stehen in ``i18n.STRINGS`` unter
+#: ``PRAEFIX + Kennung``. Die Saetze nur eines Formats stehen in dessen Modul (``MELDUNGEN`` dort, eigenes Praefix).
+MELDUNGEN: "dict[str, str]" = {
+    "nicht_gefunden": "Nicht gefunden: {pfad}",
+    "name_vergeben": "Der Name ist schon vergeben: {name}",
+    "kein_ordner": "Kein Ordner: {pfad}",
+    "ordner_nicht_gefunden": "Ordner nicht gefunden: {pfad}",
+    "name_unzulaessig": "Unzulässiger Name: {name}",
+    "nur_ascii": "Nur ASCII-Namen sind in diesem Abbild möglich: {name}",
+    "wurzel_fest": "Die Wurzel lässt sich nicht ändern",
+    "nur_datei_ersetzen": "Nur eine Datei hat Inhalt zum Ersetzen: {pfad}",
+    "quelle_geaendert": "Die Quelldatei hat sich seit dem Vormerken geändert: {pfad}",
+    "quelle_kuerzer": "Die Quelldatei ist kürzer geworden: {pfad}",
+    "journal_zu_gross": "Der überschriebene Inhalt ist für das Undo-Journal zu groß ({mib} MiB); bitte neu bauen",
+    "journal_liegt": "Ein unerledigtes Undo-Journal liegt noch neben dem Abbild ({datei}) – bitte das Abbild neu öffnen, bevor erneut "
+                     "gespeichert wird.",
+    "journal_unlesbar": "Speichern gescheitert, und das Undo-Journal ließ sich nicht lesen (beiseitegelegt als {datei}) – das Abbild "
+                        "kann halb geschrieben sein; bitte mit Aufgabe 8 – Validator prüfen oder neu bauen.",
+    "keine_datei": "Keine Datei: {pfad}",
+    "unbekanntes_format": "Unbekanntes Format: weder exFAT noch UFS2 noch PFS",
+}
+
+
+def fehler_bauen(klasse: "type[DirektFehler]", meldungen: "dict[str, str]", praefix: str, kennung: str,
+                 **werte: Any) -> DirektFehler:
+    """Die Ausnahme ``klasse`` zum Satz ``kennung``: aus ``meldungen`` (Schluessel ``praefix + kennung``), sonst aus den gemeinsamen
+    :data:`MELDUNGEN` (``direkt.<kennung>``). ``werte`` fuellen die Platzhalter - im deutschen Text und in jeder Uebersetzung."""
+    if kennung in meldungen:
+        text, schluessel = meldungen[kennung], praefix + kennung
+    else:
+        text, schluessel = MELDUNGEN[kennung], PRAEFIX + kennung
+    return klasse(text.format(**werte), schluessel, werte)
+
+
+def direkt_fehler(kennung: str, **werte: Any) -> DirektFehler:
+    """Ein :class:`DirektFehler` mit einem der gemeinsamen Saetze (Journal, Formaterkennung)."""
+    return fehler_bauen(DirektFehler, MELDUNGEN, PRAEFIX, kennung, **werte)
 
 
 def journal_pfad(abbild: str) -> str:
@@ -163,8 +215,7 @@ def journal_schreiben(pfad: str, stellen: "list[tuple]", *, laenge_vorher: "int 
         # vollstaendig geschrieben, nur das Entfernen des Journals scheiterte (Virenscanner, Sync). Dann ist es erledigt und darf weg;
         # sonst kaeme beim Neuoeffnen ein Zurueckspielen, das die gespeicherten Aenderungen verwirft.
         if not _erledigt(pfad):
-            raise DirektFehler("Ein unerledigtes Rueckgaengig-Journal liegt noch neben dem Abbild (%s) - bitte das Abbild neu "
-                               "oeffnen, bevor erneut gespeichert wird." % os.path.basename(pfad))
+            raise direkt_fehler("journal_liegt", datei=os.path.basename(pfad))
         journal_entfernen(pfad)
     saetze: "list[tuple[int, bytes, Any]]" = [
         (int(s[0]), bytes(s[1]), s[2] if len(s) > 2 else None) for s in stellen]
@@ -337,9 +388,7 @@ def journal_zurueckspielen(abbild: str, *, eigen: bool = False) -> bool:
     """
     ergebnis, ort = zurueckspielen(abbild, eigen=eigen)
     if eigen and ergebnis == DEFEKT:
-        raise DirektFehler("Speichern gescheitert, und das Rueckgaengig-Journal liess sich nicht lesen (beiseitegelegt als %s) - das "
-                           "Abbild kann halb geschrieben sein; bitte mit Aufgabe 8 pruefen oder neu bauen."
-                           % os.path.basename(ort))
+        raise direkt_fehler("journal_unlesbar", datei=os.path.basename(ort))
     return ergebnis == ZURUECKGESPIELT
 
 

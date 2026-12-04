@@ -34,6 +34,7 @@ from ps5_validator.utils import abbild_bearbeiten
 from ps5_validator.utils.abbild_journal import (
     DirektFehler,
     DirektPlatzFehlt,
+    fehler_bauen,
     journal_pfad,
     journal_schreiben,
     journal_entfernen,
@@ -71,6 +72,46 @@ class Ufs2BearbeitenFehler(DirektFehler):
 
 class Ufs2PlatzFehlt(Ufs2BearbeitenFehler, DirektPlatzFehlt):
     """Nicht genug freie Bloecke oder Inodes im Abbild (es waechst nie)."""
+
+
+#: Praefix der Saetze dieses Moduls in ``i18n.STRINGS`` (``direkt.ufs2.<Kennung>``).
+PRAEFIX = "direkt.ufs2."
+
+#: Die Saetze nur des UFS2-Editors - deutsch; die Uebersetzungen stehen in ``i18n.STRINGS`` unter ``PRAEFIX + Kennung``. Was alle
+#: drei Editoren gleich sagen, steht in ``abbild_journal.MELDUNGEN``. Jede Ablehnung kommt ueber :func:`_fehler` (Waechter:
+#: ``tests/test_editor_meldungen.py``), damit die Oberflaeche sie in der gewaehlten Sprache zeigt (03.12.2026).
+MELDUNGEN: "dict[str, str]" = {
+    "hinter_ende": "Zugriff hinter dem Ende des Abbilds (Offset {offset}, {laenge} Bytes)",
+    "abgeschnitten": "Abbild abgeschnitten bei Offset {offset}",
+    "zu_klein": "kein UFS2-Abbild (zu klein)",
+    "kein_ufs2": "kein UFS2-Abbild",
+    "superblock_unplausibel": "unplausible Werte im Superblock",
+    "flags_fremd": "nicht unterstützt: Soft Updates, Journal, Prüfsummen oder unsauberes Dateisystem (fs_flags {flags})",
+    "nicht_sauber": "Das Dateisystem ist nicht als sauber markiert (fs_clean)",
+    "contig_unplausibel": "unplausible Cluster-Summengröße {wert}",
+    "wurzel_fehlt": "Das Wurzelverzeichnis fehlt",
+    "cg_ausserhalb": "Zylindergruppe {cg} außerhalb des Dateisystems",
+    "cg_beschaedigt": "Zylindergruppe {cg} beschädigt (Magic oder Nummer)",
+    "inode_ausserhalb": "Inode {nummer} außerhalb des Dateisystems",
+    "keine_inode": "Keine freie Inode mehr im Abbild",
+    "dreifach_indirekt": "nicht unterstützt: dreifach indirekte Blöcke",
+    "bloecke_fehlen": "Nicht genug freie Blöcke im Abbild: {gebraucht} gebraucht, {frei} frei",
+    "datei_zu_gross": "Datei zu groß für zweifach indirekte Blöcke ({groesse} Bytes)",
+    "ordner_groesse": "Ordner {pfad} hat eine unbrauchbare Größe ({groesse})",
+    "ordner_loch": "Ordner {pfad} hat ein Loch",
+    "ordner_eintrag_beschaedigt": "Ordner {pfad} beschädigt (Eintragslänge {laenge} bei {pos})",
+    "name_mehrdeutig": "Mehrdeutiger Name (mehrere Einträge unterscheiden sich nur in Groß/Klein): {name}",
+    "ordner_kette_beschaedigt": "Ordner {pfad} beschädigt (Eintragskette)",
+    "ordner_fragmentiert": "Der Ordner {pfad} liegt in Fragmenten und kann hier nicht wachsen; bitte neu bauen",
+    "ordner_zu_gross": "Der Ordner {pfad} ist zu groß",
+    "weder_datei_noch_ordner": "nicht unterstützt: {pfad} ist weder Datei noch Ordner",
+}
+
+
+def _fehler(kennung: str, klasse: "type[DirektFehler]" = Ufs2BearbeitenFehler, **werte: object) -> DirektFehler:
+    """Die Ausnahme zum Satz ``kennung`` (aus :data:`MELDUNGEN`, sonst aus ``abbild_journal.MELDUNGEN``) mit Schluessel und
+    Werten fuer die Uebersetzung; ``str()`` bleibt der deutsche Satz (:func:`abbild_journal.fehler_bauen`)."""
+    return fehler_bauen(klasse, MELDUNGEN, PRAEFIX, kennung, **werte)
 
 
 def _dirsiz(namlen: int) -> int:
@@ -157,21 +198,21 @@ class Ufs2Abbild:
     # -- Aufbau ---------------------------------------------------------------------------------------------------------
     def _lesen(self, offset: int, laenge: int) -> bytes:
         if offset < 0 or laenge < 0 or offset + laenge > self._ende:    # laenge < 0: beschaedigtes cssize/cgsize (L4)
-            raise Ufs2BearbeitenFehler("Zugriff hinter dem Ende des Abbilds (Offset %d, %d Bytes)" % (offset, laenge))
+            raise _fehler("hinter_ende", offset=offset, laenge=laenge)
         self._fh.seek(offset)
         daten = self._fh.read(laenge)
         if len(daten) != laenge:
-            raise Ufs2BearbeitenFehler("Abbild abgeschnitten bei Offset %d" % offset)
+            raise _fehler("abgeschnitten", offset=offset)
         return daten
 
     def _laden(self) -> None:
         self._fh.seek(0, 2)
         self._ende = self._fh.tell()
         if self._ende < SUPERBLOCK_OFFSET + SUPERBLOCK_GROESSE:
-            raise Ufs2BearbeitenFehler("kein UFS2-Abbild (zu klein)")
+            raise _fehler("zu_klein")
         sb = bytearray(self._lesen(SUPERBLOCK_OFFSET, SUPERBLOCK_GROESSE))
         if struct.unpack_from("<I", sb, MAGIC_OFFSET)[0] != UFS2_MAGIC:
-            raise Ufs2BearbeitenFehler("kein UFS2-Abbild")
+            raise _fehler("kein_ufs2")
 
         def i32(o: int) -> int:
             return struct.unpack_from("<i", sb, o)[0]
@@ -191,14 +232,13 @@ class Ufs2Abbild:
         if (self.bs < 4096 or self.bs > 65536 or self.bs & (self.bs - 1) or self.fs < 512 or self.fs & (self.fs - 1)
                 or self.fpb != self.bs // self.fs or self.fpb not in (1, 2, 4, 8) or self.ncg <= 0 or self.ipg <= 0
                 or self.fpg <= 0 or self.iblkno <= 0 or self.dblkno <= self.iblkno):
-            raise Ufs2BearbeitenFehler("unplausible Werte im Superblock")
+            raise _fehler("superblock_unplausibel")
         if flags & _FLAGS_UNBEKANNT or metackhash:
-            raise Ufs2BearbeitenFehler("nicht unterstuetzt: Soft Updates, Journal, Pruefsummen oder unsauberes Dateisystem (fs_flags 0x%X)"
-                                       % flags)
+            raise _fehler("flags_fremd", flags="0x%X" % flags)
         if sb[0xD1] != 1:
-            raise Ufs2BearbeitenFehler("Das Dateisystem ist nicht als sauber markiert (fs_clean)")
+            raise _fehler("nicht_sauber")
         if self.contig < 0 or self.contig > 16:
-            raise Ufs2BearbeitenFehler("unplausible Cluster-Summengroesse %d" % self.contig)
+            raise _fehler("contig_unplausibel", wert=self.contig)
         self.nindir = self.bs // 8
         self.inopb = self.bs // INODE_GROESSE
         self.sb = sb
@@ -216,17 +256,17 @@ class Ufs2Abbild:
         self._daten_bloecke: "set[int]" = set()                    # Bloecke, in die Dateidaten kommen
         wurzel = self._inode(WURZEL_INODE)
         if self._modus(wurzel) & S_IFMT != S_IFDIR:
-            raise Ufs2BearbeitenFehler("Das Wurzelverzeichnis fehlt")
+            raise _fehler("wurzel_fehlt")
 
     # -- Gruppen --------------------------------------------------------------------------------------------------------
     def _cg_kopf(self, cg: int) -> bytearray:
         kopf = self._cg.get(cg)
         if kopf is None:
             if not 0 <= cg < self.ncg:
-                raise Ufs2BearbeitenFehler("Zylindergruppe %d ausserhalb des Dateisystems" % cg)
+                raise _fehler("cg_ausserhalb", cg=cg)
             roh = self._lesen((cg * self.fpg + self.cblkno) * self.fs, self.cgsize)
             if struct.unpack_from("<i", roh, 4)[0] != CG_MAGIC or struct.unpack_from("<i", roh, 0x0C)[0] != cg:
-                raise Ufs2BearbeitenFehler("Zylindergruppe %d beschaedigt (Magic oder Nummer)" % cg)
+                raise _fehler("cg_beschaedigt", cg=cg)
             kopf = bytearray(roh)
             self._cg[cg] = kopf
             self._cg_platte[cg] = roh
@@ -362,7 +402,7 @@ class Ufs2Abbild:
 
     def _inode(self, ino: int) -> bytearray:
         if not 0 <= ino < self.ncg * self.ipg:
-            raise Ufs2BearbeitenFehler("Inode %d ausserhalb des Dateisystems" % ino)
+            raise _fehler("inode_ausserhalb", nummer=ino)
         roh = self._inodes.get(ino)
         if roh is None:
             platte = self._lesen(self._inode_offset(ino), INODE_GROESSE)
@@ -407,7 +447,7 @@ class Ufs2Abbild:
                         struct.pack_into("<i", kopf, 0x18, verz + 1)
                     self._beruehrt.add(cg)
                     return cg * self.ipg + index
-        raise Ufs2PlatzFehlt("Keine freie Inode mehr im Abbild")
+        raise _fehler("keine_inode", Ufs2PlatzFehlt)
 
     def _inode_freigeben(self, ino: int) -> None:
         roh = self._inode(ino)
@@ -478,7 +518,7 @@ class Ufs2Abbild:
                 daten += [0] * min(rest, self.nindir * self.nindir)
                 rest -= min(rest, self.nindir * self.nindir)
         if rest > 0:
-            raise Ufs2BearbeitenFehler("nicht unterstuetzt: dreifach indirekte Bloecke")
+            raise _fehler("dreifach_indirekt")
         return daten, meta
 
     def _frags_im_block(self, groesse: int, lbn: int, anzahl: int) -> int:
@@ -541,14 +581,14 @@ class Ufs2Abbild:
                         for a in gefunden:
                             self._frags_setzen(a, self.fpb, False)
                         return gefunden
-        raise Ufs2PlatzFehlt("Nicht genug freie Bloecke im Abbild: %d gebraucht, %d frei" % (anzahl, len(gefunden)))
+        raise _fehler("bloecke_fehlen", Ufs2PlatzFehlt, gebraucht=anzahl, frei=len(gefunden))
 
     def _zuteilen_fuer(self, groesse: int, bevorzugt: int) -> "tuple[list[int], list[tuple[int, list[int]]], int, int]":
         """Bloecke fuer einen Inhalt von ``groesse`` Bytes: ``(Datenbloecke, [(Zeigerblock, Zeiger)], ib[0], ib[1])``."""
         anzahl = -(-groesse // self.bs)
         hoechstens = N_DIREKT + self.nindir + self.nindir * self.nindir
         if anzahl > hoechstens:
-            raise Ufs2BearbeitenFehler("Datei zu gross fuer zweifach indirekte Bloecke (%d Bytes)" % groesse)
+            raise _fehler("datei_zu_gross", groesse=groesse)
         rest = anzahl - min(anzahl, N_DIREKT)
         meta_anzahl = 0
         if rest > 0:
@@ -602,13 +642,13 @@ class Ufs2Abbild:
             return v
         roh = self._inode(ino)
         if self._modus(roh) & S_IFMT != S_IFDIR:
-            raise Ufs2BearbeitenFehler("Kein Ordner: %s" % (rel or "/"))
+            raise _fehler("kein_ordner", pfad=rel or "/")
         groesse = self._groesse(roh)
         if groesse % DIRBLKSIZ or groesse > 256 << 20:
-            raise Ufs2BearbeitenFehler("Ordner %s hat eine unbrauchbare Groesse (%d)" % (rel or "/", groesse))
+            raise _fehler("ordner_groesse", pfad=rel or "/", groesse=groesse)
         daten, meta = self._bloecke(roh)
         if any(b == 0 for b in daten):
-            raise Ufs2BearbeitenFehler("Ordner %s hat ein Loch" % (rel or "/"))
+            raise _fehler("ordner_loch", pfad=rel or "/")
         inhalt = bytearray()
         for lbn, frag in enumerate(daten):
             stueck = self._plan.bloecke.get(frag)
@@ -625,7 +665,7 @@ class Ufs2Abbild:
         while pos + 8 <= len(v.roh):
             ino, reclen, typ, namlen = struct.unpack_from("<IHBB", v.roh, pos)
             if reclen < 8 or reclen % 4 or pos + reclen > len(v.roh) or (pos % DIRBLKSIZ) + reclen > DIRBLKSIZ:
-                raise Ufs2BearbeitenFehler("Ordner %s beschaedigt (Eintragslaenge %d bei %d)" % (v.rel or "/", reclen, pos))
+                raise _fehler("ordner_eintrag_beschaedigt", pfad=v.rel or "/", laenge=reclen, pos=pos)
             if ino and namlen:
                 # Wie der Leser (``ufs2_dateisystem``): UTF-8. Ungueltige Bytes als ``\xNN`` - so bleiben zwei Namen
                 # unterscheidbar (mit "replace" wurden aus "ä.bin" und "ö.bin" zweimal "??.bin": doppelte Baum-iid, L5).
@@ -647,7 +687,7 @@ class Ufs2Abbild:
         for teil in rel.split("/"):
             e = self._finde(v, teil)
             if e is None or e.typ != DT_DIR:
-                raise Ufs2BearbeitenFehler("Ordner nicht gefunden: %s" % rel)
+                raise _fehler("ordner_nicht_gefunden", pfad=rel)
             weg = (weg + "/" + e.name) if weg else e.name
             v = self._verzeichnis_laden(e.ino, weg)
         return v
@@ -669,7 +709,7 @@ class Ufs2Abbild:
             if _ascii_gross(e.name) == schluessel:
                 aehnlich.append(e)
         if len(aehnlich) > 1:
-            raise Ufs2BearbeitenFehler("Mehrdeutiger Name (mehrere Eintraege unterscheiden sich nur in Gross/Klein): %s" % name)
+            raise _fehler("name_mehrdeutig", name=name)
         return aehnlich[0] if aehnlich else None
 
     def _vergeben(self, v: _Verzeichnis, name: str) -> "list[_Eintrag]":
@@ -703,7 +743,7 @@ class Ufs2Abbild:
             vorher = pos
             pos += struct.unpack_from("<H", v.roh, pos + 4)[0]
         if pos != e.pos or vorher < 0:
-            raise Ufs2BearbeitenFehler("Ordner %s beschaedigt (Eintragskette)" % (v.rel or "/"))
+            raise _fehler("ordner_kette_beschaedigt", pfad=v.rel or "/")
         reclen_vorher = struct.unpack_from("<H", v.roh, vorher + 4)[0]
         struct.pack_into("<H", v.roh, vorher + 4, reclen_vorher + e.reclen)
         v.roh[e.pos:e.pos + e.reclen] = bytes(e.reclen)
@@ -730,10 +770,10 @@ class Ufs2Abbild:
         if alt_groesse % self.bs:
             # Ein Ordner, der (wie bei FreeBSD makefs) nur Fragmente eines Blocks belegt: Ein ganzer Block dahinter haette sein erstes
             # Fragment wie einen ganzen Block beschrieben und das Fragment des Nachbarn ueberschrieben (Gesamtpruefung 14.11.2026, U4).
-            raise Ufs2PlatzFehlt("Der Ordner %s liegt in Fragmenten und kann hier nicht wachsen; bitte neu bauen" % (v.rel or "/"))
+            raise _fehler("ordner_fragmentiert", Ufs2PlatzFehlt, pfad=v.rel or "/")
         bloecke = list(v.bloecke)
         if len(bloecke) + 1 > N_DIREKT + self.nindir:
-            raise Ufs2PlatzFehlt("Der Ordner %s ist zu gross" % (v.rel or "/"))
+            raise _fehler("ordner_zu_gross", Ufs2PlatzFehlt, pfad=v.rel or "/")
         neu = self._bloecke_zuteilen(1, v.ino // self.ipg)[0]
         bloecke.append(neu)
         zeigerbloecke: "list[tuple[int, list[int]]]" = []
@@ -762,9 +802,9 @@ class Ufs2Abbild:
         try:
             abbild_bearbeiten.name_pruefen(name)
         except abbild_bearbeiten.BearbeitenFehler as exc:
-            raise Ufs2BearbeitenFehler("Unzulaessiger Name: %r" % name) from exc
+            raise _fehler("name_unzulaessig", name=repr(name)) from exc
         if not name.isascii():
-            raise Ufs2BearbeitenFehler("Nur ASCII-Namen sind moeglich: %r" % name)
+            raise _fehler("nur_ascii", name=repr(name))
 
     # -- Oeffentlich: Lesen ---------------------------------------------------------------------------------------------
     def auflisten(self, rel: str = "") -> "list[tuple[str, bool, int]]":
@@ -817,7 +857,7 @@ class Ufs2Abbild:
     def _ziel(self, rel: str) -> "tuple[_Verzeichnis, str]":
         rel = rel.strip("/")
         if not rel:
-            raise Ufs2BearbeitenFehler("Die Wurzel laesst sich nicht aendern")
+            raise _fehler("wurzel_fest")
         eltern, _, name = rel.rpartition("/")
         return self._verzeichnis(eltern), name
 
@@ -825,7 +865,7 @@ class Ufs2Abbild:
         v, name = self._ziel(rel)
         e = self._finde(v, name)
         if e is None:
-            raise Ufs2BearbeitenFehler("Nicht gefunden: %s" % rel)
+            raise _fehler("nicht_gefunden", pfad=rel)
         return v, e
 
     def umbenennen(self, rel: str, neuer_name: str) -> None:
@@ -834,7 +874,7 @@ class Ufs2Abbild:
             self._name_pruefen(neuer_name)
             v, e = self._holen(rel)
             if any(vorhanden.pos != e.pos for vorhanden in self._vergeben(v, neuer_name)):
-                raise Ufs2BearbeitenFehler("Der Name ist schon vergeben: %s" % neuer_name)
+                raise _fehler("name_vergeben", name=neuer_name)
             if _dirsiz(len(neuer_name)) <= e.reclen:
                 self._eintrag_schreiben(v, e.pos, e.ino, e.reclen, e.typ, neuer_name)
             else:
@@ -869,7 +909,7 @@ class Ufs2Abbild:
                 self._baum_loeschen(kind.ino, rel + "/" + kind.name)
             self._verz.pop(ino, None)
         elif self._modus(roh) & S_IFMT != S_IFREG:
-            raise Ufs2BearbeitenFehler("nicht unterstuetzt: %s ist weder Datei noch Ordner" % rel)
+            raise _fehler("weder_datei_noch_ordner", pfad=rel)
         nlink = struct.unpack_from("<h", roh, 2)[0]
         if self._modus(roh) & S_IFMT == S_IFREG and nlink > 1:
             self._nlink_aendern(ino, -1)                               # harter Verweis: Inhalt bleibt fuer den anderen Namen
@@ -883,7 +923,7 @@ class Ufs2Abbild:
             v, name = self._ziel(rel)
             self._name_pruefen(name)
             if self._vergeben(v, name):
-                raise Ufs2BearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+                raise _fehler("name_vergeben", name=name)
             eltern = self._inode(v.ino)
             tiefe = struct.unpack_from("<I", eltern, 0xF0)[0] + 1
             ino = self._inode_zuteilen(v.ino // self.ipg, True)
@@ -909,7 +949,7 @@ class Ufs2Abbild:
             v, name = self._ziel(rel)
             self._name_pruefen(name)
             if self._vergeben(v, name):
-                raise Ufs2BearbeitenFehler("Der Name ist schon vergeben: %s" % name)
+                raise _fehler("name_vergeben", name=name)
             groesse = os.path.getsize(quelle)
             ino = self._inode_zuteilen(v.ino // self.ipg, False)
             roh = self._neuer_inode(ino, ordner=False, nlink=1)
@@ -924,7 +964,7 @@ class Ufs2Abbild:
             _v, e = self._holen(rel)
             roh = self._inode(e.ino)
             if self._modus(roh) & S_IFMT != S_IFREG:
-                raise Ufs2BearbeitenFehler("Nur eine Datei hat Inhalt zum Ersetzen: %s" % rel)
+                raise _fehler("nur_datei_ersetzen", pfad=rel)
             groesse = os.path.getsize(quelle)
             self._inhalt_freigeben(roh)
             self._inhalt_einplanen(roh, quelle, groesse, e.ino // self.ipg)
@@ -966,7 +1006,7 @@ class Ufs2Abbild:
         zu_sichern = [frag for frag in sorted(set(self._plan.bloecke) | self._daten_bloecke) if self._block_belegt_auf_platte(frag)]
         gesichert = len(zu_sichern) * self.bs
         if gesichert > JOURNAL_DATEN_MAX:
-            raise Ufs2PlatzFehlt("Der ueberschriebene Inhalt ist fuer das Journal zu gross (%d MiB); bitte neu bauen" % (gesichert >> 20))
+            raise _fehler("journal_zu_gross", Ufs2PlatzFehlt, mib=gesichert >> 20)
         # Mit den neuen Bytes jeder Stelle - Verwaltung (Bloecke von Ordnern und Zeigern, Inodes, Gruppenkoepfe, Superblock) und
         # Dateidaten: Daran erkennt das Zurueckspielen, ob das Journal zu diesem Abbild gehoert (Gesamtpruefung 14.11.2026, E3, R2-J2).
         # Gesichert wird genau so viel, wie geschrieben wird: Ein Ordner in Fragmenten ist kuerzer als ein Block - mit einem ganzen Block
@@ -1028,7 +1068,7 @@ class Ufs2Abbild:
     def _daten_schreiben(self, daten: "list[int]", quelle: str, groesse: int) -> None:
         rest = groesse
         if os.path.getsize(quelle) != groesse:                        # gewachsen oder geschrumpft seit dem Vormerken (E5)
-            raise Ufs2BearbeitenFehler("Die Quelldatei hat sich seit dem Vormerken geaendert: %s" % quelle)
+            raise _fehler("quelle_geaendert", pfad=quelle)
         with open(quelle, "rb") as q:
             i = 0
             while i < len(daten):
@@ -1037,7 +1077,7 @@ class Ufs2Abbild:
                     lauf += 1
                 stueck = q.read(min(rest, lauf * self.bs))
                 if len(stueck) < min(rest, lauf * self.bs):
-                    raise Ufs2BearbeitenFehler("Die Quelldatei ist kuerzer geworden: %s" % quelle)
+                    raise _fehler("quelle_kuerzer", pfad=quelle)
                 rest -= len(stueck)
                 if len(stueck) % self.fs:
                     stueck += bytes(self.fs - len(stueck) % self.fs)   # das letzte Fragment bis zum Ende mit Nullen

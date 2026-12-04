@@ -135,6 +135,12 @@ class EditorSchreibwegTests(unittest.TestCase):
                 lage["stor"].append(daten)
                 lage["zwischen"][befehl.split(" ", 1)[1]] = daten
 
+            # Seit 03.12.2026 fragt datei_ablegen nach dem STOR die Groesse der Zwischendatei (SIZE).
+            def size(self, pfad):
+                if pfad not in lage["zwischen"]:
+                    raise ftplib.error_perm("550 %s: No such file or directory" % pfad)
+                return len(lage["zwischen"][pfad])
+
             # Seit 23.11.2026 schreibt der Editor ueber <ziel>.tmp + Umbenennen (konsole_ftp.datei_ablegen); erst das Umbenennen
             # macht die neue Fassung zur Datei. Ohne rename scheiterte der gute Weg mit AttributeError, ohne dass ein Test es sah.
             def rename(self, alt, neu):
@@ -144,7 +150,12 @@ class EditorSchreibwegTests(unittest.TestCase):
             def delete(self, pfad):
                 lage["zwischen"].pop(pfad, None)
 
+        # Zurueck ueber addCleanup, nicht erst in tearDown: Scheitert schon das Oeffnen des Fensters unten, laeuft
+        # tearDown nicht. Attrappe und bejahende Rueckfragen blieben dann fuer den ganzen Prozess stehen, und der
+        # naechste Test merkte sich die Attrappe als "echt" (Gegenprobe 04.12.2026: ein einzelner Ausfall hier liess
+        # danach jeden Test mit echtem ftplib scheitern, etwa die FTP-Stube in test_ampr_mitschnitt_shadowmount).
         self._echtes_ftp = ftplib.FTP
+        self.addCleanup(setattr, ftplib, "FTP", self._echtes_ftp)
         ftplib.FTP = _FTP
 
         # Rueckfragen werden bejaht: Die Pruefung soll zeigen, dass selbst ein
@@ -152,6 +163,8 @@ class EditorSchreibwegTests(unittest.TestCase):
         self.warnungen: list[str] = []
         self._echte = (messagebox.askyesno, messagebox.showwarning,
                        messagebox.showinfo)
+        for name, echt in zip(("askyesno", "showwarning", "showinfo"), self._echte):
+            self.addCleanup(setattr, messagebox, name, echt)
         messagebox.askyesno = lambda *a, **k: True
         messagebox.showwarning = lambda *a, **k: self.warnungen.append(
             k.get("message") or (a[1] if len(a) > 1 else ""))
@@ -160,9 +173,7 @@ class EditorSchreibwegTests(unittest.TestCase):
         self.fenster = self._fenster_oeffnen()
 
     def tearDown(self) -> None:
-        ftplib.FTP = self._echtes_ftp
-        (messagebox.askyesno, messagebox.showwarning,
-         messagebox.showinfo) = self._echte
+        # FTP und Rueckfragen stellt addCleanup zurueck (siehe setUp).
         if self.fenster is not None and self.fenster.winfo_exists():
             self.fenster.destroy()
 
@@ -379,6 +390,171 @@ class FehlercodeTests(EditorSchreibwegTests):
         self.assertEqual(
             GEPFLEGT, self.lage["datei"],
             "Die gepflegte config.ini wurde durch die Vorgaben ersetzt.")
+
+
+#: Die gepflegte Datei mit Zeilen, die ein Windows-Editor als "ANSI" gespeichert hat: ``FC`` (ue) und ``E4`` (ae)
+#: in cp1252 sind kein gueltiges UTF-8. Dazu ein zweiter Suchpfad und ein Schluessel mit einem solchen Byte.
+ANSI = GEPFLEGT + b"\r\n# Spiele f\xfcr mich (ANSI)\r\nscanpath=/data/f\xfcr\r\nk\xe4se=1\r\n"
+
+
+@unittest.skipUnless(TK_DA, "Ohne Anzeige laesst sich kein Fenster oeffnen")
+class AnsiDateiTests(EditorSchreibwegTests):
+    """Eine config.ini, die nicht in UTF-8 vorliegt, behaelt jedes Byte (Pruefung 04.12.2026).
+
+    Bis dahin las der Editor mit Ersatzzeichen (``decode("utf-8", "replace")``): Jedes Schreiben legte ``EF BF BD``
+    an die Stelle eines solchen Bytes, auch in Kommentarzeilen, die niemand angefasst hatte. Seitdem liest er
+    verlustfrei (``ini_config.datei_text``) und zeigt das Byte als U+FFFD. Ein Schluessel mit einem solchen Byte
+    taugte als Tabellenkennung nicht: Tk gab ihn veraendert zurueck, und schon das Markieren der Zeile scheiterte.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.lage["datei"] = ANSI
+
+    # Die geerbten Wege pruefen den Schreibweg mit einer Datei in UTF-8.
+    def test_ohne_laden_wird_nichts_geschrieben(self) -> None:
+        self.skipTest("in dieser Klasse geht es um eine Datei in ANSI")
+
+    def test_nach_dem_laden_bleibt_alles_erhalten(self) -> None:
+        self.skipTest("in dieser Klasse geht es um eine Datei in ANSI")
+
+    def test_liegt_am_ziel_nichts_wird_nicht_geschrieben(self) -> None:
+        self.skipTest("in dieser Klasse geht es um eine Datei in ANSI")
+
+    def _baum(self):
+        return _sammle(self.fenster, "Treeview")[0]
+
+    def _zeile(self, schluessel: str) -> str:
+        baum = self._baum()
+        for zeile in baum.get_children():
+            if baum.item(zeile, "values")[0] == schluessel:
+                return zeile
+        self.fail("Keine Zeile %r in der Tabelle" % schluessel)
+
+    def _geschrieben(self) -> bytes:
+        self.assertEqual(1, len(self.lage["stor"]), "Nach dem Laden muss sich schreiben lassen.")
+        return self.lage["datei"]
+
+    def test_laden_und_schreiben_behaelt_jedes_byte(self) -> None:
+        self._ablauf(lambda: self._druecken("LADEN"),
+                     lambda: self._druecken("SCHREIBEN"))
+        geschrieben = self._geschrieben()
+        for zeile in (b"# Spiele f\xfcr mich (ANSI)", b"scanpath=/data/f\xfcr", b"k\xe4se=1"):
+            self.assertIn(zeile, geschrieben.split(b"\n"))
+        self.assertNotIn(b"\xef\xbf\xbd", geschrieben, "Ein Byte wurde durch das Ersatzzeichen ersetzt.")
+        # Angezeigt wird ein solches Byte als U+FFFD, wie bisher - nie als Surrogat.
+        baum = self._baum()
+        werte = [str(w) for zeile in baum.get_children() for w in baum.item(zeile, "values")]
+        self.assertIn("k" + chr(0xFFFD) + "se", werte)
+        self.assertTrue(any(("/data/f" + chr(0xFFFD) + "r") in w for w in werte), werte)
+        self.assertFalse([w for w in werte if any(0xD800 <= ord(z) <= 0xDFFF for z in w)], werte)
+
+    def test_zeile_mit_einem_solchen_schluessel_laesst_sich_entfernen(self) -> None:
+        def _entfernen() -> None:
+            self._baum().selection_set(self._zeile("k" + chr(0xFFFD) + "se"))
+            self._druecken("ENTFERNEN")
+
+        self._ablauf(lambda: self._druecken("LADEN"), _entfernen,
+                     lambda: self._druecken("SCHREIBEN"))
+        geschrieben = self._geschrieben().split(b"\n")
+        self.assertIn(b"# k\xe4se=1", geschrieben, "Die entfernte Zeile ist nicht auskommentiert.")
+        self.assertNotIn(b"k\xe4se=1", geschrieben)
+
+    def test_unveraendert_bestaetigt_bleibt_der_wert_samt_byte(self) -> None:
+        """Der Dialog zeigt U+FFFD; wer ihn ohne Aenderung bestaetigt, schreibt trotzdem das gelesene Byte zurueck."""
+        titel = self.app._t("remote_ini.title_edit_key_value")
+        bestaetigt: list[str] = []
+
+        def _bestaetigen() -> None:
+            dialoge = [d for d in _WURZEL.winfo_children()
+                       if isinstance(d, tk.Toplevel) and d.winfo_exists() and d.title() == titel]
+            try:
+                bestaetigt.append(_sammle(dialoge[0], "Entry")[-1].get())
+                for knopf in _sammle(dialoge[0], "Button"):
+                    if str(knopf.cget("text")) == self.app._t("action.apply"):
+                        knopf.invoke()
+                        break
+            finally:
+                # Nie haengen bleiben: Der Editor wartet mit wait_window auf den Dialog, und das beendet auch die
+                # Notbremse von _ablauf nicht.
+                for dialog in dialoge:
+                    if dialog.winfo_exists():
+                        dialog.destroy()
+
+        def _bearbeiten() -> None:
+            self._baum().selection_set(self._zeile("scanpath"))
+            _WURZEL.after(500, _bestaetigen)
+            self._druecken("BEARBEITEN")
+
+        self._ablauf(lambda: self._druecken("LADEN"), _bearbeiten,
+                     lambda: self._druecken("SCHREIBEN"))
+        self.assertEqual(["/mnt/usb0 | /data/f" + chr(0xFFFD) + "r"], bestaetigt)
+        geschrieben = self._geschrieben().split(b"\n")
+        self.assertIn(b"scanpath=/data/f\xfcr", geschrieben)
+        self.assertIn(b"scanpath=/mnt/usb0", geschrieben)
+
+    def test_teil_geaendert_behaelt_der_andere_suchpfad_sein_byte(self) -> None:
+        """Nur ``/mnt/usb0`` wird geaendert; ``/data/f`` + Byte FC daneben bleibt Byte fuer Byte (Pruefrunde 04.12.2026)."""
+        titel = self.app._t("remote_ini.title_edit_key_value")
+
+        def _aendern_und_bestaetigen() -> None:
+            dialoge = [d for d in _WURZEL.winfo_children()
+                       if isinstance(d, tk.Toplevel) and d.winfo_exists() and d.title() == titel]
+            try:
+                feld = _sammle(dialoge[0], "Entry")[-1]
+                feld.delete(0, "end")
+                feld.insert(0, "/mnt/usb1 | /data/f" + chr(0xFFFD) + "r")
+                for knopf in _sammle(dialoge[0], "Button"):
+                    if str(knopf.cget("text")) == self.app._t("action.apply"):
+                        knopf.invoke()
+                        break
+            finally:
+                # Nie haengen bleiben (wait_window), siehe oben.
+                for dialog in dialoge:
+                    if dialog.winfo_exists():
+                        dialog.destroy()
+
+        def _bearbeiten() -> None:
+            self._baum().selection_set(self._zeile("scanpath"))
+            _WURZEL.after(500, _aendern_und_bestaetigen)
+            self._druecken("BEARBEITEN")
+
+        self._ablauf(lambda: self._druecken("LADEN"), _bearbeiten,
+                     lambda: self._druecken("SCHREIBEN"))
+        geschrieben = self._geschrieben().split(b"\n")
+        self.assertIn(b"scanpath=/mnt/usb1", geschrieben)
+        self.assertIn(b"scanpath=/data/f\xfcr", geschrieben)
+        self.assertNotIn(b"\xef\xbf\xbd", self._geschrieben(), "Der unberuehrte Suchpfad verlor sein Byte.")
+
+
+@unittest.skipUnless(TK_DA, "Ohne Anzeige laesst sich kein Fenster oeffnen")
+class AufraeumenTests(unittest.TestCase):
+    """Scheitert schon das Oeffnen des Fensters, bleibt nichts von den Attrappen stehen (Gegenprobe 04.12.2026).
+
+    Bis dahin stellte erst tearDown ``ftplib.FTP`` und die Rueckfragen zurueck - tearDown laeuft aber nicht, wenn setUp
+    scheitert. Ein einzelner Ausfall beim Fensteraufbau liess so fuer den Rest des Prozesses die Attrappe stehen und
+    jede Rueckfrage bejahen; jeder spaetere Test mit echtem ftplib sprach mit ihr.
+    """
+
+    def test_gescheitertes_oeffnen_hinterlaesst_keine_attrappe(self) -> None:
+        echt = (ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo)
+
+        def _zurueck() -> None:
+            ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo = echt
+
+        # Sonst risse ein roter Waechter alle Folgetests mit.
+        self.addCleanup(_zurueck)
+
+        class _OhneFenster(EditorSchreibwegTests):
+            def _fenster_oeffnen(self):
+                raise AssertionError("erzwungen: Es wurde kein Editorfenster geoeffnet")
+
+        ergebnis = unittest.TestResult()
+        _OhneFenster("test_ohne_laden_wird_nichts_geschrieben").run(ergebnis)
+        self.assertEqual(1, len(ergebnis.failures), "Der erzwungene Ausfall in setUp kam nicht an.")
+        jetzt = (ftplib.FTP, messagebox.askyesno, messagebox.showwarning, messagebox.showinfo)
+        for name, vorher, nachher in zip(("ftplib.FTP", "askyesno", "showwarning", "showinfo"), echt, jetzt):
+            self.assertIs(vorher, nachher, "%s blieb nach dem gescheiterten setUp als Attrappe stehen." % name)
 
 
 class FremdeSchluesselUeberlebenTests(unittest.TestCase):

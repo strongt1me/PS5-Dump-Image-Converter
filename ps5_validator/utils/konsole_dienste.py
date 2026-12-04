@@ -195,7 +195,10 @@ KATALOG: tuple[Dienst, ...] = (
     Dienst("appdumper", 8081, "ps5-app-dumper_v*.elf", web="/", anlaufzeit=2.0,
            version_muster=r'"version"\s*:\s*"([^"]+)"', version_pfad="/api/whb/self"),
     Dienst("gamecompressor", 5910, "game-compressor_v*.elf", web="/", anlaufzeit=2.0),
-    Dienst("smplusgui", 7777, "SMPlusGui_v*.elf", web="/", anlaufzeit=2.0),
+    # Seit 03.12.2026 liegt WelcomeHubActivator bei, dessen Seite ebenfalls auf 7777 liegt (Quelltext ``dev/config.h``, die Seite
+    # traegt im ELF als einzige ``<title>Payload</title>``; SMPlusGui heisst "SMPlusGui by Karner"). Laeuft der Aktivator, gehoert
+    # der Port ihm - aus dem ELF gelesen, an der Konsole nicht gemessen.
+    Dienst("smplusgui", 7777, "SMPlusGui_v*.elf", web="/", anlaufzeit=2.0, fremde_seite=r"<title>\s*Payload\s*</title>"),
     # AriaNg steckt im ELF und liegt auf demselben Port wie die RPC-Schnittstelle.
     Dienst("aria2", 6800, "aria2-v*.elf", web="/", anlaufzeit=3.0),
     # Nur die zhttp-Fassung traegt die Weboberflaeche. Bis 1.6.0 spiegelte der HTTP-Port den FTP-Port (auf Konsolen
@@ -316,7 +319,31 @@ KATALOG: tuple[Dienst, ...] = (
     # Weboberflaeche laut README "meist http://<IP der PS5>:9100 - ist der Port belegt, der naechste freie bis 9109"; geprueft
     # wird hier nur 9100. Die Kachel im ELF zeigt auf 127.0.0.1:9099 (fuer den Browser der Konsole). An der Konsole NICHT
     # nachgemessen; Anlaufzeit geschaetzt (es schliesst beim Start das offene Spiel).
-    Dienst("ps5cleanup", 9100, "ps5cleanup_v*.elf", web="/", anlaufzeit=4.0),
+    # Seit 03.12.2026 liegt ps5-exporter (Marice) bei: Prometheus-Werte auf demselben Port 9100, ohne Weboberflaeche. Seine Antwort
+    # auf ``/`` beginnt laut ELF mit "ps5-exporter <Fassung>" und den beiden Pfaden (``/metrics``, ``/health``) - laeuft er, gehoert
+    # 9100 ihm, und PS5 Cleanup gilt nicht als laufend. Aus dem ELF gelesen, an der Konsole nicht gemessen.
+    Dienst("ps5cleanup", 9100, "ps5cleanup_v*.elf", web="/", anlaufzeit=4.0, fremde_seite=r"ps5-exporter\s+v?\d"),
+    # --- Aus dem itsPLK-Spiegel (seit 03.12.2026, Nutzerwunsch) ---------------------------------------------------------------
+    # Ports und Seiten aus den READMEs und Quelltexten der Autoren und aus den ELFs; an der Konsole NICHT nachgemessen, Anlaufzeiten
+    # geschaetzt. Bewusst nicht im Katalog (``AUSNAHMEN`` in test_weboberflaechen_im_katalog.py): der PS5-Helfer von Orbit Play
+    # (Steuerkanal 34179 fuer die Desktop-App, die ihn selbst sendet) und WelcomeHubActivator (einmaliger Aktivator, oeffnet seine
+    # Seite selbst im Browser der Konsole; Port 7777 wie SMPlusGui). Ohne Seite: kstuff-ng, PS5Save, ps5-smbd (SMB auf 445),
+    # ps5-homeassistant (nur 127.0.0.1:9160), ps5-exporter (9100, siehe oben), PS5 Web Browser Fullscreen und etaHEN.
+    # PS5 Disk Space Analyzer (igorwojda, GPL-3.0-or-later): Port 8833 laut README und Quelltext (``src/main.cpp``; belegt: der
+    # naechste freie bis +1000, geprueft wird hier nur 8833), lauscht auf allen Schnittstellen; vom PC aus zeigt er seine Seite erst
+    # nach Einschalten von "Remote Management" (ab Werk aus) - der Port antwortet trotzdem.
+    Dienst("diskspace", 8833, "ps5-disk-space-analyzer_v*.elf", web="/", anlaufzeit=3.0),
+    # LiveShell (ZiZc3, GPL-3.0): Seite auf 9050 (``src/liveshell.hpp``, im ELF "http://127.0.0.1:9050/"), 9049 ist nur der
+    # Stopp-Port. Home Hider bringt dieselbe LiveShell Engine mit, die dann ebenfalls auf 9050 antwortet - die Zeile zeigt in dem
+    # Fall die eingebaute Engine als laufend (gleiche Seite, nicht zu unterscheiden).
+    Dienst("liveshell", 9050, "LiveShell_v*.elf", web="/", anlaufzeit=2.0),
+    # PrefBar (X1NONs, GPL-3.0): Control Center auf 8998, ohne Anmeldung, auf allen IPv4-Schnittstellen (README; im ELF "PrefBar
+    # Control Center listening on port %u (all IPv4 interfaces, unrestricted clients)").
+    Dienst("prefbar", 8998, "PrefBar_v*.elf", web="/", anlaufzeit=2.0),
+    # ps-patch-system (illusionyy, Apache-2.0): Seite auf 23900 laut README ("http://127.0.0.1:23900", aus dem LAN ueber die IP der
+    # Konsole). Mitgeliefert ist nur der PS5-Lader; er entpackt das Buendel erst und startet es dann - deshalb laengere Anlaufzeit.
+    # Die Seite steckt gepackt im Lader, ``weboberflaechen_pruefen.py`` findet sie darum nicht.
+    Dienst("pspatch", 23900, "ps-patch-system_*.elf", web="/", anlaufzeit=4.0),
 )
 
 #: Die Grundausstattung, in dieser Reihenfolge: Ohne Loader geht nichts,

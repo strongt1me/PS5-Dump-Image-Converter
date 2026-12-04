@@ -15,9 +15,11 @@ Die Testreihe ruft :func:`einrichten` nie auf; ihre Dialogsperre (``conftest.py`
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import tkinter as tk
+from collections.abc import Iterator
 from tkinter import filedialog, messagebox
 
 from ps5_validator.utils import fenster_vorn
@@ -65,6 +67,22 @@ _OFFEN = 0
 def offene_meldungen() -> int:
     """Zahl der Meldungen und Rueckfragen, die gerade auf eine Antwort warten."""
     return _OFFEN
+
+
+@contextlib.contextmanager
+def offen() -> "Iterator[None]":
+    """Zaehlt eine Rueckfrage mit, die nicht ueber :class:`Meldung` laeuft (eigenes Auswahl-, Passwort- oder Einbau-Fenster).
+
+    Gesamtpruefung 03.12.2026, FAEDEN-1: Nur :meth:`Meldung.zeigen` zaehlte. Eine Auswahl-Rueckfrage mitten im Lauf ("AMPR EMU einbauen?",
+    Firmware, Original/Sicherung) stand zwei Minuten, und die Ueberwachung schrieb einen ERROR samt Stapel aller Faeden - der Abzug
+    eines Aufhaengers - ins Protokoll und in den Diagnosebericht. Nur im Hauptfaden benutzen, direkt um das ``wait_window``.
+    """
+    global _OFFEN
+    _OFFEN += 1
+    try:
+        yield
+    finally:
+        _OFFEN -= 1
 
 
 def ergebnis(art: str, antwort: "str | None"):

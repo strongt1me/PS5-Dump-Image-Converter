@@ -113,7 +113,9 @@ def modell_fuer(fassung: str) -> str:
     """Welches Modell fuer eine NG-Fassung gilt: ``"0.5.0"`` ab 0.5.0, ``"0.4.1"`` fuer 0.4.1 bis 0.4.x, ``"0.4.0-beta"`` fuer die beta
     (der Stand im Bestand ist 54d6ac2), ``"0.4.0"`` fuer die Freigabe 0.4.0, ``"0.3.5"`` fuer 0.3.5, sonst ``""`` (vor 0.3.5: kein Modell)."""
     text = str(fassung or "")
-    treffer = re.search(r"(\d+)\.(\d+)\.(\d+)", text)
+    # Hoechstens 18 Ziffern je Stelle (``int`` wirft ab 4300, Runde 6, B3), und keine Ziffer davor oder dahinter: aus einer laengeren Folge
+    # wurde sonst ein Stueck gelesen, ``0.5.`` mit 19 Ziffern galt als 0.5.x (Runde 8, R8-1).
+    treffer = re.search(r"(?<![0-9])(?<![0-9]\.)([0-9]{1,18})\.([0-9]{1,18})\.([0-9]{1,18})(?![0-9])", text)
     if not treffer:
         return ""
     teile = tuple(int(t) for t in treffer.groups())

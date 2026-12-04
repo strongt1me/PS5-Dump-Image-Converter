@@ -66,6 +66,7 @@ from __future__ import annotations
 import posixpath
 from typing import Any, Iterable
 
+from ps5_validator.utils.ini_config import ohne_bom
 from ps5_validator.utils.shadowmount_config import werte_gleich
 
 #: Die beiden Generationen.
@@ -659,6 +660,9 @@ def config_schluessel_fuer(generation: str, ort: str) -> tuple[str, ...]:
 
 #: Was ShadowMount+ **ohne Eintrag** tut (``config.ini.example`` 1.7beta12: ``update_enabled = on``, ``auto_update_ampr = off``).
 NG_VORGABE = {"update_emulators": "1", "auto_update_ampr": "0"}
+#: Zusatz an ``ist``, wenn ein fehlender Eintrag auf der Vorgabe laeuft (:func:`ng_abweichungen`). Die Oberflaeche erkennt ihn
+#: daran und zeigt ihn uebersetzt (``amprgen.zustand_vorgabe``).
+NG_VORGABE_ZUSATZ = " (Vorgabe)"
 
 
 def ng_config_soll(ort: str) -> dict[str, str]:
@@ -694,7 +698,7 @@ def ng_abweichungen(werte: "dict[str, Any]", ort: str) -> list[tuple[str, str, s
         roh = str(werte.get(schluessel, "") or "").strip()
         ist = roh or NG_VORGABE[schluessel]
         if not werte_gleich(ist, soll):
-            ergebnis.append((schluessel, ist if roh else "%s (Vorgabe)" % ist, soll))
+            ergebnis.append((schluessel, ist if roh else ist + NG_VORGABE_ZUSATZ, soll))
     return ergebnis
 
 
@@ -720,7 +724,8 @@ def generation_erkennen(*, config_text: str = "", cache_ordner_da: bool | None =
     """
     belege: list[tuple[str, str]] = []
 
-    if ANSICHT_FORMAT_2 in (config_text or ""):
+    format_2 = ANSICHT_FORMAT_2 in (config_text or "")
+    if format_2:
         # Ab 1.7beta12 (config.ini mit Abschnitten, vom Programm als Ansicht in den alten Schluesseln gelesen).
         belege.append((NEU, _satz(texte, "beleg_config_format2")))
 
@@ -728,7 +733,12 @@ def generation_erkennen(*, config_text: str = "", cache_ordner_da: bool | None =
     if gefunden:
         belege.append((NEU, _satz(texte, "beleg_config_nennt",
                                   schluessel=", ".join(gefunden))))
-    elif config_text:
+    elif config_text and not format_2:
+        # Nicht bei der Ansicht im Format 2 (Marke oben): Die entsteht nur aus
+        # einer Datei mit Abschnitten oder - bei gemerktem Format 2 - aus einer
+        # ohne aktive Zeile bzw. ohne config.ini. Eine stehengebliebene flache
+        # Datei liest das Programm als Format 1, ohne Marke. Der Hinweis auf
+        # sie widersprach dort dem Beleg darueber (Pruefung 04.12.2026).
         # Nur ein Hinweis, kein Beleg fuer ALT: ShadowMount+ legt seine
         # config.ini nur an, wenn keine da ist. Nach dem Umstieg auf alpha8
         # bleibt die alte stehen - bis zum 24.09.2026 hiess das "ALT", und
@@ -824,7 +834,8 @@ def fakelib_aus_eintrag(config_text: str, title_id: str) -> str:
 
     Gibt den wirksamen Eintrag als Text zurueck (z. B. ``fakelib_exclude=ID``,
     ``fakelib_mode=ID:disabled`` oder ``fakelib_default_mode=disabled``),
-    sonst einen leeren Text. Auskommentierte Zeilen zaehlen nicht.
+    sonst einen leeren Text. Auskommentierte Zeilen zaehlen nicht, eine Byte-Order-Mark am Anfang auch nicht
+    (``ini_config.ohne_bom``, seit 04.12.2026 - vorher galt ein Eintrag in der ersten Zeile einer solchen Datei nicht).
     """
     kennung = (title_id or "").strip().upper()
     if not (config_text and kennung):
@@ -832,7 +843,7 @@ def fakelib_aus_eintrag(config_text: str, title_id: str) -> str:
     eigener = ""         # wirksamer Eintrag nur dieses Titels ("" = keiner / default)
     eigener_modus = False  # gibt es einen eigenen Eintrag mit full/emulators?
     standard = ""
-    for rohzeile in config_text.splitlines():
+    for rohzeile in ohne_bom(config_text).splitlines():
         zeile = rohzeile.strip()
         if not zeile or zeile.startswith(("#", ";")) or "=" not in zeile:
             continue

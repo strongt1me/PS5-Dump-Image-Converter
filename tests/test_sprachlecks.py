@@ -644,6 +644,12 @@ class VorlagenHabenSchluesselTests(unittest.TestCase):
         # Dispatcher) und die Pruefsaetze von ffpkg_support.
         ("ps5_validator.core.dispatcher", "MELDUNGEN", "validator."),
         ("ps5_validator.utils.ffpkg_support", "MELDUNGEN", "ffpkgsupport."),
+        # 03.12.2026: die Ablehnungen von "Direkt aendern" (alle drei Editoren
+        # und das Undo-Journal; Waechter: test_editor_meldungen.py).
+        ("ps5_validator.utils.abbild_journal", "MELDUNGEN", "direkt."),
+        ("ps5_validator.utils.pfs_bearbeiten", "MELDUNGEN", "direkt.pfs."),
+        ("ps5_validator.utils.exfat_bearbeiten", "MELDUNGEN", "direkt.exfat."),
+        ("ps5_validator.utils.ufs2_bearbeiten", "MELDUNGEN", "direkt.ufs2."),
     )
 
     def test_jedes_modul_hat_seine_schluessel(self):

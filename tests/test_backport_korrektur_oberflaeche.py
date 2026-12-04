@@ -136,6 +136,7 @@ class VerdrahtungTests(unittest.TestCase):
             gui._backport_ziel_deckung_melden = lambda *_a: None
             gui._backport_korrekturen_vorbereiten = lambda *_a: None
             gui._backport_fremdlibs_klaeren = lambda *_a, **_k: None
+            gui._backport_nur_ps5 = lambda *_a, **_k: False      # die Plattform pruefen eigene Tests (test_backport_nur_ps5)
 
             def korrekturen(*_a, fehler=None, zustand=None, **_k):
                 fehler.append(("eboot.bin", "Platte voll"))

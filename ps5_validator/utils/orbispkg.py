@@ -244,7 +244,7 @@ _SCHRITT = re.compile(r"^\s*\[(\d+)/(\d+)\]\s+(.*?)\s*$")
 #: ``[Extracting base] 12%`` - die Stufen von ``merge``.
 _STUFE = re.compile(r"^\[([^\]]+)\]\s*(.*?)\s*$")
 
-_ENTPACKT = re.compile(r"Extracted\s+(\d+)/(\d+)\s+files\s+in\s+([\d.,]+)s")
+_ENTPACKT = re.compile(r"Extracted\s+([0-9]{1,18})/([0-9]{1,18})\s+files\s+in\s+([\d.,]+)s")      # hoechstens 18 Ziffern: ``int`` wirft ab 4300 (Runde 7, N3)
 
 
 def entpack_fortschritt(zeile: str) -> "tuple[int, int, int, str] | None":
