@@ -2,7 +2,16 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.4):** PS4-Spiele in einem Abbild starten jetzt (sie brauchen neben der param.sfo auch eine param.json), viele Korrekturen aus einer Gesamtprüfung und neue Fassungen von PS5Upload und PS5 Cooling & System Center – Pro.
+> **Kurz zum aktuellen Stand (v2.0.5):** Viele Korrekturen aus einer Gesamtprüfung, sicherer Umgang mit den ShadowMount+-Dateien config.ini und profiles.ini, 13 neue Payloads und neue Fassungen mehrerer mitgelieferter Payloads.
+
+---
+
+## v2.0.5 – 04.12.2026
+
+- **Behoben:** Die ShadowMount+-Dateien config.ini und profiles.ini kommen nach dem Bearbeiten Byte für Byte zurück, auch im Format 2, mit Byte-Order-Mark oder nicht in UTF-8 gespeichert, und das Programm liest die Datei direkt vor dem Schreiben noch einmal nach.
+- **Behoben:** BACKPORT erkennt PS4-Spiele an der eboot.bin und baut im Zweifel keinen Backport ein, sondern sagt es; dazu viele Korrekturen aus einer Gesamtprüfung, darunter die Fehlermeldungen des Abbild-Editors in allen fünf Sprachen.
+- **Neu:** 13 weitere Payloads bei „Konsole & Payloads“ (u. a. kstuff-ng, LiveShell, PS5Save, ps5-smbd und etaHEN, dazu OnionHEN 1.0.0-beta2 neben 0.9.0); „Updates“ prüft sie über den Payload-Spiegel von itsPLK.
+- **Aktualisiert:** Kraken Mount 0.4.3 → 0.4.4, PS5Upload 13.0.16 → 13.1.1 und PS5 Cooling & System Center – Pro 2.3.2 → 2.5.3.
 
 ---
 

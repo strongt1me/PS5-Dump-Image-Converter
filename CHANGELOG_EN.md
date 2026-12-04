@@ -2,7 +2,16 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.4):** PS4 games in an image now start (they need a param.json besides the param.sfo), many fixes from a full review, and new versions of PS5Upload and PS5 Cooling & System Center – Pro.
+> **In short (v2.0.5):** Many fixes from a full review, safer handling of the ShadowMount+ files config.ini and profiles.ini, 13 new payloads and new versions of several bundled payloads.
+
+---
+
+## v2.0.5 – 2026-12-04
+
+- **Fixed:** The ShadowMount+ files config.ini and profiles.ini come back byte for byte after editing, also in format 2, with a byte order mark or when not saved in UTF-8, and the program reads the file again right before writing it.
+- **Fixed:** BACKPORT recognises PS4 games by their eboot.bin and, when in doubt, builds no backport and says so; plus many fixes from a full review, among them the image editor's error messages in all five languages.
+- **New:** 13 more payloads under “Console & payloads” (among them kstuff-ng, LiveShell, PS5Save, ps5-smbd and etaHEN, plus OnionHEN 1.0.0-beta2 next to 0.9.0); “Updates” checks them through itsPLK’s payload mirror.
+- **Updated:** Kraken Mount 0.4.3 → 0.4.4, PS5Upload 13.0.16 → 13.1.1 and PS5 Cooling & System Center – Pro 2.3.2 → 2.5.3.
 
 ---
 

@@ -58,6 +58,27 @@ def _tcl_fehler() -> list:
     return list(_WURZEL.tk.splitlist(_WURZEL.tk.eval("set ::gp4_bgfehler")))
 
 
+def _tote_fremde_auftraege_abbrechen() -> int:
+    """Bricht Auftraege frueherer Tests ab, deren Befehl schon geloescht ist.
+
+    Im Volllauf teilen sich alle Tests einen Tcl-Interpreter, und die meisten installieren den Schutz nicht: Ihre zerstoerten Fenster lassen
+    Auftraege im Zeitplan, die waehrend ``_schleife`` faellig werden und hier als fremder ``invalid command name "...<lambda>"`` mitzaehlen
+    (Volllauf 04.12.2026, ``test_after_idle_eines_zerstoerten_fensters_laeuft_nicht``). Solche Auftraege koennen nie mehr gelingen; nur
+    sie werden abgebrochen, lebende Auftraege bleiben unberuehrt. Rueckgabe: Zahl der abgebrochenen.
+    """
+    abgebrochen = 0
+    for kennung in _WURZEL.tk.splitlist(_WURZEL.tk.call("after", "info")):
+        try:
+            skript = _WURZEL.tk.splitlist(_WURZEL.tk.call("after", "info", kennung))[0]
+            befehl = _WURZEL.tk.splitlist(skript)[0] if skript else ""
+        except tk.TclError:                                 # inzwischen gelaufen
+            continue
+        if befehl and not _WURZEL.tk.call("info", "commands", befehl):
+            _WURZEL.tk.call("after", "cancel", kennung)
+            abgebrochen += 1
+    return abgebrochen
+
+
 def _schleife(sekunden: float) -> None:
     """Die Ereignisschleife laufen lassen, ohne ``mainloop`` (``after`` feuert ueber ``update``)."""
     import time
@@ -73,6 +94,7 @@ class AfterNachlaufTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.war_installiert = tk_nachlauf.ist_installiert()
+        _tote_fremde_auftraege_abbrechen()
         _tcl_fehler_sammeln()
 
     def tearDown(self) -> None:
@@ -135,6 +157,10 @@ class AfterNachlaufTests(unittest.TestCase):
 
         fenster.after(10, tick)
         _schleife(0.2)
+        for _ in range(20):                                 # ein belasteter Rechner laesst in 0,2 s nicht immer vier Runden zu (04.12.2026)
+            if zaehler["n"] > 3:
+                break
+            _schleife(0.1)
         gelaufen = zaehler["n"]
         self.assertGreater(gelaufen, 3)
         fenster.destroy()
@@ -181,6 +207,21 @@ class AfterNachlaufTests(unittest.TestCase):
         self.assertEqual([], aufrufe)
         self.assertEqual([], _tcl_fehler())
 
+    def test_tote_fremde_auftraege_werden_abgeraeumt_lebende_nicht(self) -> None:
+        """Gegenprobe zum Abraeumen in ``setUp``: Ein toter Auftrag wird abgebrochen, ein lebender laeuft weiter."""
+        tk_nachlauf.entfernen()
+        lebend: list = []
+        # Der lebende Auftrag zuerst: Danach angelegt, bekaeme sein Befehl oft die freigewordene Adresse und damit den Namen des toten
+        # (Fall 2 oben) - der tote Auftrag zeigte dann auf einen lebenden Befehl und waere nicht mehr als tot erkennbar.
+        _WURZEL.after(30, lambda: lebend.append(1))
+        fenster = tk.Toplevel(_WURZEL)
+        fenster.after(30, lambda: None)
+        fenster.destroy()                                  # ohne Schutz: der Auftrag bleibt, sein Befehl ist weg
+        self.assertEqual(1, _tote_fremde_auftraege_abbrechen())
+        _schleife(0.15)
+        self.assertEqual([], _tcl_fehler())
+        self.assertEqual([1], lebend)
+
     def test_ein_fenster_das_sich_im_eigenen_auftrag_zerstoert(self) -> None:
         tk_nachlauf.installieren()
         fenster = tk.Toplevel(_WURZEL)
@@ -212,7 +253,16 @@ class AfterNachlaufTests(unittest.TestCase):
 
     def test_ein_zweites_wurzelfenster_wird_sauber_zerstoert(self) -> None:
         tk_nachlauf.installieren()
-        zweite = tk.Tk()
+        # Ein zweiter Tcl-Interpreter scheitert unter Windows gelegentlich schon beim Anlegen ("Can't find a usable init.tcl ...
+        # couldn't read file ...: No error", 4 von 43 Einzellaeufen am 04.12.2026, die Datei war da). Das gehoert nicht zu dem, was
+        # hier geprueft wird - also bis zu dreimal anlegen.
+        for versuch in range(3):
+            try:
+                zweite = tk.Tk()
+                break
+            except tk.TclError:
+                if versuch == 2:
+                    raise
         zweite.withdraw()
         zweite.after(10_000, lambda: None)
         self.assertEqual(1, len(zweite.__dict__.get(tk_nachlauf._ATTRIBUT, ())), "der offene Auftrag steht in der Buchfuehrung")
