@@ -744,7 +744,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     installati tramite PKG. L'indicazione del tipo li distingue
     (“PS5&nbsp;·&nbsp;installato”, “PS4&nbsp;·&nbsp;installato (PKG)”).
     Le applicazioni di sistema della console non compaiono, e un gioco presente anche
-    come backup compare una sola volta &ndash; come backup. I pacchetti
+    come backup compare una sola volta &ndash; come backup. Un titolo di
+    immagine o di cartella che ShadowMount+ ha registrato una volta ma la cui
+    origine al momento manca (ad esempio perché l'unità USB è scollegata) porta
+    l'indicazione <em>Senza origine</em>; la console ne rifiuterebbe l'avvio. Una
+    cartella conta come gioco se contiene un <code>eboot.bin</code> oppure, in
+    <code>sce_sys</code>, un <code>param.json</code> o <code>param.sfo</code>. I pacchetti
     (<code>.pkg</code>, <code>.fpkg</code>) non vengono elencati dal lato console.</li>
   </ul>
   <p><strong>Avanzamento durante la ricerca.</strong> Se una ricerca dura più di un
@@ -879,8 +884,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>websrv</em> (porta&nbsp;8080), incluso nel programma. Se sulla
   PS5 è in esecuzione un gioco, questo viene chiuso; il programma lo chiede quindi
   prima. Se websrv non risponde, propone di avviarlo tramite l'ELF-Loader.
-  Si possono avviare titoli installati e immagini che
-  ShadowMount+ ha montato &ndash; anche dall'origine <em>Questo PC</em>,
+  Se l'avvio è riuscito, il programma lo verifica nel registro del kernel della
+  console (klogsrv, porta&nbsp;3232) &ndash; websrv stesso segnala anche un avvio
+  riuscito come errore. Se klogsrv non è in esecuzione, la barra di stato dice solo
+  che il comando di avvio è arrivato; se il titolo è in esecuzione lo si vede allora
+  sulla console. Si possono avviare titoli installati e immagini che
+  ShadowMount+ ha montato &ndash; un'immagine solo finché la sua origine è
+  raggiungibile (ad esempio l'unità USB collegata), anche dall'origine <em>Questo PC</em>,
   se lo stesso titolo si trova sulla console. Il pulsante richiede un
   Title ID valido; se manca, è bloccato e una pressione indica
   il motivo nella barra di stato.</p>

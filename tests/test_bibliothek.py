@@ -99,11 +99,24 @@ class SuchlaufTests(unittest.TestCase):
         pack = self.wurzel / "Spiel_ampr_pack"
         pack.mkdir()
         (pack / "sce_sys").mkdir()      # sieht faelschlich nach Dump aus
+        (pack / "sce_sys" / "param.json").write_text("{}", encoding="utf-8")
         funde = bibliothek.ordner_durchsuchen(str(self.wurzel))
         namen = [f["name"] for f in funde]
         self.assertIn("Spiel", namen)
         self.assertNotIn("Spiel_ampr_pack", namen,
                          "Die Ablage der Asset-Baender wurde als Titel gezaehlt.")
+
+    def test_sce_sys_zaehlt_nur_mit_param_datei(self):
+        """Wie auf der Konsole: ein ``sce_sys`` nur mit Symbolbild (Datenordner einer App) ist kein Spiel."""
+        daten = self.wurzel / "PS5MEDIC"
+        (daten / "sce_sys").mkdir(parents=True)
+        (daten / "sce_sys" / "icon0.png").write_bytes(b"\x89PNG")
+        (daten / "ps5medicservice.elf").write_bytes(b"\x7fELF")
+        ps4 = self.wurzel / "PS4 Spiel"
+        (ps4 / "sce_sys").mkdir(parents=True)
+        (ps4 / "sce_sys" / "param.sfo").write_bytes(b"\x00PSF")
+        namen = [f["name"] for f in bibliothek.ordner_durchsuchen(str(self.wurzel))]
+        self.assertEqual(["PS4 Spiel"], namen)
 
     def test_groesse_kommt_mit(self):
         _container(self.wurzel / "Mit Groesse.ffpkg", groesse=12345)
@@ -200,7 +213,9 @@ class KonsolenSuchlaufTests(unittest.TestCase):
         "/mnt/usb0/homebrew": {"dirs": [], "files": ["Spiel C.ffpfsc"]},
         "/data/etaHEN/games": {"dirs": ["Spiel D"], "files": []},
         "/data/homebrew/Spiel A": {"dirs": ["sce_sys"], "files": ["eboot.bin"]},
+        # Ohne eboot.bin zaehlt sce_sys nur mit param.json/param.sfo darin (05.12.2026).
         "/data/etaHEN/games/Spiel D": {"dirs": ["sce_sys"], "files": []},
+        "/data/etaHEN/games/Spiel D/sce_sys": {"dirs": [], "files": [("param.json", 1234)]},
         # Das ist kein Spiel, sondern ein Sammelordner der Konsole.
         "/mnt/usb0": {"dirs": ["GAMES", "$RECYCLE.BIN", "homebrew", "Spiel E"],
                       "files": []},
@@ -300,6 +315,25 @@ class KonsolenSuchlaufTests(unittest.TestCase):
             object(), orte, ist_ordner=ist_ordner, auflisten=auflisten,
             fortschritt=lambda *a: meldungen.append(a))
         self.assertEqual([(1, 3, orte[0]), (2, 3, orte[1]), (3, 3, orte[2])], meldungen)
+
+    def test_ein_datenordner_mit_sce_sys_ohne_param_ist_kein_spiel(self):
+        """``/data/homebrew/PS5MEDIC`` an der Konsole (05.12.2026): ``sce_sys`` nur mit ``icon0.png``, dazu die
+        Dienst-ELF - der Datenordner von PS5 Medic stand als Spiel ohne Title-ID in der Bibliothek."""
+        bestand = {
+            "/data/homebrew": {"dirs": ["PS5MEDIC", "PS4 Spiel", "Unlesbar"], "files": []},
+            "/data/homebrew/PS5MEDIC": {"dirs": ["sce_sys"],
+                                        "files": [("ps5medicservice.elf", 8766736), ("rules.json", 255464)]},
+            "/data/homebrew/PS5MEDIC/sce_sys": {"dirs": [], "files": [("icon0.png", 2484)]},
+            # PS4-Dump ohne eboot.bin in der Wurzel: param.sfo genuegt (Grossschreibung wie auf exFAT egal)
+            "/data/homebrew/PS4 Spiel": {"dirs": ["SCE_SYS"], "files": []},
+            "/data/homebrew/PS4 Spiel/SCE_SYS": {"dirs": [], "files": ["PARAM.SFO"]},
+            # sce_sys da, aber nicht lesbar: kein Spiel (was sich nicht lesen laesst, gehoert nicht in die Liste)
+            "/data/homebrew/Unlesbar": {"dirs": ["sce_sys"], "files": []},
+        }
+        funde = bibliothek.konsole_durchsuchen(
+            object(), ["/data/homebrew"],
+            ist_ordner=lambda _ftp, pfad: pfad in bestand, auflisten=lambda _ftp, pfad: bestand[pfad])
+        self.assertEqual(["PS4 Spiel"], [f["name"] for f in funde])
 
     def test_pakete_stehen_nicht_in_den_ablagen_der_konsole(self):
         """ShadowMount+ liest keine Pakete - die Konsolensuche zeigt sie nicht (der Rechner schon)."""

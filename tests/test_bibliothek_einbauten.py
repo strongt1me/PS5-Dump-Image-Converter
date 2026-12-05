@@ -22,7 +22,8 @@ Bewacht wird:
 * Anzeige: Detailzeile, Marken auf der Kachel (ueber das Bild gelegt, sie
   verschieben nichts), Spalte der Liste.
 * Starten: Rueckfrage vorher, websrv ueber ``titelstart``, bei "nicht
-  erreichbar" websrv nur auf Zuruf starten.
+  erreichbar" websrv nur auf Zuruf starten; das Kernel-Protokoll liest mit
+  (Port aus den Einstellungen), ein offenes Ergebnis warnt nicht.
 """
 from __future__ import annotations
 
@@ -865,7 +866,7 @@ class StartTests(unittest.TestCase):
                                   return_value=(titelstart.GESTARTET, "")) as starten:
             self.zustand["starten"]()
             self.assertTrue(_schleife_bis(lambda: self._status() == "library.start_gesendet"))
-        starten.assert_called_once_with("192.0.2.1", "PPSA01325")
+        starten.assert_called_once_with("192.0.2.1", "PPSA01325", klog_port=self.app._ps5_klog_port())
         self.assertIn("PPSA01325", frage.call_args[0][1])
         self.assertIn("beendet", frage.call_args[0][1], "Die Rueckfrage warnt nicht.")
 
@@ -874,7 +875,7 @@ class StartTests(unittest.TestCase):
                           (titelstart.GESTARTET, "")])
         with mock.patch.object(APP.messagebox, "askyesno", return_value=True) as frage, \
                 mock.patch.object(APP.titelstart, "titel_starten",
-                                  side_effect=lambda *_a: next(antworten)) as starten, \
+                                  side_effect=lambda *_a, **_k: next(antworten)) as starten, \
                 mock.patch.object(self.app, "_konsole_dienst_starten",
                                   return_value=True) as dienst:
             self.zustand["starten"]()
@@ -888,11 +889,23 @@ class StartTests(unittest.TestCase):
         with mock.patch.object(APP.messagebox, "askyesno", return_value=True), \
                 mock.patch.object(APP.messagebox, "showwarning") as warnung, \
                 mock.patch.object(APP.titelstart, "titel_starten",
-                                  return_value=(titelstart.ABGELEHNT, "HTTP 503")):
+                                  return_value=(titelstart.ABGELEHNT, "0x80940033")):
             self.zustand["starten"]()
             self.assertTrue(_schleife_bis(lambda: warnung.called))
         self.assertIn("PPSA01325", warnung.call_args[0][1])
+        self.assertIn("0x80940033", warnung.call_args[0][1], "Der Code der Konsole fehlt in der Meldung.")
         self.assertEqual("library.start_gescheitert", self._status())
+
+    def test_offenes_ergebnis_warnt_nicht(self) -> None:
+        """websrv sagt 503 auch bei gelungenem Start (05.12.2026) - ohne Aussage des Kernel-Protokolls keine Warnung,
+        nur der Stand in der Statuszeile."""
+        with mock.patch.object(APP.messagebox, "askyesno", return_value=True), \
+                mock.patch.object(APP.messagebox, "showwarning") as warnung, \
+                mock.patch.object(APP.titelstart, "titel_starten",
+                                  return_value=(titelstart.UNKLAR, "HTTP 503, kein Kernel-Protokoll")):
+            self.zustand["starten"]()
+            self.assertTrue(_schleife_bis(lambda: self._status() == "library.start_unklar"))
+        warnung.assert_not_called()
 
     def test_der_knopf_steht_auf_der_karte_und_im_streifen(self) -> None:
         """Die Detailspalte gibt es nicht mehr: "Starten" ist der Akzentknopf jeder Karte

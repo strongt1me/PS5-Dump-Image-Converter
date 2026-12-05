@@ -743,7 +743,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     instalados mediante PKG. La indicación del tipo los distingue
     (“PS5&nbsp;·&nbsp;instalado”, “PS4&nbsp;·&nbsp;instalado (PKG)”).
     Las aplicaciones del sistema de la consola no aparecen, y un juego que también
-    existe como copia de seguridad figura una sola vez &ndash; como copia de seguridad. Los paquetes
+    existe como copia de seguridad figura una sola vez &ndash; como copia de seguridad. Un título
+    de imagen o de carpeta que ShadowMount+ registró alguna vez pero cuyo origen
+    falta en este momento (por ejemplo, porque la unidad USB está desconectada)
+    lleva la indicación <em>Sin origen</em>; la consola rechazaría su inicio. Las
+    carpetas cuentan como juego si contienen un <code>eboot.bin</code> o, en
+    <code>sce_sys</code>, un <code>param.json</code> o <code>param.sfo</code>. Los paquetes
     (<code>.pkg</code>, <code>.fpkg</code>) no los lista la vista de la consola.</li>
   </ul>
   <p><strong>Progreso de la búsqueda.</strong> Si una búsqueda dura más de un
@@ -873,8 +878,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   tarjeta inicia el título en la consola &ndash; mediante
   <em>websrv</em> (puerto&nbsp;8080), que se incluye con el programa. Si en la
   PS5 se está ejecutando un juego, este se cierra; por eso el programa pregunta
-  antes. Si websrv no responde, ofrece iniciarlo a través del ELF-Loader. Se pueden iniciar los títulos instalados y las imágenes que
-  ShadowMount+ ha montado &ndash; también desde el origen <em>Este PC</em>,
+  antes. Si websrv no responde, ofrece iniciarlo a través del ELF-Loader. Si el inicio ha funcionado, el programa lo
+  comprueba en el registro del kernel de la consola (klogsrv, puerto&nbsp;3232) &ndash; el propio websrv indica incluso
+  un inicio correcto como error. Si klogsrv no se está ejecutando, la barra de estado solo indica que la orden de inicio
+  ha llegado; si el título se está ejecutando se ve entonces en la consola. Se pueden iniciar los títulos instalados y las imágenes que
+  ShadowMount+ ha montado &ndash; una imagen solo mientras su origen esté accesible (por ejemplo, la unidad USB
+  conectada), también desde el origen <em>Este PC</em>,
   si el mismo título está en la consola. El botón necesita un Title-ID válido; si falta, queda bloqueado y al pulsarlo la barra de estado indica
   el motivo.</p>
   <p>Además de <em>Información y metadatos</em> e <em>Iniciar</em>, cada tarjeta lleva

@@ -745,7 +745,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     installed via PKG. The type entry tells them apart
     (“PS5&nbsp;·&nbsp;installed”, “PS4&nbsp;·&nbsp;installed (PKG)”).
     System applications of the console do not appear, and a game that also exists
-    as a backup is listed only once &ndash; as a backup. Packages
+    as a backup is listed only once &ndash; as a backup. An image or folder
+    title that ShadowMount+ once registered but whose source is currently
+    missing (for example because the USB drive is unplugged) carries the note
+    <em>No source</em>; the console would refuse to start it. Folders count as
+    a game if they contain an <code>eboot.bin</code> or a
+    <code>param.json</code> or <code>param.sfo</code> in <code>sce_sys</code>. Packages
     (<code>.pkg</code>, <code>.fpkg</code>) are not listed by the console side.</li>
   </ul>
   <p><strong>Progress while searching.</strong> If a search takes longer than a
@@ -877,8 +882,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   card starts the title on the console &ndash; via
   <em>websrv</em> (port&nbsp;8080), which comes with the program. If a game is currently running on the
   PS5, it is ended in the process; the program therefore asks
-  beforehand. If websrv does not answer, it offers to start it via the ELF loader. Installed titles and images that
-  ShadowMount+ has mounted can be started &ndash; also from the source <em>This PC</em>
+  beforehand. If websrv does not answer, it offers to start it via the ELF loader. Whether the start succeeded, the
+  program reads in the console's kernel log (klogsrv, port&nbsp;3232) &ndash; websrv itself reports even a successful
+  start as an error. If klogsrv is not running, the status line only says that the start command arrived; whether the
+  title is running is then shown on the console. Installed titles and images that
+  ShadowMount+ has mounted can be started &ndash; an image only while its source is reachable (for example the USB
+  drive plugged in), also from the source <em>This PC</em>
   if the same title is on the console. The button needs a valid
   title ID; if it is missing, the button is locked, and a press on it names the reason in the
   status line.</p>

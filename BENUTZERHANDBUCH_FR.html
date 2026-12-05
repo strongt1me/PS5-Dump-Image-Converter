@@ -746,7 +746,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     installés par PKG. L'indication du type les distingue
     (« PS5&nbsp;·&nbsp;installé », « PS4&nbsp;·&nbsp;installé (PKG) »).
     Les applications système de la console n'apparaissent pas, et un jeu qui existe aussi
-    comme sauvegarde ne figure qu'une fois – comme sauvegarde. Les paquets
+    comme sauvegarde ne figure qu'une fois – comme sauvegarde. Un titre d'image
+    ou de dossier que ShadowMount+ a enregistré un jour mais dont la source
+    manque en ce moment (par exemple parce que le disque USB est débranché)
+    porte la mention <em>Sans source</em> ; la console refuserait de le démarrer.
+    Un dossier compte comme jeu s'il contient un <code>eboot.bin</code> ou, dans
+    <code>sce_sys</code>, un <code>param.json</code> ou <code>param.sfo</code>. Les paquets
     (<code>.pkg</code>, <code>.fpkg</code>) ne sont pas listés côté console.</li>
   </ul>
   <p><strong>Progression de la recherche.</strong> Si une recherche dure plus d'un
@@ -880,8 +885,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>websrv</em> (port&nbsp;8080), fourni avec le programme. Si un jeu tourne
   sur la PS5, il est fermé ; le programme demande donc
   confirmation auparavant. Si websrv ne répond pas, il propose de le
-  démarrer via le chargeur ELF. On peut démarrer les titres installés et les images que
-  ShadowMount+ a montées – y compris depuis la source <em>Cet ordinateur</em>,
+  démarrer via le chargeur ELF. Le programme vérifie dans le journal du noyau de la
+  console (klogsrv, port&nbsp;3232) si le démarrage a réussi – websrv lui-même signale
+  même un démarrage réussi comme une erreur. Si klogsrv ne tourne pas, la barre d'état
+  indique seulement que la commande de démarrage est arrivée ; c'est alors la console qui
+  montre si le titre tourne. On peut démarrer les titres installés et les images que
+  ShadowMount+ a montées – une image seulement tant que sa source est accessible (par
+  exemple le disque USB branché), y compris depuis la source <em>Cet ordinateur</em>,
   si le même titre se trouve sur la console. Le bouton nécessite un ID de titre
   valide ; s'il manque, il est verrouillé, et un appui sur lui en indique la raison dans la
   barre d'état.</p>

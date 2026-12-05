@@ -753,7 +753,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     installierte PS4-Titel. Die Angabe zur Art unterscheidet sie
     („PS5&nbsp;·&nbsp;installiert“, „PS4&nbsp;·&nbsp;installiert (PKG)“).
     Systemanwendungen der Konsole erscheinen nicht, und ein Spiel, das auch
-    als Sicherung vorliegt, steht nur einmal da &ndash; als Sicherung. Pakete
+    als Sicherung vorliegt, steht nur einmal da &ndash; als Sicherung. Ein
+    Abbild- oder Ordnertitel, den ShadowMount+ einmal angemeldet hat, dessen
+    Quelle aber gerade fehlt (etwa weil das USB-Laufwerk abgezogen ist), trägt
+    den Hinweis <em>Ohne Quelle</em>; die Konsole würde seinen Start ablehnen.
+    Ordner zählen als Spiel, wenn sie ein <code>eboot.bin</code> oder in
+    <code>sce_sys</code> eine <code>param.json</code> bzw.
+    <code>param.sfo</code> tragen. Pakete
     (<code>.pkg</code>, <code>.fpkg</code>) listet die Konsolenseite nicht.</li>
   </ul>
   <p><strong>Fortschritt beim Suchen.</strong> Dauert ein Suchlauf länger als einen
@@ -888,8 +894,13 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>websrv</em> (Port&nbsp;8080), der dem Programm beiliegt. Läuft auf der
   PS5 gerade ein Spiel, wird es dabei beendet; das Programm fragt deshalb
   vorher. Antwortet websrv nicht, bietet es an, ihn über den ELF-Loader zu
-  starten. Starten lassen sich installierte Titel und Abbilder, die
-  ShadowMount+ eingebunden hat &ndash; auch aus der Quelle <em>Rechner</em>,
+  starten. Ob der Start gelungen ist, liest das Programm im Kernel-Protokoll
+  der Konsole nach (klogsrv, Port&nbsp;3232) &ndash; websrv selbst meldet auch
+  einen gelungenen Start als Fehler. Läuft klogsrv nicht, sagt die Statuszeile
+  nur, dass der Startbefehl angekommen ist; ob der Titel läuft, sehen Sie dann
+  auf der Konsole. Starten lassen sich installierte Titel und Abbilder, die
+  ShadowMount+ eingebunden hat &ndash; ein Abbild nur, solange seine Quelle
+  erreichbar ist (etwa das USB-Laufwerk angesteckt), auch aus der Quelle <em>Rechner</em>,
   wenn derselbe Titel auf der Konsole liegt. Der Knopf braucht eine gültige
   Title-ID; fehlt sie, ist er gesperrt, und ein Druck darauf nennt in der
   Statuszeile den Grund.</p>

@@ -51,8 +51,13 @@ RECHNER_ENDUNGEN: tuple[str, ...] = CONTAINER_ENDUNGEN + PAKET_ENDUNGEN
 
 #: Woran ein Dump-Ordner zu erkennen ist. Eines von beiden genügt: Manche
 #: Dumps tragen kein ``eboot.bin`` im Wurzelverzeichnis, aber immer ein
-#: ``sce_sys``.
+#: ``sce_sys`` - und darin ihre :data:`PARAM_DATEIEN`.
 DUMP_MERKMALE: tuple[str, ...] = ("eboot.bin", "sce_sys")
+
+#: Ohne ``eboot.bin`` zählt ``sce_sys`` nur mit einer dieser Dateien darin (PS5 ``param.json``, PS4 ``param.sfo``).
+#: Gemessen an der Konsole am 05.12.2026: Der Datenordner von PS5 Medic (``/data/homebrew/PS5MEDIC``) trägt ein
+#: ``sce_sys`` mit nur ``icon0.png`` und stand als Spiel ohne Title-ID in der Bibliothek.
+PARAM_DATEIEN: tuple[str, ...] = ("param.json", "param.sfo")
 
 #: Ordner, die ein Suchlauf nie betritt - nach vollem Namen.
 UEBERSPRINGEN: frozenset = frozenset({
@@ -74,9 +79,12 @@ MAX_TIEFE: int = 8
 
 
 def _ist_dump_ordner(pfad: str) -> bool:
-    """Trägt dieser Ordner ein Spiel?"""
+    """Trägt dieser Ordner ein Spiel? ``eboot.bin`` oder ``sce_sys`` mit einer :data:`PARAM_DATEIEN`."""
     try:
-        return any(os.path.exists(os.path.join(pfad, m)) for m in DUMP_MERKMALE)
+        if os.path.exists(os.path.join(pfad, "eboot.bin")):
+            return True
+        sce_sys = os.path.join(pfad, "sce_sys")
+        return any(os.path.isfile(os.path.join(sce_sys, name)) for name in PARAM_DATEIEN)
     except OSError:
         return False
 
@@ -212,24 +220,35 @@ def _ist_dump_ordner_auf_konsole(
     verdeckte am 12.09.2026 die erste - der ganze Suchlauf ueber den
     Rechner fiel mit einem TypeError aus.
 
-    Gesucht wird nach :data:`DUMP_MERKMALE` - ``sce_sys`` als Unterordner
-    oder ``eboot.bin`` als Datei. Beides steht in jedem Dump; ein
+    Gesucht wird nach :data:`DUMP_MERKMALE` - ``eboot.bin`` als Datei oder
+    ``sce_sys`` als Unterordner, dann aber mit einer :data:`PARAM_DATEIEN`
+    darin (ein Umlauf mehr, nur fuer Ordner ohne ``eboot.bin``). Ein
     Papierkorb oder ein leerer Sammelordner hat weder das eine noch das
-    andere.
+    andere, der Datenordner einer App (PS5 Medic, 05.12.2026) ein
+    ``sce_sys`` nur mit dem Symbolbild.
 
     Ein Fehler beim Auflisten gilt als Nein: Was sich nicht lesen laesst,
     gehoert nicht als Spiel in die Liste.
     """
+    def _namen(eintraege: list) -> set[str]:
+        return {str(e[0] if isinstance(e, (tuple, list)) else e).lower() for e in eintraege}
+
     try:
         inhalt = auflisten(ftp, pfad)
     except Exception as exc:  # noqa: BLE001
         log.debug("Bibliothek: %s nicht lesbar (%s)", pfad, exc)
         return False
-    namen = {str(n).lower() for n in inhalt.get("dirs", [])}
-    for eintrag in inhalt.get("files", []):
-        name = eintrag[0] if isinstance(eintrag, (tuple, list)) else eintrag
-        namen.add(str(name).lower())
-    return any(merkmal in namen for merkmal in DUMP_MERKMALE)
+    if "eboot.bin" in _namen(inhalt.get("files", [])):
+        return True
+    sce_sys = next((str(n) for n in inhalt.get("dirs", []) if str(n).lower() == "sce_sys"), "")
+    if not sce_sys:
+        return False
+    try:
+        darin = auflisten(ftp, "%s/%s" % (pfad.rstrip("/"), sce_sys))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Bibliothek: %s/%s nicht lesbar (%s)", pfad, sce_sys, exc)
+        return False
+    return any(name in _namen(darin.get("files", [])) for name in PARAM_DATEIEN)
 
 
 def konsole_durchsuchen(

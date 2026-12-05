@@ -209,6 +209,7 @@ from ps5_validator.utils import ausgabename
 from ps5_validator.utils import reste_karte
 from ps5_validator.utils import y2jb_updater
 from ps5_validator.utils import titelstart
+from ps5_validator.utils import shadowmount_api
 from ps5_validator.utils import remoteplay
 from ps5_validator.utils import webansicht
 from ps5_validator.utils import werkzeuge_bereitstellen
@@ -54164,7 +54165,7 @@ class PS5ConverterGUI:
             # und kommt nicht ein zweites Mal als "installiert" hinein.
             _f("installiert")
             eintraege.extend(self._bibliothek_ps5_installiert(
-                ftp, eintraege, fortschritt=fortschritt, abbruch=abbruch))
+                ftp, eintraege, fortschritt=fortschritt, abbruch=abbruch, host=host))
             return eintraege, ""
         except Exception as exc:  # noqa: BLE001
             logger.debug("Bibliothek: PS5-Suchlauf (%s)", exc)
@@ -54259,7 +54260,7 @@ class PS5ConverterGUI:
         return _gefunden(host)
 
     def _bibliothek_ps5_installiert(self, ftp, vorhandene: list, fortschritt=None,
-                                    abbruch=None) -> list[dict]:
+                                    abbruch=None, host: str = "") -> list[dict]:
         """Die Titel, die die Konsole fuehrt - installierte PS5- und PS4-Spiele.
 
         Aus :data:`_AMPR_GEN_APPMETA`: Dort fuehrt die Konsole jeden Titel, den
@@ -54287,11 +54288,25 @@ class PS5ConverterGUI:
         Nur bei genau einer Sicherung je Kennung - von zweien laesst sich
         nicht sagen, welche die Konsole fuehrt.
 
+        **Angemeldet ohne Quelle** (seit 05.12.2026, an der Konsole gemessen):
+        appmeta fuehrt auch Abbild- und Ordnertitel, die ShadowMount+ einmal
+        angemeldet hat - ``/user/app/<ID>`` haelt dann nur ``sce_sys`` und das
+        Symbolbild, kein ``app.pkg``. Ist ihre Quelle weg (USB-Laufwerk
+        abgezogen), lehnt die PS5 den Start ab (``0x80940033``, Worms
+        Armageddon an der Konsole des Nutzers), die Bibliothek nannte sie trotzdem
+        "Installiert". Ein solcher Titel bekommt ``quelle_fehlt``, wenn
+        ShadowMount+ ihn nicht unter seinen Spielen fuehrt
+        (:meth:`_bibliothek_sm_verfuegbar`; dort stehen nur Titel mit
+        erreichbarer Quelle) - antwortet ShadowMount+ nicht, genuegt, dass der
+        Suchlauf keine Sicherung mit dieser Kennung gefunden hat.
+
         Args:
             fortschritt: ``(stufe, getan, gesamt, text)`` fuer das
                 Fortschrittsfenster; gemeldet wird die Stufe ``installiert``.
             abbruch: ``() -> bool`` - ``True`` beendet das Lesen zwischen zwei
                 Titeln.
+            host: Adresse der Konsole fuer die Frage an ShadowMount+; leer =
+                nicht fragen.
 
         Returns:
             Je Titel ein Eintrag der Art ``"installiert"``, ``plattform``
@@ -54308,6 +54323,7 @@ class PS5ConverterGUI:
             logger.debug("Bibliothek: appmeta nicht lesbar (%s)", exc)
             return []
         titel: list[dict] = []
+        angemeldet: list[dict] = []
         erledigt: set[str] = set()
         namen = sorted(str(o).strip() for o in ordner)
         gesamt = len({n.upper() for n in namen if n.upper().startswith(self._AMPR_GEN_SPIELKENNUNGEN)})
@@ -54335,15 +54351,60 @@ class PS5ConverterGUI:
             angaben = self._bibliothek_ps5_titelangaben(ftp, name)
             angaben["title"] = angaben.get("title") or kennung
             angaben["title_id"] = kennung
-            titel.append({
+            eintrag = {
                 "path": "%s/%s" % (self._AMPR_GEN_APPMETA, name),
                 "kind": "installiert",
                 "meta": angaben,
                 "size": None, "ps5": True, "installiert": True,
                 "plattform": "PS4" if ps4 else "PS5",
                 "ablage": self._AMPR_GEN_APPMETA, "title_id": kennung,
-            })
+            }
+            if self._bibliothek_ps5_angemeldet(ftp, name):
+                angemeldet.append(eintrag)
+            titel.append(eintrag)
+        if angemeldet:
+            # Eine Frage an ShadowMount+ fuer alle - und nur, wenn es einen angemeldeten Titel ohne Sicherung gibt.
+            verfuegbar = self._bibliothek_sm_verfuegbar(host)
+            for eintrag in angemeldet:
+                if verfuegbar is None or eintrag["title_id"] not in verfuegbar:
+                    eintrag["quelle_fehlt"] = True
         return titel
+
+    def _bibliothek_ps5_angemeldet(self, ftp, name: str) -> bool:
+        """Ist ``name`` ein angemeldeter Abbild-/Ordnertitel - ``/user/app/<ID>`` mit ``sce_sys``, ohne ``app.pkg``?
+
+        So legt ShadowMount+ seine Titel an (Konsole des Nutzers, 05.12.2026: Worms Armageddon, Tropico 6, Ravenswatch);
+        ein per PKG installiertes Spiel hat dort ``app.pkg`` (Sackboy, 31 GB). Nicht lesbar oder anders gebaut
+        (etwa auf der M.2-Erweiterung installiert, nicht gemessen) = Nein: Dann bleibt alles wie bisher.
+        """
+        try:
+            inhalt = self._ampr_ftp_browse(ftp, "%s/%s" % (self._BIBLIOTHEK_APP, name))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Bibliothek: %s/%s nicht lesbar (%s)", self._BIBLIOTHEK_APP, name, exc)
+            return False
+        ordner = {str(o).lower() for o in inhalt.get("dirs", [])}
+        dateien = {str(d[0] if isinstance(d, (tuple, list)) else d).lower() for d in inhalt.get("files", [])}
+        return "sce_sys" in ordner and "app.pkg" not in dateien
+
+    def _bibliothek_sm_verfuegbar(self, host: str) -> "set[str] | None":
+        """Die Title-IDs, die ShadowMount+ gerade als Spiele fuehrt - ``None``, wenn es nicht antwortet.
+
+        Konsole des Nutzers, 05.12.2026 (1.7beta12): Die Liste hielt die Ordner in ``/data/homebrew`` und die beiden
+        Spiele mit ``app.pkg``, nicht aber die fuenf angemeldeten Titel ohne ``app.pkg`` (darunter die drei Abbilder
+        auf dem abgezogenen USB-Laufwerk). Jeder Eintrag traegt ``source_available``; ein Titel mit
+        ``false`` zaehlt nicht als verfuegbar, falls eine Fassung auch solche Titel auffuehrt.
+        """
+        if not str(host or "").strip():
+            return None
+        antwort = shadowmount_api.spiele(host=host)
+        if not antwort.ok:
+            logger.debug("Bibliothek: ShadowMount+ auf %s antwortet nicht (%s)", host, antwort.grund)
+            return None
+        spiele = antwort.daten.get("games")
+        if not isinstance(spiele, list):
+            return None
+        return {str(s.get("title_id") or "").strip().upper() for s in spiele
+                if isinstance(s, dict) and s.get("source_available") is not False} - {""}
 
     #: Wo die Konsole ihre Anwendungen fuehrt - bei eingehaengten Titeln mit
     #: einem ``sce_sys``-Ordner darin.
@@ -54420,6 +54481,8 @@ class PS5ConverterGUI:
             return self._t("format.%s" % art)
         if art in bibliothek_bestand.PAKET_ENDUNGEN:
             return self._t("library.art_%s" % art)
+        if art == "installiert" and eintrag.get("quelle_fehlt"):
+            return self._t("library.art_ohne_quelle", plattform=eintrag.get("plattform") or "PS5")
         if art == "installiert":
             return self._t("library.art_installiert_ps4"
                            if eintrag.get("plattform") == "PS4"
@@ -57236,7 +57299,10 @@ class PS5ConverterGUI:
                     self._spaeter_im_fenster(seite, _start_ergebnis, "websrv_fehlt", "",
                                              host, kennung, name, True)
                     return
-                ergebnis, einzelheit = titelstart.titel_starten(host, kennung)
+                # Das Ergebnis kommt aus dem Kernel-Protokoll: websrv antwortet auch auf einen gelungenen Start 503
+                # (an der Konsole gemessen am 05.12.2026, siehe titelstart).
+                ergebnis, einzelheit = titelstart.titel_starten(host, kennung,
+                                                                klog_port=self._ps5_klog_port())
                 self._spaeter_im_fenster(seite, _start_ergebnis, ergebnis, einzelheit,
                                          host, kennung, name, websrv_starten)
 
@@ -57258,6 +57324,11 @@ class PS5ConverterGUI:
             if ergebnis == titelstart.GESTARTET:
                 _status("library.start_gesendet", name=name)
                 return
+            if ergebnis == titelstart.UNKLAR:
+                # websrv hat den Befehl angenommen, bestaetigen kann nur das Kernel-Protokoll - ohne klogsrv keine
+                # Warnung, nur der ehrliche Stand in der Statuszeile.
+                _status("library.start_unklar", name=name)
+                return
             _status("library.start_gescheitert", name=name)
             _punkt("fg_warning")
             if ergebnis == titelstart.NICHT_ERREICHBAR and not websrv_versucht:
@@ -57269,7 +57340,7 @@ class PS5ConverterGUI:
                     _start_senden(host, kennung, name, websrv_starten=True)
                 return
             if ergebnis == titelstart.ABGELEHNT:
-                text = self._t("library.start_abgelehnt", kennung=kennung)
+                text = self._t("library.start_abgelehnt", kennung=kennung, grund=einzelheit)
             elif ergebnis == titelstart.UNBEKANNTER_PFAD:
                 text = self._t("library.start_websrv_alt")
             elif ergebnis == "websrv_fehlt":
@@ -57284,6 +57355,9 @@ class PS5ConverterGUI:
         def _format_chip_text(eintrag: dict) -> str:
             """Der graue Chip mit dem Format: Dump-Ordner, ffpfsc, PS4 PKG ..."""
             art = str(eintrag.get("kind") or "")
+            if art == "installiert" and eintrag.get("quelle_fehlt"):
+                # Angemeldeter Abbild-Titel, dessen Quelle fehlt - "Installiert" stimmte nicht, der Start scheitert.
+                return self._t("library.chip_ohne_quelle")
             if art == "installiert":
                 return self._t("library.chip_installiert_ps4"
                                if _plattform_von(eintrag) == "PS4"
@@ -57362,7 +57436,9 @@ class PS5ConverterGUI:
             fw_text, fw_art = _firmware_kurztext(eintrag, meta)
             titel = (_wert(meta, "title") or str(eintrag.get("name") or "")
                      or os.path.basename(str(eintrag["path"]).rstrip("/\\")))
-            chips = [(_format_chip_text(eintrag), "neutral")]
+            # "Ohne Quelle" in Warnfarbe wie "fakelib2 verdeckt": Der Titel steht da, starten laesst er sich nicht.
+            chips = [(_format_chip_text(eintrag),
+                      "backport" if eintrag.get("quelle_fehlt") else "neutral")]
             ergebnis = ansicht["einbauten"].get(eintrag["path"])
             if ergebnis is not None and _ist_paket(eintrag):
                 pass                    # Ein Paket traegt keine Einbauten - auch kein "unbekannt"

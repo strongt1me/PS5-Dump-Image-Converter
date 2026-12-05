@@ -33,6 +33,7 @@ pruefumgebung.umlenken("bibliothek_ps5_titel")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import remoteplay                  # noqa: E402
+from ps5_validator.utils import shadowmount_api             # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
 try:
@@ -170,12 +171,27 @@ def _gui():
     return gui
 
 
-def _suchlauf(konsole: _Konsole):
-    """Der Suchlauf der Quelle "PS5" gegen ``konsole`` - die Suche gilt als erfolgreich."""
+#: ShadowMount+ antwortet nicht - so steht es ab Werk (die Schnittstelle lauscht nur auf 127.0.0.1).
+SM_STILL = shadowmount_api.Antwort(False, {}, "im Test nicht erreichbar")
+
+
+def _suchlauf(konsole: _Konsole, sm: "shadowmount_api.Antwort" = SM_STILL, fragen: list | None = None):
+    """Der Suchlauf der Quelle "PS5" gegen ``konsole`` - die Suche gilt als erfolgreich.
+
+    ``sm`` ist die Antwort von ShadowMount+ auf die Frage nach seinen Spielen; ins Netz geht sie nie.
+    ``fragen`` sammelt die Adressen, unter denen gefragt wurde.
+    """
     gui = _gui()
+
+    def _spiele(**wohin):
+        if fragen is not None:
+            fragen.append(wohin.get("host"))
+        return sm
+
     with mock.patch.object(gui, "_bibliothek_ps5_finden",
                            return_value=("10.0.0.5", ""), create=True), \
-            mock.patch.object(gui, "_ampr_ftp_connect", return_value=konsole):
+            mock.patch.object(gui, "_ampr_ftp_connect", return_value=konsole), \
+            mock.patch.object(APP.shadowmount_api, "spiele", _spiele):
         return gui._bibliothek_ps5_scannen()
 
 
@@ -226,6 +242,121 @@ class InstalliertTests(unittest.TestCase):
         self._scannen(konsole)
         self.assertTrue(konsole.befehle)
         self.assertEqual({"RETR"}, {b[0] for b in konsole.befehle})
+
+
+class OhneQuelleTests(unittest.TestCase):
+    """Angemeldete Abbild-Titel, deren Quelle fehlt, heissen nicht "Installiert".
+
+    An der Konsole des Nutzers am 05.12.2026 gemessen: appmeta fuehrte Worms Armageddon, Tropico 6
+    und Ravenswatch; unter ``/user/app/<ID>`` lagen nur ``sce_sys`` und das
+    Symbolbild, kein ``app.pkg``. Das USB-Laufwerk mit den Abbildern war nicht
+    angesteckt - die PS5 lehnte den Start ab (``0x80940033``), die Bibliothek
+    nannte sie "Installiert". ShadowMount+ fuehrte sie nicht unter seinen Spielen.
+    """
+
+    @staticmethod
+    def _angemeldet(bestand: dict, kennung: str) -> dict:
+        """So legt ShadowMount+ einen Abbild-Titel unter /user/app an."""
+        bestand["/user/app/%s/icon0.png" % kennung] = b"\x89PNG"
+        bestand["/user/app/%s/sce_sys/icon0.png" % kennung] = b"\x89PNG"
+        return bestand
+
+    @staticmethod
+    def _sm(*kennungen: str) -> "shadowmount_api.Antwort":
+        return shadowmount_api.Antwort(True, {"status": 0, "games": [
+            {"title_id": k, "path": "/data/homebrew/" + k} for k in kennungen]}, "")
+
+    @staticmethod
+    def _nach_kennung(eintraege: list) -> dict:
+        return {e["title_id"]: e for e in eintraege}
+
+    def test_angemeldet_ohne_quelle_wird_markiert(self) -> None:
+        fragen: list = []
+        eintraege, fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")),
+                                      sm=self._sm("PPSA00001"), fragen=fragen)
+        self.assertEqual("", fehler)
+        titel = self._nach_kennung(eintraege)
+        self.assertTrue(titel["PPSA00002"].get("quelle_fehlt"))
+        self.assertEqual("installiert", titel["PPSA00002"]["kind"], "Er bleibt in der Liste - nur anders benannt.")
+        self.assertFalse(titel["CUSA00003"].get("quelle_fehlt"), "Ohne /user/app-Ordner: keine Aussage.")
+        self.assertEqual(["10.0.0.5"], fragen, "Gefragt wird die gefundene Konsole.")
+
+    def test_per_pkg_installiert_bleibt_installiert(self) -> None:
+        """Mit app.pkg ist der Titel installiert - ShadowMount+ wird gar nicht gefragt."""
+        bestand = self._angemeldet(_bestand(), "PPSA00002")
+        bestand["/user/app/PPSA00002/app.pkg"] = b"\0" * 16
+        fragen: list = []
+        eintraege, _fehler = _suchlauf(_Konsole(bestand), sm=self._sm(), fragen=fragen)
+        self.assertFalse(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+        self.assertEqual([], fragen)
+
+    def test_von_shadowmount_gefuehrt_hat_eine_quelle(self) -> None:
+        # Kleinschreibung in der Antwort darf nichts aendern.
+        eintraege, _fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")),
+                                       sm=self._sm("ppsa00002"))
+        self.assertFalse(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+
+    def test_shadowmount_sagt_quelle_fehlt(self) -> None:
+        """Jeder Eintrag der Spielliste traegt ``source_available`` (1.7beta12, Konsole des Nutzers am 05.12.2026)."""
+        sm = shadowmount_api.Antwort(True, {"status": 0, "games": [
+            {"title_id": "PPSA00002", "source_available": False}]}, "")
+        eintraege, _fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")), sm=sm)
+        self.assertTrue(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+        sm = shadowmount_api.Antwort(True, {"status": 0, "games": [
+            {"title_id": "PPSA00002", "source_available": True}]}, "")
+        eintraege, _fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")), sm=sm)
+        self.assertFalse(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+
+    def test_shadowmount_schweigt(self) -> None:
+        """Ab Werk lauscht die Schnittstelle nur auf der Konsole selbst. Dann genuegt,
+        dass der Suchlauf in den Ablagen keine Sicherung dieser Kennung fand."""
+        eintraege, _fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")))
+        self.assertTrue(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+
+    def test_mit_sicherung_kein_zweiter_eintrag(self) -> None:
+        """Liegt die Quelle in einer Ablage, steht sie als Sicherung da - nichts zu markieren."""
+        bestand = self._angemeldet(_bestand(), "PPSA00001")
+        fragen: list = []
+        eintraege, _fehler = _suchlauf(_Konsole(bestand), fragen=fragen)
+        self.assertEqual(["folder"], [e["kind"] for e in eintraege if e["title_id"] == "PPSA00001"])
+        self.assertFalse([e for e in eintraege if e.get("quelle_fehlt")])
+        self.assertEqual([], fragen)
+
+    def test_eine_frage_fuer_alle(self) -> None:
+        bestand = self._angemeldet(self._angemeldet(_bestand(), "PPSA00002"), "CUSA00003")
+        fragen: list = []
+        eintraege, _fehler = _suchlauf(_Konsole(bestand), sm=self._sm("CUSA00003"), fragen=fragen)
+        titel = self._nach_kennung(eintraege)
+        self.assertTrue(titel["PPSA00002"].get("quelle_fehlt"))
+        self.assertFalse(titel["CUSA00003"].get("quelle_fehlt"))
+        self.assertEqual(1, len(fragen))
+
+    def test_nicht_lesbares_user_app_heisst_nein(self) -> None:
+        gui = _gui()
+        konsole = _Konsole(_bestand())
+        self.assertFalse(gui._bibliothek_ps5_angemeldet(konsole, "PPSA00002"))
+        with mock.patch.object(gui, "_ampr_ftp_browse", side_effect=ftplib.error_temp("421 weg")):
+            self.assertFalse(gui._bibliothek_ps5_angemeldet(konsole, "PPSA00002"))
+
+    def test_shadowmount_ohne_spielliste_heisst_unbekannt(self) -> None:
+        gui = _gui()
+        for antwort in (SM_STILL, shadowmount_api.Antwort(True, {"status": 0}, ""),
+                        shadowmount_api.Antwort(True, {"status": 0, "games": "kaputt"}, "")):
+            with self.subTest(antwort=antwort), \
+                    mock.patch.object(APP.shadowmount_api, "spiele", return_value=antwort):
+                self.assertIsNone(gui._bibliothek_sm_verfuegbar("10.0.0.5"))
+        with mock.patch.object(APP.shadowmount_api, "spiele") as spiele:
+            self.assertIsNone(gui._bibliothek_sm_verfuegbar(""))
+        spiele.assert_not_called()
+
+    def test_art_text(self) -> None:
+        gui = _gui()
+        for plattform in ("PS5", "PS4"):
+            with self.subTest(plattform=plattform):
+                text = gui._bibliothek_art_text({"kind": "installiert", "plattform": plattform,
+                                                 "quelle_fehlt": True})
+                self.assertEqual(gui._t("library.art_ohne_quelle", plattform=plattform), text)
+                self.assertIn(plattform, text)
 
 
 class AngabenTests(unittest.TestCase):
@@ -655,6 +786,16 @@ class SeiteTests(unittest.TestCase):
                       "Die Karte nennt die Art des installierten Titels.")
         self.assertIn(self.app._t("library.chip_ordner"), texte, "Und die der Sicherung.")
 
+    def test_karte_ohne_quelle(self) -> None:
+        """Statt "Installiert" steht "Ohne Quelle" auf der Karte, in Warnfarbe."""
+        installiert = self._installiert("PPSA00002", "Spiel Zwei")
+        ohne = dict(self._installiert("PPSA00002", "Spiel Zwei"), quelle_fehlt=True)
+        self.assertEqual((self.app._t("library.chip_installiert_ps5"), "neutral"),
+                         self.zustand["inhalt"](installiert)["chips"][0])
+        self.assertEqual((self.app._t("library.chip_ohne_quelle"), "backport"),
+                         self.zustand["inhalt"](ohne)["chips"][0])
+        self.assertNotEqual(self.app._t("library.chip_installiert_ps5"), self.app._t("library.chip_ohne_quelle"))
+
     def test_kopieren_gibt_es_fuer_ein_installiertes_spiel_nicht(self) -> None:
         """Ein installiertes Spiel ist keine Datei in einer Ablage - der Knopf ist gesperrt und sagt warum."""
         eintrag = self._installiert()
@@ -790,7 +931,7 @@ class TexteTests(unittest.TestCase):
                            "library.art_installiert_ps4", "library.art_installiert_ps5",
                            "library.installiert_nicht_holen", "library.ps5_status_titel",
                            "library.q_welche_konsole", "library.q_welche_konsole_why",
-                           "library.fw_ps4"):
+                           "library.fw_ps4", "library.chip_ohne_quelle", "library.art_ohne_quelle"):
             for sprache in ("de", "en"):
                 with self.subTest(schluessel=schluessel, sprache=sprache):
                     self.assertTrue(STRINGS[schluessel].get(sprache))
