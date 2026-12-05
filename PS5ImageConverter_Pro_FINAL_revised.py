@@ -5985,8 +5985,6 @@ class PS5ConverterGUI:
         # Tabellenzeile traegt nur "sony-update:<manifest_url>".
         self._sony_pakete: dict[str, dict] = {}
         self._sony_lauf: dict | None = None
-        self._ps4_pakete: dict[str, dict] = {}
-        self._ps4_lauf: dict | None = None
         self._PATCH_CACHE_TTL: int = 3600  # 1 Stunde gültig
         # Live-Systemtelemetrie (CPU/RAM/Temp-Speicher) während laufender Aufgaben.
         self._psutil_proc = None          # gecachtes psutil.Process()-Handle
@@ -27569,7 +27567,7 @@ class PS5ConverterGUI:
                 teile.pop()
             return tuple(teile)
 
-        sony = [z for z in results if str(z[6]).startswith(("sony-update:", "ps4-update:"))]
+        sony = [z for z in results if str(z[6]).startswith("sony-update:")]
         if not sony:
             return list(results)
         vorhanden = {_schluessel(z[1]) for z in sony}
@@ -27638,7 +27636,7 @@ class PS5ConverterGUI:
             return
 
         # Nicht "platform" - siehe Modulimport in Zeile 39.
-        _direkt = lambda u: str(u).startswith(("sony-update:", "ps4-update:"))  # noqa: E731
+        _direkt = lambda u: str(u).startswith("sony-update:")  # noqa: E731
         _hat_direkt = any(_direkt(z[6]) for z in results)
         _abschnitt = None
         for konsole, ver, size, fw, date, is_latest, page_url in results:
@@ -52661,183 +52659,6 @@ class PS5ConverterGUI:
         threading.Thread(target=_arbeit, daemon=True, name="ps5-update-laden").start()
         _takt()
 
-    def _ps4_update_laden(self, pkg_url: str, ist_neueste: "bool | None") -> None:
-        """Klick auf DOWNLOAD bei einer Zeile von Sonys PS4-Direktliste."""
-        info = self._ps4_pakete.get(pkg_url)
-        if not info:
-            return
-        lauf = getattr(self, "_ps4_lauf", None)
-        eltern = self._info_popup if getattr(self, "_info_popup", None) is not None else self.root
-        if lauf and lauf.get("aktiv"):
-            messagebox.showinfo(self._t("ps5upd.fenster_titel"),
-                                self._t("ps5upd.laeuft_schon"), parent=eltern)
-            return
-        basis = self._download_basis() or self._download_basis_waehlen(eltern)
-        if not basis:
-            messagebox.showwarning(
-                self._t("downloads.storage_missing_title"),
-                self._t("downloads.storage_missing_message",
-                        update=ps5_downloads.ORDNER_UPDATE,
-                        patch=ps5_downloads.ORDNER_PATCH), parent=eltern)
-            return
-        vorhanden = ps5_downloads.bereits_vorhanden(basis, info["dateiname"])
-        if vorhanden:
-            messagebox.showinfo(self._t("ps5upd.fenster_titel"),
-                                self._t("ps5upd.bereits", pfad=vorhanden), parent=eltern)
-            return
-        ziel = ps5_downloads.zielpfad(
-            basis, ps5_downloads.art_bestimmen(ist_neueste), info["dateiname"])
-        self._ps4_ladefenster(info, ziel)
-
-    def _ps4_ladefenster(self, info: dict, ziel: str) -> None:
-        """Fenster, das ein PS4-Update-Paket von Sonys Server laedt (fortsetzbar).
-
-        Benutzt ``ps5_updates.datei_laden`` (kein Manifest, eine direkte .pkg).
-        """
-        c = self._COLORS
-        titel = self._t("ps5upd.fenster_titel")
-        win = self._build_modern_toplevel(titel, 720, 420, min_width=560, min_height=380)
-        lauf: dict[str, Any] = {"aktiv": True, "win": win, "ziel": ziel}
-        self._ps4_lauf = lauf
-        abbruch = threading.Event()
-        stand: dict[str, Any] = {"geladen": 0, "gesamt": 0,
-                                 "fertig": False, "fehler": "", "status": "", "beginn": time.monotonic()}
-        probe = {"zeit": time.monotonic(), "bytes": 0, "tempo": 0.0, "letzt": 0, "bewegt": time.monotonic()}
-
-        self._build_modern_header(win, titel, self._t("ps5upd.fenster_untertitel"))
-        koerper = tk.Frame(win, bg=c["bg_main"])
-        koerper.pack(fill="both", expand=True, padx=16, pady=(0, 10))
-        tk.Label(koerper, text=self._t("ps5upd.kopf", name=info["name"], version=info["version"],
-                                       groesse="-"),
-                 font=(UI_SCHRIFT, pt(10), "bold"), bg=c["bg_main"], fg=c["fg_primary"],
-                 anchor="w").pack(fill="x", pady=(0, 2))
-        tk.Label(koerper, text=self._t("ps5upd.ziel", pfad=ziel), font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_main"], fg=c["fg_secondary"], anchor="w", justify="left",
-                 wraplength=660).pack(fill="x")
-        hinweis = tk.Label(koerper, text=self._t("ps5upd.hinweis"), font=(UI_SCHRIFT, pt(8)),
-                           bg=c["bg_main"], fg=c["fg_secondary"], anchor="w", justify="left",
-                           wraplength=660)
-        hinweis.pack(fill="x", pady=(6, 6))
-        hinweis.bind("<Configure>", lambda _e: hinweis.configure(
-            wraplength=max(200, hinweis.winfo_width() - 8)))
-        balken = self._pw.Progressbar(koerper, mode="determinate", maximum=100)
-        balken.pack(fill="x", pady=(4, 4))
-        status_var = tk.StringVar(value=self._t("ps5upd.status_verbinde_kurz"))
-        tk.Label(koerper, textvariable=status_var, font=(UI_SCHRIFT, pt(9)), bg=c["bg_main"],
-                 fg=c["fg_primary"], anchor="w", justify="left", wraplength=660).pack(fill="x")
-
-        knoepfe = tk.Frame(koerper, bg=c["bg_main"], pady=8)
-        knoepfe.pack(side="bottom", fill="x")
-        def _abbrechen() -> None:
-            # Sofort sichtbar (31.10.2026 gemeldet: "passiert gar nichts"): Der Faden merkt den Abbruch erst, wenn die
-            # laufende Anfrage antwortet (Verzeichnis: bis 20 s) - bis dahin steht die Anzeige schon auf "Abgebrochen".
-            abbruch.set()
-            try:
-                abbrechen_btn.configure(state="disabled")
-                status_var.set(self._t("ps5upd.abgebrochen"))
-            except tk.TclError:
-                pass
-
-        abbrechen_btn = self._pw.Button(knoepfe, text=self._t("ps5upd.knopf_abbrechen"),
-                                        command=_abbrechen)
-        abbrechen_btn.pack(side="left")
-        ordner_btn = self._pw.Button(
-            knoepfe, text=self._t("ps5upd.knopf_ordner"), state="disabled",
-            command=lambda: self._oeffnen_oder_melden(
-                os.path.dirname(ziel), titel=titel, parent=win))
-        ordner_btn.pack(side="left", padx=(8, 0))
-
-        def _teil_loeschen() -> None:
-            """Nach Abbruch oder Fehler: die Teildaten dieses Downloads von der Platte nehmen (nach Rueckfrage)."""
-            if self._teildateien_loeschen_fragen([ziel], win):
-                try:
-                    loeschen_btn.configure(state="disabled")
-                    status_var.set(self._t("ps5upd.teil_geloescht"))
-                except tk.TclError:
-                    pass
-
-        loeschen_btn = self._pw.Button(knoepfe, text=self._t("ps5upd.knopf_loeschen"), state="disabled",
-                                       command=_teil_loeschen)
-        loeschen_btn.pack(side="left", padx=(8, 0))
-        schliessen_btn = self._pw.Button(knoepfe, text=self._t("action.close"))
-        schliessen_btn.pack(side="right")
-
-        def _fortschritt(geladen: int, gesamt: int) -> None:
-            stand["geladen"] = geladen
-            stand["gesamt"] = gesamt
-
-        def _arbeit() -> None:
-            try:
-                ps5_updates.datei_laden(info["pkg_url"], ziel, fortschritt=_fortschritt,
-                                        abbruch=abbruch.is_set)
-                stand["fertig"] = True
-            except ps5_updates.UpdateFehler as exc:
-                stand["fehler"] = self._ps5upd_text(str(exc))
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("PS4-Update-Download: unerwarteter Fehler")
-                stand["fehler"] = str(exc)
-            finally:
-                lauf["aktiv"] = False
-
-        def _takt() -> None:
-            try:
-                if not win.winfo_exists():
-                    return
-            except tk.TclError:
-                return
-            aktiv = lauf["aktiv"]
-            gesamt = stand["gesamt"]
-            geladen = stand["geladen"]
-            jetzt = time.monotonic()
-            if geladen != probe["letzt"]:
-                probe["letzt"], probe["bewegt"] = geladen, jetzt
-            if jetzt - probe["zeit"] >= 1.0:
-                tempo = (geladen - probe["bytes"]) / (jetzt - probe["zeit"])
-                probe["tempo"] = tempo if probe["tempo"] == 0 else 0.7 * probe["tempo"] + 0.3 * tempo
-                probe["zeit"], probe["bytes"] = jetzt, geladen
-            try:
-                prozent = (100.0 * geladen / gesamt) if gesamt else 0.0
-                balken.configure(value=max(0.0, min(100.0, prozent)))
-                if stand["fertig"]:
-                    status_var.set(self._t("ps5upd.status_fertig", pfad=ziel))
-                elif abbruch.is_set():
-                    status_var.set(self._t("ps5upd.abgebrochen"))
-                elif stand["fehler"]:
-                    status_var.set(self._t("ps5upd.status_fehler", fehler=stand["fehler"]))
-                else:
-                    status_var.set(self._lade_status(geladen, gesamt, probe["tempo"], jetzt - probe["bewegt"],
-                                                     jetzt - stand["beginn"], self._t("ps5upd.status_verbinde_kurz")))
-            except tk.TclError:
-                return
-            if aktiv:
-                win.after(250, _takt)
-                return
-            try:
-                abbrechen_btn.configure(state="disabled")
-                if not stand["fertig"]:
-                    loeschen_btn.configure(state="normal")      # abgebrochen oder gescheitert: Teildaten entfernbar
-                if stand["fertig"]:
-                    ordner_btn.configure(state="normal")
-                    self._append_to_log(self._t("ps5upd.log_fertig", name=info["name"],
-                                                version=info["version"], pfad=ziel))
-            except tk.TclError:
-                pass
-
-        def _schliessen() -> None:
-            if lauf["aktiv"]:
-                if not messagebox.askyesno(titel, self._t("ps5upd.beenden_frage"), parent=win):
-                    return
-                abbruch.set()
-            try:
-                win.destroy()
-            except tk.TclError:
-                pass
-
-        schliessen_btn.configure(command=_schliessen)
-        win.protocol("WM_DELETE_WINDOW", _schliessen)
-        threading.Thread(target=_arbeit, daemon=True, name="ps4-update-laden").start()
-        _takt()
-
     def _patchliste_holen(self, title_id: str, *, online: bool) -> tuple[list, bool]:
         """Die Updateliste eines Titels - fuer die Bibliothek, im Faden.
 
@@ -60951,9 +60772,6 @@ class PS5ConverterGUI:
         if url.startswith("sony-update:"):
             self._sony_update_laden(url[len("sony-update:"):], ist_neueste)
             return
-        if url.startswith("ps4-update:"):
-            self._ps4_update_laden(url[len("ps4-update:"):], ist_neueste)
-            return
         if ps5_downloads.ist_pkg_url(url):
             self._download_aufnehmen(url, ist_neueste=ist_neueste)
             return
@@ -60974,9 +60792,9 @@ class PS5ConverterGUI:
         basis = self._download_basis()
         kandidaten = [e for e in ps5_downloads.teildateien(basis) if tid and e["title_id"] == tid]
         aktiv = {e.get("pfad") for e in self._downloads.values() if e.get("status") in ("queued", "running")}
-        for lauf in (getattr(self, "_sony_lauf", None), getattr(self, "_ps4_lauf", None)):
-            if lauf and lauf.get("aktiv") and lauf.get("ziel"):
-                aktiv.add(lauf["ziel"])
+        lauf = getattr(self, "_sony_lauf", None)
+        if lauf and lauf.get("aktiv") and lauf.get("ziel"):
+            aktiv.add(lauf["ziel"])
         laufend = [e for e in kandidaten if e["pfad"] in aktiv]
         frei = [e for e in kandidaten if e["pfad"] not in aktiv]
         if not frei:
@@ -61904,7 +61722,7 @@ class PS5ConverterGUI:
             except urllib.error.HTTPError as exc:
                 if exc.code != 416 or not schon:
                     raise
-                # Wie ps5_updates.datei_laden: Ab ``schon`` gibt es nichts mehr. Nennt der Server genau diese Groesse,
+                # 416 "Range Not Satisfiable": Ab ``schon`` gibt es nichts mehr. Nennt der Server genau diese Groesse,
                 # ist die Teildatei vollstaendig; sonst ist sie unbrauchbar und "Erneut" beginnt von vorn.
                 if ps5_updates._gesamt_aus_inhaltsbereich(exc) == schon:
                     _abschliessen()

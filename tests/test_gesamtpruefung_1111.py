@@ -5,7 +5,8 @@ Hier stehen die Pruefungen, die in keiner der bestehenden Testdateien zu Hause s
 Gegenprobe: ohne die Korrektur schlaegt der Test an.
 
 * D4  Asset-Pack-Uebernahme: Manifest zuletzt
-* D9  PS4-Update-Download: HTTP 416 und gescheitertes Umbenennen
+* D9  (entfallen am 05.12.2026) betraf ``ps5_updates.datei_laden`` der alten PS4-Direktliste - seit v1.9.86
+      rief ihn nichts mehr auf; PS4-Updates laufen ueber ``paket_laden`` wie PS5-Updates.
 * D2/D3 Rueckfragetexte nennen das Loeschen in allen fuenf Sprachen
 """
 from __future__ import annotations
@@ -14,7 +15,6 @@ import os
 import sys
 import tempfile
 import unittest
-import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -24,7 +24,6 @@ if str(PROJEKT) not in sys.path:
 
 from ps5_validator.utils import ampr_assetpakete as ap       # noqa: E402
 from ps5_validator.utils import i18n                          # noqa: E402
-from ps5_validator.utils import ps5_updates as pu             # noqa: E402
 
 SPRACHEN = ("de", "en", "es", "it", "fr")
 
@@ -94,140 +93,6 @@ class UebernahmeReihenfolgeTests(unittest.TestCase):
                 self._uebernehmen()
         self.assertFalse((self.app0 / ap.MANIFEST_NAME).exists(), "kein Manifest neben gemischten Baendern")
         self.assertEqual([], [n for n in os.listdir(self.app0) if n.endswith(".uebernahme")])
-
-
-# ------------------------------------------------------------------------------------------------------- D9
-class _Antwort:
-    status = 200
-
-    def __init__(self, daten: bytes, status: int = 200):
-        self.status = status
-        self.headers = {"Content-Length": str(len(daten))}
-        self._daten = daten
-
-    def read(self, n=-1):
-        stueck, self._daten = self._daten[:n if n and n > 0 else None], self._daten[n if n and n > 0 else len(self._daten):]
-        return stueck
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_a):
-        return False
-
-
-def _oeffner_fuer(daten: bytes, content_range: str | None):
-    """Ein Server, der auf jede Bereichsanfrage mit 416 antwortet (``content_range`` als Kopfzeile, wenn gesetzt)."""
-    anfragen: list[str] = []
-
-    class _Oeffner:
-        def open(self, anfrage, timeout=None):
-            bereich = anfrage.get_header("Range") or ""
-            anfragen.append(bereich)
-            if bereich:
-                kopf = {"Content-Range": content_range} if content_range else {}
-                raise urllib.error.HTTPError(anfrage.full_url, 416, "Range Not Satisfiable", kopf, None)
-            return _Antwort(daten)
-
-    return _Oeffner, anfragen
-
-
-class Download416Tests(unittest.TestCase):
-    def setUp(self) -> None:
-        hosts = mock.patch.object(pu, "ERLAUBTE_HOSTS", ("127.0.0.1",))
-        hosts.start()
-        self.addCleanup(hosts.stop)
-        schlaf = mock.patch.object(pu.netz_abbruch, "schlafen", return_value=False)
-        schlaf.start()
-        self.addCleanup(schlaf.stop)
-        tmp = tempfile.TemporaryDirectory(prefix="gp_416_")
-        self.addCleanup(tmp.cleanup)
-        self.ziel = os.path.join(tmp.name, "Update", "Spiel.pkg")
-        self.daten = os.urandom(1000)
-
-    def _teil_anlegen(self, daten: bytes) -> str:
-        teil = pu.teildatei(self.ziel)
-        os.makedirs(os.path.dirname(teil), exist_ok=True)
-        Path(teil).write_bytes(daten)
-        return teil
-
-    def test_vollstaendige_teildatei_wird_abgeschlossen_statt_http_416(self) -> None:
-        """Das Umbenennen war beim letzten Mal gescheitert: Die ``.teil`` ist vollstaendig, jeder neue Start bekam
-        auf ``Range: bytes=<Groesse>-`` vom Server 416 und dauerhaft "HTTP 416"."""
-        teil = self._teil_anlegen(self.daten)
-        oeffner, anfragen = _oeffner_fuer(self.daten, "bytes */1000")
-        with mock.patch.object(pu, "_oeffner", oeffner):
-            self.assertEqual(self.ziel, pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2))
-        self.assertEqual(["bytes=1000-"], anfragen)
-        self.assertEqual(self.daten, Path(self.ziel).read_bytes())
-        self.assertFalse(os.path.exists(teil))
-
-    def test_zu_grosse_teildatei_wird_verworfen_und_neu_geladen(self) -> None:
-        teil = self._teil_anlegen(self.daten + b"ueberhang")
-        oeffner, anfragen = _oeffner_fuer(self.daten, "bytes */1000")
-        with mock.patch.object(pu, "_oeffner", oeffner):
-            pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2)
-        self.assertEqual(["bytes=1009-", ""], anfragen)
-        self.assertEqual(self.daten, Path(self.ziel).read_bytes())
-        self.assertFalse(os.path.exists(teil))
-
-    def test_416_ohne_inhaltsbereich_laedt_ebenfalls_neu(self) -> None:
-        self._teil_anlegen(self.daten[:400])
-        oeffner, anfragen = _oeffner_fuer(self.daten, None)
-        with mock.patch.object(pu, "_oeffner", oeffner):
-            pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2)
-        self.assertEqual(["bytes=400-", ""], anfragen)
-        self.assertEqual(self.daten, Path(self.ziel).read_bytes())
-
-    def test_ein_anderer_httpfehler_bleibt_ein_httpfehler(self) -> None:
-        class _Oeffner:
-            def open(self, anfrage, timeout=None):
-                raise urllib.error.HTTPError(anfrage.full_url, 404, "Not Found", {}, None)
-
-        with mock.patch.object(pu, "_oeffner", _Oeffner):
-            with self.assertRaises(pu.UpdateFehler) as ctx:
-                pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=1)
-        self.assertEqual("ps5upd.http|404", str(ctx.exception))
-
-    def test_umbenennen_scheitert_dann_bleibt_die_vollstaendige_teildatei_und_der_naechste_start_schliesst_ab(self) -> None:
-        oeffner, _anfragen = _oeffner_fuer(self.daten, "bytes */1000")
-        echt = os.replace
-
-        def gesperrt(quelle, ziel):
-            raise PermissionError(32, "Die Datei wird von einem anderen Prozess verwendet")
-
-        with mock.patch.object(pu, "_oeffner", oeffner), mock.patch.object(pu.os, "replace", gesperrt):
-            with self.assertRaises(pu.UpdateFehler) as ctx:
-                pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2)
-        self.assertTrue(str(ctx.exception).startswith("ps5upd.speichern|"), str(ctx.exception))
-        teil = pu.teildatei(self.ziel)
-        self.assertEqual(self.daten, Path(teil).read_bytes(), "die vollstaendige Teildatei bleibt liegen")
-        self.assertFalse(os.path.exists(self.ziel))
-        # zweiter Start: Der Server antwortet auf den Bereich mit 416 - der Download gilt als fertig.
-        with mock.patch.object(pu, "_oeffner", oeffner), mock.patch.object(pu.os, "replace", echt):
-            pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2)
-        self.assertEqual(self.daten, Path(self.ziel).read_bytes())
-
-    def test_umbenennen_gelingt_nach_kurzem_festhalten(self) -> None:
-        oeffner, _anfragen = _oeffner_fuer(self.daten, "bytes */1000")
-        echt = os.replace
-        versuche = [0]
-
-        def zweiter_versuch(quelle, ziel):
-            versuche[0] += 1
-            if versuche[0] < 3:
-                raise PermissionError(32, "Virenscanner")
-            return echt(quelle, ziel)
-
-        with mock.patch.object(pu, "_oeffner", oeffner), mock.patch.object(pu.os, "replace", zweiter_versuch):
-            pu.datei_laden("http://127.0.0.1/x.pkg", self.ziel, versuche=2)
-        self.assertEqual(3, versuche[0])
-        self.assertEqual(self.daten, Path(self.ziel).read_bytes())
-
-    def test_der_fehlerschluessel_ist_in_allen_sprachen_da(self) -> None:
-        for sprache in SPRACHEN:
-            text = i18n.STRINGS["ps5upd.speichern"][sprache]
-            self.assertIn("{detail}", text, sprache)
 
 
 # ------------------------------------------------------------------------------------------------- D2 / D3

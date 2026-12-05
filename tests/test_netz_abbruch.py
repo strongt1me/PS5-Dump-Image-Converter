@@ -6,8 +6,9 @@ lokalen Langsam-Server (40 KB/s): erste Meldung nach 26 s, Abbruch wirksam nach 
 blockiert); wartete der Server mit der Antwort, liess sich ``urlopen`` nicht unterbrechen (10 s); schwieg er mitten im
 Strom, dauerte es bis zur Zeitgrenze von 30 s. Hier laeuft dieselbe Messung als Test mit kleinen Zeiten.
 
-Geprueft werden alle drei Lader: ``ps5_updates.paket_laden`` (PS5, Manifest), ``ps5_updates.datei_laden`` (PS4-Direktliste)
-und ``ps4pkg_updates.herunterladen`` (PS4-PKG-Werkzeug).
+Geprueft werden beide Lader: ``ps5_updates.paket_laden`` (Sonys Liste, Manifest - auch fuer PS4-Titel) und
+``ps4pkg_updates.herunterladen`` (PS4-PKG-Werkzeug). Den dritten, ``ps5_updates.datei_laden`` fuer die alte
+PS4-Direktliste, rief seit v1.9.86 nichts mehr auf; er ist am 05.12.2026 entfallen.
 """
 from __future__ import annotations
 
@@ -81,8 +82,6 @@ class LaderReagierenTests(_Basis):
                 if wie == "paket":
                     pu.paket_laden(pu.Manifest(GROESSE, [pu.Teil(url, 0, GROESSE, SHA)]), ziel, fortschritt=fortschritt,
                                    abbruch=abbruch.is_set, faeden=1, versuche=0)
-                elif wie == "datei":
-                    pu.datei_laden(url, ziel, fortschritt=fortschritt, abbruch=abbruch.is_set, versuche=0)
                 else:
                     info = p4.UpdateInfo(title_id="CUSA00001", verzeichnis=p4.UpdateVerzeichnis(
                         gesamtgroesse=GROESSE, anzahl=1, teile=[p4.UpdateTeil(url, 0, GROESSE, SHA)]))
@@ -102,7 +101,7 @@ class LaderReagierenTests(_Basis):
         return meldungen, ende, t_abbruch
 
     def test_langsame_leitung_zeigt_sofort_fortschritt_und_bricht_sofort_ab(self) -> None:
-        for wie in ("paket", "datei", "ps4"):
+        for wie in ("paket", "ps4"):
             with self.subTest(lader=wie):
                 meldungen, ende, t_abbruch = self._lauf(wie, "trickle")
                 erste = next((z for z, g in meldungen if g > 0), None)
@@ -112,14 +111,14 @@ class LaderReagierenTests(_Basis):
                 self.assertLess(ende["t"] - t_abbruch, GRENZE, "ABBRECHEN wirkte zu spaet")
 
     def test_server_der_mit_der_antwort_wartet_laesst_sich_abbrechen(self) -> None:
-        for wie in ("paket", "datei", "ps4"):
+        for wie in ("paket", "ps4"):
             with self.subTest(lader=wie):
                 _meldungen, ende, t_abbruch = self._lauf(wie, "spaet")
                 self.assertIn(ende["wie"], ("ps5upd.abgebrochen", "abgebrochen"))
                 self.assertLess(ende["t"] - t_abbruch, GRENZE, "urlopen liess sich nicht unterbrechen")
 
     def test_schweigender_server_laesst_sich_abbrechen_und_ist_kein_netzfehler(self) -> None:
-        for wie in ("paket", "datei", "ps4"):
+        for wie in ("paket", "ps4"):
             with self.subTest(lader=wie):
                 _meldungen, ende, t_abbruch = self._lauf(wie, "stumm")
                 self.assertIn(ende["wie"], ("ps5upd.abgebrochen", "abgebrochen"),
@@ -128,14 +127,12 @@ class LaderReagierenTests(_Basis):
 
     def test_ohne_abbruch_laedt_alles_vollstaendig_und_geprueft(self) -> None:
         """Gegenprobe: Die kleinen Lesestuecke ruehren die Daten nicht an."""
-        for wie in ("paket", "datei", "ps4"):
+        for wie in ("paket", "ps4"):
             with self.subTest(lader=wie):
                 ziel = self.ordner / ("t_%s.pkg" % wie)
                 url = self.url("schnell")
                 if wie == "paket":
                     pu.paket_laden(pu.Manifest(GROESSE, [pu.Teil(url, 0, GROESSE, SHA)]), str(ziel), faeden=1)
-                elif wie == "datei":
-                    pu.datei_laden(url, str(ziel))
                 else:
                     info = p4.UpdateInfo(title_id="CUSA00002", verzeichnis=p4.UpdateVerzeichnis(
                         gesamtgroesse=GROESSE, anzahl=1, teile=[p4.UpdateTeil(url, 0, GROESSE, SHA)]))

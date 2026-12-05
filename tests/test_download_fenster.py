@@ -245,7 +245,7 @@ class FassungUndFortsetzenTests(unittest.TestCase):
         self.assertEqual(b"B" * 300, Path(self.ziel).read_bytes())
 
     def test_416_mit_passender_gesamtgroesse_schliesst_ab(self) -> None:
-        """W2 ohne gemerkte Groesse: Content-Range */<gesamt> entscheidet wie in ps5_updates.datei_laden."""
+        """W2 ohne gemerkte Groesse: Content-Range */<gesamt> entscheidet (``ps5_updates._gesamt_aus_inhaltsbereich``)."""
         self._teil_anlegen(b"B" * 300, _FASSUNG_B, 0)
         fehler = urllib.error.HTTPError(_FASSUNG_B, 416, "Range Not Satisfiable", {"Content-Range": "bytes */300"}, None)
         self._laufen([fehler])

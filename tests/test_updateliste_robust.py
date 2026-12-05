@@ -275,45 +275,23 @@ class LadefensterLebenszeichenTests(unittest.TestCase):
                 except tk.TclError:
                     pass
 
-    def test_ps4_fenster_sagt_verbinde_statt_verzeichnis_und_zaehlt_die_zeit(self) -> None:
-        app = self.app
-        frei = threading.Event()
-
-        def haengt(url, ziel, fortschritt=None, abbruch=None, **_k):
-            frei.wait(10)
-            raise ps5_updates.UpdateFehler("ps5upd.abgebrochen")
-
-        info = {"name": "Y", "version": "01.02", "dateiname": "y.pkg", "pkg_url": "http://gs2.ww.prod.dl.playstation.net/y.pkg"}
-        with mock.patch.object(ps5_updates, "datei_laden", side_effect=haengt):
-            app._ps4_ladefenster(info, "y.pkg")
-            win = app._ps4_lauf["win"]
-            try:
-                self._pumpen(0.8)
-                text = self._status(win)
-                self.assertIn(app._t("ps5upd.status_verbinde_kurz"), text)
-                self.assertNotIn(app._t("ps5upd.status_start"), text, "PS4 hat kein Verzeichnis zu laden")
-                self.assertRegex(text, r"seit \d+:\d\d:\d\d")
-            finally:
-                frei.set()
-                self._pumpen(0.6)
-                try:
-                    win.destroy()
-                except tk.TclError:
-                    pass
-
     def test_nach_dem_ersten_byte_steht_die_prozentzahl_mit_zwei_stellen_und_ruhe_wird_gemeldet(self) -> None:
+        # Bis 05.12.2026 am PS4-eigenen Ladefenster gemessen; das rief seit v1.9.86 nichts mehr auf und ist entfallen.
+        # Die Anzeige (``_lade_status``) ist dieselbe.
         app = self.app
         frei = threading.Event()
+        manifest = mock.Mock(gesamt=100 * 1024 ** 3, teile=[object()])
 
-        def langsam(url, ziel, fortschritt=None, abbruch=None, **_k):
+        def langsam(_manifest, ziel, fortschritt=None, abbruch=None, **_k):
             fortschritt(2 * 1024 * 1024, 100 * 1024 ** 3)           # 2 MiB von 100 GiB = 0,00 %
             frei.wait(10)
             raise ps5_updates.UpdateFehler("ps5upd.abgebrochen")
 
-        info = {"name": "Z", "version": "01.03", "dateiname": "z.pkg", "pkg_url": "http://gs2.ww.prod.dl.playstation.net/z.pkg"}
-        with mock.patch.object(ps5_updates, "datei_laden", side_effect=langsam):
-            app._ps4_ladefenster(info, "z.pkg")
-            win = app._ps4_lauf["win"]
+        info = {"name": "Z", "version": "01.03", "dateiname": "z.pkg", "manifest_url": "https://x/z.json", "gesamt": 0}
+        with mock.patch.object(ps5_updates, "manifest_holen", return_value=manifest), \
+                mock.patch.object(ps5_updates, "paket_laden", side_effect=langsam):
+            app._sony_ladefenster(info, "z.pkg")
+            win = app._sony_lauf["win"]
             try:
                 self._pumpen(0.8)
                 text = self._status(win)

@@ -402,95 +402,6 @@ def merkdatei(ziel: str) -> str:
     return ziel + ".teil.json"
 
 
-def datei_laden(url: str, ziel: str,
-                fortschritt: Callable[[int, int], None] | None = None,
-                abbruch: Callable[[], bool] | None = None,
-                versuche: int = 4) -> str:
-    """Laedt eine einzelne Datei von Sonys CDN (PS4-Update-Paket).
-
-    Setzt bei unterbrochenen Downloads fort (Range-Request).
-    Schreibt erst in ``<ziel>.teil``, benennt nach Fertigstellung um.
-
-    Args:
-        fortschritt: ``f(geladen_bytes, gesamt_bytes)`` - thread-sicher.
-        abbruch: ``True`` -> ``UpdateFehler("ps5upd.abgebrochen")``.
-
-    Returns:
-        ``ziel``.
-
-    Raises:
-        UpdateFehler: ``ps5upd.host_fremd``, ``ps5upd.http|<code>``,
-            ``ps5upd.netz|<exc>``, ``ps5upd.abgebrochen``.
-    """
-    if not url_erlaubt(url):
-        raise UpdateFehler("ps5upd.host_fremd")
-    teil = teildatei(ziel)
-    os.makedirs(os.path.dirname(os.path.abspath(ziel)), exist_ok=True)
-    geladen = os.path.getsize(teil) if os.path.isfile(teil) else 0
-    gesamt = 0
-    for versuch in range(versuche + 1):
-        if abbruch is not None and abbruch():
-            raise UpdateFehler("ps5upd.abgebrochen")
-        try:
-            antwort = netz_abbruch.oeffnen(
-                lambda ab=geladen: _oeffner().open(_anfrage(url, ab), timeout=30), abbruch, _abbruch_fehler)
-            with antwort, netz_abbruch.wache(antwort, abbruch):
-                status = getattr(antwort, "status", 200)
-                if geladen > 0 and status != 206:
-                    geladen = 0
-                try:
-                    cl = int(antwort.headers.get("Content-Length") or 0)
-                    if cl > 0:
-                        gesamt = geladen + cl
-                except (TypeError, ValueError):
-                    pass
-                if fortschritt is not None:
-                    fortschritt(geladen, gesamt)
-                mode = "r+b" if (geladen > 0 and os.path.isfile(teil)) else "wb"
-                with open(teil, mode) as datei:
-                    if geladen > 0:
-                        datei.seek(0, 2)
-                    while True:
-                        block = netz_abbruch.stueck_lesen(antwort, abbruch, _abbruch_fehler)
-                        if not block:
-                            break
-                        datei.write(block)
-                        geladen += len(block)
-                        if fortschritt is not None:
-                            fortschritt(geladen, gesamt)
-            if gesamt > 0 and geladen < gesamt:
-                # Sauber, aber zu frueh beendet: Ohne diese Pruefung wuerde die halbe Datei als fertig umbenannt.
-                # Als Netzfehler behandelt, setzt der naechste Versuch per Range fort.
-                raise ConnectionError("Antwort zu kurz (%d von %d)" % (geladen, gesamt))
-            break
-        except UpdateFehler:
-            raise
-        except urllib.error.HTTPError as exc:
-            if exc.code == 416 and geladen > 0:
-                # "Requested Range Not Satisfiable": Ab ``geladen`` gibt es nichts mehr. Entweder ist die Teildatei
-                # schon vollstaendig (das Umbenennen war beim letzten Mal gescheitert) - dann ist sie fertig -, oder
-                # sie ist unbrauchbar und wird neu geladen. Vorher hiess das fuer jeden weiteren Start "HTTP 416".
-                if _gesamt_aus_inhaltsbereich(exc) == geladen:
-                    break
-                try:
-                    os.remove(teil)
-                except OSError as fehler:
-                    raise UpdateFehler("ps5upd.netz|%s" % fehler) from fehler
-                geladen = gesamt = 0
-                if versuch >= versuche:
-                    raise UpdateFehler("ps5upd.http|%d" % exc.code) from exc
-                continue
-            raise UpdateFehler("ps5upd.http|%d" % exc.code) from exc
-        except (urllib.error.URLError, OSError, ssl.SSLError,
-                http.client.HTTPException) as exc:
-            if versuch >= versuche:
-                raise UpdateFehler("ps5upd.netz|%s" % exc) from exc
-            if netz_abbruch.schlafen(min(2.0 * (versuch + 1), 8.0), abbruch):
-                raise UpdateFehler("ps5upd.abgebrochen") from exc
-    _fertig_umbenennen(teil, ziel, abbruch)
-    return ziel
-
-
 def _gesamt_aus_inhaltsbereich(fehler: "urllib.error.HTTPError") -> int:
     """Die Gesamtgroesse aus ``Content-Range: bytes */<gesamt>`` einer 416-Antwort, sonst 0."""
     try:
@@ -499,22 +410,6 @@ def _gesamt_aus_inhaltsbereich(fehler: "urllib.error.HTTPError") -> int:
         return 0
     treffer = re.search(r"/\s*([0-9]{1,18})\s*$", wert)             # hoechstens 18 Ziffern: ``int`` wirft ab 4300 (Runde 6, B3)
     return int(treffer.group(1)) if treffer else 0
-
-
-def _fertig_umbenennen(teil: str, ziel: str, abbruch: Callable[[], bool] | None) -> None:
-    """``os.replace(teil, ziel)`` - mit Geduld: Unter Windows haelt ein Virenscanner die frisch geschriebene Datei
-    gern ein paar Sekunden fest ([WinError 32]). Scheitert es am Ende doch, bleibt die vollstaendige Teildatei liegen
-    und der naechste Start schliesst den Download ab (siehe 416 oben)."""
-    versuche = 10
-    for nummer in range(versuche):
-        try:
-            os.replace(teil, ziel)
-            return
-        except OSError as exc:
-            if nummer >= versuche - 1:
-                raise UpdateFehler("ps5upd.speichern|%s" % exc) from exc
-            if netz_abbruch.schlafen(0.5, abbruch):
-                raise UpdateFehler("ps5upd.abgebrochen") from exc
 
 
 def _kennung(manifest: Manifest) -> str:

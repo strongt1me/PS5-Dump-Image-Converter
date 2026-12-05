@@ -103,12 +103,12 @@ class QuelltextTests(unittest.TestCase):
                 return "\n".join(zeilen[k.lineno - 1:k.end_lineno])
         self.fail(name)
 
-    def test_beide_ladefenster_haben_den_knopf(self):
-        for name in ("_sony_ladefenster", "_ps4_ladefenster"):
-            with self.subTest(name):
-                quelle = self._funktion(name)
-                self.assertIn("ps5upd.knopf_loeschen", quelle)
-                self.assertIn("_teildateien_loeschen_fragen([ziel]", quelle)
+    def test_das_ladefenster_hat_den_knopf(self):
+        """Seit dem 05.12.2026 gibt es nur noch das Sony-Ladefenster - das PS4-eigene (``_ps4_ladefenster``) rief seit
+        v1.9.86 nichts mehr auf, PS4-Updates laufen ueber dieselbe Liste."""
+        quelle = self._funktion("_sony_ladefenster")
+        self.assertIn("ps5upd.knopf_loeschen", quelle)
+        self.assertIn("_teildateien_loeschen_fragen([ziel]", quelle)
 
     def test_das_download_fenster_hat_den_knopf_und_zeigt_reste(self):
         quelle = self._funktion("_show_downloads_manager")
@@ -319,7 +319,6 @@ class SpielInfoTests(unittest.TestCase):
             self.addCleanup(muster.stop)
         self.app._downloads.clear()
         self.app._sony_lauf = None
-        self.app._ps4_lauf = None
         self.addCleanup(self._zu)
 
     def _zu(self) -> None:
