@@ -597,7 +597,7 @@ def _fakten(sdk: str, firmware: str, eboot: str = "", **kw) -> "fc.QuellFakten":
 class BewertungTests(unittest.TestCase):
     """Wann ein Spiel als herabgesetzt gilt und was es dann verlangt - an den gemessenen Spielen."""
 
-    #: (Name, Fakten, Konsole, schon_da, noetig, verlangt_text)
+    #: (Name, Fakten, Konsole, schon_da, noetig, verlangt_text_fuer(Konsole))
     FAELLE = (
         # Ghost of Yotei: SDK 8.00 der Programme, param.json sagt 11.00/12.00, in fakelib nur AMPR EMU (Forge: backport leer)
         ("Ghost of Yotei, Konsole 9.xx", _fakten("11.00", "12.00", "8.00", backport_firmware="8.00", emulatoren=("AMPR",)), "9.99", True, False, "8.00"),
@@ -608,11 +608,32 @@ class BewertungTests(unittest.TestCase):
         ("herabgesetzt ohne fakelib, Konsole 5.xx", _fakten("10.00", "11.20", "7.00"), "5.99", False, True, "7.00"),
         # Fallout 4: Ersatzbibliotheken, param.json auf den Werten des Originals
         ("Fallout 4 mit Bibliotheken", _fakten("8.00", "9.20", "4.00", backport=2, backport_firmware="4.00"), "4.99", True, False, "4.00"),
-        # Gegenproben: nicht herabgesetzt - das Spiel wird weiter beanstandet
+        # Gegenproben: nicht herabgesetzt - das Spiel wird weiter beanstandet, wenn es mehr verlangt, als die Konsole hat. Ab FW 12 ist
+        # das nur das SDK der Programme (an der Konsole gemessen 05.12.2026, siehe unten), darunter zaehlt die param.json mit.
         ("Original, Konsole 9.xx", _fakten("10.00", "11.20", "10.00"), "9.99", False, True, "11.20"),
-        ("Original, Konsole 12", _fakten("10.00", "11.20", "10.00"), "12.00", False, False, "11.20"),
+        ("Original, Konsole 12", _fakten("10.00", "11.20", "10.00"), "12.00", False, False, "10.00"),
+        ("Original, Konsole 10.xx", _fakten("10.00", "11.20", "10.00"), "10.99", False, True, "11.20"),
+        ("Original, Konsole 11.xx", _fakten("10.00", "11.20", "10.00"), "11.99", False, False, "11.20"),
         ("eboot.bin nicht lesbar", _fakten("10.00", "11.20"), "9.99", False, True, "11.20"),
+        ("eboot.bin nicht lesbar, Konsole 10.xx", _fakten("10.00", "11.20"), "10.99", False, True, "11.20"),
         ("Original mit AMPR-fakelib", _fakten("10.00", "11.20", "", backport_firmware="10.00", emulatoren=("AMPR",)), "7.99", False, True, "11.20"),
+        # Marsupilami 2 (PPSA34356): Programme SDK 12.00, param.json sdkVersion 12.00 / requiredSystemSoftwareVersion 13.60. Als .pkg ohne
+        # Backport an einer PS5 mit FW 12.00 installiert (native 0x00000000) und gestartet (createApp, EXEC /app0, libSceSaveData init).
+        ("Marsupilami 2, Konsole 12.00", _fakten("12.00", "13.60", "12.00"), "12.00", False, False, "12.00"),
+        ("Marsupilami 2, Konsole 12.xx", _fakten("12.00", "13.60", "12.00"), "12.99", False, False, "12.00"),
+        ("Marsupilami 2, Konsole 11.xx", _fakten("12.00", "13.60", "12.00"), "11.99", False, True, "13.60"),
+        ("Marsupilami 2, Konsole 7.xx", _fakten("12.00", "13.60", "12.00"), "7.99", False, True, "13.60"),
+        # Mordhau (echter Dump): Programme 6.00, param.json 6.00 / 10.01. Unter FW 12 zaehlt die param.json - laut ps5upload-fpkg
+        # lehnte eine FW 5.10 ein Paket mit hoeherer requiredSystemSoftwareVersion ab (0x80a3000d); hier nicht gemessen.
+        ("Mordhau, Konsole 7.xx", _fakten("6.00", "10.01", "6.00"), "7.99", False, True, "10.01"),
+        ("Mordhau, Konsole 10.xx", _fakten("6.00", "10.01", "6.00"), "10.99", False, False, "10.01"),
+        ("Mordhau, Konsole 12", _fakten("6.00", "10.01", "6.00"), "12.00", False, False, "6.00"),
+        # Anno 117: Programme 11.00, param.json 11.00 / 13.60
+        ("Anno 117, Konsole 12.xx", _fakten("11.00", "13.60", "11.00"), "12.99", False, False, "11.00"),
+        # Gegenprobe: dieselbe param.json, aber ein Programm ueber der Konsole - das sperrt der Kernel (0x80020063)
+        ("Programm ueber der Konsole", _fakten("12.00", "13.60", "13.00"), "12.99", False, True, "13.00"),
+        # Gegenprobe: die eboot.bin nicht lesbar - dann urteilt weiter die param.json
+        ("Marsupilami 2 unlesbar, Konsole 12.xx", _fakten("12.00", "13.60"), "12.99", False, True, "13.60"),
         # Ohne Angaben in der param.json (Arkanoid): das SDK der eboot.bin ist das, was bleibt
         ("ohne param.json-Angaben, Konsole 12", _fakten("", "", "4.00"), "12.00", False, False, "4.00"),
         ("ohne param.json-Angaben, Konsole 3.xx", _fakten("", "", "4.00"), "3.99", False, True, "4.00"),
@@ -624,7 +645,7 @@ class BewertungTests(unittest.TestCase):
             with self.subTest(fall=name):
                 self.assertEqual(noetig, fakten.backport_noetig(konsole), "noetig")
                 self.assertEqual(schon_da, fakten.backport_schon_da(konsole), "schon da")
-                self.assertEqual(verlangt, fakten.verlangt_text, "verlangt")
+                self.assertEqual(verlangt, fakten.verlangt_text_fuer(konsole), "verlangt")
 
     def test_herabgesetzt_heisst_programme_unter_der_angabe(self) -> None:
         for fakten, erwartet in ((_fakten("10.00", "11.20", "7.00"), True), (_fakten("10.00", "11.20", "10.00"), False),
@@ -646,10 +667,50 @@ class BewertungTests(unittest.TestCase):
         """Big Helmet Heroes: ``eboot.bin`` 4.00, aber 11 Module auf 9.00 - das hoechste SDK entscheidet, ob es reicht."""
         fakten = _fakten("9.00", "11.00", "4.00", backport_firmware="9.00")
         self.assertFalse(fakten.herabgesetzt, "die Module tragen noch das SDK der param.json")
-        self.assertEqual("11.00", fakten.verlangt_text)
+        self.assertEqual("9.00", fakten.verlangt_text, "das hoechste SDK der Programme, nicht die Firmware der param.json")
         self.assertTrue(fakten.backport_noetig("7.99"))
+        self.assertTrue(fakten.backport_noetig("9.99"), "unter FW 12 zaehlt die Firmware der param.json (11.00) mit")
+        self.assertFalse(fakten.backport_noetig("12.00"))
         self.assertFalse(_fakten("9.00", "11.00", "4.00", backport=3, backport_firmware="9.00").backport_noetig("7.99"),
                          "mit Ersatzbibliotheken gilt der Backport als da (wie bisher)")
+
+    def test_programme_gemessen_heisst_eboot_oder_forges_backport_firmware(self) -> None:
+        for kw, erwartet in (({"eboot_sdk": "12.00"}, True), ({"backport_firmware": "7.00"}, True), ({"module_sdk": "7.00"}, False),
+                             ({"eboot_sdk": "0.00"}, False), ({}, False)):
+            with self.subTest(kw=kw):
+                self.assertIs(erwartet, fc.QuellFakten(sdk="12.00", firmware="13.60", **kw).programme_gemessen)
+
+    def test_die_firmware_der_param_json_ist_ab_fw_12_nur_ein_hinweis(self) -> None:
+        """``param_firmware_hinweis``: die param.json nennt mehr als die Konsole (ab FW 12), die gelesenen Programme nicht."""
+        marsupilami = _fakten("12.00", "13.60", "12.00")
+        faelle = (
+            (marsupilami, "12.00", True), (marsupilami, "12.99", True), (marsupilami, "13.60", False), (marsupilami, "14.00", False),
+            (marsupilami, "7.99", False),                                  # da ist der Backport noetig - kein Hinweis, eine Frage
+            (marsupilami, "11.99", False),                                 # ebenso knapp unter 12
+            (_fakten("6.00", "10.01", "6.00"), "7.99", False),             # Mordhau unter 12: die param.json zaehlt, eine Frage
+            (_fakten("10.00", "11.20", "7.00"), "9.99", False),            # herabgesetzt unter 12: "schon eingebaut", kein Hinweis
+            (marsupilami, "", False),                                      # Konsole unbekannt
+            (_fakten("12.00", "13.60"), "12.99", False),                   # eboot.bin unlesbar: die param.json urteilt
+            (_fakten("12.00", "12.00", "12.00"), "12.00", False),          # die param.json nennt nicht mehr
+            (_fakten("12.00", "13.60", "12.00", backport=3, backport_firmware="7.00"), "12.00", False),   # Backport schon da
+        )
+        for fakten, konsole, erwartet in faelle:
+            with self.subTest(firmware=fakten.firmware, eboot=fakten.eboot_sdk, konsole=konsole):
+                self.assertIs(erwartet, fakten.param_firmware_hinweis(konsole))
+
+    def test_unter_fw_12_zaehlt_die_param_json_wieder(self) -> None:
+        """``verlangt_fuer``: ab FW 12 nur die gelesenen Programme (gemessen an 12.00), darunter und bei unbekannter Konsole auch die
+        param.json - laut ps5upload-fpkg lehnte eine FW 5.10 ein Paket mit hoeherer requiredSystemSoftwareVersion ab."""
+        self.assertEqual(12, fc.PARAM_FIRMWARE_FREI_AB)
+        marsupilami = _fakten("12.00", "13.60", "12.00")
+        for konsole, erwartet in (("12.00", "12.00"), ("12.99", "12.00"), ("13.99", "12.00"), ("11.99", "13.60"), ("7.99", "13.60"),
+                                  ("", "13.60")):
+            with self.subTest(konsole=konsole):
+                self.assertEqual(erwartet, marsupilami.verlangt_text_fuer(konsole))
+        self.assertEqual("12.00", marsupilami.verlangt_text, "ohne Konsole: was die Programme verlangen (der Kernel prueft beim Start)")
+        herab = _fakten("10.00", "11.20", "7.00")
+        self.assertEqual("7.00", herab.verlangt_text_fuer("5.99"), "herabgesetzt: auch unter 12 nur die Programme")
+        self.assertEqual("", fc.QuellFakten().verlangt_text_fuer("7.99"))
 
     def test_eine_antwort_ohne_ergaenzung_bleibt_wie_bisher(self) -> None:
         """Ohne gelesenes SDK der ``eboot.bin`` urteilt es nach Forges Angaben allein - die bisherigen Tests (``test_backport_empfehlung``)."""

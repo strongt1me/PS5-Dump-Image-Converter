@@ -156,7 +156,9 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         liste.append(Zeile("dlc", STUFE_OK, t("bericht.dlc_nicht_noetig")))
 
     # BACKPORT: verlangt das Spiel mehr, als die Konsole hat?
-    verlangt = fakten.verlangt_text
+    # Was das Spiel von DIESER Konsole verlangt: ab FW 12 nur das SDK der Programme, darunter auch die param.json
+    # (``QuellFakten.verlangt_fuer``); bei unbekannter Konsole das Meiste davon.
+    verlangt = fakten.verlangt_text_fuer(konsole)
     if fakten.backport_schon_da(konsole):
         liste.append(Zeile("backport", STUFE_OK, t("bericht.backport_da")))
     elif not verlangt:
@@ -171,6 +173,12 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         schluessel = "bericht.backport_fehlt" if gemessen else "bericht.backport_fehlt_param"
         liste.append(Zeile("backport", STUFE_FEHLT,
                            t(schluessel, spiel=verlangt, konsole=konsole_anzeige(konsole))))
+    elif fakten.param_firmware_hinweis(konsole):
+        # Die param.json nennt mehr, als die Konsole hat, die Programme nicht: ab FW 12 kein Backport noetig (an der Konsole gemessen
+        # 05.12.2026, ``QuellFakten.verlangt_teile``) - nur ein Hinweis, damit die Angabe nicht wie ein uebersehenes Hindernis aussieht.
+        liste.append(Zeile("backport", STUFE_HINWEIS,
+                           t("bericht.backport_param_hoeher", spiel=verlangt, param=fakten.firmware,
+                             konsole=konsole_anzeige(konsole))))
     else:
         liste.append(Zeile("backport", STUFE_OK,
                            t("bericht.backport_nicht_noetig", spiel=verlangt, konsole=konsole_anzeige(konsole))))

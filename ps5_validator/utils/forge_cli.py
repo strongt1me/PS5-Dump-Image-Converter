@@ -213,6 +213,10 @@ def ampr_bedarf(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None, 
 #: Dateien, mit denen ein Titel PlayGo-Inhalte erklaert (wie ``PS5ConverterGUI._PLAYGO_MERKMALE``; ein Test haelt beide gleich).
 PLAYGO_MERKMALE = ("sce_sys/playgo-scenario.json", "sce_sys/playgo-chunk.dat", "sce_sys/playgo_chunk.dat")
 
+#: Ab dieser Hauptversion der Konsole zaehlt die Firmware der ``param.json`` (``requiredSystemSoftwareVersion``) nicht als Hindernis:
+#: gemessen am 05.12.2026 an FW 12.00 (``QuellFakten.verlangt_teile``). Darunter rechnet ``QuellFakten.verlangt_fuer`` sie wieder mit.
+PARAM_FIRMWARE_FREI_AB = 12
+
 
 @dataclass
 class QuellFakten:
@@ -251,7 +255,8 @@ class QuellFakten:
     dlc_merkmal: str = ""
     #: Das erste PlayGo-Merkmal unter den Dateien (``sce_sys/playgo-scenario.json`` usw.), sonst ``""``.
     playgo_merkmal: str = ""
-    #: Die SDK-Fassung der ``eboot.bin`` und die Firmware, die ``param.json`` verlangt (Forge: ``"7.00"``, ``"9.60"``).
+    #: Die Angaben der ``param.json``: ``sdkVersion`` und ``requiredSystemSoftwareVersion`` (Forge: ``"7.00"``, ``"9.60"``) - nicht das SDK
+    #: der Programme (das steht in ``eboot_sdk``, ``module_sdk``, ``backport_firmware``).
     sdk: str = ""
     firmware: str = ""
     #: Das Spiel traegt schon einen Backport: Ersatzbibliotheken in ``fakelib/`` (Forge: ``backport``). Nicht ``backport_firmware``: Forge
@@ -280,6 +285,14 @@ class QuellFakten:
         return max(bekannt)[1] if bekannt else ""
 
     @property
+    def programme_gemessen(self) -> bool:
+        """Das SDK der Programme ist gelesen: die ``eboot.bin`` selbst oder Forges ``backport_firmware`` (alle Programme).
+
+        ``module_sdk`` allein zaehlt nicht - es sieht nur ``sce_module``.
+        """
+        return any(t and t[0] > 0 for t in (_teile(self.eboot_sdk), _teile(self.backport_firmware)))
+
+    @property
     def herabgesetzt(self) -> bool:
         """Die Programme tragen ein niedrigeres SDK, als die ``param.json`` angibt: Ein Backport hat sie herabgesetzt.
 
@@ -291,7 +304,7 @@ class QuellFakten:
         ``module_sdk`` darf das Urteil nur anheben, nicht allein tragen: Es sieht nur ``sce_module``. Ohne gelesene ``eboot.bin`` und ohne
         Forges ``backport_firmware`` (alle Programme) gilt ein Spiel nicht als herabgesetzt.
         """
-        if not any(t and t[0] > 0 for t in (_teile(self.eboot_sdk), _teile(self.backport_firmware))):
+        if not self.programme_gemessen:
             return False
         programme, angabe = _teile(self.programme_sdk), _teile(self.sdk)
         return bool(programme and angabe and programme[0] > 0 and angabe[0] > 0 and programme < angabe)
@@ -305,15 +318,48 @@ class QuellFakten:
     def verlangt_teile(self) -> "tuple[int, int] | None":
         """Das Meiste, was das Spiel verlangt, als (Haupt-, Nebenversion).
 
-        Ein schon herabgesetztes Spiel (:attr:`herabgesetzt`) verlangt, was seine Programme tragen: Die Angaben der ``param.json`` sind dort
-        Reste des Originals. Sonst zaehlt das Meiste aus SDK und Firmware der ``param.json`` und dem SDK der Programme.
+        Ist das SDK der Programme gelesen (:attr:`programme_gemessen`), verlangt das Spiel genau das: Die Konsole prueft beim Start das
+        SDK der Programme (Kernel: "Prospero SDK version ... is newer than system version", processSpawn 0x80020063), nicht die Angaben
+        der ``param.json``. Gemessen am 05.12.2026 an einer PS5 mit FW 12.00: Marsupilami 2 als ``.pkg`` ohne Backport, Programme
+        SDK 12.00, ``requiredSystemSoftwareVersion`` 13.60 - installiert (native 0x00000000) und gestartet (``createApp``,
+        ``EXEC /app0``, ``libSceSaveData init``). Bei einem schon herabgesetzten Spiel (:attr:`herabgesetzt`) sind die Angaben der
+        ``param.json`` ohnehin Reste des Originals. Die Firmware der ``param.json`` nennt :meth:`param_firmware_hinweis` nur noch.
+        Das gilt fuer Konsolen ab FW 12 (:data:`PARAM_FIRMWARE_FREI_AB`); was eine bestimmte Konsole verlangt, sagt :meth:`verlangt_fuer`.
+
+        Ohne gelesenes SDK der Programme (verschluesseltes Paket, fremdes Verfahren, unlesbares Abbild) bleibt nur die ``param.json``:
+        dann zaehlt das Meiste aus ihrem SDK, ihrer Firmware und dem, was von den Programmen bekannt ist (``module_sdk``).
         """
+        programme = _teile(self.programme_sdk)
+        programme = programme if programme and programme[0] > 0 else None
+        if self.programme_gemessen:
+            return programme
+        teile = [t for t in (_teile(self.sdk), _teile(self.firmware), programme) if t and t[0] > 0]
+        return max(teile) if teile else None
+
+    def verlangt_fuer(self, konsole: str) -> "tuple[int, int] | None":
+        """Was das Spiel von dieser Konsole verlangt, als (Haupt-, Nebenversion).
+
+        Ab Firmware :data:`PARAM_FIRMWARE_FREI_AB` (gemessen an 12.00) nur :attr:`verlangt_teile` - bei gelesenem SDK der Programme
+        also nur dieses. Darunter zaehlen die Angaben der ``param.json`` wieder mit, wie vor dem 05.12.2026: Laut einem Kommentar im
+        Quelltext von ps5upload-fpkg (``source.rs``) lehnte eine Konsole mit FW 5.10 ein Paket ab, dessen ``param.json`` 12.60 verlangte
+        (``0x80a3000d``); an einer Firmware unter 12 ist das hier nicht gemessen. Ein schon herabgesetztes Spiel (:attr:`herabgesetzt`)
+        verlangt auch dort nur, was seine Programme tragen. ``konsole`` wie bei :meth:`backport_noetig`; unbekannt (``""``) zaehlt wie
+        eine Konsole unter 12.
+        """
+        ist = _teile(konsole)
+        if ist and ist[0] >= PARAM_FIRMWARE_FREI_AB:
+            return self.verlangt_teile
         programme = _teile(self.programme_sdk)
         programme = programme if programme and programme[0] > 0 else None
         if self.herabgesetzt:
             return programme
         teile = [t for t in (_teile(self.sdk), _teile(self.firmware), programme) if t and t[0] > 0]
         return max(teile) if teile else None
+
+    def verlangt_text_fuer(self, konsole: str) -> str:
+        """:meth:`verlangt_fuer` in Forges Schreibweise (``"10.01"``); ``""``, wenn nichts bekannt ist."""
+        teile = self.verlangt_fuer(konsole)
+        return "%d.%02d" % teile if teile else ""
 
     @property
     def verlangt_haupt(self) -> int:
@@ -330,14 +376,25 @@ class QuellFakten:
     def backport_noetig(self, konsole: str) -> bool:
         """Verlangt das Spiel mehr, als die Konsole hat - und ist es noch nicht herabgesetzt?
 
-        BACKPORT setzt das SDK der ``eboot.bin`` und die verlangte Firmware der ``param.json`` herab
-        (``ps5_backport``): Beides zaehlt hier, verglichen wie in der Bibliothek (Haupt- und Nebenversion,
-        ``bibliothek.firmware_vergleichen``). ``konsole`` ist ihre Firmware als Text (``"12.00"``); ``"7.99"`` steht fuer
-        "irgendeine 7.xx" (nur die Hauptversion bekannt), ``""`` fuer unbekannt - dann ist nichts noetig.
+        Verlangt ist :meth:`verlangt_fuer` (ab FW 12 bei gelesenem SDK der Programme nur dieses, darunter auch die ``param.json``),
+        verglichen wie in der Bibliothek (Haupt- und Nebenversion, ``bibliothek.firmware_vergleichen``). ``konsole`` ist ihre Firmware als
+        Text (``"12.00"``); ``"7.99"`` steht fuer "irgendeine 7.xx" (nur die Hauptversion bekannt), ``""`` fuer unbekannt - dann ist nichts
+        noetig.
         """
         ist = _teile(konsole)
-        verlangt = self.verlangt_teile
+        verlangt = self.verlangt_fuer(konsole)
         return bool(not self.backport_vorhanden and ist and ist[0] > 0 and verlangt and verlangt > ist)
+
+    def param_firmware_hinweis(self, konsole: str) -> bool:
+        """Die ``param.json`` nennt eine hoehere Firmware als die Konsole hat, die Programme verlangen sie aber nicht.
+
+        Dann ist kein Backport noetig (gemessen 05.12.2026, :attr:`verlangt_teile`); der Bericht nennt die Angabe nur als Hinweis,
+        damit niemand sie fuer ein uebersehenes Hindernis haelt. Nur bei gelesenem SDK der Programme und ohne vorhandenen Backport -
+        und nur ab FW 12: darunter zaehlt die Angabe mit (:meth:`verlangt_fuer`), :meth:`backport_noetig` ist dann wahr.
+        """
+        ist, angabe = _teile(konsole), _teile(self.firmware)
+        return bool(self.programme_gemessen and not self.backport_vorhanden and ist and ist[0] >= PARAM_FIRMWARE_FREI_AB and angabe
+                    and angabe > ist and not self.backport_noetig(konsole))
 
     @property
     def laufzeit_ersetzt(self) -> bool:

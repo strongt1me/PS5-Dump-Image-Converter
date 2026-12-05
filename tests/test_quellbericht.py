@@ -286,6 +286,10 @@ class ZeilenTests(unittest.TestCase):
         """Terminator 2D: SDK 10.00, Firmware 11.20; Arcade Game Zone mit BACKPORT: ``backport_firmware`` 7.00 (17.11.2026)."""
         terminator = dict(sdk="10.00", firmware="11.20", eboot_sdk="10.00")
         nur_param = dict(sdk="10.00", firmware="11.20")
+        # Marsupilami 2: Programme 12.00, param.json 12.00 / 13.60 - an einer PS5 mit FW 12.00 ohne Backport installiert und
+        # gestartet (05.12.2026). Ab FW 12 verlangt es das SDK der Programme, die Firmware der param.json steht nur als Hinweis da;
+        # unter FW 12 zaehlt sie mit (laut ps5upload-fpkg lehnte eine FW 5.10 ein solches Paket ab; hier nicht gemessen).
+        marsupilami = dict(sdk="12.00", firmware="13.60", eboot_sdk="12.00")
         faelle = (
             (terminator, "7.99", qb.STUFE_FEHLT, "bericht.backport_fehlt|konsole=7.xx,spiel=11.20"),
             # Das SDK der Programme liess sich nicht lesen: Die Zeile sagt, dass nur die param.json urteilt.
@@ -295,8 +299,15 @@ class ZeilenTests(unittest.TestCase):
             # Nur die Module gelesen (eboot.bin unlesbar): das ist keine Messung der Programme - Urteil nach der param.json.
             (dict(nur_param, module_sdk="7.00"), "9.99", qb.STUFE_FEHLT,
              "bericht.backport_fehlt_param|konsole=9.xx,spiel=11.20"),
-            (terminator, "12.00", qb.STUFE_OK, "bericht.backport_nicht_noetig|konsole=12.00,spiel=11.20"),
+            (terminator, "12.00", qb.STUFE_OK, "bericht.backport_nicht_noetig|konsole=12.00,spiel=10.00"),
+            (terminator, "10.99", qb.STUFE_FEHLT, "bericht.backport_fehlt|konsole=10.xx,spiel=11.20"),
+            (terminator, "11.99", qb.STUFE_OK, "bericht.backport_nicht_noetig|konsole=11.xx,spiel=11.20"),
             (terminator, "", qb.STUFE_HINWEIS, "bericht.backport_konsole_unbekannt|spiel=11.20"),
+            (marsupilami, "12.00", qb.STUFE_HINWEIS, "bericht.backport_param_hoeher|konsole=12.00,param=13.60,spiel=12.00"),
+            (marsupilami, "12.99", qb.STUFE_HINWEIS, "bericht.backport_param_hoeher|konsole=12.xx,param=13.60,spiel=12.00"),
+            (marsupilami, "11.99", qb.STUFE_FEHLT, "bericht.backport_fehlt|konsole=11.xx,spiel=13.60"),
+            (marsupilami, "7.99", qb.STUFE_FEHLT, "bericht.backport_fehlt|konsole=7.xx,spiel=13.60"),
+            (dict(marsupilami, eboot_sdk=""), "12.99", qb.STUFE_FEHLT, "bericht.backport_fehlt_param|konsole=12.xx,spiel=13.60"),
             (dict(sdk="7.00", firmware="9.60", backport_vorhanden=True), "7.99", qb.STUFE_OK, "bericht.backport_da"),
             (dict(), "7.99", qb.STUFE_HINWEIS, "bericht.backport_unbekannt"),
         )
@@ -304,6 +315,17 @@ class ZeilenTests(unittest.TestCase):
             with self.subTest(fakten=fakten, konsole=konsole):
                 z = qb.zeilen(fc.QuellFakten(**fakten), _t, konsole)[4]
                 self.assertEqual((stufe, text), (z.stufe, z.text))
+
+    def test_die_firmware_der_param_json_allein_loest_keine_rueckfrage_aus(self) -> None:
+        """Das PKG-Fenster fragt nach dem, was :func:`qb.fehlendes` nennt - die Hinweiszeile gehoert nicht dazu (Forum-Meldung 05.12.2026:
+        "Ordner -> PKG meldet Backport fehlt", bei Marsupilami 2 und Anno 117 an einer 12er-Konsole)."""
+        for sdk, eboot in (("12.00", "12.00"), ("11.00", "11.00")):
+            with self.subTest(eboot=eboot):
+                f = fc.QuellFakten(sdk=sdk, firmware="13.60", eboot_sdk=eboot)
+                self.assertNotIn("backport", qb.fehlendes(qb.zeilen(f, _t, "12.99")))
+                self.assertIn("backport", qb.fehlendes(qb.zeilen(f, _t, "7.99")), "Gegenprobe: an 7.xx ist der Backport noetig")
+        self.assertIn("backport", qb.fehlendes(qb.zeilen(fc.QuellFakten(sdk="12.00", firmware="13.60"), _t, "12.99")),
+                      "Gegenprobe: ohne gelesenes SDK der Programme urteilt weiter die param.json")
 
     def test_fehlendes_nennt_die_schluessel_in_der_reihenfolge(self) -> None:
         f = fc.QuellFakten(ampr_importiert=True, ampr_fehlt=True, dlc_vorhanden=True, dlc_merkmal="x",
@@ -331,13 +353,14 @@ class TexteTests(unittest.TestCase):
     def test_alle_zeilen_aller_mischungen_in_allen_sprachen(self) -> None:
         sprachen = ("de", "en", "es", "it", "fr")
         gesehen = 0
-        for ampr, gepackt, playgo, dlc, backport, konsole, forge in itertools.product(
-                (None, False, True), ("", "lz4", "zstd"), (False, True), (False, True), (False, True), ("", "7.99", "12.00"),
-                (False, True)):
+        for ampr, gepackt, playgo, dlc, backport, konsole, forge, gemessen in itertools.product(
+                (None, False, True), ("", "lz4", "zstd"), (False, True), (False, True), (False, True), ("", "7.99", "10.99", "12.00"),
+                (False, True), (False, True)):
             fakten = fc.QuellFakten(
                 ampr_importiert=bool(ampr) or ampr is False, ampr_fehlt=ampr, gepackt=gepackt, laufzeit="zstd" if ampr is False else "",
                 playgo_merkmal="sce_sys/playgo-chunk.dat" if playgo else "", dlc_vorhanden=dlc, dlc_merkmal="addcont0",
-                sdk="10.00" if backport else "", firmware="11.20" if backport else "")
+                sdk="10.00" if backport else "", firmware="13.60" if backport else "",
+                eboot_sdk="10.00" if backport and gemessen else "")      # gelesen + Konsole 12.00: die Hinweiszeile zur param.json
             for sprache in sprachen:
                 liste = qb.zeilen(fakten, lambda k, _s=sprache, **w: translate(_s, k, **w), konsole, forge_ergaenzt_ampr=forge)
                 for z in liste:
@@ -352,7 +375,7 @@ class TexteTests(unittest.TestCase):
                            "ps5pkg.emu_frage_wahl", "ps5pkg.emu_frage_entpacken", "ps5pkg.emu_wahl_abbild",
                            "ps5pkg.emu_wahl_paket", "ps5pkg.emu_abbild_log", "ps5pkg.lebt_zeit", "ps5pkg.lebt_still",
                            "ps5pkg.log_bauer", "ps5pkg.job_abbild", "ps5pkg.log_start_abbild",
-                           "ps5pkg.err_exists_abbild", "ps5pkg.log_einbau_braucht_ordner"):
+                           "ps5pkg.err_exists_abbild", "ps5pkg.log_einbau_braucht_ordner", "bericht.backport_param_hoeher"):
             with self.subTest(schluessel=schluessel):
                 self.assertEqual({"de", "en", "es", "it", "fr"}, set(STRINGS[schluessel]))
                 platzhalter = {sp: set(re.findall(r"\{(\w+)\}", text)) for sp, text in STRINGS[schluessel].items()}
@@ -366,7 +389,8 @@ class TexteTests(unittest.TestCase):
                     "ps5pkg.job_abbild": {"name"}, "ps5pkg.log_start_abbild": {"name"}, "bericht.einbau": {"liste"},
                     "bericht.ampr_da": {"laufzeit"}, "bericht.playgo_fehlt": {"merkmal"}, "bericht.dlc_fehlt": {"merkmal"},
                     "bericht.backport_fehlt": {"spiel", "konsole"}, "bericht.backport_nicht_noetig": {"spiel", "konsole"},
-                    "bericht.backport_konsole_unbekannt": {"spiel"}}
+                    "bericht.backport_konsole_unbekannt": {"spiel"},
+                    "bericht.backport_param_hoeher": {"spiel", "konsole", "param"}}
         for schluessel, namen in erwartet.items():
             with self.subTest(schluessel=schluessel):
                 self.assertEqual(namen, set(re.findall(r"\{(\w+)\}", STRINGS[schluessel]["de"])))

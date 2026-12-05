@@ -3,8 +3,9 @@
 
 Die Firmware der Konsole kennt das Programm, wenn die Ansicht KONSOLE sie gemessen hat (``_konsole_firmware``, Einstellung
 ``konsole_firmware``). Sonst fragt es **einmal**, merkt die Hauptversion (``konsole_firmware_angabe``) und schlaegt danach
-BACKPORT vor, wenn das SDK der ``eboot.bin`` oder die verlangte Firmware der ``param.json`` mehr verlangen und das Spiel noch
-nicht herabgesetzt ist. Ziel ist die hoechste Stufe mit Ersatzbibliotheken, die nicht ueber der Konsole liegt
+BACKPORT vor, wenn das Spiel mehr verlangt und noch nicht herabgesetzt ist: an einer Konsole ab FW 12 das SDK der Programme, wenn es
+gelesen ist (seit 05.12.2026, an FW 12.00 gemessen - ``test_backport_erkennung_programme.BewertungTests``), sonst und unter FW 12 auch
+SDK und Firmware der ``param.json`` wie hier (``_daten`` liefert nur Forges Angaben). Ziel ist die hoechste Stufe mit Ersatzbibliotheken, die nicht ueber der Konsole liegt
 (``ps5_backport.firmware_vorschlag``, wie im BACKPORT-Fenster). Die Zahlen unten sind an echten Abbildern gemessen
 (Dump Forge ``inspect``):
 

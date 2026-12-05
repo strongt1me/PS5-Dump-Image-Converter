@@ -907,6 +907,109 @@ class SeiteTests(unittest.TestCase):
                     self.assertEqual(self.app._COLORS[rolle], str(feld.cget("fg")))
                     self.assertIn("SDK", zustand["zeilen"]["sdk"].cget("text"))
 
+    def test_die_firmware_zeile_urteilt_wie_das_pkg_fenster(self) -> None:
+        """Ab FW 12 zaehlt das SDK der Programme (Marsupilami 2 an FW 12.00 ohne Backport installiert und gestartet, 05.12.2026), die
+        param.json nur als Hinweis; darunter und ohne gelesenes SDK zaehlt sie mit (``forge_cli.QuellFakten.verlangt_fuer``)."""
+        zustand = self._seite()
+        t = self.app._t
+        faelle = (
+            ("12000020", dict(required_firmware="13.60.00.00", eboot_sdk="12.00"), "fg_success",
+             t("library.fw_param_hoeher", fw="13.60", sdk="12.00", konsole="12.00")),
+            ("12000020", dict(required_firmware="13.60.00.00", eboot_sdk="11.00"), "fg_success",
+             t("library.fw_param_hoeher", fw="13.60", sdk="11.00", konsole="12.00")),
+            ("12000020", dict(required_firmware="13.60.00.00", eboot_sdk="13.00"), "fg_warning",
+             t("library.fw_backport", fw="13.00", konsole="12.00")),
+            ("12000020", dict(required_firmware="13.60.00.00", eboot_sdk="12.00", module_sdk="13.00"), "fg_warning",
+             t("library.fw_backport", fw="13.00", konsole="12.00")),
+            ("12000020", dict(required_firmware="13.60.00.00"), "fg_warning",            # SDK nicht gelesen: die param.json urteilt
+             t("library.fw_backport", fw="13.60", konsole="12.00")),
+            ("12000020", dict(required_firmware="13.60.00.00", module_sdk="12.00"), "fg_warning",   # die Module allein messen nicht
+             t("library.fw_backport", fw="13.60", konsole="12.00")),
+            ("12000020", dict(required_firmware="09.00.00.00", eboot_sdk="7.00"), "fg_success",
+             t("library.fw_passt", fw="9.00", konsole="12.00")),
+            # Unter FW 12 zaehlt die param.json mit (laut ps5upload-fpkg lehnte eine FW 5.10 ein solches Paket ab).
+            ("07000020", dict(required_firmware="09.20.00.00", eboot_sdk="3.00"), "fg_warning",
+             t("library.fw_backport", fw="9.20", konsole="7.00")),
+            ("11000020", dict(required_firmware="13.60.00.00", eboot_sdk="11.00"), "fg_warning",
+             t("library.fw_backport", fw="13.60", konsole="11.00")),
+            ("07000020", dict(required_firmware="06.00.00.00", eboot_sdk="7.50"), "fg_warning",  # ein Programm ueber der Konsole
+             t("library.fw_backport", fw="7.50", konsole="7.00")),
+            ("07000020", dict(required_firmware="06.00.00.00", eboot_sdk="6.00"), "fg_success",
+             t("library.fw_passt", fw="6.00", konsole="7.00")),
+        )
+        with tempfile.TemporaryDirectory() as ordner, \
+                mock.patch.object(self.app, "_metadaten_online_erlaubt", return_value=False):
+            for konsole, meta, rolle, text in faelle:
+                with self.subTest(konsole=konsole, meta=meta), \
+                        mock.patch.object(self.app, "_konsole_firmware", return_value=konsole):
+                    zustand["details"](_eintrag(ordner, **meta))
+                    feld = zustand["zeilen"]["firmware"]
+                    self.assertEqual(text, feld.cget("text"))
+                    self.assertEqual(self.app._COLORS[rolle], str(feld.cget("fg")))
+
+    def test_die_firmware_zeile_liest_das_sdk_der_programme_nach(self) -> None:
+        """Der Suchlauf kennt das SDK der Programme nicht: Es kommt beim Auswaehlen im Faden dazu, auch bei einem Ordner mit allen
+        Angaben - dann nur das SDK, nicht die Angaben (``_bibliothek_programm_sdk``)."""
+        zustand = self._seite()
+        ganz_gelesen: list = []
+        with tempfile.TemporaryDirectory() as ordner, \
+                mock.patch.object(self.app, "_konsole_firmware", return_value="12000020"), \
+                mock.patch.object(self.app, "_metadaten_online_erlaubt", return_value=False), \
+                mock.patch.object(self.app, "_bibliothek_erweiterte_angaben",
+                                  side_effect=lambda pfad: ganz_gelesen.append(pfad) or {}), \
+                mock.patch.object(self.app, "_bibliothek_programm_sdk", return_value={"eboot_sdk": "12.00"}) as lesen:
+            zustand["ansicht"]["erweitert"].pop(ordner, None)
+            zustand["details"](_eintrag(ordner, required_firmware="13.60.00.00"))
+            feld = zustand["zeilen"]["firmware"]
+            self.assertEqual(self.app._t("library.fw_backport", fw="13.60", konsole="12.00"), feld.cget("text"),
+                             "bis das SDK gelesen ist, urteilt die param.json")
+            erwartet = self.app._t("library.fw_param_hoeher", fw="13.60", sdk="12.00", konsole="12.00")
+            self.assertTrue(_schleife_bis(lambda: feld.cget("text") == erwartet), feld.cget("text"))
+            lesen.assert_called_once_with(ordner)
+            self.assertNotIn(ordner, ganz_gelesen, "ein Ordner mit allen Angaben wird nicht ganz gelesen")
+            self.assertEqual(self.app._COLORS["fg_success"], str(feld.cget("fg")))
+
+    def test_das_sdk_der_programme_aus_einem_echten_ordner(self) -> None:
+        """``_bibliothek_programm_sdk`` liest eboot.bin und sce_module mit ``programm_sdk`` - ein leerer Ordner ergibt nichts."""
+        with tempfile.TemporaryDirectory() as ordner:
+            self.assertEqual({}, self.app._bibliothek_programm_sdk(ordner))
+            self.assertEqual({}, self.app._bibliothek_programm_sdk(os.path.join(ordner, "gibt_es_nicht")))
+            with mock.patch.object(APP.programm_sdk, "eboot_sdk", return_value="12.00") as eboot, \
+                    mock.patch.object(APP.programm_sdk, "module_sdk_im_ordner", return_value="11.00") as module:
+                self.assertEqual({"eboot_sdk": "12.00", "module_sdk": "11.00"}, self.app._bibliothek_programm_sdk(ordner))
+            eboot.assert_called_once_with(ordner)
+            module.assert_called_once_with(ordner)
+
+    def test_die_gemerkten_angaben_eines_abbilds_tragen_das_sdk_der_programme(self) -> None:
+        """Neu gelesen kommt das SDK der Programme mit; gemerkt ohne (vor dem 05.12.2026) wird nur es nachgelesen - einmal."""
+        speicher = mock.Mock()
+        speicher.angaben_lesen.return_value = None
+        with mock.patch.object(self.app, "_bibliothek_bildspeicher", return_value=speicher), \
+                mock.patch.object(self.app, "_bibliothek_programm_sdk", return_value={"eboot_sdk": "12.00"}) as sdk, \
+                mock.patch.object(self.app, "_read_game_meta", return_value={"required_firmware": "13.60.00.00",
+                                                                             "content_id": "UP0000-PPSA34356_00-X"}):
+            neu = self.app._bibliothek_erweiterte_angaben("gibt_es_nicht.exfat")
+        self.assertEqual({"required_firmware": "13.60.00.00", "content_id": "UP0000-PPSA34356_00-X", "eboot_sdk": "12.00",
+                          "gelesen": "2", "sdk_gelesen": "1"}, neu)
+        sdk.assert_called_once_with("gibt_es_nicht.exfat")
+
+        speicher.reset_mock()
+        speicher.angaben_lesen.return_value = {"required_firmware": "13.60.00.00", "gelesen": "2"}
+        with mock.patch.object(self.app, "_bibliothek_bildspeicher", return_value=speicher), \
+                mock.patch.object(self.app, "_bibliothek_programm_sdk", return_value={"eboot_sdk": "12.00"}) as sdk, \
+                mock.patch.object(self.app, "_read_game_meta", side_effect=AssertionError("nicht das ganze Abbild")):
+            alt = self.app._bibliothek_erweiterte_angaben("alt.exfat")
+        self.assertEqual({"required_firmware": "13.60.00.00", "gelesen": "2", "eboot_sdk": "12.00", "sdk_gelesen": "1"}, alt)
+        speicher.angaben_schreiben.assert_called_once_with("alt.exfat", alt)
+
+        speicher.reset_mock()
+        speicher.angaben_lesen.return_value = alt
+        with mock.patch.object(self.app, "_bibliothek_bildspeicher", return_value=speicher), \
+                mock.patch.object(self.app, "_bibliothek_programm_sdk", side_effect=AssertionError("schon gelesen")), \
+                mock.patch.object(self.app, "_read_game_meta", side_effect=AssertionError("nicht das ganze Abbild")):
+            self.assertEqual(alt, self.app._bibliothek_erweiterte_angaben("alt.exfat"))
+        speicher.angaben_schreiben.assert_not_called()
+
     def test_die_update_zeile_aus_dem_zwischenspeicher(self) -> None:
         zustand = self._seite()
         zustand["ansicht"]["updates"].clear()

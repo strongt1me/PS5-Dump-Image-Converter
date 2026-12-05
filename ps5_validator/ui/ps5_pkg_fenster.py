@@ -2658,7 +2658,8 @@ class Ps5PkgFenster:
         plan = self.g._backport_plan(fakten, erfragen=True)
         if plan is None:
             return ""
-        return self.t("ps5pkg.emu_zeile_backport", spiel=fakten.verlangt_text, konsole=self.g._konsole_fw_anzeige(plan[0]))
+        return self.t("ps5pkg.emu_zeile_backport", spiel=fakten.verlangt_text_fuer(plan[0]),
+                      konsole=self.g._konsole_fw_anzeige(plan[0]))
 
     # ------------------------------------------------------------------
     # Einbau-Karte, Pruefung der Quelle, Lebenszeichen (Nutzerwunsch 17.11.2026)

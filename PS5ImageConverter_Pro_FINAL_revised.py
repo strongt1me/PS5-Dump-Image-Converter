@@ -40106,7 +40106,7 @@ class PS5ConverterGUI:
         if plan is None:
             return
         konsole, ziel = plan
-        werte = {"spiel": fakten.verlangt_text, "konsole": self._konsole_fw_anzeige(konsole)}
+        werte = {"spiel": fakten.verlangt_text_fuer(konsole), "konsole": self._konsole_fw_anzeige(konsole)}
         if cli:
             self._append_to_log(self._t("main.integrate_backport_empfohlen", **werte))
             return
@@ -40255,7 +40255,7 @@ class PS5ConverterGUI:
                 for quelle, spiel, fakten in alle:
                     if fakten.backport_noetig(konsole):
                         gefunden["backport_integrate_var"].append((quelle, spiel))
-                        verlangt[quelle] = fakten.verlangt_text
+                        verlangt[quelle] = fakten.verlangt_text_fuer(konsole)
         self._batch_backport_fw = ziel
         if not any(gefunden.values()) or not getattr(self, "is_running", True):
             return
@@ -51974,6 +51974,10 @@ class PS5ConverterGUI:
         # "gelesen" = "2" seit dem 29.10.2026: Bis dahin blieb bei exFAT-/PFS-Abbildern die verlangte Firmware leer
         # (``_read_game_meta`` liest solche Dateien nicht) und wurde so als "gelesen" gemerkt.
         if gemerkt and gemerkt.get("gelesen") == "2":
+            if not gemerkt.get("sdk_gelesen"):
+                # Gemerkt vor dem 05.12.2026: ohne das SDK der Programme - nur das nachlesen, nicht das ganze Abbild.
+                gemerkt = dict(gemerkt, **self._bibliothek_programm_sdk(pfad), sdk_gelesen="1")
+                speicher.angaben_schreiben(pfad, gemerkt)
             return gemerkt
         try:
             meta = self._read_game_meta(pfad, deep_scan=True)
@@ -51995,8 +51999,28 @@ class PS5ConverterGUI:
                 wert = str(weitere.get(schluessel) or "").strip()
                 if wert and wert not in ("–", "-", "Unbekannt") and not angaben.get(schluessel):
                     angaben[schluessel] = wert
+        angaben.update(self._bibliothek_programm_sdk(pfad))
         angaben["gelesen"] = "2"
+        angaben["sdk_gelesen"] = "1"
         speicher.angaben_schreiben(pfad, angaben)
+        return angaben
+
+    @staticmethod
+    def _bibliothek_programm_sdk(pfad: str) -> dict[str, str]:
+        """Das SDK der Programme eines Eintrags: ``eboot_sdk`` (Ordner, ``.ffpkg``, ``.exfat``, ``.ffpfs``, ``.ffpfsc``, ``.pkg``) und bei einem
+        Ordner ``module_sdk`` (``sce_module``) - dieselben Leser wie die BACKPORT-Rueckfrage (``forge_cli.quellfakten``).
+
+        Die Detailspalte urteilt damit wie das PS5-PKG-Fenster (``forge_cli.QuellFakten``): Ab FW 12 zaehlt das SDK der Programme, die
+        Firmware der ``param.json`` nur als Hinweis (an FW 12.00 gemessen, 05.12.2026). Nur Felder mit Inhalt; wirft nie.
+        """
+        angaben: dict[str, str] = {}
+        eboot = programm_sdk.eboot_sdk(pfad)
+        if eboot:
+            angaben["eboot_sdk"] = eboot
+        if os.path.isdir(pfad):
+            module = programm_sdk.module_sdk_im_ordner(pfad)
+            if module:
+                angaben["module_sdk"] = module
         return angaben
 
     def _bibliothek_ffpkg_angaben(self, pfad: str):
@@ -55966,9 +55990,19 @@ class PS5ConverterGUI:
             if vergleich is None:
                 return self._t("library.fw_ohne_konsole", fw=fw), "fg_secondary"
             konsole_kurz = bibliothek_bestand.firmware_kurz(konsole)
-            if vergleich > 0:
-                return (self._t("library.fw_backport", fw=fw, konsole=konsole_kurz),
-                        "fg_warning")
+            # Dieselbe Regel wie das PS5-PKG-Fenster (``forge_cli.QuellFakten``): Ab FW 12 zaehlt das
+            # SDK der Programme, sobald es gelesen ist; die Firmware der param.json sperrt dort weder
+            # Installation noch Start (an FW 12.00 gemessen, 05.12.2026). Darunter - und ohne gelesenes
+            # SDK - zaehlt die param.json mit wie bisher. Das param-SDK bleibt draussen: Die Bibliothek
+            # urteilt nicht ueber herabgesetzte Spiele (das zeigt die Zeile "Einbauten").
+            fakten = forge_cli.QuellFakten(firmware=fw, eboot_sdk=_wert(meta, "eboot_sdk"),
+                                           module_sdk=_wert(meta, "module_sdk"))
+            if fakten.backport_noetig(konsole_kurz):
+                return (self._t("library.fw_backport", fw=fakten.verlangt_text_fuer(konsole_kurz) or fw,
+                                konsole=konsole_kurz), "fg_warning")
+            if fakten.param_firmware_hinweis(konsole_kurz):
+                return (self._t("library.fw_param_hoeher", fw=fw, sdk=fakten.verlangt_text_fuer(konsole_kurz),
+                                konsole=konsole_kurz), "fg_success")
             return self._t("library.fw_passt", fw=fw, konsole=konsole_kurz), "fg_success"
 
         def _einbauten_zeile(item) -> tuple[str, str]:
@@ -56101,16 +56135,18 @@ class PS5ConverterGUI:
             meta = item.get("meta") or {}
             # Ein Dump-Ordner bringt alles aus dem Suchlauf mit; nachzulesen
             # sind nur Abbilder - dort liest der Suchlauf nur Titel und Fassung.
-            if _wert(meta, "required_firmware") and _wert(meta, "content_id"):
-                ansicht["erweitert"][pfad] = {}
-                return
+            # Das SDK der Programme (fuer die Firmware-Zeile) kennt der Suchlauf
+            # nie: Das liest der Faden dann allein - einige KiB je Programm.
+            nur_programme = bool(_wert(meta, "required_firmware") and _wert(meta, "content_id"))
             ansicht["erweitert_laeuft"].add(pfad)
-            _detail_neu()          # "Firmware wird gelesen ..." gleich zeigen
+            if not nur_programme:
+                _detail_neu()          # "Firmware wird gelesen ..." gleich zeigen
 
             def _lesen() -> None:
                 angaben: dict = {}
                 try:
-                    angaben = self._bibliothek_erweiterte_angaben(pfad)
+                    angaben = (self._bibliothek_programm_sdk(pfad) if nur_programme
+                               else self._bibliothek_erweiterte_angaben(pfad))
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Bibliothek: Angaben %s (%s)", pfad, exc)
                 self._spaeter_im_fenster(seite, _erweitert_da, pfad, angaben)
