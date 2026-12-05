@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Domande frequenti (FAQ) v2.0.5</title>
+<title>PS5 Dump &amp; Image Converter – Domande frequenti (FAQ) v2.0.6</title>
 <style>
 :root{
   --bg:#070b14;
@@ -144,8 +144,8 @@ footer{
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Domande frequenti (FAQ)</span></h1>
     <p class="unter">Risposte brevi alle domande che si presentano più spesso durante l'uso del programma – dal primo avvio fino alla conversione per la PS5. Il manuale utente tratta tutto nei dettagli.</p>
     <div class="marken">
-      <span class="marke">Versione v2.0.5</span>
-      <span class="marke">Aggiornato al 4 dicembre 2026</span>
+      <span class="marke">Versione v2.0.6</span>
+      <span class="marke">Aggiornato al 5 dicembre 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -616,7 +616,7 @@ footer{
 
   <div class="frage">
     <h3>Come si ottengono versioni più recenti degli strumenti inclusi?</h3>
-    <p>Con il pulsante <strong>Aggiornamenti</strong> in alto a destra nella pagina <em>Console e payload</em>, accanto a <em>Verifica console</em>. Apre una finestra e chiede subito all'autore di ogni strumento l'ultima release – i payload nella cartella <code>helloworld</code>, il WebKit Autoloader, AMPR EMU e i motori (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la riga di comando di Dump Forge). Questo è l'unico accesso alla rete per gli strumenti, a parte la ricerca automatica di nuove versioni di NG all'avvio (attiva di fabbrica, disattivabile in IMPOSTAZIONI); senza il pulsante il programma non cerca mai altrove nuove versioni.</p>
+    <p>Con il pulsante <strong>Aggiornamenti</strong> in alto a destra nella pagina <em>Console e payload</em>, accanto a <em>Verifica console</em>. Apre una finestra e chiede subito all'autore di ogni strumento l'ultima release – i payload nella cartella <code>helloworld</code>, il WebKit Autoloader, AMPR EMU e i motori (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la riga di comando di Dump Forge). Questo è l'unico accesso alla rete per gli strumenti, a parte la ricerca automatica di nuove versioni di NG all'avvio (attiva di fabbrica, disattivabile in IMPOSTAZIONI); senza il pulsante il programma non cerca mai altrove nuove versioni degli strumenti.</p>
     <ul>
       <li><strong>Nuova versione</strong> si può selezionare nella prima colonna (clic o barra spaziatrice); <strong>Scarica</strong> preleva la selezione. Ogni file viene confrontato con dimensione e SHA-256 della release prima di essere messo al suo posto; uno strumento composto da più file arriva completo oppure non arriva affatto.</li>
       <li>I file vanno in <code>Werkzeug-Updates</code> nella cartella delle impostazioni del programma – <strong>mai</strong> nelle cartelle incluse. Il programma prende la versione più alta presente lì; i file inclusi restano intatti, e quelli scaricati si possono eliminare in qualsiasi momento.</li>
@@ -719,7 +719,7 @@ footer{
 
   <div class="frage">
     <h3>Il programma invia dati a Internet?</h3>
-    <p>Di propria iniziativa il programma interroga la rete solo due volte. In primo luogo per i metadati mancanti: se mancano titolo, editore o categoria, il <strong>title ID</strong> del gioco viene inviato a store.playstation.com e a prosperopatches.com (PS5) oppure orbispatches.com (PS4). I dettagli recuperati vengono conservati per 30 giorni. Per impostazione predefinita questa funzione è attiva su Windows e Linux e disattivata sul Mac; si può cambiare nelle impostazioni sotto <em>Metadati da Internet</em>. All'avvio il programma cerca inoltre la PS5 nella propria rete – ciò non esce dalla rete domestica. In secondo luogo il programma cerca all'avvio, una volta al giorno, su GitHub una nuova versione di ampr-emu-ng (NG) e la scarica subito; questa ricerca è attiva di fabbrica e si può disattivare in <strong>IMPOSTAZIONI</strong> nella sezione <em>AMPR EMU NG: NUOVE VERSIONI</em>. Tutti gli altri download e aggiornamenti vengono eseguiti solo quando si preme il pulsante.</p>
+    <p>Di propria iniziativa il programma interroga la rete solo tre volte. In primo luogo per i metadati mancanti: se mancano titolo, editore o categoria, il <strong>title ID</strong> del gioco viene inviato a store.playstation.com e a prosperopatches.com (PS5) oppure orbispatches.com (PS4). I dettagli recuperati vengono conservati per 30 giorni. Per impostazione predefinita questa funzione è attiva su Windows e Linux e disattivata sul Mac; si può cambiare nelle impostazioni sotto <em>Metadati da Internet</em>. All'avvio il programma cerca inoltre la PS5 nella propria rete – ciò non esce dalla rete domestica. In secondo luogo il programma cerca all'avvio, una volta al giorno, su GitHub una nuova versione di ampr-emu-ng (NG) e la scarica subito; questa ricerca è attiva di fabbrica e si può disattivare in <strong>IMPOSTAZIONI</strong> nella sezione <em>AMPR EMU NG: NUOVE VERSIONI</em>. In terzo luogo il programma cerca all'avvio, una volta al giorno, su GitHub una versione più recente di sé stesso; la si può scaricare solo dopo una conferma e finisce nella cartella <em>Download</em> (<code>Downloads</code>), mai al posto del programma in esecuzione; questa ricerca è attiva di fabbrica e si può disattivare in <strong>IMPOSTAZIONI</strong> nella sezione <em>NUOVA VERSIONE DI QUESTO PROGRAMMA</em>. Tutti gli altri download e aggiornamenti vengono eseguiti solo quando si preme il pulsante.</p>
   </div>
 
   <div class="frage">
@@ -736,8 +736,8 @@ footer{
 </main>
 
 <footer>
-  <span>PS5 Dump &amp; Image Converter – Domande frequenti <strong>v2.0.5</strong></span>
-  <span>Aggiornato al 4 dicembre 2026 · Solo per contenuti che si possiedono e che sono stati acquistati legalmente</span>
+  <span>PS5 Dump &amp; Image Converter – Domande frequenti <strong>v2.0.6</strong></span>
+  <span>Aggiornato al 5 dicembre 2026 · Solo per contenuti che si possiedono e che sono stati acquistati legalmente</span>
 </footer>
 
 </body>

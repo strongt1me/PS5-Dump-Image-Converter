@@ -2,7 +2,18 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.5):** Viele Korrekturen aus einer Gesamtprüfung, sicherer Umgang mit den ShadowMount+-Dateien config.ini und profiles.ini, 13 neue Payloads und neue Fassungen mehrerer mitgelieferter Payloads.
+> **Kurz zum aktuellen Stand (v2.0.6):** Eine tägliche Suche nach einer neueren Fassung des Programms, die neueste AMPR EMU NG in Abbildern von Dump Forge, ein verlässlicherer Start von Titeln auf der PS5 und neue Fassungen von Dump Forge und mehreren mitgelieferten Payloads.
+
+---
+
+## v2.0.6 – 05.12.2026
+
+- **Neu:** Das Programm sucht beim Start einmal am Tag auf GitHub nach einer neueren Fassung von sich selbst und bietet sie nach deiner Bestätigung zum Herunterladen an; abschaltbar in den Einstellungen unter „NEUE FASSUNG DIESES PROGRAMMS“.
+- **Neu:** Abbilder, die Dump Forge baut, bekommen die neueste AMPR EMU NG aus dem Versionsspeicher statt der, die Dump Forge mitbringt.
+- **Geändert:** Der Start eines Titels auf der PS5 liest das Kernel-Protokoll der Konsole und sagt, ob er wirklich gestartet ist oder mit welchem Code die Konsole ihn abgelehnt hat; die Bibliothek kennzeichnet angemeldete Titel ohne erreichbare Quelle mit „Ohne Quelle“.
+- **Geändert:** Ab Firmware 12 urteilen BACKPORT und Bibliothek nach dem SDK der Programme eines Spiels; eine höhere Firmware in der param.json erscheint nur noch als Hinweis.
+- **Behoben:** Schrift auf hellen Hintergrundbildern bleibt lesbar, und beim Fortsetzen eines PS4-Updates wird jedes schon geladene Teil nachgeprüft.
+- **Aktualisiert:** Dump Forge 0.6.1 → 0.6.2, AMPR EMU NG 0.5.1 → 0.5.2, Payload Manager 0.6.5 → 0.6.6, PS5Upload 13.1.1 → 13.1.6, PS5 Cooling & System Center – Pro 2.5.3 → 2.5.4, PS5 Cleanup 1.4 → 1.5, kstuff-ng 1.03 → 1.04 und PS5 Disk Space Analyzer 1.6.1 → 1.6.2.
 
 ---
 

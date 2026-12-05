@@ -117,6 +117,7 @@ from ps5_validator.utils.self_reader import (
     read_self,
 )
 from ps5_validator.utils import ampr_updates
+from ps5_validator.utils import programm_update
 from ps5_validator.utils import dlc_emu
 from ps5_validator.utils import exfat_werkzeuge
 from ps5_validator.utils import fake_signieren
@@ -875,7 +876,7 @@ def _konfigurationsdatei() -> str:
 # Titel/Fenstermaße werden an mehreren Stellen verwendet (Root-Fenster,
 # Splash/About, Restore-Logik). Sie sind hier zentral definiert, damit
 # Import-Szenarien und direkter Start identisches Verhalten haben.
-APP_VERSION = "v2.0.5"
+APP_VERSION = "v2.0.6"
 APP_TITLE = programmname.titel_gross(APP_VERSION)
 
 #: Obergrenzen fuer das, was aus dem Netz im Speicher landet (Webseiten, JSON, Titelbilder). Die Quellen sind
@@ -36015,6 +36016,10 @@ class PS5ConverterGUI:
                     voll_pruefen=str(self._load_setting("mkpfs_verify", "schnell") or "") == "voll",
                     zeile=zeile, fortschritt=fortschritt, abbruch=lambda: not self.is_running,
                     popen_extra=self._werkzeug_popen_extra())
+                if self.is_running:
+                    # Noch im Arbeitsordner: die neueste ampr-emu-ng statt Forges mitgebrachter (Nutzerwunsch 05.12.2026).
+                    self._forge_ng_nachsetzen(exe, erg.pfad, melden=zeile, fortschritt=fortschritt,
+                                              abbruch=lambda: not self.is_running, popen_extra=self._werkzeug_popen_extra())
             if not self.is_running:
                 return False
             try:
@@ -39921,6 +39926,50 @@ class PS5ConverterGUI:
             if str((eintrag or {}).get("variant", "")).strip().lower() == "ng":
                 return str(beschriftung)
         return ""
+
+    def _ampr_neueste_ng(self) -> tuple[str, str]:
+        """Die neueste ampr-emu-ng (Variante ``ng``, nicht ``ng-debug``) im ganzen Versionsspeicher: (Pfad der ``libSceAmpr.sprx``, Fassung).
+
+        ``("", "")`` ohne eine. Gelesen werden alle Wurzeln wie in Aufgabe 7 (:meth:`_ampr_alle_fassungen`), auch der Ordner "AMPR EMU
+        updates" mit einer geholten Fassung. Liest Dateien - im Arbeitsfaden aufrufen. Fuer Dump Forge, das sonst seine mitgebrachte
+        NG einsetzt (:meth:`_forge_ng_nachsetzen`).
+        """
+        beste: dict[str, Any] | None = None
+        for eintrag in self._ampr_alle_fassungen():
+            if eintrag.get("lib") != "libSceAmpr.sprx" or str(eintrag.get("variant") or "").strip().lower() != "ng":
+                continue
+            if beste is None or forge_cli.fassung_teile(eintrag.get("version")) > forge_cli.fassung_teile(beste.get("version")):
+                beste = eintrag
+        if beste is None or not forge_cli.fassung_teile(beste.get("version")) or not os.path.isfile(str(beste.get("path") or "")):
+            return "", ""
+        return str(beste["path"]), str(beste.get("version") or "")
+
+    def _forge_ng_nachsetzen(self, exe: str, abbild: str, *, melden: Callable[[str], None],
+                             fortschritt: Callable[[int, str], None] | None = None,
+                             abbruch: Callable[[], bool] | None = None, popen_extra: dict | None = None) -> None:
+        """Nach einem Abbild von Dump Forge: die neueste ampr-emu-ng aus dem Versionsspeicher statt der, die Forge mitbringt.
+
+        Nutzerwunsch 05.12.2026 ("die aktuellste AMPR EMU NG Version für Dump Forge nutzen"). Forge 0.6.2 setzt beim Umwandeln seine
+        ampr-emu-ng 0.5.1 ein; liegt im Versionsspeicher eine neuere (0.5.2), tauscht ``edit`` sie im fertigen Abbild
+        (:func:`forge_cli.ng_einsetzen`, dort die Messung). Ein Abbild ohne NG bleibt unberuehrt; scheitert der Tausch, bleibt Forges
+        Fassung, und das Protokoll sagt es. Fuer beide Wege, die Forge Abbilder schreiben lassen: Aufgaben 1 bis 6 mit einem PS5-Paket
+        als Quelle (:meth:`_forge_umwandeln`) und die Seite "PKG / FPKG" (``Ps5PkgFenster._lauf_bauen_forge``).
+
+        Raises:
+            ps5_pkg_werkzeug.Fehler: ``abgebrochen``, oder das Abbild ist nach einem gescheiterten Tausch nicht mehr lesbar.
+        """
+        laufzeit, neueste = self._ampr_neueste_ng()
+        if not laufzeit:
+            return
+        tausch = forge_cli.ng_einsetzen(exe, abbild, laufzeit, neueste, zeile=melden, fortschritt=fortschritt, abbruch=abbruch,
+                                        popen_extra=popen_extra)
+        if tausch.getauscht:
+            melden(self._t("ps5pkg.forge_ng_eingesetzt", alt=tausch.vorher, neu=tausch.nachher))
+        elif tausch.fehler and (tausch.vorher or forge_cli.ng_aelter(tausch.nachher, neueste)):
+            melden(self._t("ps5pkg.forge_ng_nicht_eingesetzt", neu=neueste, alt=tausch.nachher or tausch.vorher or "-",
+                           grund=tausch.fehler))
+        elif tausch.fehler:
+            logger.debug("NG-Fassung im Abbild nicht lesbar (%s): %s", abbild, tausch.fehler)
 
     def _ampr_ng_angebot(self) -> str:
         """Die NG-Fassung, die die Rueckfrage mit Asset-Packs anbieten darf - ``""``, wenn es keine gibt.
@@ -44056,11 +44105,12 @@ class PS5ConverterGUI:
 
         **Nur auf Knopfdruck.** Das Programm fragt nirgends von selbst nach;
         seit v1.8.74 gilt das im ganzen Bestand, nachdem an sechs Stellen
-        ungefragt Anfragen hinausgingen. Die einzige Ausnahme ist die
-        automatische Suche nach neuen NG-Fassungen beim Programmstart
-        (:meth:`_ng_automatisch_pruefen`): ab Werk an (der Nutzer wollte es so),
-        in den Einstellungen abschaltbar, hoechstens einmal am Tag, mit Zeilen
-        im Protokoll.
+        ungefragt Anfragen hinausgingen. Ausnahmen sind die automatische
+        Suche nach neuen NG-Fassungen beim Programmstart
+        (:meth:`_ng_automatisch_pruefen`) und seit 05.12.2026 die nach einer
+        neueren Fassung des Programms (:meth:`_programm_update_automatisch_pruefen`):
+        ab Werk an (der Nutzer wollte es so), in den Einstellungen abschaltbar,
+        hoechstens einmal am Tag, mit Zeilen im Protokoll.
 
         Der Ablauf steckt in einem eigenen Strang: Die Abfrage kann bis zu
         einer halben Minute dauern, und im Hauptstrang stuende das Fenster
@@ -44265,8 +44315,8 @@ class PS5ConverterGUI:
         """Sucht beim Programmstart nach neuen NG-Fassungen und holt sie - solange der Anwender das nicht abgeschaltet hat.
 
         **Ab Werk an** (Einstellung ``ng_auto_pruefen``, Vorgabe :data:`ampr_updates.AUTO_VORGABE`; erst als "aus" gebaut, dann auf
-        Wunsch des Nutzers gedreht): Das ist die einzige Abfrage, die das Programm ungefragt macht - sonst gilt seit v1.8.74 "Netz
-        nur auf Knopfdruck". Sie fragt hoechstens einmal am Tag (:func:`ampr_updates.auto_faellig`), nur bei
+        Wunsch des Nutzers gedreht): Neben :meth:`_programm_update_automatisch_pruefen` (seit 05.12.2026) die einzige Abfrage, die
+        das Programm ungefragt macht - sonst gilt seit v1.8.74 "Netz nur auf Knopfdruck". Sie fragt hoechstens einmal am Tag (:func:`ampr_updates.auto_faellig`), nur bei
         ``quer3q/ampr-emu-ng``, und schreibt ins Protokoll, sobald GitHub geantwortet hat. **Ohne Netz bleibt sie still**: keine
         Zeile im Protokoll, keine Fehlermeldung, nichts wird geholt (nur ein Eintrag in der Protokolldatei); der naechste Start
         versucht es erneut. Gerufen wird die Methode aus ``main()`` nach dem Start, nie aus dem Konstruktor: Tests, Diagnose und
@@ -44311,6 +44361,358 @@ class PS5ConverterGUI:
             self.root.after(0, lambda: self._append_to_log(text))
         except Exception:
             logger.info("%s", text)
+
+    # ── Neue Fassung dieses Programms auf GitHub (Nutzerwunsch 05.12.2026) ──────────────────────────────────────────────────
+
+    #: Wartezeit nach dem Programmstart, bis die Suche nach einer neueren Fassung des Programms loslaeuft - nach der NG-Suche.
+    _PROGRAMM_UPDATE_VERZOEGERUNG_MS = 12000
+
+    def _programm_update_automatisch_pruefen(self) -> None:
+        """Sieht beim Programmstart nach, ob es auf GitHub eine neuere Fassung dieses Programms gibt - hoechstens einmal am Tag.
+
+        Nutzerwunsch 05.12.2026 ("eine Info anzeigen lassen, wenn es eine neuere Version auf github bei den releases gegeben hat und
+        diese Version, nach einer Bestaetigung, zum Downloaden anbieten"); mit ihm entschieden: die Freigaben dieses Programms, beim
+        Start einmal am Tag. Neben :meth:`_ng_automatisch_pruefen` die zweite Abfrage, die das Programm ungefragt macht - sonst gilt
+        seit v1.8.74 "Netz nur auf Knopfdruck". Ab Werk an (:data:`programm_update.VORGABE`), in den Einstellungen abschaltbar.
+        **Ohne Netz bleibt sie still** (nur ein Eintrag in der Protokolldatei), und der naechste Start fragt erneut. Gerufen aus
+        ``main()``, nie aus dem Konstruktor: Tests, Diagnose und Kommandozeile bauen das Programm ebenfalls.
+        """
+        try:
+            if not bool(self._load_setting(programm_update.EINSTELLUNG, programm_update.VORGABE)):
+                return
+            if not programm_update.faellig(str(self._load_setting(programm_update.ZULETZT, "") or ""),
+                                           datetime.datetime.now()):
+                logger.info("Programm-Update: die letzte Suche beim Start liegt keine %d Stunden zurueck",
+                            programm_update.ABSTAND_STUNDEN)
+                return
+        except Exception as exc:  # noqa: BLE001 - eine kaputte Einstellung darf den Start nie stoeren
+            logger.debug("Suche nach einer neueren Programmfassung nicht entscheidbar: %s", exc)
+            return
+        self._programm_update_suchen(auto=True)
+
+    def _programm_update_suchen(self, auto: bool = False, rueckmeldung=None, fertig=None, parent=None) -> bool:
+        """Fragt GitHub in einem eigenen Strang nach der neuesten Freigabe; das Ergebnis kommt im Hauptstrang an.
+
+        Args:
+            auto: Die Suche beim Start - still ohne Netz, vermerkt die Zeit und fragt bei einer Fassung, die der Anwender schon
+                abgelehnt hat, nicht noch einmal (die Zeile im Protokoll steht trotzdem da).
+            rueckmeldung: Bekommt im Hauptstrang das Ergebnis als Zeile (Einstellungen: die Zeile unter dem Knopf).
+            fertig: Wird im Hauptstrang gerufen, wenn der Lauf zu Ende ist - auch nach einem Fehler.
+            parent: Fenster, ueber dem die Rueckfrage erscheint (sonst das Hauptfenster).
+
+        Returns:
+            False, wenn schon eine Suche laeuft - dann geschieht nichts.
+        """
+        if getattr(self, "_programm_update_laeuft", False):
+            return False
+        self._programm_update_laeuft = True
+
+        def _arbeiten() -> None:
+            freigabe, angebot, fehler = None, None, ""
+            try:
+                gelesen = programm_update.freigabe_lesen(self._ampr_lade_adresse(programm_update.ADRESSE))
+                if gelesen is not None:
+                    if programm_update.ist_neuer(gelesen.fassung, APP_VERSION):
+                        angebot = self._programm_update_angebot(gelesen)
+                    freigabe = gelesen
+            except Exception as exc:  # noqa: BLE001 - kein Netz, gesperrt, Zeitueberschreitung: fuer den Ablauf dasselbe
+                fehler = str(exc) or type(exc).__name__
+                logger.info("Programm-Update: keine Antwort von GitHub: %s", fehler)
+            finally:
+                self._programm_update_laeuft = False
+                self._hauptfaden_planen(self._programm_update_ergebnis, freigabe, angebot, fehler, auto, rueckmeldung, parent)
+                if fertig is not None:
+                    self._hauptfaden_planen(fertig)
+
+        threading.Thread(target=_arbeiten, daemon=True, name="programm_update").start()
+        return True
+
+    @staticmethod
+    def _programm_update_angebot(freigabe) -> dict:
+        """Was zu einer neueren Freigabe angeboten wird - im Strang (prueft eine schon geladene Datei, fasst Tk nicht an).
+
+        Returns:
+            ``{"anhang": Anhang | None, "ziel": str, "schon_da": bool}``. Ohne Anhang fuer dieses System, oder ohne Pruefsumme von
+            GitHub, gibt es nur die Freigabeseite: Ungeprueft wird nichts geladen.
+        """
+        anhang = programm_update.anhang_fuer(freigabe, programm_update.plattform())
+        if anhang is None or not anhang.sha256:
+            return {"anhang": None, "ziel": "", "schon_da": False}
+        ziel = programm_update.zielpfad(programm_update.download_ordner(), anhang)
+        return {"anhang": anhang, "ziel": ziel,
+                "schon_da": os.path.isfile(ziel) and not programm_update.datei_pruefen(ziel, anhang)}
+
+    def _programm_update_ergebnis(self, freigabe, angebot, fehler: str, auto: bool, rueckmeldung=None, parent=None) -> None:
+        """Das Ergebnis der Suche im Hauptstrang: die Zeile im Protokoll (und unter dem Knopf), dann die Rueckfrage."""
+        def _melden(text: str) -> None:
+            self._append_to_log(text)
+            if rueckmeldung is not None:
+                try:
+                    rueckmeldung(re.sub(r"^\[[^\]]*\]\s*", "", text).strip())
+                except tk.TclError:
+                    pass
+
+        if freigabe is None:
+            if not auto:                    # beim Start ohne Netz: still - der Grund steht in der Protokolldatei
+                _melden(self._t("progupd.log_fehler", fehler=fehler or self._t("progupd.unlesbar")))
+            return
+        if auto:
+            self._save_setting(programm_update.ZULETZT, datetime.datetime.now().isoformat(timespec="seconds"))
+        if angebot is None:
+            logger.info("Programm-Update: %s ist aktuell (GitHub nennt %s)", APP_VERSION, freigabe.fassung)
+            if not auto:
+                _melden(self._t("progupd.log_aktuell", fassung=APP_VERSION))
+            return
+        _melden(self._t("progupd.log_neu", neu=freigabe.fassung, alt=APP_VERSION, seite=freigabe.seite))
+        if auto and str(self._load_setting(programm_update.ABGELEHNT, "") or "") == freigabe.fassung:
+            logger.info("Programm-Update: %s hat der Anwender schon abgelehnt - beim Start keine Rueckfrage", freigabe.fassung)
+            return
+        self._programm_update_anbieten(freigabe, angebot, parent)
+
+    def _programm_update_anbieten(self, freigabe, angebot: dict, parent=None) -> None:
+        """Fragt, ob die neuere Fassung geladen werden soll - geladen wird erst nach "Ja" (Nutzerwunsch 05.12.2026)."""
+        eltern = getattr(self, "root", None)
+        try:
+            if parent is not None and parent.winfo_exists():
+                eltern = parent
+        except tk.TclError:
+            pass
+        titel = self._t("progupd.titel")
+        anhang, ziel = angebot.get("anhang"), str(angebot.get("ziel") or "")
+        if anhang is None:
+            if messagebox.askyesno(titel, self._t("progupd.frage_ohne_datei", neu=freigabe.fassung, alt=APP_VERSION),
+                                   parent=eltern):
+                webbrowser.open(freigabe.seite)
+            else:
+                self._programm_update_ablehnen(freigabe)
+            return
+        if angebot.get("schon_da"):
+            self._append_to_log(self._t("progupd.log_schon_da", neu=freigabe.fassung, pfad=ziel))
+            if messagebox.askyesno(titel, self._t("progupd.frage_schon_da", neu=freigabe.fassung, pfad=ziel), parent=eltern):
+                self._oeffnen_oder_melden(os.path.dirname(ziel), titel=titel, parent=eltern)
+            return
+        frage = self._t("progupd.frage", neu=freigabe.fassung, alt=APP_VERSION, datei=anhang.name,
+                        groesse=self._fmt_bytes(anhang.groesse) if anhang.groesse else "?", ordner=os.path.dirname(ziel))
+        if not messagebox.askyesno(titel, frage, parent=eltern):
+            self._programm_update_ablehnen(freigabe)
+            return
+        self._programm_update_ladefenster(freigabe, anhang, ziel)
+
+    def _programm_update_ablehnen(self, freigabe) -> None:
+        """"Nein": Die Suche beim Start fragt bei dieser Fassung nicht noch einmal (der Knopf in den Einstellungen schon)."""
+        self._save_setting(programm_update.ABGELEHNT, freigabe.fassung)
+        self._append_to_log(self._t("progupd.log_abgelehnt", neu=freigabe.fassung))
+
+    def _programm_update_oeffnen(self, adresse: str):
+        """Oeffnet einen Anhang der eigenen Freigaben zum Lesen in Bloecken.
+
+        Neben :meth:`_ampr_lade_adresse` die zweite Stelle, an der die Aktualisierung ins Netz geht - jene liest alles auf einmal,
+        bei rund 350 MB nicht. Nur Anhaenge dieses Repositorys (:func:`programm_update.adresse_pruefen`, sonst ``LadeFehler``).
+        """
+        anfrage = urllib.request.Request(programm_update.adresse_pruefen(adresse),
+                                         headers={"User-Agent": "PS5DumpImageConverter", "Accept": "application/octet-stream"})
+        return urllib.request.urlopen(anfrage, timeout=self._AMPR_UPDATE_FRIST)
+
+    #: Der Text je Art von ``programm_update.LadeFehler`` (``programm_update.ARTEN``) - der Grund steht im Fenster in der Sprache
+    #: der Oberflaeche, nicht im Deutsch des Moduls.
+    _PROGUPD_FEHLER = {
+        "adresse": "progupd.fehler_adresse",
+        "ohne_summe": "progupd.fehler_ohne_summe",
+        "zu_gross": "progupd.fehler_zu_gross",
+        "laufend": "progupd.fehler_laufend",
+        "zu_viel": "progupd.fehler_zu_viel",
+        "unvollstaendig": "progupd.fehler_unvollstaendig",
+        "summe": "progupd.fehler_summe",
+    }
+
+    def _programm_update_fehlertext(self, exc: Exception) -> str:
+        """Der Grund eines ``LadeFehler`` in der Sprache der Oberflaeche; ohne bekannte Art der Text der Ausnahme."""
+        schluessel = self._PROGUPD_FEHLER.get(str(getattr(exc, "art", "")))
+        werte = dict(getattr(exc, "werte", None) or {})     # Groessen als genaue Bytezahl: gerundet sahe "unvollstaendig" gleich aus
+        if schluessel:
+            try:
+                return self._t(schluessel, **werte)
+            except (KeyError, IndexError, ValueError) as fehler:
+                logger.debug("Programm-Update: Fehlertext %s nicht baubar: %s", schluessel, fehler)
+        return str(exc) or type(exc).__name__
+
+    def _programm_update_mit_anzeige(self, knopf, anzeige, parent=None) -> None:
+        """Der Knopf in den Einstellungen: sofort "Suche laeuft", danach das Ergebnis unter dem Knopf.
+
+        Von Hand gedrueckt meldet die Suche auch einen Fehler und fragt auch bei einer Fassung nach, die beim Start abgelehnt wurde.
+        """
+        def _zeile(text: str) -> None:
+            try:
+                anzeige.set(text)
+            except tk.TclError:
+                pass
+
+        def _ende() -> None:
+            try:
+                if knopf.winfo_exists():
+                    knopf.configure(state="normal")
+            except tk.TclError:
+                pass
+
+        if getattr(self, "_programm_update_laeuft", False):
+            _zeile(self._t("ampr.update_anzeige_schon"))
+            return
+        _zeile(self._t("ampr.update_anzeige_laeuft"))
+        knopf.configure(state="disabled")
+        if not self._programm_update_suchen(auto=False, rueckmeldung=_zeile, fertig=_ende, parent=parent):
+            _zeile(self._t("ampr.update_anzeige_schon"))
+            _ende()
+
+    def _programm_update_ladefenster(self, freigabe, anhang, ziel: str) -> None:
+        """Laedt die neue Fassung mit sichtbarem Fortschritt; danach geht der Ordner auf.
+
+        Wie :meth:`_sony_ladefenster`: Der Faden schreibt nur in ``stand``, ein Takt im Fenster zeigt (der Arbeiter fasst Tk nie
+        an). Geladen wird ueber :func:`programm_update.laden` - erst als ``.part``, den Namen bekommt die Datei erst, wenn Groesse
+        und SHA-256 zu GitHub passen. Das laufende Programm bleibt unberuehrt.
+        """
+        lauf = getattr(self, "_programm_update_lauf", None)
+        if lauf and lauf.get("aktiv"):
+            try:
+                lauf["win"].lift()
+                lauf["win"].focus_force()
+            except tk.TclError:
+                pass
+            return
+        c = self._COLORS
+        titel = self._t("progupd.fenster_titel", neu=freigabe.fassung)
+        win = self._build_modern_toplevel(titel, 680, 360, min_width=540, min_height=320)
+        lauf = {"aktiv": True, "win": win, "ziel": ziel}
+        self._programm_update_lauf = lauf
+        abbruch = threading.Event()
+        stand: dict[str, Any] = {"geladen": 0, "gesamt": int(anhang.groesse or 0), "fertig": False, "fehler": "",
+                                 "abgebrochen": False, "gemeldet": False, "beginn": time.monotonic()}
+        probe = {"zeit": time.monotonic(), "bytes": 0, "tempo": 0.0, "letzt": 0, "bewegt": time.monotonic()}
+        laufend = sys.executable if getattr(sys, "frozen", False) else ""
+
+        self._build_modern_header(win, titel, self._t("progupd.fenster_untertitel"))
+        koerper = tk.Frame(win, bg=c["bg_main"])
+        koerper.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+        tk.Label(koerper, text=self._t("progupd.kopf", datei=anhang.name,
+                                       groesse=self._fmt_bytes(stand["gesamt"]) if stand["gesamt"] else "-"),
+                 font=(UI_SCHRIFT, pt(10), "bold"), bg=c["bg_main"], fg=c["fg_primary"],
+                 anchor="w").pack(fill="x", pady=(0, 2))
+        tk.Label(koerper, text=self._t("ps5upd.ziel", pfad=ziel), font=(UI_SCHRIFT, pt(8)),
+                 bg=c["bg_main"], fg=c["fg_secondary"], anchor="w", justify="left",
+                 wraplength=620).pack(fill="x")
+        hinweis = tk.Label(koerper, text=self._t("progupd.hinweis"), font=(UI_SCHRIFT, pt(8)),
+                           bg=c["bg_main"], fg=c["fg_secondary"], anchor="w", justify="left", wraplength=620)
+        hinweis.pack(fill="x", pady=(6, 6))
+        hinweis.bind("<Configure>", lambda _e: hinweis.configure(wraplength=max(200, hinweis.winfo_width() - 8)))
+        balken = self._pw.Progressbar(koerper, mode="determinate", maximum=100)
+        balken.pack(fill="x", pady=(4, 4))
+        status_var = tk.StringVar(value=self._t("progupd.status_start"))
+        tk.Label(koerper, textvariable=status_var, font=(UI_SCHRIFT, pt(9)), bg=c["bg_main"],
+                 fg=c["fg_primary"], anchor="w", justify="left", wraplength=620).pack(fill="x")
+
+        knoepfe = tk.Frame(koerper, bg=c["bg_main"], pady=8)
+        knoepfe.pack(side="bottom", fill="x")
+
+        def _abbrechen() -> None:
+            # Sofort sichtbar; der Faden merkt den Abbruch vor dem naechsten Block und nimmt die Teildatei weg.
+            abbruch.set()
+            try:
+                abbrechen_btn.configure(state="disabled")
+                status_var.set(self._t("progupd.abgebrochen"))
+            except tk.TclError:
+                pass
+
+        abbrechen_btn = self._pw.Button(knoepfe, text=self._t("ps5upd.knopf_abbrechen"), command=_abbrechen)
+        abbrechen_btn.pack(side="left")
+        ordner_btn = self._pw.Button(
+            knoepfe, text=self._t("ps5upd.knopf_ordner"), state="disabled",
+            command=lambda: self._oeffnen_oder_melden(os.path.dirname(ziel), titel=titel, parent=win))
+        ordner_btn.pack(side="left", padx=(8, 0))
+        self._pw.Button(knoepfe, text=self._t("progupd.knopf_seite"),
+                        command=lambda: webbrowser.open(freigabe.seite)).pack(side="left", padx=(8, 0))
+        schliessen_btn = self._pw.Button(knoepfe, text=self._t("action.close"))
+        schliessen_btn.pack(side="right")
+
+        def _fortschritt(geladen: int, gesamt: int) -> None:
+            stand["geladen"] = geladen
+            stand["gesamt"] = gesamt or stand["gesamt"]
+
+        def _arbeit() -> None:
+            try:
+                programm_update.laden(anhang, ziel, self._programm_update_oeffnen, fortschritt=_fortschritt,
+                                      abbruch=abbruch.is_set, laufend=laufend)
+                stand["fertig"] = True
+            except programm_update.Abgebrochen:
+                stand["abgebrochen"] = True
+            except programm_update.LadeFehler as exc:
+                logger.warning("Programm-Update: Download verworfen: %s", exc)
+                stand["fehler"] = self._programm_update_fehlertext(exc)
+            except Exception as exc:  # noqa: BLE001 - Netz oder Platte: steht im Fenster und im Protokoll
+                logger.warning("Programm-Update: Download gescheitert: %s", exc)
+                stand["fehler"] = str(exc) or type(exc).__name__
+            finally:
+                lauf["aktiv"] = False
+
+        def _takt() -> None:
+            try:
+                if not win.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            aktiv = lauf["aktiv"]       # vor der Anzeige lesen (Endstand nicht verlieren)
+            gesamt = stand["gesamt"]
+            geladen = stand["geladen"]
+            jetzt = time.monotonic()
+            if geladen != probe["letzt"]:
+                probe["letzt"], probe["bewegt"] = geladen, jetzt
+            if jetzt - probe["zeit"] >= 1.0:
+                tempo = (geladen - probe["bytes"]) / (jetzt - probe["zeit"])
+                probe["tempo"] = tempo if probe["tempo"] == 0 else 0.7 * probe["tempo"] + 0.3 * tempo
+                probe["zeit"], probe["bytes"] = jetzt, geladen
+            try:
+                balken.configure(value=max(0.0, min(100.0, (100.0 * geladen / gesamt) if gesamt else 0.0)))
+                if stand["fertig"]:
+                    status_var.set(self._t("progupd.status_fertig", pfad=ziel))
+                elif stand["abgebrochen"] or abbruch.is_set():
+                    status_var.set(self._t("progupd.abgebrochen"))
+                elif stand["fehler"]:
+                    status_var.set(self._t("ps5upd.status_fehler", fehler=stand["fehler"]))
+                else:
+                    status_var.set(self._lade_status(geladen, gesamt, probe["tempo"], jetzt - probe["bewegt"],
+                                                     jetzt - stand["beginn"], self._t("progupd.status_start")))
+            except tk.TclError:
+                return
+            if aktiv:
+                win.after(250, _takt)
+                return
+            if stand["gemeldet"]:
+                return
+            stand["gemeldet"] = True
+            try:
+                abbrechen_btn.configure(state="disabled")
+                if stand["fertig"]:
+                    ordner_btn.configure(state="normal")
+            except tk.TclError:
+                pass
+            if stand["fertig"]:
+                self._append_to_log(self._t("progupd.log_fertig", neu=freigabe.fassung, pfad=ziel))
+                self._oeffnen_oder_melden(os.path.dirname(ziel), titel=titel, parent=win)
+            elif not stand["abgebrochen"]:
+                self._append_to_log(self._t("progupd.log_ladefehler", neu=freigabe.fassung, fehler=stand["fehler"]))
+
+        def _schliessen() -> None:
+            if lauf["aktiv"]:
+                if not messagebox.askyesno(titel, self._t("progupd.beenden_frage"), parent=win):
+                    return
+                abbruch.set()
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+        schliessen_btn.configure(command=_schliessen)
+        win.protocol("WM_DELETE_WINDOW", _schliessen)
+        threading.Thread(target=_arbeit, daemon=True, name="programm-update-laden").start()
+        _takt()
 
     #: Wohin Sicherungen der ``config.ini`` von der Konsole gehen. Wie der
     #: Update-Ordner zur Laufzeit gefüllt und deshalb **nicht** in der EXE.
@@ -75751,8 +76153,9 @@ class PS5ConverterGUI:
 
         # ── AMPR EMU NG: neue Fassungen automatisch holen ───────────────
         # Nutzerwunsch 15.11.2026. Ab Werk an (``ampr_updates.AUTO_VORGABE``): Beim Programmstart sucht das Programm hoechstens
-        # einmal am Tag nach einer neuen NG-Freigabe (``_ng_automatisch_pruefen``) - die einzige Abfrage, die es ungefragt macht;
-        # sonst gilt seit v1.8.74 "Netz nur auf Knopfdruck". Hier laesst es sich abschalten. Gespeichert wird sofort.
+        # einmal am Tag nach einer neuen NG-Freigabe (``_ng_automatisch_pruefen``) - neben der Suche nach einer neueren
+        # Programmfassung (Abschnitt darunter) die einzige Abfrage, die es ungefragt macht; sonst gilt seit v1.8.74 "Netz nur auf
+        # Knopfdruck". Hier laesst es sich abschalten. Gespeichert wird sofort.
         tk.Frame(body, bg=c["border"], height=1).pack(fill="x", pady=(8, 14))
         tk.Label(body, text=self._t("settings_dialog.ng_auto_section"),
                  font=(UI_SCHRIFT, pt(11), "bold"),
@@ -75785,6 +76188,41 @@ class PS5ConverterGUI:
                                                          self._ampr_versionsliste_nachladen, nur_ng=True))
         ng_such_knopf.pack(anchor="w", pady=(0, 4))
         tk.Label(body, textvariable=ng_such_text, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"], fg=c["fg_primary"],
+                 anchor="w", justify="left", wraplength=460).pack(anchor="w", fill="x", pady=(0, 10))
+
+        # ── Neue Fassung dieses Programms ───────────────────────────────
+        # Nutzerwunsch 05.12.2026. Ab Werk an (``programm_update.VORGABE``): Beim Start fragt das Programm hoechstens einmal am Tag
+        # GitHub nach einer neueren Freigabe (``_programm_update_automatisch_pruefen``) - neben der NG-Suche die zweite ungefragte
+        # Abfrage. Geladen wird nur nach "Ja". Hier abschaltbar; gespeichert wird sofort.
+        tk.Frame(body, bg=c["border"], height=1).pack(fill="x", pady=(8, 14))
+        tk.Label(body, text=self._t("settings_dialog.progupd_section"),
+                 font=(UI_SCHRIFT, pt(11), "bold"),
+                 bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
+        tk.Label(body, text=self._t("settings_dialog.progupd_hint"),
+                 font=(UI_SCHRIFT, pt(8)),
+                 bg=c["bg_card"], fg=c["fg_secondary"],
+                 wraplength=460, justify="left", anchor="w").pack(
+                     anchor="w", fill="x", pady=(2, 6))
+        progupd_var = tk.BooleanVar(value=bool(self._load_setting(programm_update.EINSTELLUNG, programm_update.VORGABE)))
+
+        def _progupd_umschalten() -> None:
+            an = bool(progupd_var.get())
+            self._save_setting(programm_update.EINSTELLUNG, an)
+            logger.info("Suche nach einer neueren Programmfassung beim Start: %s", "an" if an else "aus")
+
+        self._pw.Checkbutton(
+            body, text=self._t("settings_dialog.progupd_checkbox"),
+            variable=progupd_var, command=_progupd_umschalten,
+            font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"], fg=c["fg_primary"],
+            activebackground=c["bg_card"], activeforeground=c["fg_primary"],
+            selectcolor=c["bg_main"], anchor="w", justify="left",
+            highlightthickness=0, bd=0, wraplength=440).pack(anchor="w", fill="x", pady=(0, 6))
+        progupd_text = tk.StringVar(value="")
+        progupd_knopf = self._pw.Button(
+            body, text=self._t("settings_dialog.progupd_jetzt"),
+            command=lambda: self._programm_update_mit_anzeige(progupd_knopf, progupd_text, dlg))
+        progupd_knopf.pack(anchor="w", pady=(0, 4))
+        tk.Label(body, textvariable=progupd_text, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"], fg=c["fg_primary"],
                  anchor="w", justify="left", wraplength=460).pack(anchor="w", fill="x", pady=(0, 10))
 
         # ── Farbsehschwaeche ────────────────────────────────────────────
@@ -79022,7 +79460,9 @@ if __name__ == "__main__":
     # Zwei Sekunden Luft, damit die Startphase (700 ms) und das Herstellen
     # der zuletzt offenen Ansicht vorher fertig sind.
     root.after(2000, app._konsole_beim_start_verbinden)
-    # Neue NG-Fassungen: ab Werk an, in den Einstellungen abschaltbar, hoechstens einmal am Tag (die einzige ungefragte Abfrage).
+    # Die beiden ungefragten Abfragen, beide ab Werk an, in den Einstellungen abschaltbar und hoechstens einmal am Tag: neue
+    # NG-Fassungen und eine neuere Fassung dieses Programms (Nutzerwunsch 05.12.2026: Hinweis, Download erst nach "Ja").
     root.after(app._NG_AUTO_VERZOEGERUNG_MS, app._ng_automatisch_pruefen)
+    root.after(app._PROGRAMM_UPDATE_VERZOEGERUNG_MS, app._programm_update_automatisch_pruefen)
 
     root.mainloop()

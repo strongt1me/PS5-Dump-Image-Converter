@@ -38,7 +38,9 @@ from .pkg_plattform import ENDUNGEN_ABBILD
 #: Ordner im Projekt (und im Bau), darin je Plattform ein Unterordner.
 ORDNER = "Dump-Forge-CLI"
 
-#: Forges Kompressionsstufen fuer ``--to pkg`` (``--kraken``), die erste ist die Vorgabe von Forge.
+#: Forges Kompressionsstufen fuer ``--to pkg`` (``--kraken``), die erste ist die Vorgabe dieses Programms (es reicht die Stufe
+#: immer mit). Forge selbst nimmt seit 0.6.2 am Rechner "smallest" (laut Hilfetext Sonys Stufe 7 am naechsten), auf der PS5 "fast";
+#: bis 0.6.1 war "fast" auch Forges Vorgabe.
 KRAKEN_STUFEN = ("fast", "balanced", "smallest", "stored")
 
 #: Der Teil der Werkzeugausgabe, der ein Ereignis ist (die menschenlesbare Fassung beginnt nie so).
@@ -613,6 +615,10 @@ def convert_argumente(quelle: str, ziel: str, *, kraken: str = "fast", voll_prue
     und ein solches FPKG laeuft an der PS5 nicht (mit Kraken Mount). Gemessen am 18.11.2026 (Forge 0.5.6, 250-MB-Spiel): aus
     dem zstd- wie aus dem LZ4-gepackten Ordner entsteht mit der Option ein Paket gleicher Groesse (164'412'910 Byte, 58 Dateien)
     wie aus dem ungepackten Spiel; ohne sie 170'236'756 Byte in 44 Dateien (die Packs).
+
+    Seit Forge 0.6.2 folgt ein Paket den Regeln von sdk-fpkg279-fix15: Es laesst ``fakelib/libScePlayGo.sprx`` ("PlayGo emulator:
+    a package has the console's own PlayGo"), ``sce_sys/lem_notification.dat`` und bei einem **ungepackten** Spiel ``ampr_emu.index``
+    weg (gemessen 05.12.2026 an einem 262-MB-Spiel mit AMPR EMU und PlayGo-Stub: 0.6.1 schrieb beide ins Paket, 0.6.2 keinen).
     """
     if format != "pkg" and format not in ABBILD_ZIELE:
         raise wz.Fehler("Unbekanntes Zielformat: %s" % format)
@@ -752,7 +758,8 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
         ziel: Der vollstaendige Pfad der entstehenden ``.pkg`` (**Datei**). Forge schreibt zuerst ``<ziel>.<Kennung>.part``
             daneben, liest es zurueck und benennt es erst nach bestandener Pruefung um (``rename_no_replace``: eine
             vorhandene Datei wird nicht ersetzt - das Fenster fragt vorher).
-        kraken: ``fast`` (Vorgabe), ``balanced``, ``smallest`` (~2,6 % kleiner, ~9-mal langsamer) oder ``stored``.
+        kraken: ``fast`` (Vorgabe des Programms), ``balanced``, ``smallest`` (~2,6 % kleiner, ~9-mal langsamer; Forges eigene
+            Vorgabe am Rechner seit 0.6.2) oder ``stored``.
         voll_pruefen: ``--full-verify`` - das Ergebnis wird Byte fuer Byte gelesen (Vorgabe: Stichprobe).
         backport_entfernen: ``--remove-backport`` - die Backport-Bibliotheken aus ``fakelib/`` weglassen (bei einem gepackten
             Spiel nur zusammen mit ``entpacken``: Forge verweigert es sonst).
@@ -770,6 +777,12 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
                                                backport_entfernen=backport_entfernen, kerne=kerne, format=format,
                                                stufe=stufe, entpacken=entpacken)]
     os.makedirs(os.path.dirname(os.path.abspath(ziel)) or ".", exist_ok=True)
+    return _ausfuehren(werkzeug, argumente, ziel, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
+
+
+def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Zeile | None", fortschritt, abbruch: "_Abbruch | None",
+                popen_extra: "dict | None") -> ForgeBau:
+    """Startet Forge mit ``argumente`` (``convert`` oder ``edit``: beide melden sich mit demselben Ereignisstrom) und liest das Ergebnis."""
     strom = _Strom(zeile, fortschritt)
     rc, aus = wz.laufen(werkzeug, argumente, zeile=strom.jede, abbruch=abbruch, popen_extra=popen_extra)
     if rc == -1:
@@ -792,3 +805,113 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
         pruefungen=[str(z) for z in (ok.get("checks") or [])], modus=str(pruef.get("mode", "fast") or "fast"),
         geprueft_bytes=int(pruef.get("checked_bytes", 0) or 0), gesamt_bytes=int(pruef.get("total_bytes", 0) or 0),
         proben=int(pruef.get("samples", 0) or 0))
+
+
+# ------------------------------------------------------------------------------------------------------- NG nachsetzen
+# Nutzerwunsch 05.12.2026: "die aktuellste AMPR EMU NG Version fuer Dump Forge nutzen". Forge setzt beim Umwandeln in ein Abbild die
+# ampr-emu-ng ein, die es selbst mitbringt (0.6.2: 0.5.1, "replacing the game's runtime at fakelib/libSceAmpr.sprx with the bundled
+# ampr-emu-ng 0.5.1"), auch wenn das Programm schon eine neuere im Versionsspeicher hat. Einen Schalter fuer eine andere Laufzeit hat
+# ``convert`` nicht; ``edit --add`` tauscht die Datei im fertigen Abbild. Gemessen 05.12.2026 mit Forge 0.6.2 am Testspiel (262 MB):
+# ``.ffpkg``, ``.exfat`` und Ordner an Ort und Stelle, ``.ffpfs``/``.ffpfsc`` nur mit ``--rebuild``; ungepackt schreibt Forge dabei
+# ``ampr_emu.index`` neu ("the edits change them"), in einem LZ4- oder zstd-gepackten Abbild bleibt der Index unberuehrt (1 Aenderung);
+# ``inspect`` danach in allen sechs Faellen ``runtime_version`` 0.5.2. Eine spaetere Umwandlung behaelt die neuere NG.
+
+#: Wo die AMPR-Laufzeit im Spiel liegt (Forges Spielpfad, mit ``/``).
+LAUFZEIT_PFAD = "fakelib/libSceAmpr.sprx"
+
+#: So nennt Forges ``inspect`` die Laufzeit ampr-emu-ng (``lz4.runtime``) - nach dem Format seiner Packs, auch in einem Spiel ohne Packs
+#: (gemessen 05.12.2026: ``"zstd"`` mit ``runtime_version`` "0.5.1"; der AMPR EMU von drakmor heisst ``"other"``).
+LAUFZEIT_NG = "zstd"
+
+#: Diese Abbilder aendert ``edit`` nur mit ``--rebuild`` (ein neues Abbild neben dem alten, das danach darueber umbenannt wird); ``.ffpkg``,
+#: ``.exfat`` und einen Ordner an Ort und Stelle (mit einem Rueckgaengig-Journal daneben).
+EDIT_NEU_SCHREIBEN = ("ffpfs", "ffpfsc")
+
+
+@dataclass
+class NgTausch:
+    """Was :func:`ng_einsetzen` an einem fertigen Abbild getan hat."""
+
+    #: Die Fassung von ampr-emu-ng im Abbild vor dem Tausch; ``""``: keine NG darin (oder Forge konnte das Abbild nicht lesen).
+    vorher: str = ""
+    #: Die Fassung danach, nachgemessen mit ``inspect`` (gleich ``vorher``, wenn nichts zu tun war).
+    nachher: str = ""
+    #: Forges Text, wenn ``inspect`` oder ``edit`` scheiterte - das Abbild ist dann lesbar und traegt ``nachher`` (meist ``vorher``).
+    fehler: str = ""
+
+    @property
+    def getauscht(self) -> bool:
+        return bool(self.vorher and self.nachher and self.vorher != self.nachher and not self.fehler)
+
+
+def fassung_teile(text) -> "tuple[int, ...]":
+    """``"0.5.2"`` -> ``(0, 5, 2)``; ``()`` ohne Ziffern. Hoechstens 18 Ziffern je Zahl (``int`` wirft bei sehr langen Folgen)."""
+    return tuple(int(z) for z in re.findall(r"[0-9]{1,18}", str(text or "")))
+
+
+def ng_fassung(daten: dict) -> str:
+    """Die Fassung von ampr-emu-ng in einem Spiel nach Forges ``inspect``-Antwort; ``""``, wenn keine NG darin liegt."""
+    lz4 = daten.get("lz4") if isinstance(daten, dict) and isinstance(daten.get("lz4"), dict) else {}
+    if str(lz4.get("runtime") or "").strip().lower() != LAUFZEIT_NG:
+        return ""
+    return str(lz4.get("runtime_version") or "").strip()
+
+
+def ng_aelter(im_spiel: str, neueste: str) -> bool:
+    """Ist die NG im Spiel aelter als ``neueste``? Fehlt auf einer Seite eine lesbare Fassung: nein (nichts raten)."""
+    ist, neu = fassung_teile(im_spiel), fassung_teile(neueste)
+    return bool(ist and neu and ist < neu)
+
+
+def edit_argumente(abbild: str, hinzu, *, neu_schreiben: bool = False) -> "list[str]":
+    """Die Argumente fuer ``ps5-dump-forge edit <abbild> --add <von>:<nach> ...`` (rein, ohne Start).
+
+    ``hinzu``: Paare (Datei auf dem Rechner, Spielpfad mit ``/``). Forge trennt am **ersten** Doppelpunkt, ein Laufwerk (``C:\\x``)
+    bleibt dabei auf der linken Seite (Hilfetext). ``neu_schreiben``: ``--rebuild`` (:data:`EDIT_NEU_SCHREIBEN`).
+    """
+    argumente = ["edit", abbild]
+    for von, nach in hinzu:
+        argumente += ["--add", "%s:%s" % (von, str(nach).replace("\\", "/").lstrip("/"))]
+    if neu_schreiben:
+        argumente.append("--rebuild")
+    return argumente
+
+
+def ng_einsetzen(werkzeug: str, abbild: str, laufzeit: str, neueste: str, *, zeile: "_Zeile | None" = None,
+                 fortschritt: "Callable[[int, str], None] | None" = None, abbruch: "_Abbruch | None" = None,
+                 popen_extra: "dict | None" = None, vorspann: "tuple[str, ...]" = ()) -> NgTausch:
+    """Setzt die neueste ampr-emu-ng (``laufzeit``, Fassung ``neueste``) in ein fertiges Abbild, wenn darin eine aeltere NG liegt.
+
+    Nur eine NG wird getauscht: ein Abbild ohne AMPR-Laufzeit oder mit einer anderen (``other``, ``forge_*``) bleibt, wie es ist. Danach
+    wird mit ``inspect`` nachgemessen, nicht Forges Erfolgsmeldung geglaubt.
+
+    Raises:
+        wz.Fehler: ``abgebrochen``; oder das Abbild laesst sich nach einem gescheiterten ``edit`` nicht mehr lesen - dann taugt es nicht
+            zum Ablegen.
+    """
+    try:
+        vorher = ng_fassung(inspect_daten(werkzeug, abbild, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann))
+    except wz.Fehler as exc:
+        if str(exc) == "abgebrochen":
+            raise
+        return NgTausch(fehler=str(exc))
+    if not ng_aelter(vorher, neueste):
+        return NgTausch(vorher=vorher, nachher=vorher)
+    argumente = [*vorspann, *edit_argumente(abbild, [(laufzeit, LAUFZEIT_PFAD)],
+                                            neu_schreiben=abbild_art(abbild) in EDIT_NEU_SCHREIBEN)]
+    fehler = ""
+    try:
+        _ausfuehren(werkzeug, argumente, abbild, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
+    except wz.Fehler as exc:
+        if str(exc) == "abgebrochen":
+            raise
+        fehler = str(exc)
+    try:
+        nachher = ng_fassung(inspect_daten(werkzeug, abbild, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann))
+    except wz.Fehler as exc:
+        if str(exc) == "abgebrochen":
+            raise
+        raise wz.Fehler("%s (%s)" % (fehler or "Dump Forge edit", exc)) from exc
+    if not fehler and nachher != neueste:
+        fehler = "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng %s" % (nachher or "-")
+    return NgTausch(vorher=vorher, nachher=nachher, fehler=fehler)

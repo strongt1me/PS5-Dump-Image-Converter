@@ -3004,6 +3004,11 @@ class Ps5PkgFenster:
                     voll_pruefen=str(self.g._load_setting("mkpfs_verify", "schnell") or "") == "voll",
                     zeile=self._melden, fortschritt=fortschritt, abbruch=lambda: self._abbruch,
                     popen_extra=self._popen_extra())
+                if not self._abbruch:
+                    # Die neueste ampr-emu-ng aus dem Versionsspeicher statt Forges mitgebrachter, noch im Arbeitsordner (Nutzerwunsch
+                    # 05.12.2026; wie Aufgabe 1 bis 6, ``PS5ConverterGUI._forge_ng_nachsetzen``).
+                    self.g._forge_ng_nachsetzen(self._werkzeug_forge(), erg.pfad, melden=self._melden, fortschritt=fortschritt,
+                                                abbruch=lambda: self._abbruch, popen_extra=self._popen_extra())
             paket = erg.pfad
             with self._sperre:
                 self._z["prozent"] = 100.0

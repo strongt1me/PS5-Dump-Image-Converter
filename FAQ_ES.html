@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Preguntas frecuentes (FAQ) v2.0.5</title>
+<title>PS5 Dump &amp; Image Converter – Preguntas frecuentes (FAQ) v2.0.6</title>
 <style>
 :root{
   --bg:#070b14;
@@ -144,8 +144,8 @@ footer{
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Preguntas frecuentes (FAQ)</span></h1>
     <p class="unter">Respuestas breves a las preguntas que surgen con más frecuencia al trabajar con el programa: desde el primer inicio hasta la conversión para la PS5. El manual de usuario lo explica todo con detalle.</p>
     <div class="marken">
-      <span class="marke">Versión v2.0.5</span>
-      <span class="marke">Actualizado el 4 de diciembre de 2026</span>
+      <span class="marke">Versión v2.0.6</span>
+      <span class="marke">Actualizado el 5 de diciembre de 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -616,7 +616,7 @@ footer{
 
   <div class="frage">
     <h3>¿Cómo se obtienen versiones más recientes de las herramientas incluidas?</h3>
-    <p>Con el botón <strong>Actualizaciones</strong>, en la parte superior derecha de la página <em>Consola y payloads</em>, junto a <em>Comprobar consola</em>. Abre una ventana y pregunta de inmediato al autor de cada herramienta por la última versión: los payloads de la carpeta <code>helloworld</code>, el WebKit Autoloader, AMPR EMU y los motores (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la línea de comandos de Dump Forge). Este es el único acceso a la red para las herramientas, salvo la búsqueda automática de nuevas versiones de NG al iniciar (activada de fábrica, se puede desactivar en CONFIGURACIÓN); sin el botón, el programa nunca consulta nada en ningún otro sitio sobre versiones nuevas.</p>
+    <p>Con el botón <strong>Actualizaciones</strong>, en la parte superior derecha de la página <em>Consola y payloads</em>, junto a <em>Comprobar consola</em>. Abre una ventana y pregunta de inmediato al autor de cada herramienta por la última versión: los payloads de la carpeta <code>helloworld</code>, el WebKit Autoloader, AMPR EMU y los motores (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la línea de comandos de Dump Forge). Este es el único acceso a la red para las herramientas, salvo la búsqueda automática de nuevas versiones de NG al iniciar (activada de fábrica, se puede desactivar en CONFIGURACIÓN); sin el botón, el programa nunca consulta nada en ningún otro sitio sobre versiones nuevas de las herramientas.</p>
     <ul>
       <li><strong>Nueva versión</strong> se puede marcar en la primera columna (clic o barra espaciadora); <strong>Descargar</strong> descarga la selección. Cada archivo se comprueba con el tamaño y el SHA-256 de la release antes de colocarlo en su sitio; una herramienta formada por varios archivos llega completa o no llega.</li>
       <li>Los archivos van a <code>Werkzeug-Updates</code> en la carpeta de configuración del programa, <strong>nunca</strong> a las carpetas incluidas. El programa toma allí la versión más alta; los archivos incluidos permanecen intactos y los descargados pueden eliminarse en cualquier momento.</li>
@@ -719,7 +719,7 @@ footer{
 
   <div class="frage">
     <h3>¿Envía el programa datos a Internet?</h3>
-    <p>Por iniciativa propia el programa solo consulta dos veces en la red. En primer lugar, los metadatos que faltan: si faltan el título, el editor o la categoría, el <strong>Title ID</strong> del juego se envía a store.playstation.com y a prosperopatches.com (PS5) u orbispatches.com (PS4). Los detalles obtenidos se conservan 30 días. De forma predeterminada esto está activado en Windows y Linux y desactivado en Mac; puede cambiarse en la configuración, en <em>Metadatos de Internet</em>. Al iniciarse, el programa también busca la PS5 en la red propia; eso no sale de la red doméstica. En segundo lugar, al iniciar busca una vez al día en GitHub una versión nueva de ampr-emu-ng (NG) y la descarga de inmediato; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>AMPR EMU NG: NUEVAS VERSIONES</em>. Todas las demás descargas y actualizaciones solo se ejecutan cuando se pulsa el botón.</p>
+    <p>Por iniciativa propia el programa solo consulta tres veces en la red. En primer lugar, los metadatos que faltan: si faltan el título, el editor o la categoría, el <strong>Title ID</strong> del juego se envía a store.playstation.com y a prosperopatches.com (PS5) u orbispatches.com (PS4). Los detalles obtenidos se conservan 30 días. De forma predeterminada esto está activado en Windows y Linux y desactivado en Mac; puede cambiarse en la configuración, en <em>Metadatos de Internet</em>. Al iniciarse, el programa también busca la PS5 en la red propia; eso no sale de la red doméstica. En segundo lugar, al iniciar busca una vez al día en GitHub una versión nueva de ampr-emu-ng (NG) y la descarga de inmediato; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>AMPR EMU NG: NUEVAS VERSIONES</em>. En tercer lugar, al iniciar busca una vez al día en GitHub una versión más reciente del propio programa; solo se puede descargar después de confirmarlo, y va a la carpeta <em>Descargas</em> (<code>Downloads</code>), nunca al lugar del programa en ejecución; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>NUEVA VERSIÓN DE ESTE PROGRAMA</em>. Todas las demás descargas y actualizaciones solo se ejecutan cuando se pulsa el botón.</p>
   </div>
 
   <div class="frage">
@@ -736,8 +736,8 @@ footer{
 </main>
 
 <footer>
-  <span>PS5 Dump &amp; Image Converter – Preguntas frecuentes <strong>v2.0.5</strong></span>
-  <span>Actualizado el 4 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
+  <span>PS5 Dump &amp; Image Converter – Preguntas frecuentes <strong>v2.0.6</strong></span>
+  <span>Actualizado el 5 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
 </footer>
 
 </body>

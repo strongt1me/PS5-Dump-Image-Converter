@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Foire aux questions (FAQ) v2.0.5</title>
+<title>PS5 Dump &amp; Image Converter – Foire aux questions (FAQ) v2.0.6</title>
 <style>
 :root{
   --bg:#070b14;
@@ -144,8 +144,8 @@ footer{
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Foire aux questions (FAQ)</span></h1>
     <p class="unter">Réponses courtes aux questions les plus fréquentes lors de l’utilisation du programme – du premier démarrage jusqu’à la conversion pour la PS5. Le manuel utilisateur traite tout en détail.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.5</span>
-      <span class="marke">État au 4 décembre 2026</span>
+      <span class="marke">Version v2.0.6</span>
+      <span class="marke">État au 5 décembre 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -616,7 +616,7 @@ footer{
 
   <div class="frage">
     <h3>Comment obtenir des versions plus récentes des outils fournis ?</h3>
-    <p>Avec le bouton <strong>Mises à jour</strong> en haut à droite de la page <em>Console et payloads</em>, à côté de <em>Vérifier la console</em>. Il ouvre une fenêtre et demande aussitôt à l’auteur de chaque outil la dernière version publiée – les payloads du dossier <code>helloworld</code>, le WebKit Autoloader, AMPR EMU et les moteurs (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la ligne de commande de Dump Forge). C’est le seul accès réseau pour les outils, à part la recherche automatique de nouvelles versions de NG au démarrage (activée par défaut, désactivable sous PARAMÈTRES) ; sans ce bouton, le programme ne demande jamais rien nulle part ailleurs au sujet de nouvelles versions.</p>
+    <p>Avec le bouton <strong>Mises à jour</strong> en haut à droite de la page <em>Console et payloads</em>, à côté de <em>Vérifier la console</em>. Il ouvre une fenêtre et demande aussitôt à l’auteur de chaque outil la dernière version publiée – les payloads du dossier <code>helloworld</code>, le WebKit Autoloader, AMPR EMU et les moteurs (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, la ligne de commande de Dump Forge). C’est le seul accès réseau pour les outils, à part la recherche automatique de nouvelles versions de NG au démarrage (activée par défaut, désactivable sous PARAMÈTRES) ; sans ce bouton, le programme ne demande jamais rien nulle part ailleurs au sujet de nouvelles versions des outils.</p>
     <ul>
       <li><strong>Nouvelle version</strong> peut être cochée dans la première colonne (clic ou barre d’espace) ; <strong>Télécharger</strong> récupère la sélection. Chaque fichier est vérifié par rapport à la taille et au SHA-256 de la version publiée avant d’être mis en place ; un outil composé de plusieurs fichiers arrive complètement ou pas du tout.</li>
       <li>Les fichiers vont dans <code>Werkzeug-Updates</code> dans le dossier de paramètres du programme – <strong>jamais</strong> dans les dossiers fournis. Le programme prend la version la plus élevée qui s’y trouve ; les fichiers fournis restent intacts, et vous pouvez supprimer à tout moment ceux qui ont été téléchargés.</li>
@@ -719,7 +719,7 @@ footer{
 
   <div class="frage">
     <h3>Le programme envoie-t-il des données sur Internet ?</h3>
-    <p>De lui-même, le programme n’interroge le réseau que deux fois. Premièrement pour des métadonnées manquantes : si le titre, l’éditeur ou la catégorie manquent, l’<strong>ID de titre</strong> du jeu est envoyé à store.playstation.com ainsi qu’à prosperopatches.com (PS5) ou orbispatches.com (PS4). Les détails récupérés sont conservés 30 jours. Par défaut, cette option est activée sous Windows et Linux et désactivée sur Mac ; vous pouvez la modifier dans les paramètres sous <em>Métadonnées en ligne</em>. Au démarrage, le programme recherche aussi la PS5 dans votre propre réseau – cela ne quitte pas votre réseau domestique. Deuxièmement, il cherche au démarrage, une fois par jour, sur GitHub une nouvelle version d’ampr-emu-ng (NG) et la télécharge aussitôt ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>AMPR EMU NG : NOUVELLES VERSIONS</em>. Tous les autres téléchargements et mises à jour ne s’exécutent que lorsque vous appuyez sur le bouton.</p>
+    <p>De lui-même, le programme n’interroge le réseau que trois fois. Premièrement pour des métadonnées manquantes : si le titre, l’éditeur ou la catégorie manquent, l’<strong>ID de titre</strong> du jeu est envoyé à store.playstation.com ainsi qu’à prosperopatches.com (PS5) ou orbispatches.com (PS4). Les détails récupérés sont conservés 30 jours. Par défaut, cette option est activée sous Windows et Linux et désactivée sur Mac ; vous pouvez la modifier dans les paramètres sous <em>Métadonnées en ligne</em>. Au démarrage, le programme recherche aussi la PS5 dans votre propre réseau – cela ne quitte pas votre réseau domestique. Deuxièmement, il cherche au démarrage, une fois par jour, sur GitHub une nouvelle version d’ampr-emu-ng (NG) et la télécharge aussitôt ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>AMPR EMU NG : NOUVELLES VERSIONS</em>. Troisièmement, il cherche au démarrage, une fois par jour, sur GitHub une version plus récente du programme lui-même ; elle ne se télécharge qu’après votre confirmation et arrive dans le dossier <em>Téléchargements</em> (<code>Downloads</code>), jamais à la place du programme en cours ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>NOUVELLE VERSION DE CE PROGRAMME</em>. Tous les autres téléchargements et mises à jour ne s’exécutent que lorsque vous appuyez sur le bouton.</p>
   </div>
 
   <div class="frage">
@@ -736,8 +736,8 @@ footer{
 </main>
 
 <footer>
-  <span>PS5 Dump &amp; Image Converter – Foire aux questions <strong>v2.0.5</strong></span>
-  <span>État au 4 décembre 2026 · Uniquement pour les contenus que vous possédez et avez acquis légalement</span>
+  <span>PS5 Dump &amp; Image Converter – Foire aux questions <strong>v2.0.6</strong></span>
+  <span>État au 5 décembre 2026 · Uniquement pour les contenus que vous possédez et avez acquis légalement</span>
 </footer>
 
 </body>

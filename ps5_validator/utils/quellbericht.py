@@ -89,7 +89,8 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         konsole: die Firmware der Konsole als Text (``"12.00"``; ``"7.99"`` = nur die Hauptversion bekannt), ``""`` =
             unbekannt. Ohne sie steht bei BACKPORT nur, was das Spiel verlangt.
         forge_ergaenzt_ampr: Das Paket baut Dump Forge, und es legt AMPR EMU fuer ein Spiel, das ``libSceAmpr`` laedt,
-            selbst dazu - ein fehlender AMPR EMU ist dann nur ein Hinweis, nichts, was der Anwender einbauen muss.
+            selbst dazu - ein fehlender AMPR EMU ist dann nur ein Hinweis, nichts, was der Anwender einbauen muss. Ebenso der
+            PlayGo-Stub: Forge laesst ihn seit 0.6.2 im Paket weg, ob er im Spiel liegt oder nicht.
         forge_wandelt: Dump Forge schreibt das Abbild selbst aus der Quelle (``convert x.pkg --to ffpkg|exfat``). Auch dort setzt
             es seine Laufzeit an die des Spiels: "ampr-emu-ng goes into a game only by packing: any other job puts the release
             runtime in its place" (Forge ``lz4.rs``, ``Runtime::action`` - dieselbe Regel, die ``inspect`` als ``runtime_action``
@@ -139,8 +140,15 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
     packs = {"lz4": "bericht.packs_lz4", "zstd": "bericht.packs_zstd"}.get(fakten.gepackt, "bericht.packs_keine")
     liste.append(Zeile("packs", STUFE_OK, t(packs)))
 
-    # PlayGo: Inhalt in der Quelle und der Stub dazu.
-    if fakten.playgo_fehlt:
+    # PlayGo: Inhalt in der Quelle und der Stub dazu. Ein Paket baut Dump Forge seit 0.6.2 ohne den Stub ("leaving out
+    # fakelib/libScePlayGo.sprx (PlayGo emulator: a package has the console's own PlayGo)", Regeln von sdk-fpkg279-fix15; gemessen
+    # 05.12.2026: 0.6.1 schrieb ihn ins Paket, 0.6.2 nicht). Beim Paketbau ist ein fehlender Stub darum kein Mangel - vorher stand
+    # hier "[FEHLT]", und das Fenster bot an, statt des Pakets ein Abbild mit dem Stub zu bauen.
+    if forge_ergaenzt_ampr and fakten.playgo_fehlt:
+        liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_paket_ohne", merkmal=fakten.playgo_merkmal)))
+    elif forge_ergaenzt_ampr and "playgo" in fakten.emulatoren:
+        liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_entfaellt")))
+    elif fakten.playgo_fehlt:
         liste.append(Zeile("playgo", STUFE_FEHLT, t("bericht.playgo_fehlt", merkmal=fakten.playgo_merkmal)))
     elif "playgo" in fakten.emulatoren:
         liste.append(Zeile("playgo", STUFE_OK, t("bericht.playgo_da")))

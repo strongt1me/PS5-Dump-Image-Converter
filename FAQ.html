@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Häufige Fragen (FAQ) v2.0.5</title>
+<title>PS5 Dump &amp; Image Converter – Häufige Fragen (FAQ) v2.0.6</title>
 <style>
 :root{
   --bg:#070b14;
@@ -144,8 +144,8 @@ footer{
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Häufige Fragen (FAQ)</span></h1>
     <p class="unter">Kurze Antworten auf die Fragen, die bei der Arbeit mit dem Programm am häufigsten auftauchen – vom ersten Start über das Umwandeln bis zur PS5. Ausführlich steht alles im Benutzerhandbuch.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.5</span>
-      <span class="marke">Stand 4. Dezember 2026</span>
+      <span class="marke">Version v2.0.6</span>
+      <span class="marke">Stand 5. Dezember 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -616,7 +616,7 @@ footer{
 
   <div class="frage">
     <h3>Wie hole ich neuere Fassungen der mitgelieferten Werkzeuge?</h3>
-    <p>Mit dem Knopf <strong>Updates</strong> rechts oben auf der Seite <em>Konsole &amp; Payloads</em>, neben <em>Konsole prüfen</em>. Er öffnet ein Fenster und fragt sofort jedes Werkzeug bei seinem Autor nach der neuesten Freigabe – die Payloads im Ordner <code>helloworld</code>, den WebKit Autoloader, AMPR EMU und die Engines (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, Dump Forge als Befehlszeile). Das ist der einzige Netzzugriff für die Werkzeuge – bis auf die automatische Suche nach neuen NG-Fassungen beim Start (ab Werk an, unter EINSTELLUNGEN abschaltbar); ohne den Knopf fragt das Programm sonst nirgends nach neuen Fassungen.</p>
+    <p>Mit dem Knopf <strong>Updates</strong> rechts oben auf der Seite <em>Konsole &amp; Payloads</em>, neben <em>Konsole prüfen</em>. Er öffnet ein Fenster und fragt sofort jedes Werkzeug bei seinem Autor nach der neuesten Freigabe – die Payloads im Ordner <code>helloworld</code>, den WebKit Autoloader, AMPR EMU und die Engines (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool, PS5-PKG-Tool, PS5 Wee Tools, 7-Zip, Dump Forge als Befehlszeile). Das ist der einzige Netzzugriff für die Werkzeuge – bis auf die automatische Suche nach neuen NG-Fassungen beim Start (ab Werk an, unter EINSTELLUNGEN abschaltbar); ohne den Knopf fragt das Programm sonst nirgends nach neuen Fassungen der Werkzeuge.</p>
     <ul>
       <li><strong>Neue Fassung</strong> lässt sich in der ersten Spalte ankreuzen (Klick oder Leertaste); <strong>Herunterladen</strong> holt die Auswahl. Jede Datei wird gegen Größe und SHA-256 der Freigabe geprüft, bevor sie an ihren Platz kommt; ein Werkzeug aus mehreren Dateien kommt ganz oder gar nicht.</li>
       <li>Geholt wird nach <code>Werkzeug-Updates</code> im Einstellungsordner des Programms – <strong>nie</strong> in die mitgelieferten Ordner. Das Programm nimmt dort die höchste Fassung; mitgelieferte Dateien bleiben unberührt, und geholte dürfen Sie jederzeit löschen.</li>
@@ -719,7 +719,7 @@ footer{
 
   <div class="frage">
     <h3>Schickt das Programm Daten ins Internet?</h3>
-    <p>Von selbst fragt das Programm nur zweimal im Netz nach. Erstens nach fehlenden Metadaten: Fehlen Titel, Hersteller oder Kategorie, geht die <strong>Title-ID</strong> des Spiels an store.playstation.com sowie prosperopatches.com (PS5) bzw. orbispatches.com (PS4). Geholte Angaben bleiben 30 Tage gespeichert. Ab Werk ist das unter Windows und Linux an, auf dem Mac aus; umstellen lässt es sich in den Einstellungen unter <em>Metadaten aus dem Netz</em>. Beim Start sucht das Programm außerdem die PS5 im eigenen Netz – das verlässt Ihr Heimnetz nicht. Zweitens sucht es beim Start einmal am Tag bei GitHub nach einer neuen Fassung von ampr-emu-ng (NG) und holt sie gleich; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>AMPR EMU NG: NEUE FASSUNGEN</em>. Alle übrigen Downloads und Aktualisierungen laufen nur auf Ihren Knopfdruck.</p>
+    <p>Von selbst fragt das Programm nur dreimal im Netz nach. Erstens nach fehlenden Metadaten: Fehlen Titel, Hersteller oder Kategorie, geht die <strong>Title-ID</strong> des Spiels an store.playstation.com sowie prosperopatches.com (PS5) bzw. orbispatches.com (PS4). Geholte Angaben bleiben 30 Tage gespeichert. Ab Werk ist das unter Windows und Linux an, auf dem Mac aus; umstellen lässt es sich in den Einstellungen unter <em>Metadaten aus dem Netz</em>. Beim Start sucht das Programm außerdem die PS5 im eigenen Netz – das verlässt Ihr Heimnetz nicht. Zweitens sucht es beim Start einmal am Tag bei GitHub nach einer neuen Fassung von ampr-emu-ng (NG) und holt sie gleich; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>AMPR EMU NG: NEUE FASSUNGEN</em>. Drittens sucht es beim Start einmal am Tag bei GitHub nach einer neueren Fassung des Programms selbst; herunterladen lässt sie sich erst nach Ihrer Bestätigung, und sie landet im Ordner <code>Downloads</code>, nie an der Stelle des laufenden Programms; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>NEUE FASSUNG DIESES PROGRAMMS</em>. Alle übrigen Downloads und Aktualisierungen laufen nur auf Ihren Knopfdruck.</p>
   </div>
 
   <div class="frage">
@@ -736,8 +736,8 @@ footer{
 </main>
 
 <footer>
-  <span>PS5 Dump &amp; Image Converter – Häufige Fragen <strong>v2.0.5</strong></span>
-  <span>Stand 4. Dezember 2026 · Nur für eigene, rechtmäßig erworbene Inhalte</span>
+  <span>PS5 Dump &amp; Image Converter – Häufige Fragen <strong>v2.0.6</strong></span>
+  <span>Stand 5. Dezember 2026 · Nur für eigene, rechtmäßig erworbene Inhalte</span>
 </footer>
 
 </body>

@@ -2,7 +2,18 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.5):** Many fixes from a full review, safer handling of the ShadowMount+ files config.ini and profiles.ini, 13 new payloads and new versions of several bundled payloads.
+> **In short (v2.0.6):** A daily check for a newer version of the program, the newest AMPR EMU NG in Dump Forge images, a more reliable start of titles on the PS5 and new versions of Dump Forge and several bundled payloads.
+
+---
+
+## v2.0.6 – 2026-12-05
+
+- **New:** Once a day at program start the program looks on GitHub for a newer version of itself and offers to download it after you confirm; it can be switched off in the settings under “NEW VERSION OF THIS PROGRAM”.
+- **New:** Images built with Dump Forge get the newest AMPR EMU NG from the version store instead of the one Dump Forge brings along.
+- **Changed:** Starting a title on the PS5 reads the console’s kernel log and says whether it really started or with which code the console refused it; the library marks registered titles without a reachable source as “No source”.
+- **Changed:** From firmware 12 on, BACKPORT and the library decide by the SDK of the game’s programs; a higher firmware in param.json is only shown as a note.
+- **Fixed:** Text on bright background images stays readable, and resuming a PS4 update checks every part that was already downloaded again.
+- **Updated:** Dump Forge 0.6.1 → 0.6.2, AMPR EMU NG 0.5.1 → 0.5.2, Payload Manager 0.6.5 → 0.6.6, PS5Upload 13.1.1 → 13.1.6, PS5 Cooling & System Center – Pro 2.5.3 → 2.5.4, PS5 Cleanup 1.4 → 1.5, kstuff-ng 1.03 → 1.04 and PS5 Disk Space Analyzer 1.6.1 → 1.6.2.
 
 ---
 

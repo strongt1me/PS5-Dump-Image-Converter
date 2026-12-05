@@ -200,6 +200,9 @@ class SpiegelTests(_Basis):
 AUFRUFER_FAENGT_ALLES = {
     # Aufrufer: _ampr_nach_updates_sehen (try/except Exception), ampr_updates.holen (except Exception)
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_ampr_lade_adresse"),
+    # Aufrufer: programm_update.laden im Faden des Ladefensters (_programm_update_ladefenster: except Exception, die Teildatei
+    # nimmt laden selbst weg - auch bei einer HTTPException, except BaseException)
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_programm_update_oeffnen"),
     # Aufrufer: aktualisierungen.pruefe im Faden des Fensters (try/except Exception)
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_aktualisierungen_holen"),
     # Aufrufer: die Installationswege (try/except Exception, Rueckgabe False)

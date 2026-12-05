@@ -271,6 +271,25 @@ class ZeilenTests(unittest.TestCase):
                 z = qb.zeilen(fc.QuellFakten(**fakten), _t)[2]
                 self.assertEqual((stufe, text), (z.stufe, z.text))
 
+    def test_beim_paketbau_ist_der_playgo_stub_kein_mangel(self) -> None:
+        """Dump Forge 0.6.2 laesst ``fakelib/libScePlayGo.sprx`` in jedem Paket weg (gemessen 05.12.2026, sdk-fpkg279-fix15).
+
+        Vorher stand beim Paketbau "[FEHLT] PlayGo", und das Fenster bot an, statt des Pakets ein Abbild mit dem Stub zu bauen.
+        Fuer Abbilder (ohne ``forge_ergaenzt_ampr``) bleibt alles wie im Test darueber.
+        """
+        merkmal = "sce_sys/playgo-scenario.json"
+        faelle = (
+            (dict(playgo_merkmal=merkmal), qb.STUFE_HINWEIS, "bericht.playgo_paket_ohne|merkmal=" + merkmal),
+            (dict(playgo_merkmal=merkmal, emulatoren=("playgo",)), qb.STUFE_HINWEIS, "bericht.playgo_entfaellt"),
+            (dict(emulatoren=("playgo",)), qb.STUFE_HINWEIS, "bericht.playgo_entfaellt"),
+            (dict(), qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
+        )
+        for fakten, stufe, text in faelle:
+            with self.subTest(fakten=fakten):
+                liste = qb.zeilen(fc.QuellFakten(**fakten), _t, forge_ergaenzt_ampr=True)
+                self.assertEqual((stufe, text), (liste[2].stufe, liste[2].text))
+                self.assertNotIn("playgo", qb.fehlendes(liste))
+
     def test_dlc_fehlt_nur_wenn_zusatzinhalte_da_sind_und_niemand_sie_meldet(self) -> None:
         faelle = (
             (dict(dlc_vorhanden=True, dlc_merkmal="addcont0"), qb.STUFE_FEHLT, "bericht.dlc_fehlt|merkmal=addcont0"),
@@ -388,6 +407,7 @@ class TexteTests(unittest.TestCase):
                     "ps5pkg.emu_abbild_log": {"liste"}, "ps5pkg.log_einbau_braucht_ordner": {"liste"},
                     "ps5pkg.job_abbild": {"name"}, "ps5pkg.log_start_abbild": {"name"}, "bericht.einbau": {"liste"},
                     "bericht.ampr_da": {"laufzeit"}, "bericht.playgo_fehlt": {"merkmal"}, "bericht.dlc_fehlt": {"merkmal"},
+                    "bericht.playgo_paket_ohne": {"merkmal"}, "bericht.playgo_entfaellt": set(),
                     "bericht.backport_fehlt": {"spiel", "konsole"}, "bericht.backport_nicht_noetig": {"spiel", "konsole"},
                     "bericht.backport_konsole_unbekannt": {"spiel"},
                     "bericht.backport_param_hoeher": {"spiel", "konsole", "param"}}

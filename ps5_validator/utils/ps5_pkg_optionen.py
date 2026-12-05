@@ -41,7 +41,8 @@ AKTION = "ps5pkg_aktion"
 BIBLIOTHEK = "ps5pkg_bibliothek"
 
 # --- Dump Forge (seit 16.11.2026) -----------------------------------------
-#: Kompressionsstufe des Pakets (``--kraken``): "fast" (Vorgabe von Dump Forge), "balanced", "smallest" oder "stored".
+#: Kompressionsstufe des Pakets (``--kraken``): "fast" (Vorgabe des Programms; bei Dump Forge bis 0.6.1 auch dessen Vorgabe, seit
+#: 0.6.2 nimmt Forge am Rechner "smallest"), "balanced", "smallest" oder "stored".
 FORGE_KRAKEN = "ps5pkg_forge_kraken"
 #: Das fertige Paket Byte fuer Byte gegen die Quelle pruefen (``--full-verify``); aus = Stichprobe (Vorgabe von Forge).
 FORGE_VOLL_PRUEFEN = "ps5pkg_forge_voll_pruefen"

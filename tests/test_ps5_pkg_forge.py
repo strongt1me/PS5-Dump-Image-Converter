@@ -65,8 +65,14 @@ class _ForgeBasis(unittest.TestCase):
         self.addCleanup(lambda: APP._rmtree_force(self.ordner, ignore_errors=True))
         self.infos: dict[str, wz.PaketInfo] = {}
         self.aufrufe: list[dict] = []
+        # Der Tausch der NG-Laufzeit nach einem Abbild (``forge_cli.ng_einsetzen``, ``edit`` am fertigen Abbild): eine Attrappe, die
+        # mit ``self.ng_tausch`` antwortet oder ``self.ng_fehler`` wirft.
+        self.ng_aufrufe: list[dict] = []
+        self.ng_tausch = fc.NgTausch()
+        self.ng_fehler: "Exception | None" = None
         # Weder ffpfsc-pkg-tool noch .NET: Der Forge-Weg braucht beides nicht (das ist ein Teil dessen, was geprueft wird).
         self._patcher = {
+            "ng": mock.patch.object(fc, "ng_einsetzen", side_effect=self._ng_attrappe),
             "werkzeug": mock.patch.object(fz.Ps5PkgFenster, "_werkzeug", return_value=""),
             "forge": mock.patch.object(fz.Ps5PkgFenster, "_werkzeug_forge", return_value="forge-exe"),
             "dotnet": mock.patch.object(wz, "dotnet_ordner", return_value=""),
@@ -145,6 +151,12 @@ class _ForgeBasis(unittest.TestCase):
         if warten:
             self.assertTrue(basis._warten(lambda: not self.f._pruefung_laeuft(self.f.aktuell) and not self.f._pruefung_war, 20),
                             "die Pruefung der Karte wurde nicht fertig (und der Takt hat STARTEN noch nicht freigegeben)")
+
+    def _ng_attrappe(self, exe, abbild, laufzeit, neueste, **_kw) -> "fc.NgTausch":
+        self.ng_aufrufe.append({"exe": exe, "abbild": abbild, "laufzeit": laufzeit, "neueste": neueste, "da": os.path.isfile(abbild)})
+        if self.ng_fehler is not None:
+            raise self.ng_fehler
+        return self.ng_tausch
 
     def _attrappe(self, schreibt: bytes = b"pkg", warten=None, fehler: "Exception | None" = None, nachher=None):
         """Ersetzt ``forge_cli.bauen``: schreibt die Datei (wie Forge nach bestandener Pruefung) und meldet Fortschritt.
@@ -609,24 +621,28 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(1, len(self.aufrufe), "mit Ja wird gebaut")
         self.assertIn(_de("ps5pkg.emu_log"), self.f.protokoll.get("1.0", "end"))
 
-    def test_fehlt_der_playgo_stub_wird_ebenso_gefragt(self) -> None:
+    def test_fehlt_der_playgo_stub_wird_beim_paket_nicht_gefragt(self) -> None:
+        """Dump Forge 0.6.2 laesst den PlayGo-Stub in jedem Paket weg (ein Paket nutzt das PlayGo der Konsole, gemessen 05.12.2026).
+
+        Bis dahin fragte das Fenster hier und bot an, statt des Pakets ein Abbild mit dem Stub zu bauen.
+        """
         self._laden(self._abbild_mit_fakten(**self._PLAYGO))
         with self._attrappe():
             self._starten_und_warten()
-        fragen = self._fragen()
-        self.assertEqual(1, len(fragen))
-        self.assertIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1])
-        self.assertNotIn("• DLC EMU:", fragen[0][1])
-        self.assertEqual(1, len(self.aufrufe))
+        self.assertEqual([], self._fragen())
+        self.assertEqual(1, len(self.aufrufe), "ohne Rueckfrage gebaut")
+        self.assertIn("[HINWEIS] " + _de("bericht.playgo_paket_ohne", merkmal="sce_sys/playgo-scenario.json"),
+                      self.f.protokoll.get("1.0", "end"))
 
-    def test_fehlen_beide_steht_es_in_einer_frage(self) -> None:
+    def test_fehlen_dlc_und_playgo_fragt_es_nur_nach_dlc(self) -> None:
         self._laden(self._abbild_mit_fakten(**self._DLC, **self._PLAYGO))
         with self._attrappe():
             self._starten_und_warten()
         fragen = self._fragen()
         self.assertEqual(1, len(fragen), "eine Frage, nicht zwei")
         self.assertIn(_de("ps5pkg.emu_zeile_dlc", merkmal="addcont0"), fragen[0][1])
-        self.assertIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1])
+        self.assertNotIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1],
+                         "der PlayGo-Stub kommt ohnehin nicht ins Paket")
 
     def test_mit_nein_wird_nicht_gebaut_und_nichts_bleibt_liegen(self) -> None:
         self._laden(self._abbild_mit_fakten(**self._DLC))
@@ -643,6 +659,7 @@ class ForgeFensterTests(_ForgeBasis):
         faelle = {
             "DLC schon emuliert": dict(dlc_vorhanden=True, dlc_emuliert=True, dlc_merkmal="addcont0"),
             "PlayGo-Stub liegt darin": dict(playgo_merkmal="sce_sys/playgo-scenario.json", emulatoren=("playgo",)),
+            "PlayGo-Stub fehlt (kommt nicht ins Paket)": dict(playgo_merkmal="sce_sys/playgo-scenario.json"),
             "weder DLC noch PlayGo": dict(),
             "AMPR fehlt (legt Forge selbst dazu)": dict(ampr_importiert=True, ampr_fehlt=True),
         }
@@ -1827,9 +1844,12 @@ class EinbauSeiteTests(_ForgeBasis):
         self.assertEqual("ffpkg", self.aufrufe[0]["format"])
 
     def test_das_entpacken_wird_erst_nach_der_rueckfrage_gemeldet(self) -> None:
-        """Sagt der Anwender bei der Rueckfrage zu fehlendem PlayGo "Nein", wird nichts gebaut - und nichts vom Entpacken gesagt."""
+        """Sagt der Anwender bei der Rueckfrage zu fehlendem DLC EMU "Nein", wird nichts gebaut - und nichts vom Entpacken gesagt.
+
+        (Bis 05.12.2026 mit fehlendem PlayGo-Stub - danach fragt das Fenster dazu beim Paket nicht mehr.)
+        """
         pfad = self._abbild()
-        self.infos[pfad].fakten = fc.QuellFakten(gepackt="zstd", playgo_merkmal="sce_sys/playgo-scenario.json")
+        self.infos[pfad].fakten = fc.QuellFakten(gepackt="zstd", dlc_vorhanden=True, dlc_merkmal="addcont0")
         self._laden(pfad)
         with self._attrappe(), mock.patch.object(fz.messagebox, "askyesno", return_value=False):
             self._starten_und_warten()
@@ -1920,6 +1940,51 @@ class EinbauSeiteTests(_ForgeBasis):
         self.assertIn(_de("ps5pkg.log_start_abbild", name="Alpha.pkg"), log)
         self.assertIn(_de("ps5pkg.log_done_convert", name=name), log)
         self.assertEqual([], [p for p in os.listdir(self.ziel) if p.startswith("ps5conv_")], "nichts bleibt liegen")
+
+    def test_nach_dem_abbild_kommt_die_neueste_ng_aus_dem_versionsspeicher_hinein(self) -> None:
+        """Nutzerwunsch 05.12.2026 ("die aktuellste AMPR EMU NG Version fuer Dump Forge nutzen"): Forge setzt beim Umwandeln seine
+        mitgebrachte ampr-emu-ng ein; das Programm tauscht sie noch im Arbeitsordner gegen die neueste des Versionsspeichers."""
+        self._umwandeln_vorbereiten("ffpfsc")
+        self.ng_tausch = fc.NgTausch(vorher="0.5.1", nachher="0.5.2")
+        with self._attrappe():
+            self._starten_und_warten()
+        self.assertEqual(1, len(self.ng_aufrufe))
+        aufruf = self.ng_aufrufe[0]
+        self.assertEqual(os.path.join(self.ziel, "ps5conv_forge_"), aufruf["abbild"][:len(self.ziel) + 15], "noch im Arbeitsordner")
+        self.assertTrue(aufruf["da"], "das fertige Abbild liegt dort")
+        self.assertEqual(("forge-exe",) + self.app._ampr_neueste_ng(), (aufruf["exe"], aufruf["laufzeit"], aufruf["neueste"]))
+        self.assertIn(_de("ps5pkg.forge_ng_eingesetzt", alt="0.5.1", neu="0.5.2"), self.f.protokoll.get("1.0", "end"))
+        self.assertEqual(["Sieben [PPSA00007].ffpfsc"], os.listdir(self.ziel))
+        self.assertEqual(_de("ps5pkg.job_done_convert"), self.f.auftrag_var.get())
+
+    def test_ein_paket_bekommt_keine_ng_nachgesetzt(self) -> None:
+        """Ein ``.pkg`` traegt seit Forge 0.6.0 keine AMPR-Laufzeit - dort gibt es nichts zu tauschen."""
+        self._laden(self._spielordner())
+        self.f._format_waehlen("pkg")
+        with self._attrappe():
+            self._starten_und_warten()
+        self.assertEqual(1, len(self.aufrufe))
+        self.assertEqual([], self.ng_aufrufe)
+
+    def test_ein_gescheiterter_tausch_laesst_forges_abbild_und_sagt_es(self) -> None:
+        self._umwandeln_vorbereiten("exfat")
+        self.ng_tausch = fc.NgTausch(vorher="0.5.1", nachher="0.5.1", fehler="kein Platz")
+        with self._attrappe():
+            self._starten_und_warten()
+        neueste = self.app._ampr_neueste_ng()[1]
+        self.assertIn(_de("ps5pkg.forge_ng_nicht_eingesetzt", neu=neueste, alt="0.5.1", grund="kein Platz"),
+                      self.f.protokoll.get("1.0", "end"))
+        self.assertEqual(["Sieben [PPSA00007].exfat"], os.listdir(self.ziel), "das Abbild von Forge wird abgelegt")
+        self.assertEqual(_de("ps5pkg.job_done_convert"), self.f.auftrag_var.get())
+
+    def test_ist_das_abbild_nach_dem_tausch_unlesbar_wird_nichts_abgelegt(self) -> None:
+        self._umwandeln_vorbereiten("ffpkg")
+        self.ng_fehler = wz.Fehler("Abbild nach edit unlesbar")
+        with self._attrappe():
+            self._starten_und_warten()
+        self.assertEqual([], os.listdir(self.ziel))
+        self.assertIn("Abbild nach edit unlesbar", self.f.protokoll.get("1.0", "end"))
+        self.assertEqual(_de("ps5pkg.job_failed"), self.f.auftrag_var.get())
 
     def test_alle_vier_abbildformate_gehen_direkt_und_die_felder_der_karte_kommen_an(self) -> None:
         self.app._save_setting("zstd_level", 3)
