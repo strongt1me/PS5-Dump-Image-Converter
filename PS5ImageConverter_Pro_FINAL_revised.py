@@ -4012,21 +4012,45 @@ class RunderHaken(tk.Canvas):
             self._schrift_obj = _tkfont.Font(root=self, font=self._font)
         zeile = int(self._schrift_obj.metrics("linespace"))
         groesse = max(10, min(h - 2, int(round(zeile * 0.72))))
-        bild = self._grund_holen(w, h).convert("RGBA")
+        grund = self._grund_holen(w, h)
+        bild = grund.convert("RGBA")
         bild.alpha_composite(self._kaestchen_bild(groesse, faktor), (1, (h - groesse) // 2))
         self.delete("all")
         self._foto = ImageTk.PhotoImage(bild, master=self)
         self.create_image(0, 0, image=self._foto, anchor="nw")
-        if self._state == tk.DISABLED:
+        gesperrt = self._state == tk.DISABLED
+        if gesperrt:
             schrift = self._disabledforeground or self._farben()["sekundaer"]
         else:
             schrift = self._fg
-        self.create_text(1 + groesse + max(4, int(round(zeile * 0.3))), h / 2.0, text=self._text,
+        text_x = 1 + groesse + max(4, int(round(zeile * 0.3)))
+        schrift = self._schrift_auf_grund(schrift, grund, text_x, gesperrt)
+        self.create_text(text_x, h / 2.0, text=self._text,
                          font=self._font, fill=schrift, anchor="w")
         try:
             super().configure(cursor=("arrow" if self._state == tk.DISABLED else "hand2"))
         except tk.TclError:
             pass
+
+    def _schrift_auf_grund(self, schrift: str, grund: "Image.Image", text_x: int, gesperrt: bool) -> str:
+        """Die Schriftfarbe, auf dem Bildausschnitt hinter dem Text lesbar gehalten.
+
+        Nur mit Bildausschnitt (``_grund_merker`` gesetzt): Der einfarbige Ersatz ist die Flaeche, fuer die das Design
+        seine Farben gewaehlt hat. Auf den hellen Hauptbildern stand die helle Schrift der dunklen Designs bei 1,0 bis
+        3,0 : 1 (05.12.2026 gemessen: AMPR EMU, PlayGo, DLC EMU, Arbeitskopie, gesperrte Vollstaendige Pruefung).
+        """
+        if self._grund_merker is None or self._grund_merker[0] != grund.size:
+            return schrift
+        try:
+            breite, hoehe = grund.size
+            mittel = bibliothek_zeichnen.streifenfarben(grund.crop((min(max(0, text_x), breite - 1), 0, breite, hoehe)))
+            r, g, b = (wert // 257 for wert in self.winfo_rgb(schrift))
+        except (tk.TclError, ValueError) as exc:
+            logger.debug("Kaestchenschrift nicht gegen das Bild gehalten: %s", exc)
+            return schrift
+        eigen = "#%02x%02x%02x" % (r, g, b)
+        ersatz = bibliothek_zeichnen.schrift_auf_bild(eigen, mittel, gesperrt=gesperrt)
+        return schrift if ersatz == eigen else ersatz
 
     def nachziehen(self) -> None:
         """Holt den Hintergrund neu und zeichnet - nach Verschieben, Design- oder Bildwechsel."""
@@ -4259,7 +4283,8 @@ class Drehknopf(tk.Canvas):
         super().__init__(master, width=self._breite, height=durchmesser,
                          bg=bg, highlightthickness=0, bd=0, **kwargs)
         self._hintergrund = hintergrund
-        #: ``((breite, hoehe), foto oder None)`` - gemerkt, bis ``nachziehen`` es verwirft.
+        #: ``((breite, hoehe), foto oder None, Farben hinter der Zahl oder None)`` - gemerkt, bis ``nachziehen``
+        #: es verwirft.
         self._grund_merker: "tuple | None" = None
         self._variable = variable
         self._von = int(von)
@@ -4337,6 +4362,7 @@ class Drehknopf(tk.Canvas):
         if merker is not None and merker[0] == groesse:
             return merker[1]
         foto = None
+        mittel = None
         try:
             bild = self._hintergrund(self, groesse[0], groesse[1])
             if bild is not None:
@@ -4344,11 +4370,32 @@ class Drehknopf(tk.Canvas):
                 if bild.size != groesse:
                     bild = bild.resize(groesse, _LANCZOS)
                 foto = ImageTk.PhotoImage(bild, master=self)
+                # Der Grund der Zahl: die Mitte des Kreises, innerhalb des Rings.
+                d = groesse[1]
+                links = (groesse[0] - d) / 2.0
+                mittel = bibliothek_zeichnen.streifenfarben(bild.crop(
+                    (int(links + d * 0.3), int(d * 0.3), int(math.ceil(links + d * 0.7)), int(math.ceil(d * 0.7)))))
         except Exception as exc:                      # noqa: BLE001
             logger.debug("Drehknopf-Hintergrund nicht berechenbar: %s", exc)
             foto = None
-        self._grund_merker = (groesse, foto)
+            mittel = None
+        #: ``(groesse, foto, Farben hinter der Zahl)`` - die Farben nur mit Bildausschnitt.
+        self._grund_merker = (groesse, foto, mittel)
         return foto
+
+    def _zahl_farbe(self) -> str:
+        """Die Farbe der Zahl: ``fg``, auf dem Bildausschnitt in der Mitte des Knopfs lesbar gehalten."""
+        merker = self._grund_merker
+        mittel = merker[2] if merker is not None and len(merker) > 2 else None
+        if mittel is None:
+            return self._fg
+        try:
+            r, g, b = (wert // 257 for wert in self.winfo_rgb(self._fg))
+        except tk.TclError:
+            return self._fg
+        eigen = "#%02x%02x%02x" % (r, g, b)
+        ersatz = bibliothek_zeichnen.schrift_auf_bild(eigen, mittel)
+        return self._fg if ersatz == eigen else ersatz
 
     def nachziehen(self) -> None:
         """Holt den Hintergrund neu und zeichnet - nach Verschieben, Design- oder Bildwechsel."""
@@ -4391,8 +4438,12 @@ class Drehknopf(tk.Canvas):
                          fill=self._fg, outline="")
 
         # Die Zahl steht in der Mitte - ohne sie waere der Knopf nur zu ahnen.
+        # Sie liegt direkt auf dem Bild: Auf den hellen Hauptbildern stand die
+        # helle Zahl der dunklen Designs bei 1,0 : 1 (05.12.2026 gemessen). Der
+        # Zeiger bleibt in seiner Farbe - er sitzt auf dem Ringband, nicht auf
+        # dem Bild.
         self.create_text(mitte_x, mitte + 1, text=str(self._wert()),
-                         fill=self._fg, font=self._font)
+                         fill=self._zahl_farbe(), font=self._font)
 
         # Der Eingabefokus muss sichtbar sein, sonst wirken die Pfeiltasten
         # scheinbar zufaellig.
@@ -19511,6 +19562,7 @@ class PS5ConverterGUI:
                 crop = self._compute_content_bg_crop(label, w, h)
                 if crop is None:
                     continue
+                self._beschriftung_lesbar_machen(label, crop)
                 photo = ImageTk.PhotoImage(crop)
                 label._caption_bg_photo = photo  # Referenz halten (sonst GC durch Tk)
                 label.config(image=photo, compound="center")
@@ -19706,22 +19758,61 @@ class PS5ConverterGUI:
             except Exception as exc:
                 logger.debug("Sidebar-Beschriftung konnte nicht neu gezeichnet werden: %s", exc)
 
-    def _beschriftung_lesbar_machen(self, label: object, crop: "Image.Image") -> None:
-        """Stellt die Schrift einer Seitenleisten-Beschriftung hell oder dunkel, wenn sie auf ``crop`` unlesbar waere.
+    def _beschriftung_lesbar_machen(self, label: object, crop: "Image.Image | None") -> None:
+        """Stellt die Schrift einer Beschriftung hell oder dunkel, wenn sie auf ``crop`` unlesbar waere.
 
-        Das Leistenbild gehoert nicht zum Design: Im hellen Design stand die dunkle Schrift (``fg_primary``) auf dem
-        dunklen Blau der Vorgabe (13.10.2026 im Rundgang aller Designs gefunden). Ausgegangen wird immer von der
-        Rollenfarbe, so laesst sich die Umstellung mit dem Bild oder dem Design wieder zuruecknehmen.
+        Das Hintergrundbild gehoert nicht zum Design: Im hellen Design stand die dunkle Schrift (``fg_primary``) auf
+        dem dunklen Blau der Leisten-Vorgabe (13.10.2026 im Rundgang aller Designs gefunden), in den dunklen Designs
+        die helle Schrift der Karte auf den hellen Hauptbildern porcelain, ice-light und frost-waves (05.12.2026 an
+        allen 20 Bildern gemessen: 1,0 bis 1,1 : 1). Gilt fuer Leiste, Karte und Inhaltsbereich.
+
+        Gemessen wird in schmalen Streifen (``bibliothek_zeichnen.streifenfarben``), die Regel steht in
+        ``schrift_auf_bild``: Mit dem Mittelwert allein blieb "ZIELFORMAT" auf ice-light zur Haelfte weiss auf
+        Weiss. Die Streifen
+        bleiben am Label (``_caption_grund``): ``_apply_caption_colors`` setzt nach einem Designwechsel die neue
+        Rollenfarbe und braucht sie, um sie wieder gegen das Bild zu halten. ``crop`` ``None`` heisst: kein Bild
+        dahinter, die Farbe des Designs gilt.
         """
+        grund = bibliothek_zeichnen.streifenfarben(crop) if crop is not None else None
+        try:
+            label._caption_grund = grund
+        except AttributeError:
+            pass
+        self._schrift_nach_grund(label, grund)
+
+    def _schrift_nach_grund(self, label: object, grund: "tuple[str, ...] | None") -> None:
+        """Setzt die Schrift auf die Designfarbe - oder Weiss bzw. Fast-Schwarz, wenn sie auf ``grund`` unlesbar waere.
+
+        Ausgegangen wird immer von der Farbe des Designs: der Rolle am Label (``_caption_fg_role``), bei Ueberschrift
+        und Untertitel vom ttk-Style (Header.TLabel, Subtitle.TLabel). So nimmt ein anderes Bild, ein Designwechsel
+        oder das Entfernen des Bildes die Umstellung wieder zurueck. Ein ttk-Label ohne Rolle bekommt bei lesbarer
+        Stilfarbe ``foreground=""`` - dann folgt es wieder seinem Style.
+        """
+        ist_ttk = isinstance(label, ttk.Label)
         rolle = getattr(label, "_caption_fg_role", "")
         farbe = self._COLORS.get(rolle) if rolle else None
         if not farbe:
-            return
-        mittel = ImageStat.Stat(crop.convert("RGB")).mean
-        grund = "#%02x%02x%02x" % tuple(int(round(v)) for v in mittel)
-        if kontrastverhaeltnis(farbe, grund) < 3.0:
-            farbe = bibliothek_zeichnen.kontrastfarbe(grund)
-        label.configure(fg=farbe)
+            if rolle or not ist_ttk:
+                return
+            try:
+                stil = str(label.cget("style") or label.winfo_class())
+                farbe = str(ttk.Style(self.root).lookup(stil, "foreground") or "")
+            except tk.TclError:
+                farbe = ""
+            if not farbe:
+                return
+        neu = farbe
+        if grund is not None:
+            ersatz = bibliothek_zeichnen.schrift_auf_bild(self._farbe_als_hex(farbe), grund)
+            if ersatz != self._farbe_als_hex(farbe):
+                neu = ersatz
+        try:
+            if ist_ttk:
+                label.configure(foreground=("" if not rolle and neu == farbe else neu))
+            else:
+                label.configure(fg=neu)
+        except tk.TclError as exc:
+            logger.debug("Schriftfarbe einer Beschriftung nicht gesetzt: %s", exc)
 
     @staticmethod
     def _flaeche_ueber_bild(img: "Image.Image", farbe: str,
@@ -20756,11 +20847,14 @@ class PS5ConverterGUI:
         Design-Wechsel im laufenden Betrieb die Farben des alten Designs.
 
         Welche Farbe ein Label bekommt, steht als Rolle am Widget
-        (``_caption_fg_role``, gesetzt in _create_widgets). Labels ohne Rolle
-        werden uebersprungen - deren Farbe kommt aus dem Style (z. B.
+        (``_caption_fg_role``, gesetzt in _create_widgets). Ueberschrift und
+        Untertitel haben keine Rolle - deren Farbe kommt aus dem Style (z. B.
         Header.TLabel) und ist nach _setup_styles() bereits richtig.
+
+        Seit 05.12.2026 wird jede Farbe gegen den Bildausschnitt hinter dem
+        Label gehalten (``_caption_grund``, siehe _beschriftung_lesbar_machen):
+        Die Rollenfarbe des neuen Designs kann auf demselben Bild unlesbar sein.
         """
-        c = self._COLORS
         gruppen: list[Any] = [
             getattr(self, name, [])
             for name in ("_card_caption_labels", "_content_caption_labels", "_sidebar_caption_labels")
@@ -20771,15 +20865,8 @@ class PS5ConverterGUI:
 
         for gruppe in gruppen:
             for label in gruppe:
-                rolle = getattr(label, "_caption_fg_role", "")
-                farbe = c.get(rolle) if rolle else None
-                if not farbe:
-                    continue
                 try:
-                    if isinstance(label, ttk.Label):
-                        label.configure(foreground=farbe)
-                    else:
-                        label.configure(fg=farbe)
+                    self._schrift_nach_grund(label, getattr(label, "_caption_grund", None))
                 except Exception as exc:
                     logger.debug("Schriftfarbe einer Beschriftung konnte nicht gesetzt werden: %s", exc)
         # Die Rollenfarbe der Seitenleiste gilt nur, solange sie auf dem Leistenbild lesbar bleibt.
@@ -20884,6 +20971,7 @@ class PS5ConverterGUI:
                 crop = self._compute_card_bg_image(w, h, offset=(lx, ly))
                 if crop is None:
                     continue
+                self._beschriftung_lesbar_machen(label, crop)
                 photo = ImageTk.PhotoImage(crop)
                 label._caption_bg_photo = photo  # Referenz halten (sonst GC durch Tk)
                 label.config(image=photo, compound="center")
@@ -57973,6 +58061,18 @@ class PS5ConverterGUI:
                 for name, wert in hell.items())))
         except Exception as exc:
             logger.debug("Bildhelligkeit nicht auslesbar: %s", exc)
+        # Ob die Schrift auf dem Bild wirklich lesbar ist - gemessen an dem, was gezeichnet ist
+        # (siehe pruefe_schrift_auf_bild). Die schwaechste Beschriftung steht auch ohne Befund hier.
+        try:
+            anteile = self._diagnose_schrift_auf_bild_messen()
+            if anteile:
+                name, anteil = min(anteile.items(), key=lambda p: (p[1], p[0]))
+                zeilen.append(z("Schrift auf dem Bild", "%d Beschriftungen, schwächste: %s %.0f %% lesbar"
+                                % (len(anteile), name, anteil * 100)))
+            else:
+                zeilen.append(z("Schrift auf dem Bild", "keine Beschriftung auf einem Bild"))
+        except Exception as exc:
+            logger.debug("Schrift auf dem Bild nicht messbar: %s", exc)
         # Wird ein Bild hochgerechnet, steht hier um wie viel und was das
         # kostet - auch wenn das Urteil "keine Auffaelligkeit" lautet. Sonst
         # saehe man ihm nicht an, dass hier gerechnet wird (02.10.2026).
@@ -58208,6 +58308,52 @@ class PS5ConverterGUI:
                 getattr(self, "_sidebar_bg_image_cache", None)),
         }
 
+    def _beschriftung_schriftfarbe(self, label: object) -> str:
+        """Die Schriftfarbe, die Tk an einer Beschriftung gerade zeichnet (ttk ohne eigene Farbe: die des Stils)."""
+        if isinstance(label, ttk.Label):
+            farbe = str(label.cget("foreground") or "")
+            if not farbe:
+                stil = str(label.cget("style") or label.winfo_class())
+                farbe = str(ttk.Style(self.root).lookup(stil, "foreground") or "")
+            return farbe
+        return str(label.cget("fg") or "")
+
+    def _diagnose_schrift_auf_bild_messen(self) -> dict:
+        """Wie viel jeder sichtbaren Beschriftung auf dem Hintergrundbild lesbar ist, so wie sie gerade dasteht.
+
+        Gemessen wird die gezeichnete Schriftfarbe gegen die Streifen des Bildausschnitts dahinter
+        (``_caption_grund``, gesetzt von ``_beschriftung_lesbar_machen``); gezaehlt der Anteil mit mindestens
+        ``anzeige_diagnose.SCHRIFT_KONTRAST_DIAGNOSE``. Die Messung prueft also das Ergebnis, nicht die Regel -
+        auch auf eigenen Bildern und nach einem Designwechsel (``anzeige_diagnose.pruefe_schrift_auf_bild``).
+
+        Returns:
+            ``{"ZIELFORMAT": 1.0, ...}`` - leer, wenn keine sichtbare Beschriftung auf einem Bild steht. Lauten
+            zwei gleich, zaehlt die schwaechere.
+        """
+        from ps5_validator.utils import anzeige_diagnose as ad
+
+        mindest = ad.SCHRIFT_KONTRAST_DIAGNOSE
+        anteile: dict = {}
+        for name in ("_card_caption_labels", "_content_caption_labels", "_sidebar_caption_labels"):
+            for label in list(getattr(self, name, []) or []):
+                grund = getattr(label, "_caption_grund", None)
+                if not grund:
+                    continue
+                try:
+                    if not label.winfo_ismapped():
+                        continue
+                    farbe = self._farbe_als_hex(self._beschriftung_schriftfarbe(label))
+                    text = " ".join(str(label.cget("text")).split())
+                except tk.TclError:
+                    continue
+                if not text:
+                    continue
+                lesbar = sum(1 for g in grund if bibliothek_zeichnen.kontrastverhaeltnis(farbe, g) >= mindest)
+                anteil = lesbar / float(len(grund))
+                schluessel = text if len(text) <= 32 else text[:31] + "…"
+                anteile[schluessel] = min(anteil, anteile.get(schluessel, 1.0))
+        return anteile
+
     def _diagnose_dpi_bewusstsein(self):
         """Siehe diagnose_befund.Diagnosebericht._diagnose_dpi_bewusstsein."""
         return self._diagnosebericht()._diagnose_dpi_bewusstsein()
@@ -58349,7 +58495,8 @@ class PS5ConverterGUI:
             laufruhe=self._diagnose_laufruhe_messen(),
             bedienung=self._diagnose_bedienung_messen(),
             bildhelligkeit=self._diagnose_bildhelligkeit_messen(),
-            dunkles_design=self._design_ist_dunkel())
+            dunkles_design=self._design_ist_dunkel(),
+            schrift_auf_bild=self._diagnose_schrift_auf_bild_messen())
 
     #: Schluessel der Einstellungen, in denen Ordner stehen, in denen das Programm Arbeitsordner und Teildateien anlegt.
     _BETRIEB_ORDNER_HINWEISE = ("ziel", "temp", "_dir", "dst", "dest")
@@ -76317,12 +76464,13 @@ class PS5ConverterGUI:
         fenster_titelfarbe.aktualisieren(self.root)
 
     def _helles_bild_im_dunklen_design(self, pfad: str, bereich: str = "") -> bool:
-        """Steht auf diesem Bild helle Schrift, die darauf schlecht zu lesen ist?
+        """Ist dieses Bild so hell, dass die helle Schrift des Designs darauf nicht ueberall traegt?
 
-        Gemessen am 02.10.2026: Ab rund 115 von 255 wird die Schrift an den
-        hellsten Stellen schwach, ab 150 verschwindet sie (siehe
-        ``anzeige_diagnose.BILD_HELL_HINWEIS``). Im Design Hell ist die Frage
-        gegenstandslos.
+        Gemessen am 02.10.2026: Ab rund 115 von 255 wird die helle Schrift an
+        den hellsten Stellen schwach (``anzeige_diagnose.BILD_HELL_HINWEIS``).
+        Seit dem 05.12.2026 stellt das Programm sie dort selbst dunkel
+        (``_beschriftung_lesbar_machen``); der Hinweis sagt das an und nennt
+        den Weg zur hellen Schrift. In den hellen Designs gegenstandslos.
         """
         if not self._design_ist_dunkel():
             return False
@@ -76394,6 +76542,7 @@ class PS5ConverterGUI:
             for label in getattr(self, "_sidebar_caption_labels", []):
                 if label.winfo_exists():
                     label.config(image="")
+                    self._beschriftung_lesbar_machen(label, None)
             return
 
         s_width = sidebar.winfo_width()
@@ -76434,12 +76583,12 @@ class PS5ConverterGUI:
                 self.action_bar_bg_label.place_forget()
             if getattr(self, "card_bg_label", None) is not None:
                 self.card_bg_label.place_forget()
-            for label in getattr(self, "_card_caption_labels", []):
+            # Ohne Bild gilt wieder die Schrift des Designs - eine fuer ein helles Bild
+            # umgestellte stuende sonst dunkel auf der dunklen Karte.
+            for label in getattr(self, "_card_caption_labels", []) + getattr(self, "_content_caption_labels", []):
                 if label.winfo_exists():
                     label.config(image="")
-            for label in getattr(self, "_content_caption_labels", []):
-                if label.winfo_exists():
-                    label.config(image="")
+                    self._beschriftung_lesbar_machen(label, None)
             return
 
         width = self.root.winfo_width()

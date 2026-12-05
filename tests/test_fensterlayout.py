@@ -839,6 +839,20 @@ class DesignwechselFarbenTests(unittest.TestCase):
         except Exception:
             pass
 
+    def _soll(self, widget, rollenfarbe):
+        """Die Rollenfarbe - oder ihr lesbarer Ersatz auf dem Bildausschnitt hinter der Beschriftung.
+
+        Seit 05.12.2026 haelt das Programm die Schrift gegen das Hintergrundbild
+        (_beschriftung_lesbar_machen): Im Design Hell stand die dunkle Schrift
+        sonst unlesbar auf dem dunklen Standardbild. Gemessen wird weiter, dass
+        kein Wechsel eine Farbe des vorigen Designs stehen laesst - die alte
+        Farbe weicht auch vom Ersatz des neuen Designs ab.
+        """
+        grund = getattr(widget, "_caption_grund", None)
+        if not grund:
+            return rollenfarbe
+        return self.haupt.bibliothek_zeichnen.schrift_auf_bild(self.app._farbe_als_hex(rollenfarbe), grund)
+
     def _messen(self, design):
         self.app._apply_theme(design)
         _WURZEL.update_idletasks()
@@ -848,7 +862,7 @@ class DesignwechselFarbenTests(unittest.TestCase):
             widget = getattr(self.app, name, None)
             self.assertIsNotNone(widget, "%s fehlt" % name)
             ist = str(widget.cget("foreground"))
-            if ist.lower() != soll.lower():
+            if ist.lower() != self._soll(widget, soll).lower():
                 abweichend.append((name, ist))
         return soll, abweichend
 

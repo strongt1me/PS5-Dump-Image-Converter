@@ -218,6 +218,52 @@ class BausteinTests(unittest.TestCase):
             knopf._wert_setzen(neu)
         self.assertEqual(1, len(fragen))
 
+    # --- Schrift auf hellem Bildausschnitt (05.12.2026) -----------------------------------
+    # Gemessen an allen 20 Hauptbildern: auf porcelain, ice-light und frost-waves stand die helle Schrift der
+    # dunklen Designs bei 1,0 bis 1,1 : 1 - Kaestchen, Zahl im Drehknopf und Beschriftungen der Karte.
+
+    @staticmethod
+    def _flaeche(farbe: str):
+        return lambda _knopf, breite, hoehe: Image.new("RGB", (breite, hoehe), farbe)
+
+    @staticmethod
+    def _schriften(leinwand) -> list:
+        return [str(leinwand.itemcget(i, "fill")).lower() for i in leinwand.find_all() if leinwand.type(i) == "text"]
+
+    def _haken(self, **kw):
+        haken = APP.RunderHaken(self.rahmen, text="AMPR EMU", fg="#F1F2F6",
+                                variable=tk.BooleanVar(master=_WURZEL, value=False), **kw)
+        haken.pack()
+        _WURZEL.update_idletasks()
+        haken._redraw()
+        return haken
+
+    def test_haken_schrift_wird_auf_hellem_bild_dunkel(self) -> None:
+        self.assertEqual(["#101418"], self._schriften(self._haken(hintergrund=self._flaeche("#eef2f8"))))
+
+    def test_haken_schrift_bleibt_auf_dunklem_bild(self) -> None:
+        self.assertEqual(["#f1f2f6"], self._schriften(self._haken(hintergrund=self._flaeche("#0b1a3c"))))
+
+    def test_haken_ohne_bildausschnitt_behaelt_die_designfarbe(self) -> None:
+        """Die einfarbige Flaeche ist die, fuer die das Design seine Farben gewaehlt hat - dort wird nicht gerechnet."""
+        self.assertEqual(["#f1f2f6"], self._schriften(self._haken(bg="#f0f0f0")))
+
+    def test_gesperrter_haken_bleibt_auf_hellem_bild_gedaempft(self) -> None:
+        haken = self._haken(hintergrund=self._flaeche("#eef2f8"), state=tk.DISABLED)
+        schrift = self._schriften(haken)[0]
+        self.assertNotIn(schrift, ("#101418", haken._farben()["sekundaer"].lower()))
+        self.assertGreaterEqual(APP.bibliothek_zeichnen.kontrastverhaeltnis(schrift, "#eef2f8"), 3.0)
+
+    def test_drehknopf_zahl_wird_auf_hellem_bild_dunkel_der_zeiger_nicht(self) -> None:
+        knopf, _wert = self._drehknopf(hintergrund=self._flaeche("#eef2f8"))
+        self.assertEqual(["#101418"], self._schriften(knopf))
+        zeiger = [str(knopf.itemcget(i, "fill")).lower() for i in knopf.find_all() if knopf.type(i) == "oval"]
+        self.assertIn("#ffffff", zeiger, "Der Zeiger sitzt auf dem Ringband, nicht auf dem Bild.")
+
+    def test_drehknopf_zahl_bleibt_auf_dunklem_bild(self) -> None:
+        knopf, _wert = self._drehknopf(hintergrund=self._flaeche("#0b1a3c"))
+        self.assertEqual(["#ffffff"], self._schriften(knopf))
+
 
 @unittest.skipUnless(_TK_DA, "ohne Anzeige kein Fenster")
 class HauptfensterTests(unittest.TestCase):
@@ -392,6 +438,130 @@ class HauptfensterTests(unittest.TestCase):
                 app._beschriftung_lesbar_machen(label, bild)
                 self.assertEqual(erwartet, label.farbe)
 
+    def _beschriftung_merken(self, label) -> None:
+        """Stellt Farbe und gemessenen Grund einer Beschriftung des gemeinsamen Programmobjekts wieder her."""
+        farbe = str(label.cget("foreground"))
+        grund = getattr(label, "_caption_grund", None)
+
+        def zurueck() -> None:
+            label._caption_grund = grund
+            label.configure(foreground=farbe)
+        self.addCleanup(zurueck)
+
+    def test_kartenbeschriftung_wird_auf_hellem_bild_dunkel_und_ohne_bild_wieder_rollenfarbe(self) -> None:
+        """05.12.2026: Karte und Inhaltsbereich hatten den Ausgleich der Seitenleiste nicht - auf ice-light waren
+        QUELLE, ZIELFORMAT, KOMPRESSION ... weiss auf Weiss."""
+        app = self.app
+        label = app.src_title
+        self._beschriftung_merken(label)
+        with mock.patch.dict(app._COLORS, APP.PS5ConverterGUI._THEMES["dunkel"]):
+            rolle = app._COLORS[label._caption_fg_role]
+            app._beschriftung_lesbar_machen(label, Image.new("RGB", (80, 16), "#eef2f8"))
+            self.assertEqual("#101418", str(label.cget("foreground")).lower())
+            self.assertTrue(label._caption_grund, "Der Grund bleibt fuer den naechsten Designwechsel am Label.")
+            app._beschriftung_lesbar_machen(label, Image.new("RGB", (80, 16), "#0b1a3c"))
+            self.assertEqual(rolle.lower(), str(label.cget("foreground")).lower())
+            app._beschriftung_lesbar_machen(label, None)
+            self.assertEqual(rolle.lower(), str(label.cget("foreground")).lower())
+            self.assertIsNone(label._caption_grund)
+
+    def test_ueberschrift_ohne_rolle_folgt_wieder_ihrem_stil(self) -> None:
+        """Ueberschrift und Untertitel holen ihre Farbe aus dem Style - nach dem Umstellen muss "" sie zurueckgeben,
+        sonst folgen sie keinem Designwechsel mehr."""
+        app = self.app
+        label = app.header_label
+        self._beschriftung_merken(label)
+        stil = app._farbe_als_hex(str(ttk.Style(_WURZEL).lookup("Header.TLabel", "foreground")))
+        gesehen = []
+        for grund in ("#eef2f8", "#0b1a3c"):                    # ein heller und ein dunkler Ausschnitt
+            with self.subTest(grund=grund):
+                app._beschriftung_lesbar_machen(label, Image.new("RGB", (200, 30), grund))
+                soll = APP.bibliothek_zeichnen.schrift_auf_bild(stil, grund)
+                erwartet = "" if soll == stil else soll
+                ist = str(label.cget("foreground")).lower()
+                self.assertEqual(erwartet, ist)
+                gesehen.append(ist)
+        self.assertIn("", gesehen, "Einmal muss die Stilfarbe gelten - in jedem Design auf einem der beiden Gruende.")
+        self.assertTrue([g for g in gesehen if g], "Einmal muss die Schrift umgestellt sein.")
+
+    def test_der_designwechsel_haelt_die_schrift_gegen_das_bild(self) -> None:
+        """_apply_caption_colors setzt die Rollenfarbe und muss sie wieder gegen den gemessenen Grund halten."""
+        app = self.app
+        label = app.status_label
+        self._beschriftung_merken(label)
+        self.addCleanup(app._apply_caption_colors)
+        with mock.patch.dict(app._COLORS, APP.PS5ConverterGUI._THEMES["dunkel"]):
+            label._caption_grund = ("#eef2f8",) * 6
+            app._apply_caption_colors()
+            self.assertEqual("#101418", str(label.cget("foreground")).lower())
+
+    def test_die_diagnose_misst_die_gezeichnete_schrift(self) -> None:
+        """Die Diagnose prueft das Ergebnis, nicht die Regel: umgestellt ist alles lesbar, mit der Designfarbe auf
+        demselben hellen Grund nichts - und das meldet ``pruefe_schrift_auf_bild`` als Warnung."""
+        from ps5_validator.utils import anzeige_diagnose as ad
+        app = self.app
+        label = app.src_title
+        self._beschriftung_merken(label)
+        text = " ".join(str(label.cget("text")).split())
+        with mock.patch.dict(app._COLORS, APP.PS5ConverterGUI._THEMES["dunkel"]), \
+                mock.patch.object(app, "_card_caption_labels", [label], create=True), \
+                mock.patch.object(app, "_content_caption_labels", [], create=True), \
+                mock.patch.object(app, "_sidebar_caption_labels", [], create=True), \
+                mock.patch.object(label, "winfo_ismapped", return_value=True):
+            app._beschriftung_lesbar_machen(label, Image.new("RGB", (80, 16), "#eef2f8"))
+            self.assertEqual({text: 1.0}, app._diagnose_schrift_auf_bild_messen())
+            label.configure(foreground=app._COLORS[label._caption_fg_role])      # als griffe der Ausgleich nicht
+            anteile = app._diagnose_schrift_auf_bild_messen()
+            self.assertEqual({text: 0.0}, anteile)
+            self.assertEqual([ad.WARNUNG], [b.schwere for b in ad.pruefe_schrift_auf_bild(anteile)])
+            with mock.patch.object(label, "winfo_ismapped", return_value=False):
+                self.assertEqual({}, app._diagnose_schrift_auf_bild_messen(), "Verdeckte Beschriftungen zaehlen nicht.")
+
+    def _zustand_merken(self, labels, farbschluessel: str) -> None:
+        """Bild, Farbe und Grund aller Beschriftungen zuruecklegen.
+
+        Der Weg ohne Bild nimmt sie dem geteilten Objekt.
+        """
+        # Das Bild roh zuruecklegen: ttk liefert ein Tupel, als Text waere es kein Bildname mehr.
+        alt = [(label, label.cget("image"), str(label.cget(farbschluessel)), getattr(label, "_caption_grund", None))
+               for label in labels]
+
+        def zurueck() -> None:
+            for label, bild, farbe, grund in alt:
+                label.configure(image=bild, **{farbschluessel: farbe})
+                label._caption_grund = grund
+        self.addCleanup(zurueck)
+
+    def test_ohne_hintergrundbild_gilt_wieder_die_designfarbe(self) -> None:
+        """Eine fuer ein helles Bild umgestellte Schrift stuende sonst dunkel auf der dunklen Karte."""
+        app = self.app
+        label = app.src_title
+        self._zustand_merken(app._card_caption_labels + app._content_caption_labels, "foreground")
+        label._caption_grund = ("#eef2f8",)
+        label.configure(foreground="#101418")
+        # Nur die Beschriftungen: Die Bildflaechen nimmt der Weg ohne Bild mit place_forget aus dem Fenster.
+        with mock.patch.object(app, "_bg_image_cache", None), \
+                mock.patch.object(app, "_runde_flaechen_planen"), \
+                mock.patch.object(app, "content_bg_label", None, create=True), \
+                mock.patch.object(app, "action_bar_bg_label", None, create=True), \
+                mock.patch.object(app, "card_bg_label", None, create=True):
+            app._refresh_bg_label()
+        self.assertEqual(str(app._COLORS[label._caption_fg_role]).lower(), str(label.cget("foreground")).lower())
+        self.assertIsNone(label._caption_grund)
+
+    def test_ohne_leistenbild_gilt_wieder_die_designfarbe(self) -> None:
+        app = self.app
+        label = next(b for b in app._sidebar_caption_labels if getattr(b, "_caption_fg_role", ""))
+        self._zustand_merken(app._sidebar_caption_labels, "fg")
+        label._caption_grund = ("#eef2f8",)
+        label.configure(fg="#101418")
+        with mock.patch.object(app, "_sidebar_bg_image_cache", None), \
+                mock.patch.object(app, "_runde_flaechen_planen"), \
+                mock.patch.object(app, "sidebar_bg_label", None, create=True):
+            app._refresh_sidebar_bg_label()
+        self.assertEqual(str(app._COLORS[label._caption_fg_role]).lower(), str(label.cget("fg")).lower())
+        self.assertIsNone(label._caption_grund)
+
     def test_jede_beschriftung_mit_bildausschnitt_hat_eine_farbrolle(self) -> None:
         """Sonst zieht ein Designwechsel ihre Schrift nicht nach (_apply_caption_colors)."""
         app = self.app
@@ -402,14 +572,21 @@ class HauptfensterTests(unittest.TestCase):
         self.assertEqual([], ohne)
 
     def test_der_designwechsel_faerbt_alle_kartenbeschriftungen(self) -> None:
+        """Nach dem Wechsel traegt jede Kartenbeschriftung die Rollenfarbe des neuen Designs - oder deren lesbaren
+        Ersatz auf ihrem Bildausschnitt (seit 05.12.2026, siehe _beschriftung_lesbar_machen)."""
         app = self.app
         alt = app._current_theme
         neu = "hell" if alt != "hell" else "dunkel"
         app._apply_theme(neu)
         self.addCleanup(app._apply_theme, alt)
+
+        def soll(label) -> str:
+            farbe = str(app._COLORS[label._caption_fg_role])
+            grund = getattr(label, "_caption_grund", None)
+            return APP.bibliothek_zeichnen.schrift_auf_bild(app._farbe_als_hex(farbe), grund) if grund else farbe
+
         falsch = [str(label.cget("text")) for label in app._card_caption_labels
-                  if str(label.cget("foreground")).lower()
-                  != str(app._COLORS[label._caption_fg_role]).lower()]
+                  if str(label.cget("foreground")).lower() != soll(label).lower()]
         self.assertEqual([], falsch)
 
     @staticmethod

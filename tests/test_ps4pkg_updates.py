@@ -296,6 +296,63 @@ class HerunterladenTests(unittest.TestCase):
         self.assertEqual(["http://dl.example/teil1.pkg", "http://dl.example/teil2.pkg"], self.aufrufe,
                          "Das erste Teil war fertig und darf nicht noch einmal geladen werden.")
 
+    def _abgebrochen_nach_zwei_teilen(self) -> Path:
+        """Erster Lauf scheitert an Teil 3; danach sind zwei Teile fertig vermerkt."""
+        with self.assertRaises(upd.UpdateFehler):
+            upd.herunterladen(self.info, str(self.wo),
+                              oeffnen=self._oeffnen(stoeren={2: urllib.error.URLError("weg")}))
+        self.assertEqual("2", (self.wo / "CUSA00775-patch-v01.09.pkg.teil.fertig").read_text())
+        self.aufrufe.clear()
+        return self.wo / "CUSA00775-patch-v01.09.pkg.teil"
+
+    def test_fortsetzen_rechnet_fertige_teile_nach_und_laedt_ein_veraendertes_neu(self) -> None:
+        """Bis 05.12.2026 pruefte das Fortsetzen nur die Marke - ein auf der Platte veraendertes Teil kam durch."""
+        teil = self._abgebrochen_nach_zwei_teilen()
+        with open(teil, "r+b") as datei:      # ein Byte im ZWEITEN fertigen Teil kippen
+            datei.seek(1500)
+            datei.write(b"x")
+        meldungen: list[tuple[int, int]] = []
+        with self.assertLogs("PS5Converter.ps4pkg_updates", level="WARNING") as protokoll:
+            pfad = upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen(),
+                                     fortschritt=lambda a, g: meldungen.append((a, g)))
+        self.assertEqual(b"".join(STUECKE), Path(pfad).read_bytes())
+        self.assertEqual(["http://dl.example/teil1.pkg", "http://dl.example/teil2.pkg"], self.aufrufe,
+                         "Teil 1 stimmt und bleibt, Teil 2 ist veraendert und wird neu geladen.")
+        self.assertTrue(any("Teil 2" in z for z in protokoll.output), protokoll.output)
+        self.assertEqual((2500, 2500), meldungen[-1])
+
+    def test_fortsetzen_mit_unveraenderten_teilen_laedt_nur_den_rest(self) -> None:
+        self._abgebrochen_nach_zwei_teilen()
+        pfad = upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen())
+        self.assertEqual(b"".join(STUECKE), Path(pfad).read_bytes())
+        self.assertEqual(["http://dl.example/teil2.pkg"], self.aufrufe)
+
+    def test_fortsetzen_mit_abgeschnittener_teildatei_laedt_ab_dem_fehlenden_teil(self) -> None:
+        teil = self._abgebrochen_nach_zwei_teilen()
+        with open(teil, "r+b") as datei:
+            datei.truncate(1200)              # Teil 2 nur noch zur Haelfte da
+        pfad = upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen())
+        self.assertEqual(b"".join(STUECKE), Path(pfad).read_bytes())
+        self.assertEqual(["http://dl.example/teil1.pkg", "http://dl.example/teil2.pkg"], self.aufrufe)
+
+    def test_ein_teil_ohne_pruefsumme_zaehlt_beim_fortsetzen_nach_groesse(self) -> None:
+        self.info.verzeichnis.teile[0].hash = ""
+        teil = self._abgebrochen_nach_zwei_teilen()
+        with open(teil, "r+b") as datei:      # Inhalt von Teil 1 veraendert, Groesse gleich
+            datei.write(b"Z")
+        pfad = upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen())
+        self.assertEqual(["http://dl.example/teil2.pkg"], self.aufrufe,
+                         "Ohne Pruefsumme laesst sich nur die Groesse halten - das Teil bleibt.")
+        self.assertEqual(b"Z", Path(pfad).read_bytes()[:1])
+
+    def test_abbrechen_waehrend_des_nachrechnens(self) -> None:
+        self._abgebrochen_nach_zwei_teilen()
+        with self.assertRaises(upd.UpdateFehler) as ctx:
+            upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen(), abbruch=lambda: True)
+        self.assertEqual("abgebrochen", ctx.exception.schluessel)
+        self.assertEqual([], self.aufrufe, "Abgebrochen wird vor dem ersten Netzzugriff.")
+        self.assertTrue((self.wo / "CUSA00775-patch-v01.09.pkg.teil").is_file(), "Die Teildatei bleibt liegen.")
+
     def test_eine_marke_ohne_teildatei_beginnt_von_vorn(self) -> None:
         (self.wo / "CUSA00775-patch-v01.09.pkg.teil.fertig").write_text("2")
         pfad = upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen())

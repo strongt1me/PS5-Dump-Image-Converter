@@ -99,6 +99,76 @@ class FarbenTests(unittest.TestCase):
         z.lesbar_auf("#000001", "#000000", "#000000", mindest=21.0)
 
 
+class SchriftAufBildTests(unittest.TestCase):
+    """Schrift direkt auf dem Hintergrundbild (05.12.2026): Auf den hellen Hauptbildern porcelain, ice-light und
+    frost-waves stand die helle Schrift der dunklen Designs bei 1,0 bis 1,1 : 1, im Design Hell die dunkle Schrift
+    auf dem dunklen Standardbild ebenso. Das Bild gehoert nicht zum Design - die Schrift richtet sich nach ihm."""
+
+    #: Am Standardbild navy-curves gemessen: der Untertitel, 16 Streifen (05.12.2026).
+    NAVY_UNTERTITEL = ("#355079", "#345078", "#355178", "#38547b", "#2d466a", "#294265", "#284064", "#263e62",
+                       "#253c5f", "#233a5c", "#22385a", "#213759", "#1f3557", "#1d3355", "#1c3154", "#1c3153")
+
+    def test_lesbare_designfarbe_bleibt_unveraendert(self) -> None:
+        self.assertEqual("#F1F2F6", z.schrift_auf_bild("#F1F2F6", "#1d1d23"))
+        self.assertEqual("#F1F2F6", z.schrift_auf_bild("#F1F2F6", ("#1d1d23", "#0b1a3c")))
+
+    def test_helle_schrift_auf_hellem_bild_wird_dunkel(self) -> None:
+        self.assertEqual("#101418", z.schrift_auf_bild("#f1f2f6", "#e6eaef"))
+
+    def test_dunkle_schrift_auf_dunklem_bild_wird_weiss(self) -> None:
+        self.assertEqual("#ffffff", z.schrift_auf_bild("#1E2024", "#0b1a3c"))
+
+    def test_gewaehlt_wird_nach_wcag_nicht_nach_der_grenze_von_kontrastfarbe(self) -> None:
+        """Bei mittelhellem Grau gibt ``kontrastfarbe`` noch Weiss - das dort unter 3 : 1 bleibt."""
+        self.assertEqual("#ffffff", z.kontrastfarbe("#999999"))
+        self.assertLess(z.kontrastverhaeltnis("#ffffff", "#999999"), 3.0)
+        self.assertGreater(z.kontrastverhaeltnis("#101418", "#999999"), 6.0)
+        self.assertEqual("#101418", z.schrift_auf_bild("#f1f2f6", "#999999"))
+
+    def test_der_groessere_teil_der_schrift_entscheidet(self) -> None:
+        """Zwei Zeichen auf einer hellen Welle machen eine sonst auf Dunkelblau stehende Zeile nicht dunkel
+        (violet-waves); umgekehrt wird eine Zeile, die fast ganz auf Hell steht, dunkel (ice-light)."""
+        dunkel, hell = "#0b1a3c", "#f0f0f0"
+        self.assertEqual("#F1F2F6", z.schrift_auf_bild("#F1F2F6", (dunkel,) * 12 + (hell,) * 2))
+        self.assertEqual("#101418", z.schrift_auf_bild("#F1F2F6", (dunkel,) * 2 + (hell,) * 12))
+
+    def test_ab_neunzig_prozent_lesbarer_streifen_bleibt_die_designfarbe(self) -> None:
+        grau, blau, fast_weiss = "#9a9ca6", "#30496d", "#e0e0e0"
+        streifen = (blau,) * 9 + (fast_weiss,)
+        self.assertGreaterEqual(z.kontrastverhaeltnis(grau, blau), 3.0)
+        with mock.patch.object(z, "_LESBAR_GENUG", 1.0):
+            self.assertEqual("#ffffff", z.schrift_auf_bild(grau, streifen),
+                             "Ohne die Regel wuerde hier gewechselt - sonst misst der Test nichts.")
+        self.assertEqual(grau, z.schrift_auf_bild(grau, streifen))
+
+    def test_knapper_grenzfall_auf_dem_standardbild_bleibt_beim_design(self) -> None:
+        """Der graue Untertitel: 4 von 16 Streifen bei 2,8 bis 3,0 : 1, Weiss waere nur 18 % besser - er soll auf
+        dem Standardbild bleiben, wie er immer war."""
+        unter = [g for g in self.NAVY_UNTERTITEL if z.kontrastverhaeltnis("#9a9ca6", g) < 3.0]
+        self.assertEqual(4, len(unter), "Die Messung stimmt nicht mehr - der Test misst sonst nichts.")
+        self.assertEqual("#9a9ca6", z.schrift_auf_bild("#9a9ca6", self.NAVY_UNTERTITEL))
+
+    def test_gesperrte_schrift_bleibt_gedaempft_und_lesbar(self) -> None:
+        grund = "#e6eaef"
+        gesperrt = z.schrift_auf_bild("#9a9ca6", grund, gesperrt=True)
+        self.assertNotIn(gesperrt, ("#9a9ca6", "#101418"))
+        self.assertGreaterEqual(z.kontrastverhaeltnis(gesperrt, grund), 3.0)
+        self.assertLess(z.kontrastverhaeltnis(gesperrt, grund), z.kontrastverhaeltnis("#101418", grund))
+
+    def test_ohne_grund_aendert_sich_nichts(self) -> None:
+        self.assertEqual("#123456", z.schrift_auf_bild("#123456", ()))
+
+    def test_streifenfarben_mitteln_je_streifen(self) -> None:
+        bild = Image.new("RGB", (90, 30), "#000000")
+        bild.paste((255, 0, 0), (30, 0, 60, 30))
+        bild.paste((255, 255, 255), (60, 0, 90, 30))
+        self.assertEqual(("#000000", "#ff0000", "#ffffff"), z.streifenfarben(bild))
+        self.assertEqual(5, len(z.streifenfarben(Image.new("RGB", (100, 20)))), "Streifen so breit wie hoch")
+        self.assertEqual(10, len(z.streifenfarben(Image.new("RGB", (100, 20)), streifen=10)))
+        self.assertEqual(1, len(z.streifenfarben(Image.new("RGB", (5, 20)))), "Schmaler als hoch: ein Streifen")
+        self.assertEqual(("#808080",), z.streifenfarben(Image.new("RGBA", (12, 12), (128, 128, 128, 255))))
+
+
 class ChipFarbenTests(unittest.TestCase):
 
     ARTEN = ("neutral", "ampr", "playgo", "backport", "assetpack", "unbekannt")

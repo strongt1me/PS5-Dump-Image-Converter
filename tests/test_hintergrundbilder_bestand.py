@@ -18,11 +18,13 @@ Was hier steht, sind die Zusicherungen, an denen die Auslieferung hängt:
   Einstellungsdatei des Entwicklers: ``bundled:sidebar_20_glass-panels.png``
   hätte die Seitenleiste ohne Bild gelassen.
 * Die Vorgaben sind dunkel. Die helle Schrift der dunklen Designs steht direkt
-  auf dem Bild; auf einem hellen verschwindet sie. Gemessen an Aufnahmen des
-  Hauptfensters: 34 und 103 von 255 lesen sich gut, 120/122 grenzwertig,
-  202/206 gar nicht (siehe ``anzeige_diagnose.BILD_HELL_HINWEIS``).
-* Die Prüfung ``pruefe_bildhelligkeit`` und der Hinweis im Einstellungsfenster
-  melden das, statt es dem Anwender zu überlassen.
+  auf dem Bild. Gemessen an Aufnahmen des Hauptfensters (02.10.2026): 34 und
+  103 von 255 lesen sich gut, 120/122 grenzwertig, 202/206 gar nicht (siehe
+  ``anzeige_diagnose.BILD_HELL_HINWEIS``).
+* Seit dem 05.12.2026 stellt das Programm die Schrift auf hellen Stellen selbst
+  dunkel. Ein helles Bild meldet ``pruefe_bildhelligkeit`` darum nur noch als
+  Hinweis, ebenso das Einstellungsfenster; ob die Schrift wirklich lesbar ist,
+  misst ``pruefe_schrift_auf_bild`` am gezeichneten Ergebnis.
 """
 import os
 import re
@@ -163,24 +165,43 @@ class BestandTests(unittest.TestCase):
 
         Jedes Bild über ``BILD_HELL_HINWEIS`` muss dort genannt sein, jedes dort
         genannte muss die Schwelle auch wirklich überschreiten: oberhalb von
-        ``BILD_HELL_WARNUNG`` (Schrift verschwindet) vor dem Wort "Grenzwertig",
-        dazwischen dahinter.
+        ``BILD_SEHR_HELL`` (Schrift wird fast überall dunkel) vor den Worten
+        "Etwas heller als die übrigen", dazwischen dahinter.
         """
         html = (PROJEKT / "BENUTZERHANDBUCH.html").read_text(encoding="utf-8")
-        anfang = html.index("Helle Bilder gehören zum Design Hell")
+        anfang = html.index("Helle Bilder und die Schrift darauf")
         kasten = html[anfang:html.index("</div>", anfang)]
-        sehr, grenzwertig = kasten.split("Grenzwertig sind", 1)
+        sehr, etwas = kasten.split("Etwas heller als die übrigen sind", 1)
+        # Der zweite Teil ist nur der eine Satz: Danach nennt die Grenze ice-light noch einmal.
         genannt_sehr = set(re.findall(r"<code>((?:bg|sidebar)_\d{2}_[a-z0-9-]+)</code>", sehr))
-        genannt_grenz = set(re.findall(r"<code>((?:bg|sidebar)_\d{2}_[a-z0-9-]+)</code>", grenzwertig))
-        gemessen_sehr, gemessen_grenz = set(), set()
+        genannt_etwas = set(re.findall(r"<code>((?:bg|sidebar)_\d{2}_[a-z0-9-]+)</code>", etwas.split(".", 1)[0]))
+        gemessen_sehr, gemessen_etwas = set(), set()
         for pfad in self.dateien:
             hell = self._helligkeit(pfad)
-            if hell > ad.BILD_HELL_WARNUNG:
+            if hell > ad.BILD_SEHR_HELL:
                 gemessen_sehr.add(pfad.stem)
             elif hell > ad.BILD_HELL_HINWEIS:
-                gemessen_grenz.add(pfad.stem)
-        self.assertEqual(genannt_sehr, gemessen_sehr, "sehr helle Bilder: Handbuch und Messung weichen ab")
-        self.assertEqual(genannt_grenz, gemessen_grenz, "grenzwertige Bilder: Handbuch und Messung weichen ab")
+                gemessen_etwas.add(pfad.stem)
+        self.assertEqual(genannt_sehr, gemessen_sehr, "helle Bilder: Handbuch und Messung weichen ab")
+        self.assertEqual(genannt_etwas, gemessen_etwas, "etwas hellere Bilder: Handbuch und Messung weichen ab")
+
+    def test_handbuch_sagt_nicht_mehr_dass_die_schrift_verschwindet(self):
+        """Seit dem 05.12.2026 stellt das Programm die Schrift um - der alte Satz wäre falsch (alle fünf Sprachen)."""
+        alte_saetze = {
+            "BENUTZERHANDBUCH.html": "verschwindet diese Schrift",
+            "BENUTZERHANDBUCH_EN.html": "this text disappears",
+            "BENUTZERHANDBUCH_ES.html": "ese texto desaparece",
+            "BENUTZERHANDBUCH_FR.html": "ce texte disparaît",
+            "BENUTZERHANDBUCH_IT.html": "questo testo scompare",
+        }
+        for datei, satz in alte_saetze.items():
+            with self.subTest(datei=datei):
+                html = (PROJEKT / datei).read_text(encoding="utf-8")
+                self.assertNotIn(satz, html)
+                # Jede Sprachfassung nennt dieselben hellen Bilder wie die deutsche.
+                for name in ("bg_07_porcelain", "bg_12_ice-light", "bg_19_frost-waves", "sidebar_16_sand-dunes",
+                             "bg_04_mist-blue", "bg_14_sunset-silk", "sidebar_04_mist-blue"):
+                    self.assertIn("<code>%s</code>" % name, html)
 
     def test_liste_zeigt_je_art_nur_das_passende_format(self):
         haupt = [os.path.basename(p) for p in GUI._bundled_background_images("haupt")]
@@ -329,28 +350,32 @@ class HelligkeitTests(unittest.TestCase):
 
 
 class BildhelligkeitPruefungTests(unittest.TestCase):
-    """``pruefe_bildhelligkeit`` mit den gemessenen Zahlen."""
+    """``pruefe_bildhelligkeit`` mit den gemessenen Zahlen - seit dem 05.12.2026 nur noch Hinweise."""
 
     def test_gemessene_faelle(self):
         faelle = (
             (34.0, None),            # navy-curves: die Vorgabe
             (103.0, None),           # azure-veil: gut lesbar
-            (120.0, ad.HINWEIS),     # sunset-silk: grenzwertig
-            (122.0, ad.HINWEIS),     # mist-blue: grenzwertig
-            (202.0, ad.WARNUNG),     # porcelain: Beschriftungen weg
-            (206.0, ad.WARNUNG),     # ice-light
+            (120.0, ad.HINWEIS),     # sunset-silk
+            (122.0, ad.HINWEIS),     # mist-blue
+            (202.0, ad.HINWEIS),     # porcelain: die Schrift wird dunkel gestellt, kein Mangel mehr
+            (206.0, ad.HINWEIS),     # ice-light
         )
         for hell, erwartet in faelle:
             with self.subTest(helligkeit=hell):
                 befunde = ad.pruefe_bildhelligkeit({"Hintergrundbild": hell}, True)
                 self.assertEqual([b.schwere for b in befunde], [erwartet] if erwartet else [])
 
-    def test_grenzen_sind_strikt(self):
+    def test_grenze_ist_strikt(self):
         self.assertEqual(ad.pruefe_bildhelligkeit({"x": ad.BILD_HELL_HINWEIS}, True), [])
-        self.assertEqual([b.schwere for b in ad.pruefe_bildhelligkeit({"x": ad.BILD_HELL_WARNUNG}, True)],
+        self.assertEqual([b.schwere for b in ad.pruefe_bildhelligkeit({"x": ad.BILD_HELL_HINWEIS + 0.1}, True)],
                          [ad.HINWEIS])
-        self.assertEqual([b.schwere for b in ad.pruefe_bildhelligkeit({"x": ad.BILD_HELL_WARNUNG + 0.1}, True)],
-                         [ad.WARNUNG])
+
+    def test_auch_ein_weisses_bild_ist_nur_ein_hinweis(self):
+        """Ob die Schrift darauf lesbar ist, entscheidet die Messung der Schrift, nicht die Helligkeit."""
+        befunde = ad.pruefe_bildhelligkeit({"Hintergrundbild": 255.0}, True)
+        self.assertEqual([(b.schwere, b.kennung) for b in befunde], [(ad.HINWEIS, "bild_hell")])
+        self.assertIn("dunkel gestellt", befunde[0].text)
 
     def test_im_hellen_design_nie(self):
         self.assertEqual(ad.pruefe_bildhelligkeit({"Hintergrundbild": 230.0}, False), [])
@@ -360,17 +385,74 @@ class BildhelligkeitPruefungTests(unittest.TestCase):
 
     def test_jedes_bild_einzeln(self):
         befunde = ad.pruefe_bildhelligkeit({"Hintergrundbild": 30.0, "Seitenleistenbild": 214.0}, True)
-        self.assertEqual([b.kennung for b in befunde], ["bild_zu_hell"])
+        self.assertEqual([b.kennung for b in befunde], ["bild_hell"])
         self.assertIn("Seitenleistenbild", befunde[0].text)
 
     def test_pruefe_alles_reicht_es_durch(self):
-        warnung = ad.pruefe_alles(bildhelligkeit={"Hintergrundbild": 206.0}, dunkles_design=True)
-        self.assertFalse(warnung.sauber)
-        hinweis = ad.pruefe_alles(bildhelligkeit={"Hintergrundbild": 121.0}, dunkles_design=True)
+        hinweis = ad.pruefe_alles(bildhelligkeit={"Hintergrundbild": 206.0}, dunkles_design=True)
         self.assertTrue(hinweis.sauber)       # ein Hinweis zählt nicht als Mangel
         self.assertEqual([b.schwere for b in hinweis.befunde], [ad.HINWEIS])
         hell = ad.pruefe_alles(bildhelligkeit={"Hintergrundbild": 206.0}, dunkles_design=False)
         self.assertEqual(hell.befunde, [])
+
+
+class SchriftAufBildPruefungTests(unittest.TestCase):
+    """``pruefe_schrift_auf_bild``: der lesbare Anteil jeder Beschriftung, so wie sie gezeichnet ist."""
+
+    def test_alles_lesbar_meldet_nichts(self):
+        self.assertEqual(ad.pruefe_schrift_auf_bild({"QUELLE": 1.0, "ZIELFORMAT": 0.95}), [])
+
+    def test_stellenweise_schwach_ist_ein_hinweis(self):
+        """So steht ice-light nach dem Ausgleich da: einzelne Zeilen ueber dem dunklen Streifen."""
+        befunde = ad.pruefe_schrift_auf_bild({"ZIELORDNER": 0.6, "QUELLE": 1.0})
+        self.assertEqual([(b.schwere, b.kennung) for b in befunde], [(ad.HINWEIS, "schrift_auf_bild_schwach")])
+        self.assertIn("ZIELORDNER 60 %", befunde[0].text)
+        self.assertNotIn("QUELLE", befunde[0].text)
+
+    def test_ueberwiegend_schwach_ist_eine_warnung(self):
+        """So stand porcelain vor dem Ausgleich da: helle Schrift auf hellem Grund, 0 % lesbar."""
+        befunde = ad.pruefe_schrift_auf_bild({"KOMPRESSION (PFS)": 0.0, "WORKER": 0.7, "QUELLE": 1.0})
+        self.assertEqual([b.schwere for b in befunde], [ad.WARNUNG, ad.HINWEIS])
+        self.assertIn("KOMPRESSION (PFS) 0 %", befunde[0].text)
+        self.assertNotIn("WORKER", befunde[0].text)
+        self.assertIn("WORKER 70 %", befunde[1].text)
+
+    def test_grenzen(self):
+        def schwere(anteil):
+            return [b.schwere for b in ad.pruefe_schrift_auf_bild({"X": anteil})]
+        self.assertEqual(schwere(ad.SCHRIFT_ANTEIL_HINWEIS), [])
+        self.assertEqual(schwere(ad.SCHRIFT_ANTEIL_HINWEIS - 0.01), [ad.HINWEIS])
+        self.assertEqual(schwere(ad.SCHRIFT_ANTEIL_WARNUNG), [ad.HINWEIS])
+        self.assertEqual(schwere(ad.SCHRIFT_ANTEIL_WARNUNG - 0.01), [ad.WARNUNG])
+
+    def test_lange_liste_wird_gekuerzt_die_schwaechsten_zuerst(self):
+        anteile = {"B%02d" % i: i / 100.0 for i in range(10)}
+        text = ad.pruefe_schrift_auf_bild(anteile)[0].text
+        self.assertIn("B00 0 %, B01 1 %", text)
+        self.assertIn("und 4 weitere", text)
+        self.assertNotIn("B09", text)
+
+    def test_das_standardbild_bleibt_ohne_befund(self):
+        """Der graue Untertitel auf navy-curves (gemessene Streifen) liegt knapp unter 3 : 1 und bleibt bewusst so.
+
+        Mit dem Spielraum der Diagnose zaehlt er voll; ohne ihn bekaeme jeder Bericht mit den Vorgaben einen
+        Hinweis. Ein Streifen von 1,8 : 1 (ice-light) bleibt schwach.
+        """
+        import test_bibliothek_zeichnen as tz
+        from ps5_validator.utils import bibliothek_zeichnen as bz
+        grund = tz.SchriftAufBildTests.NAVY_UNTERTITEL
+        knapp = [g for g in grund if bz.kontrastverhaeltnis("#9a9ca6", g) < bz.SCHRIFT_AUF_BILD_MINDEST]
+        self.assertEqual(4, len(knapp), "Die Messung stimmt nicht mehr - der Test misst sonst nichts.")
+        lesbar = sum(1 for g in grund if bz.kontrastverhaeltnis("#9a9ca6", g) >= ad.SCHRIFT_KONTRAST_DIAGNOSE)
+        self.assertEqual([], ad.pruefe_schrift_auf_bild({"Untertitel": lesbar / len(grund)}))
+        self.assertLess(1.8, bz.SCHRIFT_AUF_BILD_MINDEST)
+        self.assertLess(1.8, ad.SCHRIFT_KONTRAST_DIAGNOSE)
+        self.assertLess(ad.SCHRIFT_KONTRAST_DIAGNOSE, bz.SCHRIFT_AUF_BILD_MINDEST)
+
+    def test_pruefe_alles_reicht_es_durch(self):
+        self.assertFalse(ad.pruefe_alles(schrift_auf_bild={"QUELLE": 0.0}).sauber)
+        self.assertTrue(ad.pruefe_alles(schrift_auf_bild={"QUELLE": 1.0}).sauber)
+        self.assertEqual(ad.pruefe_alles(schrift_auf_bild={}).befunde, [])
 
 
 class QuelltextTests(unittest.TestCase):
@@ -386,6 +468,7 @@ class QuelltextTests(unittest.TestCase):
         rumpf = self.quelle[stelle:stelle + 1800]
         self.assertIn("bildhelligkeit=self._diagnose_bildhelligkeit_messen()", rumpf)
         self.assertIn("dunkles_design=self._design_ist_dunkel()", rumpf)
+        self.assertIn("schrift_auf_bild=self._diagnose_schrift_auf_bild_messen()", rumpf)
 
     def test_beide_vorschauen_zeigen_den_hinweis(self):
         self.assertEqual(self.quelle.count("self._hell_hinweis_zeigen("), 2)
@@ -393,6 +476,17 @@ class QuelltextTests(unittest.TestCase):
 
     def test_bericht_nennt_die_bildhelligkeit(self):
         self.assertIn('z("Bildhelligkeit (0-255)"', self.quelle)
+
+    def test_bericht_nennt_die_schrift_auf_dem_bild(self):
+        self.assertIn('z("Schrift auf dem Bild"', self.quelle)
+
+    def test_der_hinweis_sagt_nicht_mehr_dass_die_schrift_schlecht_zu_lesen_ist(self):
+        from ps5_validator.utils import i18n
+        texte = i18n.STRINGS["settings_dialog.bild_hell_hinweis"]
+        self.assertEqual(set(texte), {"de", "en", "es", "it", "fr"})
+        self.assertNotIn("schlecht zu lesen", texte["de"])
+        self.assertIn("dunkel", texte["de"])
+        self.assertIn("dark", texte["en"])
 
 
 if __name__ == "__main__":

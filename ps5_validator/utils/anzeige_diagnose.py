@@ -57,15 +57,41 @@ BILD_VERLUST_HINWEIS = 1.0
 BILD_VERLUST_WARNUNG = 2.0
 
 #: Mittlere Helligkeit (0..255) eines Hintergrundbilds, ab der die helle Schrift
-#: der dunklen Designs darauf nicht mehr sicher zu lesen ist. Am 02.10.2026 an
+#: der dunklen Designs darauf nicht mehr ueberall traegt. Am 02.10.2026 an
 #: Bildschirmaufnahmen des Hauptfensters (Design dunkel, 1920x1200) gemessen:
 #: * 34 (navy-curves, die Vorgabe) und 103 (azure-veil): gut lesbar;
 #: * 120 und 122 (sunset-silk, mist-blue): QUELLE, ZIELFORMAT und die Hilfstexte
 #:   werden an der hellsten Stelle schwach - lesbar, aber nicht mehr bequem;
 #: * 202 und 206 (porcelain, ice-light): die Beschriftungen verschwinden.
-#: Das Design Hell schreibt dunkel und passt zu solchen Bildern.
+#: Seit dem 05.12.2026 stellt das Programm die Schrift auf solchen Stellen selbst
+#: dunkel (``bibliothek_zeichnen.schrift_auf_bild``). Ein helles Bild ist darum
+#: nur noch ein Hinweis - ob die Schrift wirklich lesbar ist, misst
+#: ``pruefe_schrift_auf_bild``. Ueber ``BILD_SEHR_HELL`` wird sie auf den
+#: mitgelieferten Bildern fast ueberall dunkel; das Handbuch nennt diese Bilder
+#: zuerst (Waechter: ``test_hintergrundbilder_bestand``).
 BILD_HELL_HINWEIS = 115.0
-BILD_HELL_WARNUNG = 150.0
+BILD_SEHR_HELL = 150.0
+
+#: Ab diesem Kontrast zaehlt ein Streifen hinter einer Beschriftung in der
+#: Diagnose als lesbar: die Grenze des Ausgleichs (3 : 1) mit 10 % Spielraum.
+#: Ohne ihn meldete schon das Standardbild navy-curves einen Hinweis - sein
+#: grauer Untertitel liegt auf 4 von 16 Streifen bei 2,82 bis 2,99 : 1, und der
+#: Ausgleich laesst ihn bewusst so (Weiss waere nur 18 % besser). Die echten
+#: Schwachstellen der mitgelieferten Bilder liegen weit darunter (ice-light 1,2
+#: bis 1,8 : 1 auf dem dunklen Streifen; am 05.12.2026 gemessen).
+SCHRIFT_KONTRAST_DIAGNOSE = 2.7
+
+#: Anteil einer Beschriftung auf dem Hintergrundbild (senkrechte Streifen, siehe
+#: ``bibliothek_zeichnen.streifenfarben``), auf dem ihre Schrift mindestens
+#: ``SCHRIFT_KONTRAST_DIAGNOSE`` erreicht. Am 05.12.2026 an allen 20 Hauptbildern
+#: gemessen, dunkles und helles Design: mit dem Ausgleich liegen fast alle
+#: Beschriftungen bei 100 %; die schwaechsten stehen auf ice-light, wo eine
+#: Zeile ueber den dunklen Streifen des Motivs laeuft (60 bis 88 %), einzelne
+#: auf cobalt-arcs, moon-ring und crystal-shards (80 bis 88 %). Ohne Ausgleich
+#: lagen porcelain und frost-waves bei 0 %. Unter dem Hinweiswert ist die
+#: Schrift stellenweise schwach, unter dem Warnwert ueberwiegend.
+SCHRIFT_ANTEIL_HINWEIS = 0.9
+SCHRIFT_ANTEIL_WARNUNG = 0.5
 
 #: Groesse des Ausschnitts, an dem der Verlust gemessen wird: mittig und in
 #: Originalaufloesung. Verkleinert man das ganze Bild vorher, verschwindet
@@ -514,41 +540,79 @@ def pruefe_bilder(bilder: list[Bildlage]) -> list[Befund]:
 
 def pruefe_bildhelligkeit(helligkeiten: "dict[str, float | None]",
                           dunkles_design: bool) -> list[Befund]:
-    """Steht helle Schrift auf einem hellen Bild?
+    """Steht ein dunkles Design auf einem hellen Bild?
 
-    Die Beschriftungen der drei dunklen Designs sind hell geschrieben und
-    stehen direkt auf dem Hintergrundbild. Ein helles Bild nimmt ihnen den
-    Kontrast - die Darstellung ist dann nicht beschaedigt, aber unlesbar.
-    Seit dem 02.10.2026 liefert das Programm erstmals auch helle Bilder mit
-    (porcelain, ice-light, frost-waves); eigene Bilder konnten es schon immer.
+    Die Beschriftungen der dunklen Designs sind hell geschrieben und stehen
+    direkt auf dem Hintergrundbild. Seit dem 02.10.2026 liefert das Programm
+    auch helle Bilder mit (porcelain, ice-light, frost-waves); eigene Bilder
+    konnten es schon immer. Bis zum 05.12.2026 verschwand die Schrift darauf
+    (damals eine Warnung). Seitdem stellt das Programm sie dort selbst dunkel -
+    das ist kein Mangel mehr, aber das Design sieht anders aus als gewaehlt.
+    Ob die Schrift wirklich lesbar ist, misst ``pruefe_schrift_auf_bild``.
 
     Args:
         helligkeiten: Name des Bildes und seine mittlere Helligkeit (0..255),
             so wie es im Fenster steht (also nach Helligkeit und Kontrast);
             ``None`` heisst: nicht messbar oder kein Bild.
-        dunkles_design: Wahr bei Futuristisch, Dunkel und Metallisch, falsch
-            beim Design Hell (dort ist die Schrift dunkel).
+        dunkles_design: Wahr bei den Designs mit heller Schrift, falsch bei
+            Hell und Hell und klar (dort ist die Schrift dunkel).
 
     Returns:
-        Die gefundenen Maengel; beim Design Hell nie welche.
+        Hoechstens Hinweise; bei den hellen Designs nie welche.
     """
     if not dunkles_design:
         return []
     befunde: list[Befund] = []
     for name, wert in helligkeiten.items():
-        if wert is None:
+        if wert is None or wert <= BILD_HELL_HINWEIS:
             continue
-        if wert > BILD_HELL_WARNUNG:
-            befunde.append(Befund(
-                WARNUNG, "bild_zu_hell",
-                "%s ist mit %.0f von 255 sehr hell - die helle Schrift des "
-                "Designs ist darauf kaum zu lesen (Design Hell wählen oder "
-                "die Helligkeit des Bildes senken)" % (name, wert)))
-        elif wert > BILD_HELL_HINWEIS:
-            befunde.append(Befund(
-                HINWEIS, "bild_ziemlich_hell",
-                "%s ist mit %.0f von 255 ziemlich hell - die helle Schrift "
-                "kann an den hellsten Stellen schwach wirken" % (name, wert)))
+        befunde.append(Befund(
+            HINWEIS, "bild_hell",
+            "%s ist mit %.0f von 255 hell - die Schrift des Designs wird "
+            "darauf dort dunkel gestellt, wo die helle zu schwach wäre "
+            "(die helle bleibt, wenn die Helligkeit des Bildes gesenkt wird)"
+            % (name, wert)))
+    return befunde
+
+
+def pruefe_schrift_auf_bild(anteile: "dict[str, float]") -> list[Befund]:
+    """Ist die Schrift, die direkt auf einem Hintergrundbild steht, lesbar?
+
+    Gemessen wird, was gerade gezeichnet ist: die Farbe jeder Beschriftung
+    gegen die Streifen des Bildausschnitts dahinter. Damit faellt auf, wenn
+    der Ausgleich ``bibliothek_zeichnen.schrift_auf_bild`` nicht greift - in
+    jedem Design und auf jedem Bild, auch einem eigenen.
+
+    Args:
+        anteile: Name der Beschriftung und der Anteil ihrer Streifen (0..1),
+            auf dem die Schrift mindestens ``SCHRIFT_KONTRAST_DIAGNOSE``
+            erreicht.
+
+    Returns:
+        Hoechstens eine Warnung (ueberwiegend schwach) und einen Hinweis
+        (stellenweise schwach), je mit den betroffenen Beschriftungen.
+    """
+    def _liste(paare: "list[tuple[str, float]]") -> str:
+        paare = sorted(paare, key=lambda p: (p[1], p[0]))
+        teile = ["%s %.0f %%" % (name, anteil * 100) for name, anteil in paare[:6]]
+        if len(paare) > 6:
+            teile.append("und %d weitere" % (len(paare) - 6))
+        return ", ".join(teile)
+
+    schwach = [(n, a) for n, a in anteile.items() if a < SCHRIFT_ANTEIL_WARNUNG]
+    stellenweise = [(n, a) for n, a in anteile.items()
+                    if SCHRIFT_ANTEIL_WARNUNG <= a < SCHRIFT_ANTEIL_HINWEIS]
+    befunde: list[Befund] = []
+    if schwach:
+        befunde.append(Befund(
+            WARNUNG, "schrift_auf_bild_unlesbar",
+            "Schrift auf dem Hintergrundbild überwiegend zu schwach "
+            "(lesbarer Anteil): %s" % _liste(schwach)))
+    if stellenweise:
+        befunde.append(Befund(
+            HINWEIS, "schrift_auf_bild_schwach",
+            "Schrift auf dem Hintergrundbild stellenweise schwach "
+            "(lesbarer Anteil): %s" % _liste(stellenweise)))
     return befunde
 
 
@@ -705,7 +769,8 @@ def pruefe_alles(fenster: Fensterlage | None = None,
                  laufruhe: Laufruhelage | None = None,
                  bedienung: Bedienlage | None = None,
                  bildhelligkeit: "dict[str, float | None] | None" = None,
-                 dunkles_design: bool = True) -> Pruefergebnis:
+                 dunkles_design: bool = True,
+                 schrift_auf_bild: "dict[str, float] | None" = None) -> Pruefergebnis:
     """Fuehrt alle Pruefungen aus und sortiert die Befunde nach Schwere.
 
     Jeder Teil ist einzeln abschaltbar: Fehlt eine Messung, entfaellt nur der
@@ -722,6 +787,8 @@ def pruefe_alles(fenster: Fensterlage | None = None,
         befunde.extend(pruefe_bilder(bilder))
     if bildhelligkeit:
         befunde.extend(pruefe_bildhelligkeit(bildhelligkeit, dunkles_design))
+    if schrift_auf_bild:
+        befunde.extend(pruefe_schrift_auf_bild(schrift_auf_bild))
     if skalierung is not None:
         befunde.extend(pruefe_skalierung(skalierung))
     if laufruhe is not None:

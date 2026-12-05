@@ -345,6 +345,54 @@ def _pruefsumme_fuer(wert: str):
     return None
 
 
+def _fertige_teile_pruefen(teildatei: str, teile: "list[UpdateTeil]", *,
+                           fortschritt: "Callable[[int, int], None] | None" = None,
+                           abbruch: "Callable[[], bool] | None" = None,
+                           gesamt: int = 0) -> int:
+    """Wie viele der als fertig vermerkten Teile in der Teildatei noch stimmen, von vorn gezaehlt.
+
+    Bis 05.12.2026 galt beim Fortsetzen allein die Marke ``.teil.fertig``: Ein Teil, das nach dem Laden auf der
+    Platte veraendert oder abgeschnitten wurde, ging ungeprueft in die fertige Datei. Jetzt wird jedes vermerkte
+    Teil noch einmal gelesen - Groesse und, wo Sony eine nennt, Pruefsumme. Ab dem ersten Teil, das nicht mehr
+    stimmt, wird neu geladen. Ein Teil ohne bekannte Groesse laesst sich nicht nachrechnen und wird neu geladen.
+    """
+    try:
+        dateigroesse = os.path.getsize(teildatei)
+    except OSError:
+        return 0
+    bestaetigt = 0
+    try:
+        with open(teildatei, "rb") as quelle:
+            for nummer, teil in enumerate(teile):
+                if teil.groesse <= 0 or teil.versatz + teil.groesse > dateigroesse:
+                    logger.warning("PS4-Update: Teil %d liegt beim Fortsetzen nicht vollstaendig vor - "
+                                   "wird neu geladen", nummer + 1)
+                    return nummer
+                pruefsumme = _pruefsumme_fuer(teil.hash)
+                if pruefsumme is not None:
+                    quelle.seek(teil.versatz)
+                    rest = teil.groesse
+                    while rest > 0:
+                        if abbruch is not None and abbruch():
+                            raise UpdateFehler("abgebrochen")
+                        block = quelle.read(min(rest, 1 << 20))
+                        if not block:
+                            break
+                        pruefsumme.update(block)
+                        rest -= len(block)
+                        if fortschritt is not None:
+                            fortschritt(bestaetigt + teil.groesse - rest, gesamt)
+                    if rest or pruefsumme.hexdigest() != teil.hash:
+                        logger.warning("PS4-Update: Teil %d stimmt beim Fortsetzen nicht mehr mit seiner "
+                                       "Pruefsumme ueberein - wird neu geladen", nummer + 1)
+                        return nummer
+                bestaetigt += teil.groesse
+    except OSError as fehler:
+        logger.warning("PS4-Update: Teildatei beim Fortsetzen nicht lesbar (%s) - wird neu geladen", fehler)
+        return 0
+    return len(teile)
+
+
 def herunterladen(info: UpdateInfo, ziel_ordner: str, *,
                   fortschritt: "Callable[[int, int], None] | None" = None,
                   abbruch: "Callable[[], bool] | None" = None,
@@ -352,11 +400,13 @@ def herunterladen(info: UpdateInfo, ziel_ordner: str, *,
                   zeit: float = 30.0) -> str:
     """Laedt die Teile des Updates und setzt sie zu einer ``.pkg`` zusammen.
 
-    Jedes Teil wird mit seinem SHA-256 geprueft (``hashValue`` im
-    Verzeichnis). Geschrieben wird in eine ``.teil``-Datei; erst eine
+    Jedes Teil wird mit seiner Pruefsumme geprueft (``hashValue`` im
+    Verzeichnis, SHA-1 oder SHA-256). Geschrieben wird in eine ``.teil``-Datei; erst eine
     vollstaendige und geprueft Datei bekommt ihren Namen. Ein Abbruch oder
-    Fehler loescht die Teildatei **nicht** - sie bleibt zum Fortsetzen liegen
-    (bereits fertige Teile werden dann uebersprungen).
+    Fehler loescht die Teildatei **nicht** - sie bleibt zum Fortsetzen liegen.
+    Bereits fertige Teile werden dann nicht neu geladen, aber nachgerechnet
+    (:func:`_fertige_teile_pruefen`); ab dem ersten, das nicht mehr stimmt,
+    wird neu geladen.
 
     Args:
         fortschritt: ``(geladen, gesamt)`` in Bytes.
@@ -395,6 +445,9 @@ def herunterladen(info: UpdateInfo, ziel_ordner: str, *,
         fertig_teile = 0
     if fertig_teile and not os.path.isfile(teildatei):
         fertig_teile = 0
+    if fertig_teile:
+        fertig_teile = _fertige_teile_pruefen(teildatei, verz.teile[:fertig_teile], fortschritt=fortschritt,
+                                              abbruch=abbruch, gesamt=gesamt)
     geladen = sum(t.groesse for t in verz.teile[:fertig_teile])
     try:
         modus = "r+b" if fertig_teile and os.path.isfile(teildatei) else "wb"

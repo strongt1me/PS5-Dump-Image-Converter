@@ -18,6 +18,8 @@ Drei Gruppen:
 * Farben (``mischen``, ``farbton_verschieben``, ``chip_farben``,
   ``knopf_farben``): leiten alles aus der Palette des gewaehlten Designs ab -
   die Karten sind in jedem der vier Designs lesbar, ohne eigene Farbtabelle.
+  ``schrift_auf_bild`` haelt Schrift lesbar, die direkt auf einem
+  Hintergrundbild steht - das Bild gehoert nicht zum Design.
 * Bilder (``rund_rechteck``, ``akzent_knopf``, ``poster_bild``, ``plakette``,
   ``chevron``): fertige RGBA-Bilder, die Tk mit seinem eigenen Alphakanal
   ueber die Flaeche legt.
@@ -132,6 +134,82 @@ def lesbar_auf(text: str, fuellung: str, richtung: str, mindest: float = 4.5) ->
             break
         fuellung = mischen(fuellung, richtung, 0.07)
     return fuellung
+
+
+def streifenfarben(bild: "Image.Image", streifen: int = 0) -> tuple[str, ...]:
+    """Die Mittelfarben senkrechter Streifen eines Ausschnitts.
+
+    Das ist der Grund, auf dem eine Schrift steht, Stueck fuer Stueck. Ein Streifen ist so breit wie der Ausschnitt
+    hoch (``streifen`` = 0), bei einer Zeile Schrift also etwa ein bis zwei Zeichen. Eine einzige Mittelfarbe genuegt
+    nicht: Laeuft die Schrift ueber einen dunklen Streifen in einem
+    hellen Bild, liegt der Mittelwert dazwischen, und ein Teil der Schrift bleibt unlesbar (ice-light, 05.12.2026:
+    "ZIELFORMAT" halb auf Weiss). Gerechnet in einem Schritt (Verkleinern mit ``BOX`` mittelt je Streifen).
+    """
+    bild = bild.convert("RGB")
+    breite, hoehe = bild.size
+    if breite <= 0 or hoehe <= 0:
+        return ()
+    anzahl = max(1, int(round(breite / float(max(1, streifen or hoehe)))))
+    klein = bild.resize((anzahl, 1), Image.Resampling.BOX if hasattr(Image, "Resampling") else Image.BOX)
+    return tuple(rgb_zu_hex(klein.getpixel((i, 0))) for i in range(anzahl))
+
+
+#: Ab diesem Kontrast bleibt eine Schrift auf dem Hintergrundbild so, wie das Design sie vorgibt (WCAG-Wert fuer
+#: grosse Schrift; dieselbe Grenze wie bei den Beschriftungen der Seitenleiste seit 13.10.2026). Am 05.12.2026 an
+#: allen 20 mitgelieferten Hauptbildern gemessen: Die hellen (porcelain, ice-light, frost-waves) bringen die helle
+#: Schrift der dunklen Designs auf 1,0 bis 1,1 : 1, die meisten dunklen lassen jede Schrift ueber 3,8 : 1.
+SCHRIFT_AUF_BILD_MINDEST = 3.0
+
+#: Mehr Kontrast als dieser (WCAG fuer kleine Schrift) zaehlt beim Abwaegen nicht mehr: Sonst gewaenne eine Farbe,
+#: die auf wenigen Streifen sehr stark und auf den uebrigen unlesbar ist.
+_KONTRAST_GENUG = 4.5
+
+#: Um so viel muss eine Ersatzfarbe ueber die ganze Schrift besser sein, damit sie die Farbe des Designs ersetzt.
+#: Ohne diesen Abstand wuerde auf dunklen Bildern das Fast-Weiss der Designs (#F1F2F6) gegen reines Weiss getauscht,
+#: und auf dem Standardbild navy-curves der graue Untertitel weiss (4 von 16 Streifen bei 2,8 bis 3,0 : 1, Weiss nur
+#: 18 % besser; 05.12.2026 gemessen). Die wirklich unlesbaren Faelle liegen weit darueber (helle Bilder: Faktor 3
+#: bis 4).
+_ERSATZ_VORSPRUNG = 1.25
+
+#: Ist die Farbe des Designs auf so vielen Streifen lesbar, bleibt sie ohne Abwaegen.
+_LESBAR_GENUG = 0.9
+
+
+def schrift_auf_bild(farbe: str, grund, gesperrt: bool = False,
+                     mindest: float = SCHRIFT_AUF_BILD_MINDEST) -> str:
+    """Die Schriftfarbe des Designs - oder Weiss bzw. Fast-Schwarz, wenn sie auf ``grund`` nicht lesbar waere.
+
+    ``grund`` ist eine Farbe oder - besser - die Folge der Streifenfarben hinter der Schrift
+    (:func:`streifenfarben`). Erreicht ``farbe`` auf mindestens 90 % der Streifen ``mindest`` : 1, bleibt sie - wo
+    das Design schon lesbar ist, aendert sich nichts. Sonst wird ueber die ganze Schrift abgewogen: Jeder Streifen
+    zaehlt mit seinem Kontrast, gedeckelt bei 4,5 : 1. Die bessere der beiden Ersatzfarben gewinnt nur mit Vorsprung
+    (``_ERSATZ_VORSPRUNG``). Laeuft eine Schrift ueber Hell und Dunkel zugleich, bekommt so der groessere Teil seine
+    lesbare Farbe - nicht der Streifen mit dem schlechtesten Wert (violet-waves, 05.12.2026: zwei Zeichen auf einer
+    hellen Welle haetten eine sonst auf Dunkelblau stehende Zeile dunkel gemacht).
+
+    Bewusst nicht :func:`kontrastfarbe`: Deren Grenze (Helligkeit 0,62) gibt mittelhellem Grau noch Weiss, das dort
+    unter 3 : 1 bleibt (``#999999``: Weiss 2,8 : 1, Fast-Schwarz 6,5 : 1).
+
+    ``gesperrt``: Gesperrte Schrift soll gedaempft bleiben - die Ersatzfarbe wird zu 35 % zur mittleren Farbe des
+    Grunds gezogen.
+    """
+    gruende = (grund,) if isinstance(grund, str) else tuple(grund)
+    if not gruende:
+        return farbe
+    if sum(1 for g in gruende if kontrastverhaeltnis(farbe, g) >= mindest) >= _LESBAR_GENUG * len(gruende):
+        return farbe
+
+    def lesbarkeit(f: str) -> float:
+        return sum(min(kontrastverhaeltnis(f, g), _KONTRAST_GENUG) for g in gruende)
+
+    hell, dunkel = "#ffffff", "#101418"
+    ersatz = hell if lesbarkeit(hell) >= lesbarkeit(dunkel) else dunkel
+    if lesbarkeit(ersatz) <= lesbarkeit(farbe) * _ERSATZ_VORSPRUNG:
+        return farbe
+    if gesperrt:
+        mitte = rgb_zu_hex(tuple(sum(hex_zu_rgb(g)[k] for g in gruende) / len(gruende) for k in range(3)))
+        return mischen(ersatz, mitte, 0.35)
+    return ersatz
 
 
 def chip_farben(palette: dict[str, str], art: str) -> dict[str, str | bool]:
