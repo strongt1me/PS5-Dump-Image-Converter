@@ -73,6 +73,11 @@ NG_DATEIEN = {
     # speicher unveraendert; innen "ampr-emu-ng 0.5.1". Digest = GitHub-Digest = SHA256SUMS des Autors. Kraken Mount 0.3.2, 0.4.0 und 0.4.2 bringen sie byte-gleich mit.
     "0.5.1 ng": "7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d",
     "0.5.1 ng-debug": "b7b269f5f6ac0f60e414a7057087f077a73e6e7bbede89f6923d54301d277d30",
+    # v0.5.2 (05.12.2026 11:10 UTC, Marke auf ae5e1d1, "Latest"): ohne Packs haelt NG hoechstens 12 Dateien offen und schliesst bei
+    # "too many open files" ungenutzte, dann ein zweiter Versuch (Marvel's Wolverine, Issue #116); Dateiformate und Indexspeicher
+    # unveraendert; innen "ampr-emu-ng 0.5.2". Digest = GitHub-Digest = SHA256SUMS des Autors.
+    "0.5.2 ng": "149c46321d93d24cda4833c9892228bc1c3ae94cc623390a55360ce4d524d1d4",
+    "0.5.2 ng-debug": "502391ff689e599622c3973a2f1f76f6112a520c01e9defd9ccd4263e0f58364",
 }
 
 
@@ -109,7 +114,7 @@ class BestandTests(unittest.TestCase):
         gui = G.__new__(G)
         eintraege = [e for e in gui._ampr_scan_einen_speicher(str(BESTAND)) if e["lib"] == "libSceAmpr.sprx"]
         paare = [(e["version"], e["variant"]) for e in eintraege]
-        for fassung in ("0.2.0", "0.3.0", "0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.4.0-beta", "0.4.1", "0.5.0", "0.5.1"):
+        for fassung in ("0.2.0", "0.3.0", "0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.4.0-beta", "0.4.1", "0.5.0", "0.5.1", "0.5.2"):
             self.assertIn((fassung, "ng"), paare)
             self.assertIn((fassung, "ng-debug"), paare)
         # 0.4.2.2 (24.11.2026, nur als Pack-Bau, vom Nutzer gebracht) steht als neueste Nummer ganz oben, ist aber ein reiner
@@ -119,16 +124,17 @@ class BestandTests(unittest.TestCase):
         # Nutzerwunsch 05.11.2026: die NG-Fassungen stehen unterhalb von 0.4.2.1 (mit seinen drei Bauarten),
         # neueste zuerst, und vor den aelteren Fassungen von drakmor.
         self.assertEqual({"0.4.2.1"}, {v for v, _ in paare[1:4]})
-        self.assertEqual([("0.5.1", "ng"), ("0.5.1", "ng-debug"), ("0.5.0", "ng"), ("0.5.0", "ng-debug"),
+        self.assertEqual([("0.5.2", "ng"), ("0.5.2", "ng-debug"),
+                          ("0.5.1", "ng"), ("0.5.1", "ng-debug"), ("0.5.0", "ng"), ("0.5.0", "ng-debug"),
                           ("0.4.1", "ng"), ("0.4.1", "ng-debug"),
                           ("0.4.0-beta", "ng"), ("0.4.0-beta", "ng-debug"),
                           ("0.3.5", "ng"), ("0.3.5", "ng-debug"), ("0.3.4", "ng"), ("0.3.4", "ng-debug"),
                           ("0.3.3", "ng"), ("0.3.3", "ng-debug"),
                           ("0.3.2", "ng"), ("0.3.2", "ng-debug"),
                           ("0.3.1", "ng"), ("0.3.1", "ng-debug"), ("0.3.0", "ng"), ("0.3.0", "ng-debug"),
-                          ("0.2.0", "ng"), ("0.2.0", "ng-debug")], paare[4:26])
-        self.assertFalse(any(G._ampr_ist_ng(e) for e in eintraege[26:]), "danach nur noch Fassungen von drakmor")
-        self.assertEqual("0.3.6.6", paare[26][0])
+                          ("0.2.0", "ng"), ("0.2.0", "ng-debug")], paare[4:28])
+        self.assertFalse(any(G._ampr_ist_ng(e) for e in eintraege[28:]), "danach nur noch Fassungen von drakmor")
+        self.assertEqual("0.3.6.6", paare[28][0])
 
 
 class BetaTests(unittest.TestCase):
@@ -161,14 +167,16 @@ class BetaTests(unittest.TestCase):
         self.assertEqual(["0.4.1"], [a.fassung for a in neu])
 
     def test_zstd_waehlt_die_neueste_normale_ng_fassung(self) -> None:
-        """Seit 24.11.2026 ist das 0.5.1 (0.5.0 vom 20.11., 0.4.1 hatte den Spielstand-Fix der beta); die aelteren liegen darunter und bleiben waehlbar."""
+        """Seit 05.12.2026 ist das 0.5.2 (0.5.1 vom 23.11., 0.5.0 vom 20.11., 0.4.1 hatte den Spielstand-Fix der beta); die aelteren
+        liegen darunter und bleiben waehlbar."""
         gui = G.__new__(G)
         eintraege = [e for e in gui._ampr_scan_einen_speicher(str(BESTAND))
                      if e["lib"] == "libSceAmpr.sprx" and e["variant"] == "ng"]
-        self.assertEqual("0.5.1", eintraege[0]["version"], "die neueste normale NG-Fassung = die zstd-Vorgabe")
-        self.assertEqual("0.5.0", eintraege[1]["version"], "die vorige Freigabe steht direkt darunter")
-        self.assertEqual("0.4.1", eintraege[2]["version"], "die davor liegende steht weiter darunter")
-        self.assertEqual("0.4.0-beta", eintraege[3]["version"], "die beta steht darunter, nicht mehr oben")
+        self.assertEqual("0.5.2", eintraege[0]["version"], "die neueste normale NG-Fassung = die zstd-Vorgabe")
+        self.assertEqual("0.5.1", eintraege[1]["version"], "die vorige Freigabe steht direkt darunter")
+        self.assertEqual("0.5.0", eintraege[2]["version"], "die davor liegende steht weiter darunter")
+        self.assertEqual("0.4.1", eintraege[3]["version"])
+        self.assertEqual("0.4.0-beta", eintraege[4]["version"], "die beta steht darunter, nicht mehr oben")
 
 
 class BeschriftungTests(unittest.TestCase):

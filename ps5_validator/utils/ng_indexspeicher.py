@@ -57,6 +57,10 @@ ohne Seitenspeicher plus die abgelehnte Anforderung, gegen den Block ohne Seiten
   Release-Pool 0x9030000, ``INDEX_MEMORY_MAX`` 80 MiB und der 32-MiB-Cache stehen unveraendert), ``rt/index.rs`` rettet nur ``errno``. Das
   Modell 0.5.0 gilt darum unveraendert auch fuer 0.5.1 (Lesepool von 6 auf 8 Threads, Lese-Ueberlappung je Lane und Spielstand-Fixes
   aendern nichts am Indexspeicher). An der Konsole nicht gemessen.
+* **0.5.2** (Freigabe vom 05.12.2026, Marke auf ae5e1d1; gelesen im Vergleich v0.5.1...v0.5.2): ``rt/index_view.rs``,
+  ``ampr-format/src/view.rs`` und ``rt/index_memory.rs`` bleiben unberuehrt; ``rt/index.rs`` aendert nur das Oeffnen (ohne Packs
+  haelt NG hoechstens 12 Dateien offen und schliesst bei "too many open files" ungenutzte, dann ein zweiter Versuch; Issue #116,
+  Marvel's Wolverine). Das Modell 0.5.0 gilt darum unveraendert auch fuer 0.5.2. An der Konsole nicht gemessen.
 
 Gegengeprueft an den gemeldeten Faellen (Issues #53, #61, #67 von ampr-emu-ng; Zahlen aus den Kommentaren): Demon's Souls (LZ4,
 223.180 Dateien, 0.4.0: "need 62MiB, over the 48 MiB") und Final Fantasy XVI (zstd, 0.4.0: "49 MiB against 48"; 0.3.5:
@@ -106,7 +110,7 @@ MODELL_041 = "0.4.1"
 #: Freigabe 0.5.0 und neuer: wie 0.4.1, die Ansicht aber mit einer 32-Byte-Zeile je Datei.
 MODELL_050 = "0.5.0"
 #: Die neueste NG-Fassung, fuer die eine Rechnung steht (Empfehlung "mit dieser Fassung reicht der Speicher").
-NEUESTE_FASSUNG = "0.5.1"
+NEUESTE_FASSUNG = "0.5.2"
 
 
 def modell_fuer(fassung: str) -> str:
