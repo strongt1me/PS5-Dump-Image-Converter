@@ -15,6 +15,9 @@ Info-Box und Info-Fenster nach einem Quellwechsel:
   inzwischen gewaehlte andere Quelle ging ungefragt ins Netz.
 * **H5-8** - Das Ergebnis des Nachschlags wurde ohne Quellabgleich
   eingetragen.
+* **Forum 06.12.2026** - Ohne Treffer (keine Updates, Abruf gescheitert)
+  ueberschrieb ein spaetes Lebenszeichen die Schlussmeldung; die Statuszeile
+  zeigte danach fuer immer "Lade Updates fuer ... (N s)".
 
 Dazu **H4-6** - das Packziel wurde auch dann aufs Temp-Laufwerk umgeleitet,
 wenn Quelle und Ziel ohnehin auf verschiedenen Laufwerken lagen.
@@ -177,6 +180,90 @@ class PatchListeTests(unittest.TestCase):
     def test_der_zwischenspeicher_richtet_sich_nach_der_vollstaendigkeit(self) -> None:
         text = ast.unparse(_methode("_fetch_patches_async"))
         self.assertIn("if vollstaendig:", text)
+
+
+class _ZoegernderFaden:
+    """Abruf-Faden einer langsamen Seite: Er antwortet erst beim zweiten ``join`` - beim ersten laeuft die Sekunde ab, und
+    die Warteschleife plant ein Lebenszeichen ein, waehrend die Seite noch fehlt. Den Waechterfaden (``_worker``) fuehrt er
+    sofort aus."""
+
+    def __init__(self, target=None, args=(), kwargs=None, **_k):
+        self._ziel, self._args, self._kw = target, args, kwargs or {}
+        self._joins = 0
+        self._fertig = False
+
+    def _ausfuehren(self):
+        self._fertig = True
+        self._ziel(*self._args, **self._kw)
+
+    def start(self):
+        if getattr(self._ziel, "__name__", "") == "_worker":
+            self._ausfuehren()
+
+    def join(self, timeout=None):
+        self._joins += 1
+        if self._joins >= 2 and not self._fertig:
+            self._ausfuehren()
+
+    def is_alive(self):
+        return not self._fertig
+
+
+class _Statuszeile:
+    def __init__(self) -> None:
+        self.werte: list = []
+
+    def set(self, wert) -> None:
+        self.werte.append(wert)
+
+    def get(self):
+        return self.werte[-1] if self.werte else ""
+
+
+class PatchStatusSchlussTests(unittest.TestCase):
+    """Forum 06.12.2026 (Mac-Anwender): "es laeuft eine Uhr und es kommt nichts".
+
+    Fand die Suche nichts (keine Updates) oder scheiterte sie, plante die Warteschleife nach dem letzten ``join`` noch ein
+    Lebenszeichen ein - das lief NACH der Schlussanzeige und schrieb wieder "Lade Updates fuer ... (N s)" in die
+    Statuszeile, fuer immer. Gemessen am echten Code mit Tk-Hauptschleife: "Keine Updates (Online, 0.2s)" bzw. "Abruf
+    fehlgeschlagen" erschien und wurde im selben Augenblick ueberschrieben; mit Treffern nicht.
+    """
+
+    def _abfragen(self, patchseite) -> tuple:
+        gui = PatchListeTests._fenster(self)
+        gui._patch_status_var = _Statuszeile()
+        gui._patch_cache = {}
+        gui._metadaten_online_erlaubt = lambda: True
+        gui._patchseite_lesen = patchseite
+        gui._sony_uri_rueckfall = lambda *_a: ""
+        # Jeder eingeplante Rueckruf laeuft sofort, in der Reihenfolge des Einplanens - wie die Tk-Hauptschleife.
+        eingeplant = []
+        def _after(_ms, rueckruf, *args):
+            eingeplant.append(getattr(rueckruf, "__name__", ""))
+            rueckruf(*args)
+        gui.root.after.side_effect = _after
+        with mock.patch.object(APP.threading, "Thread", _ZoegernderFaden):
+            gui._fetch_patches_async("PPSA01234")
+        return gui._patch_status_var, eingeplant
+
+    def _pruefen(self, patchseite, schluss: str) -> None:
+        status, eingeplant = self._abfragen(patchseite)
+        # Der Fall von damals tritt ein: Nach der Schlussanzeige ist noch ein Lebenszeichen eingeplant.
+        self.assertEqual(["<lambda>", "_lebenszeichen", "<lambda>", "_lebenszeichen"], eingeplant)
+        # Gegenrichtung: Solange eine Seite fehlte, zeigte das Lebenszeichen die Wartezeit.
+        self.assertIn("Lade Updates für PPSA01234 ... (0 s)", status.werte)
+        self.assertTrue(status.get().startswith(schluss), status.werte)
+
+    def test_nach_keine_updates_bleibt_die_schlussmeldung_stehen(self) -> None:
+        self._pruefen(lambda *_a, **_k: ([], False), "Keine Updates")
+
+    def test_nach_einem_fehlschlag_bleibt_die_schlussmeldung_stehen(self) -> None:
+        self._pruefen(lambda *_a, **_k: ([], True), "Abruf fehlgeschlagen")
+
+    def test_mit_treffern_bleibt_die_liste_stehen(self) -> None:
+        zeile = ("PS5", "01.002.000", "1.0 GB", "10.00", "2026-01-01", True, "https://prosperopatches.com/PPSA01234")
+        status, _eingeplant = self._abfragen(lambda *_a, **_k: ([zeile], False))
+        self.assertTrue(status.get().startswith("1 Updates geladen"), status.werte)
 
 
 class EinmaligeFreigabeTests(unittest.TestCase):

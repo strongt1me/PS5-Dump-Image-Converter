@@ -27500,8 +27500,14 @@ class PS5ConverterGUI:
                 self._display_patches(results, title_id, elapsed_sec=_elapsed(), final=final, source="Online",
                                       gescheitert=final and _gescheitert[0])
         def _lebenszeichen() -> None:
-            """Zeigt die Wartezeit, solange noch keine Zeile da ist (die Seiten antworten beim ersten Mal langsam)."""
-            if _all_results or not hasattr(self, "_patch_status_var"):
+            """Zeigt die Wartezeit, solange noch keine Zeile da ist (die Seiten antworten beim ersten Mal langsam).
+
+            Nicht mehr, sobald alle Seiten fertig sind: Die Warteschleife plant nach dem letzten ``join`` noch ein
+            Lebenszeichen ein, und das lief NACH der Schlussanzeige. Bei leerer Liste ("Keine Updates", "Abruf
+            fehlgeschlagen") stand danach wieder "Lade Updates fuer ... (N s)" da, fuer immer (Forum, Mac, 06.12.2026).
+            ``_done_count`` erreicht ``_total``, bevor die Schlussanzeige eingeplant wird.
+            """
+            if _all_results or _done_count[0] >= _total or not hasattr(self, "_patch_status_var"):
                 return
             if getattr(self, "_patch_titel", None) != tid_upper:
                 return
