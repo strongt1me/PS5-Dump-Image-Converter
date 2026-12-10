@@ -1265,7 +1265,9 @@ class ProsperoMgrHinweisTests(unittest.TestCase):
                 mock.patch.object(app, "_konsole_elfldr_sicherstellen", _elfldr_ersatz), \
                 mock.patch.object(app, "_webansicht_oeffnen") as web:
             app._konsole_prosperomgr_oeffnen()
-            self._schleife(5.0, beobachten=_beobachten,
+            # Grosszuegige Grenze: Die Schleife endet, sobald alles da ist. Mit 5 s stand der Hinweis in einem grossen
+            # Testlauf (08.12.2026) beim Ablauf der Zeit noch; einzeln lief der Test durch.
+            self._schleife(30.0, beobachten=_beobachten,
                            bis=lambda: gesehen["ja"] and web.called
                            and not app._konsole_webdienst_aktiv
                            and app._konsole_webdienst_hinweis_fenster is None)

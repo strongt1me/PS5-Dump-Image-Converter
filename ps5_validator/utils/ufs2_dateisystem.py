@@ -177,8 +177,49 @@ class Ufs2Leser:
             yield from self._zeiger(z, stufe - 1, n)
             rest -= n
 
+    def _groesse_pruefen(self, inode: Ufs2Inode, pfad: str = "") -> None:
+        """``Ufs2Fehler``, wenn die Groessenangabe einer Datei mehr als das Doppelte des Abbilds nennt.
+
+        Eine echte Datei traegt hoechstens das Abbild an belegten Bloecken und hoechstens noch einmal so viel an Loechern (die Grenze in
+        :meth:`_lesen_stuecke`). Mehr geht nur mit wiederholten Blockzeigern (alle auf denselben Block) - 08.12.2026, Gesamtpruefung gp5
+        F1-1/F1-2: ein 10,9-MB-Abbild meldete eine ``eboot.bin`` von 64 GiB, die Umwandlung schrieb bis die Platte voll war, und
+        ``lesen_bereich`` zaehlte an Stelle 2**44 51 s lang Zeiger ab. Je Inode; die Summe ueber verschiedene Inodes prueft :meth:`baum`
+        (Hartlinks dort nur einmal). ``pfad`` (wenn bekannt) kommt in die Meldung, damit der Anwender die Datei findet (gp5 R2U-2).
+        """
+        if inode.groesse > 2 * self._ende:
+            wer = "%s (Inode %d)" % (pfad, inode.nummer) if pfad else "Inode %d" % inode.nummer
+            raise Ufs2Fehler("%s: Groessenangabe %d Bytes bei einem Abbild von %d Bytes ist unplausibel" % (
+                wer, inode.groesse, self._ende))
+
+    def _zeiger_von_block(self, inode: Ufs2Inode, nummer: int, zwischen: "dict[int, tuple]") -> int:
+        """Der Blockzeiger des logischen Blocks ``nummer`` direkt berechnet (Stufe + Indizes, hoechstens drei Indirektbloecke);
+        0 = Loch. ``zwischen`` merkt gelesene Indirektbloecke fuer weitere Bloecke desselben Bereichs.
+
+        08.12.2026 (gp5 F1-1): vorher zaehlte :meth:`lesen_bereich` alle Zeiger ab Block 0 bis zur Stelle ab - linear in der Stelle.
+        """
+        if nummer < N_DIREKT:
+            return inode.direkt[nummer]
+        rest = nummer - N_DIREKT
+        for stufe, adresse in enumerate(inode.indirekt, start=1):
+            umfang = self.nindir ** stufe
+            if rest >= umfang:
+                rest -= umfang
+                continue
+            for tiefe in range(stufe, 0, -1):
+                if adresse == 0:
+                    return 0
+                zeiger = zwischen.get(adresse)
+                if zeiger is None:
+                    zeiger = struct.unpack("<%dq" % self.nindir, self._lesen(adresse * self.fsize, self.bsize))
+                    zwischen[adresse] = zeiger
+                index, rest = divmod(rest, self.nindir ** (tiefe - 1))
+                adresse = zeiger[index]
+            return adresse
+        raise Ufs2Fehler("Inode %d: Datei (%d Bytes) laenger als ihre Zeiger tragen" % (inode.nummer, inode.groesse))
+
     def _bloecke(self, inode: Ufs2Inode) -> Iterator[int]:
         """Die Blockzeiger der Datei in Reihenfolge, einer je logischem Block (``bsize`` Bytes; der letzte kann kuerzer sein)."""
+        self._groesse_pruefen(inode)
         anzahl = -(-inode.groesse // self.bsize)
         gewesen = 0
         for z in inode.direkt:
@@ -257,25 +298,25 @@ class Ufs2Leser:
     def lesen_bereich(self, inode: Ufs2Inode, ab: int, laenge: int) -> bytes:
         """Die Bytes ``[ab, ab + laenge)`` einer Datei, am Dateiende gekuerzt; Loecher kommen als Nullen.
 
-        Liest nur die Bloecke, die den Bereich tragen (die Blockzeiger davor werden durchgezaehlt, ihre Daten nicht gelesen) - so
-        genuegt ein Blick in den Kopf einer 300-MB-``eboot.bin``, ohne sie zu laden. Gedacht fuer kleine Bereiche.
+        Liest nur die Bloecke, die den Bereich tragen, und die hoechstens drei Indirektbloecke auf dem Weg dorthin (seit 08.12.2026 direkt
+        berechnet, vorher wurden alle Zeiger davor abgezaehlt) - so genuegt ein Blick in den Kopf einer 300-MB-``eboot.bin``, ohne sie
+        zu laden. Gedacht fuer kleine Bereiche.
 
         Raises:
-            Ufs2Fehler: der Inode ist keine Datei, oder das Abbild ist an der Stelle beschaedigt.
+            Ufs2Fehler: der Inode ist keine Datei, seine Groesse ist unplausibel, oder das Abbild ist an der Stelle beschaedigt.
         """
         if not inode.ist_datei:
             raise Ufs2Fehler("Inode %d ist keine Datei" % inode.nummer)
+        self._groesse_pruefen(inode)
         anfang = max(0, int(ab))
         ende = min(inode.groesse, anfang + max(0, int(laenge)))
         if ende <= anfang:
             return b""
         erster, letzter = anfang // self.bsize, (ende - 1) // self.bsize
         teile: list[bytes] = []
-        for nummer, zeiger in enumerate(self._bloecke(inode)):
-            if nummer < erster:
-                continue
-            if nummer > letzter:
-                break
+        zwischen: "dict[int, tuple]" = {}
+        for nummer in range(erster, letzter + 1):
+            zeiger = self._zeiger_von_block(inode, nummer, zwischen)
             blocklaenge = min(self.bsize, inode.groesse - nummer * self.bsize)
             teile.append(bytes(blocklaenge) if zeiger == 0 else self._lesen(zeiger * self.fsize, blocklaenge))
         daten = b"".join(teile)
@@ -325,6 +366,10 @@ class Ufs2Leser:
         """Geht vom Wurzelverzeichnis durch alle Verzeichnisse: Dateien, Verzeichnisse (auch leere), Uebergangenes."""
         ergebnis = Ufs2Baum()
         besucht = {WURZEL_INODE}
+        # gp5 R2U-1: viele VERSCHIEDENE Inodes, jeder knapp unter der Grenze je Datei, alle Zeiger auf denselben Block - zusammen ein
+        # Vielfaches des Abbilds (gemessen: 4084x), und die Umwandlung schrieb bis die Platte voll war. Hartlinks (gleiche Nummer) einmal.
+        datei_inodes: set[int] = set()
+        summe = 0
         stapel: list[tuple[int, str, int]] = [(WURZEL_INODE, "", 0)]
         while stapel:
             if abbruch():
@@ -342,6 +387,14 @@ class Ufs2Leser:
                     ergebnis.ordner.append(pfad)
                     stapel.append((ino, pfad, tiefe + 1))
                 elif kind.ist_datei:
+                    # 08.12.2026 (gp5 F1-2): eine unplausible Groesse schon hier melden - sonst plante die Umwandlung 64 GiB ein.
+                    self._groesse_pruefen(kind, pfad)
+                    if ino not in datei_inodes:
+                        datei_inodes.add(ino)
+                        summe += kind.groesse
+                        if summe > 2 * self._ende:
+                            raise Ufs2Fehler("%s (Inode %d): die Dateien nennen zusammen %d Bytes bei einem Abbild von %d Bytes - "
+                                             "unplausibel (wiederholte Blockzeiger)" % (pfad, ino, summe, self._ende))
                     ergebnis.dateien.append(Ufs2Eintrag(pfad, ino, kind.groesse))
                 else:
                     ergebnis.uebersprungen.append(pfad)        # Verweis, Geraet, Pipe, Socket
@@ -435,6 +488,25 @@ def namenskollisionen(baum: Ufs2Baum, *, windows: "bool | None" = None) -> list[
     for pfad in [*baum.ordner, *(e.rel for e in baum.dateien)]:
         if pfad:
             gruppen.setdefault(_namensschluessel(pfad), {}).setdefault(pfad)
+    return [" / ".join(schreibweisen) for schreibweisen in gruppen.values() if len(schreibweisen) > 1]
+
+
+def namenskollisionen_pfade(pfade: "list[str]", *, windows: "bool | None" = None) -> list[str]:
+    """Wie :func:`namenskollisionen`, fuer eine Liste von Pfaden (mit ``/``) - und ein Punkt oder Leerzeichen am Ende eines Namens zaehlt
+    nicht mit, weil Windows ihn beim Anlegen still entfernt (``a``, ``a.``, ``a `` und ``A`` sind dort eine Datei).
+
+    08.12.2026 (gp5 F1-3): Das exFAT-Entpacken mit MkPFS ueberschrieb solche Namen still (keine Fehlermeldung, eine Datei im Ziel).
+    Nicht auf Windows: leere Liste (wie :func:`namenskollisionen`).
+    """
+    if windows is None:
+        windows = unter_windows()
+    if not windows:
+        return []
+    gruppen: "dict[str | tuple[int, ...], dict[str, None]]" = {}
+    for pfad in pfade:
+        if pfad:
+            gleich = "/".join(teil.rstrip(" .") for teil in pfad.split("/"))
+            gruppen.setdefault(_namensschluessel(gleich), {}).setdefault(pfad)
     return [" / ".join(schreibweisen) for schreibweisen in gruppen.values() if len(schreibweisen) > 1]
 
 

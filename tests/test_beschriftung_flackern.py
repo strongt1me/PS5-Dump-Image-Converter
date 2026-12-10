@@ -30,6 +30,7 @@ import io
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -137,20 +138,24 @@ class BeschriftungMessungTests(unittest.TestCase):
         if not beschriftungen:
             self.skipTest("keine abgebildeten Beschriftungen")
         abweichungen = []
-        for ziel in beschriftungen:
-            self.app._make_caption_borderless(ziel)
-            for text in ("Aufgabe 8/8: Validierung [1.9 GB/2.5 GB]",
-                         "Bereit", "QUELLE", "Phase 3/4"):
-                ziel.config(text=text)
-                neu = self.app._caption_natuerliche_groesse(ziel)
-                gemerkt = ziel.cget("image")
-                ziel.config(image="")
-                ziel.update_idletasks()
-                alt = (max(1, ziel.winfo_reqwidth()), max(1, ziel.winfo_reqheight()))
-                if gemerkt:
-                    ziel.config(image=gemerkt)
-                if neu != alt:
-                    abweichungen.append((text, neu, alt))
+        beschriftungen[0].update_idletasks()          # bereits bestellte Zeichnungen erst abarbeiten
+        # Der Test nimmt das Bild von Hand ab. Das Programm schneidet eine dadurch verrutschte Beschriftung sonst
+        # noch waehrend der Messung neu zu (gp5 R4D-2) und verwirft dabei das gemerkte Bild.
+        with mock.patch.object(self.app, "_schedule_caption_redraw"):
+            for ziel in beschriftungen:
+                self.app._make_caption_borderless(ziel)
+                for text in ("Aufgabe 8/8: Validierung [1.9 GB/2.5 GB]",
+                             "Bereit", "QUELLE", "Phase 3/4"):
+                    ziel.config(text=text)
+                    neu = self.app._caption_natuerliche_groesse(ziel)
+                    gemerkt = ziel.cget("image")
+                    ziel.config(image="")
+                    ziel.update_idletasks()
+                    alt = (max(1, ziel.winfo_reqwidth()), max(1, ziel.winfo_reqheight()))
+                    if gemerkt:
+                        ziel.config(image=gemerkt)
+                    if neu != alt:
+                        abweichungen.append((text, neu, alt))
         self.assertEqual(abweichungen, [], f"Maße weichen ab: {abweichungen[:3]}")
 
     def test_ausschnitt_verschwindet_bei_textwechsel_nicht(self):

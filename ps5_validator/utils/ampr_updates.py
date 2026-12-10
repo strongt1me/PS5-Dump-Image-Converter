@@ -52,6 +52,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from ps5_validator.utils import konsole_ftp
+
 #: Ordner neben dem Programm, in dem geholte Fassungen landen.
 ORDNERNAME = "AMPR EMU updates"
 
@@ -401,6 +403,26 @@ def schon_da(wurzel: str, angebot: Angebot) -> bool:
     return os.path.isfile(zielpfad(wurzel, angebot.fassung, angebot.variante))
 
 
+#: Die Ablehnungen beim Ablegen: Kennung -> deutscher Satz fuer ``str(exc)``; uebersetzt wie ``werkzeug_updates.SAETZE``.
+SAETZE = {
+    "ampr_leer": "Leerer Inhalt fuer {name}",
+    "ampr_unvollstaendig": "Unvollstaendig: {ist} von {soll} Bytes fuer {name}",
+    "ampr_pruefsumme": "Pruefsumme stimmt nicht fuer {name}",
+}
+
+
+class AblageFehler(ValueError):
+    """Ein geholter Anhang wird nicht abgelegt: ``art`` (Kennung aus :data:`SAETZE`) und ``werte``."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, art: str, **werte: object) -> None:
+        super().__init__(SAETZE[art].format(**werte))
+        self.art = art
+        self.werte = dict(werte)
+
+
 def ablegen(wurzel: str, angebot: Angebot, inhalt: bytes) -> str:
     """Schreibt einen geholten Anhang an seinen Platz.
 
@@ -412,14 +434,12 @@ def ablegen(wurzel: str, angebot: Angebot, inhalt: bytes) -> str:
         ValueError: Der Inhalt ist leer oder deutlich kleiner als angekuendigt.
     """
     if not inhalt:
-        raise ValueError("Leerer Inhalt fuer %s" % angebot.beschriftung)
+        raise AblageFehler("ampr_leer", name=angebot.beschriftung)
     if angebot.groesse and len(inhalt) < angebot.groesse:
-        raise ValueError(
-            "Unvollstaendig: %d von %d Bytes fuer %s"
-            % (len(inhalt), angebot.groesse, angebot.beschriftung))
+        raise AblageFehler("ampr_unvollstaendig", ist=len(inhalt), soll=angebot.groesse, name=angebot.beschriftung)
     if angebot.sha256 and hashlib.sha256(inhalt).hexdigest() != angebot.sha256:
         # GitHub nennt den Digest jedes Anhangs - eine abweichende Datei kommt nicht in den Bestand.
-        raise ValueError("Pruefsumme stimmt nicht fuer %s" % angebot.beschriftung)
+        raise AblageFehler("ampr_pruefsumme", name=angebot.beschriftung)
 
     ordner = zielordner(wurzel, angebot.fassung, angebot.variante)
     os.makedirs(ordner, exist_ok=True)
@@ -450,5 +470,6 @@ def holen(wurzel: str, angebote: list[Angebot], lade) -> tuple[list[str], list[s
         try:
             abgelegt.append(ablegen(wurzel, angebot, lade(angebot.adresse)))
         except Exception as exc:  # noqa: BLE001
-            fehler.append("%s: %s" % (angebot.beschriftung, exc))
+            fehler.append(konsole_ftp.Meldung("%s: %s" % (angebot.beschriftung, exc), exc,
+                                              vorsilbe="%s: " % angebot.beschriftung))
     return abgelegt, fehler

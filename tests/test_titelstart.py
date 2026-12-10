@@ -176,6 +176,26 @@ class TitelstartTests(unittest.TestCase):
             "127.0.0.1", "PPSA01325", port=_freier_port(), zeit=3, klog_port=None)
         self.assertEqual(titelstart.NICHT_ERREICHBAR, ergebnis)
 
+    def test_ein_unmoeglicher_rechnername_ist_ein_fehler_keine_ausnahme(self) -> None:
+        """Gesamtpruefung 08.12.2026: idna warf UnicodeError aus dem Faden, die Statuszeile blieb auf "Start laeuft"."""
+        for name in ("ps5..local", ".ps5", "a" * 64 + ".local"):
+            with self.subTest(name=name):
+                ergebnis, einzelheit = titelstart.titel_starten(name, "PPSA01325", port=self.websrv.port, zeit=3,
+                                                                klog_port=None)
+                self.assertEqual(titelstart.FEHLER, ergebnis)
+                self.assertIn(name, einzelheit)
+
+    def test_steuerzeichen_in_der_adresse_sind_ein_fehler_keine_ausnahme(self) -> None:
+        """gp5 R2U-4: ``HTTPConnection`` wirft schon im Konstruktor ``InvalidURL`` (Leerzeichen, Tab, NUL) - das flog aus dem
+        Faden, die Statuszeile blieb auf "Start laeuft"."""
+        for name in ("127.0.0 .1", "127.0.0.1\t", "127.0.0.1\x00", "ps5 .local"):
+            with self.subTest(name=name):
+                ergebnis, einzelheit = titelstart.titel_starten(name, "PPSA01325", port=self.websrv.port, zeit=3,
+                                                                klog_port=None)
+                self.assertEqual(titelstart.FEHLER, ergebnis)
+                self.assertIn(name, einzelheit)
+        self.assertEqual([], self.websrv.handler.anfragen)
+
     def test_klogsrv_fehlt(self) -> None:
         """Ein klog-Port ohne Lauscher bremst nicht und aendert nichts am offenen Ergebnis."""
         beginn = time.monotonic()
@@ -238,7 +258,8 @@ class MitKernelProtokollTests(unittest.TestCase):
         for kennung, verlauf in (("PPSA01288", SACKBOY), ("PPSA20052", WORMS)):
             with self.subTest(kennung=kennung):
                 (ergebnis, einzelheit), _ = self._starten(kennung, verlauf=verlauf, wartezeit=1.0)
-                self.assertEqual(titelstart.UNKLAR, ergebnis)
+                # Seit 08.12.2026 (H1-4) eigene Kennung: klogsrv lief mit, die Oberflaeche raet dann nicht, ihn zu starten.
+                self.assertEqual(titelstart.UNKLAR_KLOG, ergebnis)
                 self.assertIn("ohne Ergebnis", einzelheit)
 
     def test_nur_ein_code_heisst_nach_der_wartezeit_abgelehnt(self) -> None:

@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, NamedTuple, Sequence
 
 from ps5_validator.utils import ampr_updates
+from ps5_validator.utils import konsole_ftp
 from ps5_validator.utils.werkzeugstaende import SPIEGEL_ADRESSE
 
 logger = logging.getLogger("PS5Converter.utils.werkzeug_updates")
@@ -743,7 +744,7 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     # Dieselbe Freigabe wie die ELF "dump-forge" oben (die Konsolenfassung); hier die Fassung der mitgelieferten Befehlszeile,
     # Dump-Forge-CLI/README.md haelt sie samt Pruefsummen fest.
     Werkzeug("dump-forge-cli", "Dump Forge (Befehlszeile, baut Pakete)", GRUPPE_WERKZEUG, "quer3q/ps5-dump-forge",
-             ordner="Dump-Forge-CLI", art=ART_HINWEIS, hinweis="updates.hinweis_buendel", lokal="fest:0.6.2"),
+             ordner="Dump-Forge-CLI", art=ART_HINWEIS, hinweis="updates.hinweis_buendel", lokal="fest:0.6.3"),
     Werkzeug("wee-tools", "PS5 Wee Tools", GRUPPE_WERKZEUG, "andy-man/ps5-wee-tools", ordner="PS5-Wee-Tools-*",
              art=ART_HINWEIS, hinweis="updates.hinweis_festgelegt", lokal="ordnername"),
     Werkzeug("7zip", "7-Zip", GRUPPE_WERKZEUG, "ip7z/7zip", ordner="7-Zip-*", art=ART_HINWEIS,
@@ -1245,6 +1246,32 @@ class Abgebrochen(Exception):
     """Der Nutzer hat abgebrochen."""
 
 
+#: Die Ablehnungen beim Laden: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokoll). Die Oberflaeche bildet den Satz
+#: ueber ``konsole_ftp.fehler_text`` aus ``ftp.fehler.<kennung>`` (gp5 R4S-2/V4S-1, 08.12.2026).
+SAETZE = {
+    "wu_zu_gross": "Datei zu gross: {ist} Bytes",
+    "wu_zu_gross_ueber": "Datei zu gross: ueber {soll} Bytes",
+    "wu_adresse": "Adresse nicht erlaubt: {adresse}",
+    "wu_ziel": "Zielname nicht erlaubt: {ziel}",
+    "wu_groesse": "{ziel}: {ist} statt {soll} Bytes",
+    "wu_sha": "{ziel}: SHA-256 stimmt nicht",
+    "wu_ohne_sha": "{ziel}: keine SHA-256 in der Freigabe - ein Programm, das auf dem PC startet, wird nicht ungeprueft "
+                   "abgelegt",
+}
+
+
+class LadeFehler(ValueError):
+    """Eine abgelehnte Datei: ``art`` (Kennung aus :data:`SAETZE`) und ``werte`` fuer die Uebersetzung."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, art: str, **werte: object) -> None:
+        super().__init__(SAETZE[art].format(**werte))
+        self.art = art
+        self.werte = dict(werte)
+
+
 class Netz:
     """Fragt Freigaben ab und laedt Dateien. Tests geben eine Nachbildung mit denselben drei Methoden."""
 
@@ -1386,7 +1413,7 @@ class Netz:
             except (TypeError, ValueError):
                 gesamt = 0
             if gesamt > grenze:
-                raise ValueError("Datei zu gross: %d Bytes" % gesamt)
+                raise LadeFehler("wu_zu_gross", ist=gesamt)
             while True:
                 if abbruch is not None and abbruch.is_set():
                     raise Abgebrochen()
@@ -1395,7 +1422,7 @@ class Netz:
                     break
                 gelesen += len(block)
                 if gelesen > grenze:
-                    raise ValueError("Datei zu gross: ueber %d Bytes" % grenze)
+                    raise LadeFehler("wu_zu_gross_ueber", soll=grenze)
                 ziel.write(block)
                 summe.update(block)
                 if fortschritt is not None:
@@ -1409,7 +1436,7 @@ class Netz:
         with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
             daten = antwort.read(grenze + 1)
         if len(daten) > grenze:
-            raise ValueError("Datei zu gross")
+            raise LadeFehler("wu_zu_gross_ueber", soll=grenze)
         return daten
 
 
@@ -1723,9 +1750,9 @@ def holen(befunde: Sequence[Befund], basis: str, netz: Any, melden: "Melder | No
                 if abbruch is not None and abbruch.is_set():
                     raise Abgebrochen()               # keine neue Verbindung mehr aufmachen
                 if not adresse_erlaubt(teil.adresse):
-                    raise ValueError("Adresse nicht erlaubt: %s" % teil.adresse[:80])
+                    raise LadeFehler("wu_adresse", adresse=teil.adresse[:80])
                 if not ziel_erlaubt(teil.ziel) or any(o not in ORTE for o in teil.orte):
-                    raise ValueError("Zielname nicht erlaubt: %s" % teil.ziel)
+                    raise LadeFehler("wu_ziel", ziel=teil.ziel)
                 vorlaeufig = os.path.join(ordner, ".%s.teil" % uuid.uuid4().hex)
                 geladen.append((teil, vorlaeufig))
                 groesse, summe = netz.laden(
@@ -1733,14 +1760,13 @@ def holen(befunde: Sequence[Befund], basis: str, netz: Any, melden: "Melder | No
                     (lambda f, g, t=teil: melden("hole", name=name, text=t.ziel, fertig=f, gesamt=g)) if melden else None,
                     abbruch)
                 if teil.groesse and groesse != teil.groesse:
-                    raise ValueError("%s: %d statt %d Bytes" % (teil.ziel, groesse, teil.groesse))
+                    raise LadeFehler("wu_groesse", ziel=teil.ziel, ist=groesse, soll=teil.groesse)
                 soll = _soll_summe(teil, netz)
                 if soll and soll != summe:
-                    raise ValueError("%s: SHA-256 stimmt nicht" % teil.ziel)
+                    raise LadeFehler("wu_sha", ziel=teil.ziel)
                 if not soll:
                     if teil.ziel.lower().endswith(PC_PROGRAMM_ENDUNGEN):
-                        raise ValueError("%s: keine SHA-256 in der Freigabe - ein Programm, das auf dem PC startet, "
-                                         "wird nicht ungeprueft abgelegt" % teil.ziel)
+                        raise LadeFehler("wu_ohne_sha", ziel=teil.ziel)
                     ohne_summe.append(teil.ziel)
             pfade = _ablegen_alle(geladen, basis)
             ergebnis.abgelegt.extend(pfade)
@@ -1755,7 +1781,7 @@ def holen(befunde: Sequence[Befund], basis: str, netz: Any, melden: "Melder | No
             ergebnis.abgebrochen = True
             break
         except Exception as exc:  # noqa: BLE001
-            grund = str(exc).strip() or type(exc).__name__
+            grund = konsole_ftp.Meldung(str(exc).strip() or type(exc).__name__, exc)
             ergebnis.fehler.append("%s: %s" % (name, grund))
             if melden is not None:
                 melden("fehler", name=name, text=grund)
@@ -1925,7 +1951,8 @@ def holen_emu(befund: Befund, ordner: str, netz: Any) -> tuple[list[str], list[s
     """Legt die AMPR-Angebote eines Befunds ab (``ampr_updates.holen``): ``(abgelegt, Fehler)``."""
     for angebot in befund.ampr:
         if not adresse_erlaubt(angebot.adresse):
-            return [], ["Adresse nicht erlaubt: %s" % angebot.adresse[:80]]
+            ursache = LadeFehler("wu_adresse", adresse=angebot.adresse[:80])
+            return [], [konsole_ftp.Meldung(str(ursache), ursache)]
     return ampr_updates.holen(ordner, list(befund.ampr), lambda adresse: netz.bytes(adresse))
 
 

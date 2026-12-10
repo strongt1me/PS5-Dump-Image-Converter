@@ -34,11 +34,13 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import types
 from tkinter import filedialog, messagebox
 from typing import Callable
 
 from ps5_validator.utils import bibliothek_raster as raster
 from ps5_validator.utils import forge_cli as forge
+from ps5_validator.utils import i18n
 from ps5_validator.utils import konsole_ftp as ftp
 from ps5_validator.utils import pfadvergleich
 from ps5_validator.utils import pkg_direkt
@@ -365,6 +367,16 @@ class Ps5PkgFenster:
         (re.compile(r"^\[info\] extract-inner\b"), "ps5pkg.log_extracting_all"),
         (re.compile(r"^OK\W+extracted (?P<anzahl>\d+) file"), "ps5pkg.log_extracted"),
         (re.compile(r"^\[info\] (kein Fortschritt je Datei|Entpacken je Datei gescheitert)"), "ps5pkg.log_whole_extract"),
+        # Zeilen von wz.ordner_groesse (08.12.2026, standen bis dahin deutsch in jeder Sprache). Der Ordnername ist frei
+        # (auch ": " darin), deshalb ist der Rest von rechts verankert ($); Warnungen bekommen die HINWEIS_MARKE.
+        (re.compile(r"^\[info\] (?P<name>.+): (?P<anzahl>\d+) Dateien, (?P<gb>\d+\.\d+) GB$"), "ps5pkg.log_ordner_groesse"),
+        (re.compile(r"^\[WARNUNG\] (?P<name>.+): (?P<anzahl>\d+) symbolische Verknuepfung\(en\), Junction\(s\) oder "
+                    r"Reparsepunkt\(e\) \(z\. B\. OneDrive-Platzhalter\) im Ordner \((?P<beispiele>.*)\) - Dump Forge wandelt "
+                    r"so einen Ordner nicht um; entferne sie vor dem Umwandeln$"), "ps5pkg.log_ordner_verknuepfungen"),
+        (re.compile(r"^\[WARNUNG\] (?P<name>.+): (?P<anzahl>\d+) Eintraege nicht lesbar - die Groesse ist unvollstaendig "
+                    r"\(mindestens (?P<gb>\d+\.\d+) GB in (?P<dateien>\d+) Dateien\)$"), "ps5pkg.log_ordner_unlesbar_mindestens"),
+        (re.compile(r"^\[WARNUNG\] (?P<name>.+): (?P<anzahl>\d+) Eintraege nicht lesbar - die Groesse ist unvollstaendig$"),
+         "ps5pkg.log_ordner_unlesbar"),
     )
 
     def _lesbar(self, text: str) -> str:
@@ -375,7 +387,8 @@ class Ps5PkgFenster:
                 return self.t(schluessel, **treffer.groupdict())
         if text.startswith("[info] "):
             return text[len("[info] "):]
-        return text
+        # Die eigenen Zeilen von forge_cli ("... und N weitere Zeilen dieser Art", 08.12.2026); Forges Zeilen bleiben.
+        return forge.zeile_verstaendlich(text, self.t)
 
     def _status(self, text: str) -> None:
         try:
@@ -454,12 +467,16 @@ class Ps5PkgFenster:
         self.schritt_var = tk.StringVar(value="0 %")
         self.auftrag_var = tk.StringVar(value=t("ps5pkg.job_ready"))
 
+        #: Fuer ``eng_setzen``: (Teil, "grid"/"pack", Abstand oben/unten normal, auf einem sehr niedrigen Bildschirm).
+        self._knapp = False
+        self._abstaende: "list[tuple]" = []
         # Statuszeile und Knopfleiste unten (zuerst packen - sonst quetscht sie die Mindesthoehe weg)
         # Wie bei den Aufgaben 1 bis 6 (``status_label``, ``telemetry_label``): der Text rechts unten, kursiv, darunter klein, was
         # noch laeuft - hier das Lebenszeichen. Links steht nur der Zaehler der Quellen, und nur, wenn es mehrere sind.
         status = tk.Frame(self.win, bg=c["bg_main"], padx=14, pady=5)
         status.pack(side="bottom", fill="x")
         status.columnconfigure(1, weight=1)
+        self._statuszeile = status
         self.zaehler_var = tk.StringVar(value="")
         self.zaehler_label = tk.Label(status, textvariable=self.zaehler_var, font=(F, pt(9), "italic"), bg=c["bg_main"],
                                       fg=c["fg_secondary"], anchor="w")
@@ -503,6 +520,28 @@ class Ps5PkgFenster:
         if vorgabe:
             self.win.after(200, lambda: self._pakete_hinzufuegen([p for p in vorgabe.split(os.pathsep) if p.strip()]))
 
+    def eng_setzen(self, stufe: int) -> None:
+        """Sehr niedriger Bildschirm (Stufe 2, siehe ``pkg_fpkg_seite``): Die Abschnitte ruecken zusammen, das Protokoll
+        verlangt nur noch zwei Zeilen und der Hinweis zum Zielformat darf breiter umbrechen - sonst verschwand das Protokoll
+        unter dem Rand (1080p bei 150 %)."""
+        knapp = stufe >= 2
+        if knapp == self._knapp:
+            return
+        self._knapp = knapp
+        for teil, art, normal, eng in self._abstaende:
+            weg = not teil.winfo_manager()                      # ausgeblendet (``rest_zeigen``): danach wieder herausnehmen
+            getattr(teil, art + "_configure")(pady=eng if knapp else normal)
+            if weg:
+                getattr(teil, "grid_remove" if art == "grid" else "pack_forget")()
+        self._statuszeile.configure(pady=0 if knapp else 5)
+        self.protokoll.configure(height=1 if knapp else 3)            # den Rest der Hoehe nimmt es ohnehin
+        if self.bauform_reihe.winfo_manager():
+            self.bauform_reihe.pack_configure(pady=(2 if knapp else 12, 0))
+        self._haken_ort = None                                        # die Zeilenabstaende der Haken neu setzen
+        rahmen = next(iter(self.nach_erfolg_haken.values())).master
+        self._haken_anordnen(rahmen.winfo_width() if rahmen.winfo_width() > 1 else 0)
+        self.einbau.hinweis_breite_setzen(einbau_ui.HINWEIS_WEIT if knapp else einbau_ui.HINWEIS_MAX)
+
     def _navigation(self, eltern) -> None:
         c, F, pt = self.c, self.F, self.pt
         self._nav: dict[str, tuple[tk.Frame, tk.Label, tk.Label]] = {}
@@ -534,6 +573,8 @@ class Ps5PkgFenster:
     def _seite_zeigen(self, schluessel: str) -> None:
         c = self.c
         self.seiten[schluessel].tkraise()
+        for name, seite in self.seiten.items():          # per tkraise verdeckt ist "mapped", aber nie zu sehen: fuer die Diagnose
+            seite.diagnose_verdeckt = name != schluessel
         for name, (rahmen, symbol, text) in self._nav.items():
             aktiv = name == schluessel
             text.configure(fg=c["fg_primary"] if aktiv else c["fg_secondary"])
@@ -586,7 +627,9 @@ class Ps5PkgFenster:
             konf = links
         basis = 0
         if self._quelle_bauer is not None:
-            self._quelle_bauer(konf).grid(row=0, column=0, sticky="ew", pady=(0, 16))
+            feld = self._quelle_bauer(konf)
+            feld.grid(row=0, column=0, sticky="ew", pady=(0, 16))
+            self._abstaende.append((feld, "grid", (0, 16), (0, 4)))
             basis = 1
 
         # QUELLE: Die Wahl trifft das Quellfeld oben in der Karte (``pkg_fpkg_seite``, erkennt PS4/PS5 selbst); hier
@@ -637,6 +680,7 @@ class Ps5PkgFenster:
         ziel = tk.Frame(quelle, bg=c["bg_main"])
         ziel.pack(fill="x", pady=(8, 0))
         self.ziel_reihe = ziel
+        self._abstaende.append((ziel, "pack", (8, 0), (0, 0)))
         ziel.columnconfigure(1, weight=1)
         # Wie die Zielordner-Zeile der Aufgaben 1 bis 6: die Beschriftung in Grossbuchstaben darueber, Feld und Knopf darunter.
         tk.Label(ziel, text=t("ps5pkg.target_folder").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
@@ -684,7 +728,7 @@ class Ps5PkgFenster:
         # Kacheln und der Aktionszeile: die fuenf Formate ("Umwandeln zu ...") und die Aktionen Extrahieren, Pruefen und
         # Auf die PS5 entpacken. Wirkung wie zuvor: ``_format_waehlen`` und ``_aktion_geaendert``.
         self.format_var = tk.StringVar(value="")
-        self.format_box = pw.Combobox(self.einbau.reihe, textvariable=self.format_var, state="readonly", width=16, kompakt=True,
+        self.format_box = pw.Combobox(self.einbau.reihe, textvariable=self.format_var, state="readonly", kompakt=True,
                                       values=tuple(e[2] for e in self._format_eintraege()), font=(F, pt(10)))
         self.format_box.bind("<<ComboboxSelected>>", self._format_gewaehlt)
         self._format_anzeigen()
@@ -708,6 +752,7 @@ class Ps5PkgFenster:
         self.protokoll = pw.Text(rechts, height=3, width=1, font=(self.M, pt(10)), bg=c["console_bg"],
                                  fg=c["console_fg"], relief="flat", wrap="word", state="disabled")
         self.protokoll.pack(fill="both", expand=True, pady=(4, 0))
+        self._abstaende += [(rechts, "grid", (8, 4), (2, 0)), (self.protokoll, "pack", (4, 0), (0, 0))]
         # Hinweise ("⚠ PlayGo-Dateien gefunden ...", "⚠ DLC-Inhalte gefunden ...") in der Warnfarbe, fett - wie im Bild des Nutzers.
         self.protokoll.tag_configure("hinweis", foreground=c.get("fg_warning", "#f0a32e"), font=(self.M, pt(10), "bold"))
         self._protokoll_menue_einrichten()
@@ -746,6 +791,7 @@ class Ps5PkgFenster:
         c, F, pt = self.c, self.F, self.pt
         leiste = tk.Frame(eltern, bg=c["bg_main"])
         leiste.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        self._abstaende.append((leiste, "grid", (14, 0), (4, 0)))
         # Wie ``action_bar`` des Hauptfensters: der Balken ist die einzige dehnbare Spalte und gibt den Platz her, den Prozentzahl
         # und Text rechts davon brauchen.
         leiste.columnconfigure(2, weight=1, minsize=200)
@@ -846,6 +892,37 @@ class Ps5PkgFenster:
         if self.format_var.get() != text:
             self.format_var.set(text)
 
+    def sprache_nachziehen(self) -> None:
+        """Nach einem Sprachwechsel: Auswahllisten und Ruhestatus in der neuen Sprache (``_seiten_umbeschriften``)."""
+        self.format_box.configure(values=tuple(e[2] for e in self._format_eintraege()))
+        self._format_anzeigen()
+        optionen = getattr(self.g, "_bauform_options", None)
+        if self.bauform_box is not None and optionen:
+            self.bauform_box.configure(values=tuple(optionen))
+        self._einbau_abgleichen()
+        if self.einbau is not None:                  # andere Textbreiten: die Gruppe kann nicht mehr daneben passen
+            self.einbau.rahmen.after_idle(self.einbau._platz_pruefen)
+        if self.status_var.get() in set(i18n.STRINGS["ps5pkg.status_idle"].values()):
+            self.status_var.set(self.t("ps5pkg.status_idle"))     # sonst haelt der Takt ihn fuer eine fremde Meldung
+        if hasattr(self, "liste"):
+            # Zeilen an Ort und Stelle: ein Neufuellen waehlte neu und setzte die Fortschrittsanzeige zurueck.
+            for info in self.pakete:
+                if self.liste.exists(info.pfad):
+                    self.liste.item(info.pfad, values=self._listenwerte(info))
+            if self.zaehler_var.get():
+                self.zaehler_var.set(self.t("ps5pkg.counter", shown=len(self.liste.get_children()),
+                                            total=len(self.pakete)))
+        if self.aktuell is not None:                 # Quellzeile und Eigenschaften, ohne die Anzeige zurueckzusetzen
+            self.paket_pfad.configure(text="%s · %s" % (self.aktuell.pfad, self._groesse_von(self.aktuell)))
+            self.paket_typ.configure(text=self._plakette(self.aktuell))
+            if hasattr(self, "tech"):
+                self._tech_fuellen(self.aktuell)
+        for platz, holen, schluessel in getattr(self, "_menue_texte", ()):
+            self.protokoll_menue.entryconfigure(platz, label=holen(schluessel))
+        dialog = getattr(self, optionen_ui.DIALOG_ATTRIBUT, None)
+        if dialog is not None:
+            dialog.sprache_nachziehen()
+
     def _format_gewaehlt(self, _e=None) -> None:
         wahl = self.format_var.get()
         for art, schluessel, eintrag in self._format_eintraege():
@@ -922,6 +999,8 @@ class Ps5PkgFenster:
         self.suche_feld.grid(row=0, column=0, sticky="ew", ipady=4, padx=(0, 8))
         self.suche_feld.bind("<FocusIn>", lambda _e: self._suche_hinweis_setzen(False), add="+")
         self.suche_feld.bind("<FocusOut>", lambda _e: self._suche_hinweis_setzen(True), add="+")
+        # Der Sprachwechsel frischt den Hinweis auf (utils/umbeschriften).
+        self.suche_feld._hinweisfeld = types.SimpleNamespace(aktualisieren=self._suche_hinweis_auffrischen)
         self._pille(zeile, "ps5pkg.lib_refresh", self._bibliothek_aktualisieren, klein=True).grid(row=0, column=1, padx=2)
         self._pille(zeile, "ps5pkg.lib_add_file", self._datei_waehlen_mehrere, klein=True).grid(row=0, column=2, padx=2)
         self._pille(zeile, "ps5pkg.lib_add_folder", self._ordner_waehlen, klein=True).grid(row=0, column=3, padx=2)
@@ -1155,7 +1234,7 @@ class Ps5PkgFenster:
             self._dds_status.configure(fg=self.c["fg_secondary"],
                                        text=self.t("ps5pkg.dds_ok", datei=os.path.basename(ziel)))
         except sdk.Fehler as exc:
-            self._dds_status.configure(fg=self.c.get("fg_error", "red"), text=str(exc))
+            self._dds_status.configure(fg=self.c.get("fg_error", "red"), text=ftp.fehler_text(exc, self.t))
 
     # -- exFAT Boot-Sektor reparieren (Nr. 3) --
     def _exfat_rep_waehlen(self) -> None:
@@ -1173,7 +1252,7 @@ class Ps5PkgFenster:
             return
         self._exfat_rep_status.configure(text="…", fg=self.c["fg_secondary"])
         self.win.update_idletasks()
-        ok, marker = ew.exfat_boot_sektor_reparieren(pfad)
+        ok, marker = ew.exfat_boot_sektor_reparieren(pfad, t=self.t)
         if ok:
             msg = (self.t("ps5pkg.exfat_repair_ok_already") if marker == ew.MARKER_PRIMAER_OK
                    else self.t("ps5pkg.exfat_repair_ok_done"))
@@ -1226,8 +1305,23 @@ class Ps5PkgFenster:
             return
         self._exfat_lauf(
             self._exfat_edit_unpack_status,
-            lambda abbruch, zeile: ew.exfat_entpacken(self._wurzeln(), quelle, ordner, zeile, abbruch),
+            lambda abbruch, zeile: ew.exfat_entpacken(self._wurzeln(), quelle, ordner, zeile, abbruch, t=self.t),
             self.t("ps5pkg.exfat_edit_ok_unpack", pfad=ordner))
+
+    @staticmethod
+    def _exfat_fehlertext(ausgabe: str, grenze: int = 400) -> str:
+        """Der Grund eines gescheiterten exFAT-Laufs fuer die Statuszeile.
+
+        Bei einer langen MkPFS-Ausgabe steht der Grund am Ende - von ihr bleiben die letzten ``grenze`` Zeichen. Ein eigener
+        Satz (eine Zeile, Kernaussage vorn) wird hinten gekuerzt. Bis 08.12.2026 (gp5 R3S-2) schnitt ``[-400:]`` auch die
+        Kollisionsmeldung vorn ab: Anzahl und Ursache fehlten, und ``\\n`` hing am Ende.
+        """
+        text = str(ausgabe or "").strip()
+        if len(text) <= grenze:
+            return text
+        if "\n" in text:
+            return "… " + text[-grenze:].lstrip()
+        return text[:grenze].rstrip() + " …"
 
     def _exfat_lauf(self, status: "tk.Label", arbeit: Callable[..., "tuple[bool, str]"], erfolg: str) -> None:
         """Fuehrt ``arbeit(abbruch, zeile)`` in einem Faden aus und zeigt das Ergebnis in ``status`` (Gesamtpruefung 03.12.2026, PF-4).
@@ -1291,8 +1385,7 @@ class Ps5PkgFenster:
                 if ok:
                     status.configure(text=erfolg, fg=self.c["fg_secondary"])
                 else:
-                    # Bei Misserfolg steht der Grund am Ende der MkPFS-Ausgabe.
-                    status.configure(text=self.t("ps5pkg.exfat_edit_err", fehler=ausgabe[-400:]), fg=rot)
+                    status.configure(text=self.t("ps5pkg.exfat_edit_err", fehler=self._exfat_fehlertext(ausgabe)), fg=rot)
             except tk.TclError:
                 self._exfat_lauf_aktiv = False           # das Fenster ist schon weg
 
@@ -1326,7 +1419,7 @@ class Ps5PkgFenster:
 
         self._exfat_lauf(
             self._exfat_edit_pack_status,
-            lambda abbruch, zeile: ew.exfat_aufbauen(self._wurzeln(), ordner, ziel, zeile, abbruch, _befund_text),
+            lambda abbruch, zeile: ew.exfat_aufbauen(self._wurzeln(), ordner, ziel, zeile, abbruch, _befund_text, t=self.t),
             self.t("ps5pkg.exfat_edit_ok_pack", pfad=ziel))
 
     # -- FFPKG-Metadaten reparieren (Nr. 4) --
@@ -1484,7 +1577,9 @@ class Ps5PkgFenster:
                 except Exception as exc:  # noqa: BLE001
                     if not isinstance(exc, wz.Fehler):
                         logger.exception("Paket lesen")
-                    text = self.t("ps5pkg.log_read_failed", name=os.path.basename(pfad), grund=str(exc))
+                    # gp5 R3S-3: wz.Fehler mit Kennung (param.json, Antwort des Werkzeugs) in der Sprache des Fensters.
+                    text = self.t("ps5pkg.log_read_failed", name=os.path.basename(pfad),
+                                  grund=forge.fehler_verstaendlich(ftp.fehler_text(exc, self.t), self.t))   # gp5 R6C-1
                     self._melden(text)
                     with self._sperre:
                         self._z["lesefehler"] = text
@@ -1800,8 +1895,19 @@ class Ps5PkgFenster:
             self.suche_var.set("")
             tk.Entry.configure(self.suche_feld, fg=self.c["fg_primary"])
 
+    def _suche_hinweis_auffrischen(self) -> None:
+        """Steht der graue Hinweis im Suchfeld, bekommt er die neue Sprache (er ist kein Suchtext)."""
+        if self._suche_hinweis:
+            # Still: Die Spur fuellte sonst die Liste neu - und die Auswahl darin waere weg.
+            self._suche_still = True
+            try:
+                self.suche_var.set(self.t("ps5pkg.search_hint"))
+            finally:
+                self._suche_still = False
+
     def _suche_geaendert(self, *_a) -> None:
-        self._liste_fuellen()
+        if not getattr(self, "_suche_still", False):
+            self._liste_fuellen()
 
     def _suche_text(self) -> str:
         return "" if self._suche_hinweis else self.suche_var.get().strip()
@@ -1848,9 +1954,7 @@ class Ps5PkgFenster:
         self.paket_titel.configure(text="%s — %s" % (info.title_id, info.titel) if info.title_id and info.titel
                                    else (info.titel or os.path.basename(info.pfad)))
         self.paket_pfad.configure(text="%s · %s" % (info.pfad, self._groesse_von(info)))
-        self.paket_typ.configure(text=self.t("ps5pkg.badge_folder") if info.ist_ordner
-                                 else self.t("ps5pkg.badge_image", art=info.abbild.upper()) if info.ist_abbild
-                                 else self.t("ps5pkg.badge_debug") if info.debug else (info.typ or ""))
+        self.paket_typ.configure(text=self._plakette(info))
         # Der PlayGo-Hinweis ("⚠ PlayGo-Dateien gefunden (...) - PlayGo beim Backup einbinden!") steht seit 18.11.2026 im Protokoll
         # (orange, wie bei den Aufgaben 1 bis 6) und nicht mehr unter der Quelle: ``_bericht_aktualisieren`` unten liefert ihn samt
         # dem DLC-Hinweis fuer Ordner, Abbilder und Pakete (``_quelle_einbauten_zeilen``). Das Etikett bleibt als leerer Anker der Zeilen darunter.
@@ -1871,12 +1975,24 @@ class Ps5PkgFenster:
         self._cover_zeigen(info)
         self._spielinfo_zeigen(info)
         self._bericht_aktualisieren()            # die [Pruefung]-Zeilen der Aufgaben 1 bis 6 ins Protokoll (eingebaut? PlayGo noetig?)
-        self.tech.delete(*self.tech.get_children())
-        for eig, wert in uebersicht(info, self.t, self._fmt):
-            self.tech.insert("", "end", values=(eig, wert))
+        self._tech_fuellen(info)
         if not aus_liste and self.liste.exists(info.pfad):
             self.liste.selection_set(info.pfad)
         self._knoepfe_pruefen()
+
+    def _plakette(self, info: "wz.PaketInfo") -> str:
+        """Die Art der Quelle rechts in der Quellzeile."""
+        if info.ist_ordner:
+            return self.t("ps5pkg.badge_folder")
+        if info.ist_abbild:
+            return self.t("ps5pkg.badge_image", art=info.abbild.upper())
+        return self.t("ps5pkg.badge_debug") if info.debug else (info.typ or "")
+
+    def _tech_fuellen(self, info: "wz.PaketInfo") -> None:
+        """Die Tabelle der Eigenschaften."""
+        self.tech.delete(*self.tech.get_children())
+        for eig, wert in uebersicht(info, self.t, self._fmt):
+            self.tech.insert("", "end", values=(eig, wert))
 
     def _cover_zeigen(self, info: "wz.PaketInfo") -> None:
         self._cover = None
@@ -2221,12 +2337,17 @@ class Ps5PkgFenster:
         c, t = self.c, self.t
         menue = tk.Menu(self.protokoll, tearoff=0, bg=c["bg_card"], fg=c["fg_primary"], activebackground=c["fg_accent"],
                         activeforeground=c["bg_main"], font=(self.F, self.pt(10)))
-        menue.add_command(label=self.g._t("context.copy"), command=lambda: self.protokoll.event_generate("<<Copy>>"))
-        menue.add_command(label=self.g._t("context.select_all"),
-                          command=lambda: self.protokoll.tag_add("sel", "1.0", "end-1c"))
+        self._menue_texte: list = []                 # (Platz, Uebersetzer, Schluessel) - fuer den Sprachwechsel
+
+        def eintrag(holen, schluessel: str, befehl) -> None:
+            menue.add_command(label=holen(schluessel), command=befehl)
+            self._menue_texte.append((menue.index("end"), holen, schluessel))
+
+        eintrag(self.g._t, "context.copy", lambda: self.protokoll.event_generate("<<Copy>>"))
+        eintrag(self.g._t, "context.select_all", lambda: self.protokoll.tag_add("sel", "1.0", "end-1c"))
         menue.add_separator()
-        menue.add_command(label=t("ps5pkg.open_output"), command=self._ausgabe_oeffnen)
-        menue.add_command(label=t("ps5pkg.clear_log"), command=self._verlauf_leeren)
+        eintrag(t, "ps5pkg.open_output", self._ausgabe_oeffnen)
+        eintrag(t, "ps5pkg.clear_log", self._verlauf_leeren)
         # Seit 17.11.2026 hier statt als Knoepfe in der Leiste (sie soll aussehen wie bei den Aufgaben 1 bis 6).
         menue.add_separator()
         self._menue_eintraege: "dict[str, int]" = {}
@@ -2234,7 +2355,7 @@ class Ps5PkgFenster:
                                          ("browser", "ps5pkg.browser_button", self._browser_oeffnen),
                                          ("detail", "ps5pkg.detail_button", self._detail_oeffnen),
                                          ("optionen", "ps5pkg.nav_options", self._optionen_oeffnen)):
-            menue.add_command(label=t(schluessel), command=befehl)
+            eintrag(t, schluessel, befehl)
             self._menue_eintraege[name] = menue.index("end")
         self.protokoll_menue = menue
 
@@ -2706,7 +2827,7 @@ class Ps5PkgFenster:
             return
         self._bauform_an = an
         try:
-            self.bauform_reihe.pack(fill="x", pady=(12, 0)) if an else self.bauform_reihe.pack_forget()
+            self.bauform_reihe.pack(fill="x", pady=(2 if self._knapp else 12, 0)) if an else self.bauform_reihe.pack_forget()
         except tk.TclError as exc:
             logger.debug("BAUFORM nicht schaltbar: %s", exc)
 
@@ -3119,7 +3240,8 @@ class Ps5PkgFenster:
         """
         if self._abbruch:
             return {"ok": True, "abgebrochen": True, "text": self.t("ps4pkg.status_cancelled")}
-        return {"ok": False, "text": str(exc)}
+        # gp5 R2S-1: ein Fehler aus konsole_ftp (auch ueber pkg_direkt) in der Sprache des Fensters, alles andere wie bisher.
+        return {"ok": False, "text": ftp.fehler_text(exc, self.t)}
 
     def _lauf_pruefen(self, info: "wz.PaketInfo", _ziel: str, _art: str) -> None:
         try:
@@ -3712,7 +3834,7 @@ class Ps5PkgFenster:
             for spalte, namen in enumerate(spalten):
                 for zeile, name in enumerate(namen):
                     haken[name].grid(row=zeile, column=spalte, sticky="w", padx=(self.HAKEN_ABSTAND if spalte else 0, 0),
-                                     pady=(6 if zeile else 0, 0))
+                                     pady=((1 if self._knapp else 6) if zeile else 0, 0))
         except tk.TclError as exc:
             logger.debug("Haken nicht anordenbar: %s", exc)
 

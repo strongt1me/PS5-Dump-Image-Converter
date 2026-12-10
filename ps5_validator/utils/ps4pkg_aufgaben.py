@@ -864,7 +864,9 @@ def arbeit_update_laden(a: Aufgabe, info: "ps4pkg_updates.UpdateInfo", ordner: s
     except ps4pkg_updates.UpdateFehler as fehler:
         if fehler.schluessel == "abgebrochen":
             raise AufgabeAbgebrochen() from fehler
-        raise AufgabeFehler("update_" + fehler.schluessel, fehler.text, grund=fehler.text) from fehler
+        # Nur der sprachneutrale grund geht in den uebersetzten Satz (08.12.2026), text bleibt Klartext.
+        raise AufgabeFehler("update_" + fehler.schluessel, fehler.text,
+                            **{**getattr(fehler, "werte", {}), "grund": getattr(fehler, "grund", fehler.text)}) from fehler
     a.ergebnis = pfad
     a.melden(t("ps4ota.status_update_geladen"), 100)
 
@@ -874,7 +876,9 @@ def _mb(n: int) -> str:
 
 
 def _ota_fehler(fehler: ps4pkg_ota.OtaFehler) -> AufgabeFehler:
-    return AufgabeFehler("ota_" + fehler.schluessel, fehler.text or fehler.schluessel, grund=fehler.text)
+    # grund statt text (08.12.2026): text ist deutscher Klartext und stand sonst hinter dem uebersetzten Satz.
+    return AufgabeFehler("ota_" + fehler.schluessel, fehler.text or fehler.schluessel,
+                         grund=getattr(fehler, "grund", fehler.text))
 
 
 def arbeit_ota_dpi(a: Aufgabe, paket: str, ip: str, api_port: int, t: Uebersetzer, *,

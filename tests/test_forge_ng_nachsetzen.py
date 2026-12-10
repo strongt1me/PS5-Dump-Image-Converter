@@ -46,7 +46,7 @@ def _de(schluessel: str, **kw) -> str:
 
 
 def _inspect(laufzeit: str = "zstd", fassung: "str | None" = "0.5.1") -> dict:
-    """Eine ``inspect``-Antwort wie von Forge 0.6.2 (gemessen 05.12.2026 an einem Abbild nach ``convert``)."""
+    """Eine ``inspect``-Antwort wie von Forge 0.6.2 und 0.6.3 (gemessen 05.12.2026 an einem Abbild nach ``convert``)."""
     return {"lz4": {"imports_ampr": True, "runtime": laufzeit, "runtime_version": fassung, "shipped_runtime_version": "0.4.2.1",
                     "runtime_action": "keep", "pkg_runtime_action": "omit", "index": "ok"}}
 

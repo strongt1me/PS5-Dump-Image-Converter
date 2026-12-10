@@ -140,45 +140,68 @@ def lesen(einstellung: Callable[[str, object], object]) -> dict[str, Any]:
     return ergebnis
 
 
-def importieren_pruefen(daten) -> tuple[dict, list[str]]:
+#: Die Saetze von :func:`importieren_pruefen` und :func:`unterschiede` (Kennung -> deutsche Vorgabe). Mit ``t`` (Uebersetzer des
+#: Fensters) kommen sie als ``ps5pkg.opt_imp_<kennung>`` in dessen Sprache (08.12.2026: bis dahin deutsch im Import-Dialog jeder Sprache).
+MELDUNGEN: "dict[str, str]" = {
+    "kein_objekt": "Die Datei enthält kein Objekt mit Einstellungen.",
+    "unbekannt": "Unbekannt: {schluessel}",
+    "ungueltig": "Ungültiger Wert für {schluessel}",
+    "leer": "Die Datei enthält keine Einstellungen.",
+    "wert_leer": "(leer)",
+    "wert_gesetzt": "gesetzt",
+    "wert_eintraege": "{anzahl} Einträge",
+}
+
+
+def _satz(t: "Callable[..., str] | None", kennung: str, **werte: object) -> str:
+    if t is not None:
+        return t("ps5pkg.opt_imp_" + kennung, **werte)
+    return MELDUNGEN[kennung].format(**werte)
+
+
+def importieren_pruefen(daten, t: "Callable[..., str] | None" = None) -> tuple[dict, list[str]]:
     """Prueft eine eingelesene Einstellungsdatei.
+
+    ``t``: Uebersetzer des Fensters (``t(schluessel, **werte)``); ohne ihn stehen die Probleme deutsch da (:data:`MELDUNGEN`).
 
     Returns:
         ``(gueltige Werte, Probleme)``. Unbekannte Schluessel und Werte der falschen Art werden gemeldet und nicht
         uebernommen; ist die Datei gar kein JSON-Objekt, steht das einzige Problem im Ergebnis.
     """
     if not isinstance(daten, dict):
-        return {}, ["Die Datei enthält kein Objekt mit Einstellungen."]
+        return {}, [_satz(t, "kein_objekt")]
     gueltig: dict = {}
     probleme: list[str] = []
     for schluessel, wert in daten.items():
         if schluessel not in BEKANNT:
-            probleme.append("Unbekannt: %s" % schluessel)
+            probleme.append(_satz(t, "unbekannt", schluessel=schluessel))
             continue
         normal = normalisieren(schluessel, wert)
         if normal is None:
-            probleme.append("Ungültiger Wert für %s" % schluessel)
+            probleme.append(_satz(t, "ungueltig", schluessel=schluessel))
         else:
             gueltig[schluessel] = normal
     if not gueltig and not probleme:
-        probleme.append("Die Datei enthält keine Einstellungen.")
+        probleme.append(_satz(t, "leer"))
     return gueltig, probleme
 
 
-def unterschiede(aktuell: dict, neu: dict) -> list[str]:
-    """Was sich durch ``neu`` aendern wuerde, als kurze Zeilen ``schluessel: alt -> neu``."""
+def unterschiede(aktuell: dict, neu: dict, t: "Callable[..., str] | None" = None) -> list[str]:
+    """Was sich durch ``neu`` aendern wuerde, als kurze Zeilen ``schluessel: alt -> neu`` (``t`` wie bei :func:`importieren_pruefen`)."""
     zeilen = []
     for schluessel, wert in neu.items():
         if aktuell.get(schluessel) != wert:
-            zeilen.append("%s: %s → %s" % (schluessel, _kurz(schluessel, aktuell.get(schluessel)), _kurz(schluessel, wert)))
+            zeilen.append("%s: %s → %s" % (schluessel, _kurz(schluessel, aktuell.get(schluessel), t),
+                                            _kurz(schluessel, wert, t)))
     return zeilen
 
 
-def _kurz(schluessel: str, wert) -> str:
+def _kurz(schluessel: str, wert, t: "Callable[..., str] | None" = None) -> str:
     if schluessel == PASSCODE:
-        return "(leer)" if not wert else "gesetzt"               # der Wert selbst steht nicht in einer Rueckfrage
+        # der Wert selbst steht nicht in einer Rueckfrage
+        return _satz(t, "wert_leer") if not wert else _satz(t, "wert_gesetzt")
     if isinstance(wert, list):
-        return "%d Einträge" % len(wert)
+        return _satz(t, "wert_eintraege", anzahl=len(wert))
     text = str(wert)
     return text if len(text) <= 40 else text[:37] + "…"
 

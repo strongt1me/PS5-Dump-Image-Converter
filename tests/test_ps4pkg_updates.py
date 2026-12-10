@@ -381,7 +381,9 @@ class HerunterladenTests(unittest.TestCase):
         self.info.verzeichnis.teile[2].groesse = 999
         with self.assertRaises(upd.UpdateFehler) as ctx:
             upd.herunterladen(self.info, str(self.wo), oeffnen=self._oeffnen())
-        self.assertEqual("hash", ctx.exception.schluessel)
+        # Seit 08.12.2026 eigener Schluessel (ps4ota.fehler_update_groesse) mit Teil/ist/soll.
+        self.assertEqual("groesse", ctx.exception.schluessel)
+        self.assertEqual({"teil": 3, "ist": len(STUECKE[2]), "soll": 999}, ctx.exception.werte)
 
 
 class FirmwareTextTests(unittest.TestCase):

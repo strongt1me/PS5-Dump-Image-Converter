@@ -29,6 +29,37 @@ _OEM_NAME = b"EXFAT   "
 _SIG_VERSATZ = 510
 _BOOT_SIG = b"\x55\xAA"
 
+#: Die eigenen Saetze dieses Moduls: Kennung -> deutscher Satz (Rueckgabe ohne ``t``, Protokoll, aeltere Aufrufer). Mit ``t``
+#: bildet :func:`_satz` den Text aus ``exfat.fehler.<kennung>`` in der Sprache des Fensters. Bis 08.12.2026 (gp5 R3S-1) kamen
+#: diese Saetze im PKG-Fenster in jeder Sprache deutsch an ("Repair failed: Weder primaerer noch Backup-VBR ist gueltig ...").
+SAETZE = {
+    "vbr_zu_klein": "Datei zu klein fuer einen vollstaendigen primaeren VBR.",
+    "kein_backup": "Kein Backup-VBR vorhanden (Datei zu kurz).",
+    "vbr_ungueltig": "Weder primaerer noch Backup-VBR ist gueltig – Reparatur nicht moeglich.",
+    "mkpfs_fehlt": "MkPFS-Ordner nicht gefunden.",
+    "abgebrochen": "Abgebrochen.",
+    "zeitgrenze": "Zeitüberschreitung ({timeout} s).",
+    "ordner_fehlt": "Ordner nicht gefunden: {ordner}",
+    "ziel_im_ordner": "Das Ziel liegt im Ordner, der gepackt wird – bitte ein Ziel außerhalb wählen.",
+    "ziel_ist_ordner": "Das Ziel ist ein Ordner: {ziel}",
+    "kein_abbild": "MkPFS hat kein Abbild geschrieben.",
+    "namen_kollidieren": "{count} Namen kollidieren unter Windows: {names}",
+}
+
+
+def _satz(t: "Callable[..., str] | None", art: str, **werte: object) -> str:
+    """Der Satz ``art`` aus :data:`SAETZE` - mit ``t`` in der Sprache des Fensters, sonst deutsch."""
+    if t is not None:
+        schluessel = "exfat.fehler." + art
+        try:
+            text = t(schluessel, **werte)
+        except (KeyError, IndexError, ValueError):
+            text = schluessel
+        if text != schluessel:
+            return text
+    return SAETZE[art].format(**werte)
+
+
 #: Rueckgabe-Marker von :func:`exfat_boot_sektor_reparieren`.
 MARKER_PRIMAER_OK = "primaer_ok"
 MARKER_REPARIERT = "repariert"
@@ -49,12 +80,12 @@ def exfat_vbr_gueltig(vbr: bytes) -> bool:
     )
 
 
-def exfat_boot_sektor_reparieren(pfad: str) -> tuple[bool, str]:
+def exfat_boot_sektor_reparieren(pfad: str, t: "Callable[..., str] | None" = None) -> tuple[bool, str]:
     """Stellt den primaeren VBR (Sektoren 0-11) aus dem Backup-VBR (12-23) wieder her.
 
     Gibt ``(True, MARKER_PRIMAER_OK)`` zurueck, wenn der primaere VBR bereits gueltig ist.
     Gibt ``(True, MARKER_REPARIERT)`` zurueck, wenn der Backup erfolgreich eingespielt wurde.
-    Gibt ``(False, Fehlermeldung)`` zurueck, wenn die Reparatur nicht moeglich ist.
+    Gibt ``(False, Fehlermeldung)`` zurueck, wenn die Reparatur nicht moeglich ist (mit ``t`` uebersetzt, R3S-1).
     """
     try:
         with open(pfad, "rb") as fh:
@@ -64,14 +95,14 @@ def exfat_boot_sektor_reparieren(pfad: str) -> tuple[bool, str]:
         return False, str(exc)
 
     if len(primaer) < _VBR_BYTES:
-        return False, "Datei zu klein fuer einen vollstaendigen primaeren VBR."
+        return False, _satz(t, "vbr_zu_klein")
     if len(backup) < _VBR_BYTES:
-        return False, "Kein Backup-VBR vorhanden (Datei zu kurz)."
+        return False, _satz(t, "kein_backup")
 
     if exfat_vbr_gueltig(primaer):
         return True, MARKER_PRIMAER_OK
     if not exfat_vbr_gueltig(backup):
-        return False, "Weder primaerer noch Backup-VBR ist gueltig – Reparatur nicht moeglich."
+        return False, _satz(t, "vbr_ungueltig")
 
     try:
         with open(pfad, "r+b") as fh:
@@ -190,8 +221,9 @@ def _mkpfs_ausfuehren(
     timeout: int,
     ausgabe_cb: Callable[[str], None] | None = None,
     abbruch: Callable[[], bool] | None = None,
+    t: Callable[..., str] | None = None,
 ) -> tuple[bool, str]:
-    """Fuehrt MkPFS CLI als Unterprozess aus und gibt (Erfolg, Ausgabe) zurueck.
+    """Fuehrt MkPFS CLI als Unterprozess aus und gibt (Erfolg, Ausgabe) zurueck (``t`` uebersetzt die eigenen Saetze).
 
     Die Ausgabe ist UTF-8 (``PYTHONUTF8``/``PYTHONIOENCODING``): Unter Windows stand der Strom des Kindes auf cp1252, und
     ein Pfad mit ``Ōkami``, Japanisch oder ``★`` brach MkPFS mit ``UnicodeEncodeError`` ab (PF-3). ``abbruch`` wird alle
@@ -199,10 +231,10 @@ def _mkpfs_ausfuehren(
     """
     mkpfs_ordner = _mkpfs_ordner(mkpfs_eltern)
     if not mkpfs_ordner:
-        return False, "MkPFS-Ordner nicht gefunden."
+        return False, _satz(t, "mkpfs_fehlt")
 
     if _faden_beendet():                                      # das Programm endet (``alle_beenden``): nichts mehr starten
-        return False, "Abgebrochen."
+        return False, _satz(t, "abgebrochen")
     umgebung = {**os.environ, "PYTHONPATH": mkpfs_ordner, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         prozess = subprocess.Popen(
@@ -241,10 +273,10 @@ def _mkpfs_ausfuehren(
     try:
         while prozess.poll() is None:
             if (abbruch is not None and abbruch()) or _faden_beendet():
-                grund = "Abgebrochen."
+                grund = _satz(t, "abgebrochen")
                 break
             if time.monotonic() > ende:
-                grund = f"Zeitüberschreitung ({timeout} s)."
+                grund = _satz(t, "zeitgrenze", timeout=timeout)
                 break
             time.sleep(0.2)
         if grund:
@@ -264,24 +296,70 @@ def _mkpfs_ausfuehren(
     return prozess.returncode == 0, ausgabe
 
 
+def namenskollisionen(mkpfs_eltern: str, quelle: str) -> list[str]:
+    """Pfade im exFAT-Abbild, die Windows als denselben Namen ansieht; leer, wenn keine oder das Abbild hier nicht lesbar ist
+    (dann meldet MkPFS den Lesefehler selbst).
+
+    ``mkpfs unpack`` prueft das nicht und ueberschreibt die zweite Datei still mit der ersten (Gesamtpruefung 08.12.2026, R2H-1).
+
+    Auf ``sys.path`` gehoert der ``MkPFS-*``-Ordner selbst (darin liegt das Paket ``mkpfs``), nicht ``mkpfs_eltern``: Bis R3U-1
+    liess sich der Leser in einem frischen Prozess (Start aus dem Quelltext) nicht laden, die Pruefung lieferte still ``[]``.
+    """
+    mkpfs_ordner = _mkpfs_ordner(mkpfs_eltern) or mkpfs_eltern
+    bekannt = mkpfs_ordner in sys.path
+    try:
+        if not bekannt:
+            sys.path.insert(0, mkpfs_ordner)
+        try:
+            from mkpfs.exfat import ExfatReader  # noqa: PLC0415  # pyright: ignore[reportMissingImports]
+        except ImportError as exc:
+            logger.warning("exFAT-Namen nicht pruefbar, der Leser von MkPFS fehlt: %s", exc)
+            return []
+        with open(quelle, "rb") as fh:
+            stapel = list(ExfatReader(fh).root_entries())
+            pfade: list[str] = []
+            while stapel:
+                eintrag = stapel.pop()
+                pfade.append(str(eintrag.rel_path))
+                stapel.extend(getattr(eintrag, "children", None) or [])
+    except Exception as exc:  # noqa: BLE001 - MkPFS selbst meldet einen Lesefehler verstaendlicher
+        logger.debug("exFAT-Namen nicht pruefbar: %s", exc)
+        return []
+    finally:
+        if not bekannt and mkpfs_ordner in sys.path:
+            sys.path.remove(mkpfs_ordner)
+    from ps5_validator.utils import ufs2_dateisystem  # noqa: PLC0415
+    return ufs2_dateisystem.namenskollisionen_pfade(pfade)
+
+
 def exfat_entpacken(
     wurzeln: list[str],
     quelle: str,
     ziel: str,
     ausgabe_cb: Callable[[str], None] | None = None,
     abbruch: Callable[[], bool] | None = None,
+    t: Callable[..., str] | None = None,
 ) -> tuple[bool, str]:
-    """Entpackt ein ``.exfat``-Abbild in einen Ordner (MkPFS ``unpack``)."""
+    """Entpackt ein ``.exfat``-Abbild in einen Ordner (MkPFS ``unpack``).
+
+    Traegt das Abbild Namen, die Windows gleichsetzt, wird nichts entpackt (``t`` uebersetzt die Meldung, R2H-1).
+    """
     eltern = mkpfs_eltern_suchen(wurzeln)
     if not eltern:
-        return False, "MkPFS-Ordner nicht gefunden."
+        return False, _satz(t, "mkpfs_fehlt")
+    kollisionen = namenskollisionen(eltern, quelle)
+    if kollisionen:
+        # Kernaussage vorn, hoechstens drei gekuerzte Beispiele hinten: Die Statuszeile des Fensters ist begrenzt (R3S-2).
+        beispiele = ", ".join(repr(n if len(n) <= 60 else "…" + n[-59:]) for n in kollisionen[:3])
+        return False, _satz(t, "namen_kollidieren", count=len(kollisionen),
+                            names=beispiele + (", …" if len(kollisionen) > 3 else ""))
     try:
         groesse = os.path.getsize(quelle)
     except OSError:
         groesse = 0
     return _mkpfs_ausfuehren(
         eltern, ["unpack", "--overwrite", quelle, ziel],
-        _zeitgrenze(TIMEOUT_ENTPACKEN, groesse), ausgabe_cb, abbruch,
+        _zeitgrenze(TIMEOUT_ENTPACKEN, groesse), ausgabe_cb, abbruch, t,
     )
 
 
@@ -335,6 +413,7 @@ def exfat_aufbauen(
     ausgabe_cb: Callable[[str], None] | None = None,
     abbruch: Callable[[], bool] | None = None,
     befund_text: "Callable[[list[vorabpruefung.Befund]], str] | None" = None,
+    t: Callable[..., str] | None = None,
 ) -> tuple[bool, str]:
     """Baut ein ``.exfat``-Abbild aus einem Ordner (MkPFS ``pack exfat``).
 
@@ -349,13 +428,13 @@ def exfat_aufbauen(
     """
     eltern = mkpfs_eltern_suchen(wurzeln)
     if not eltern:
-        return False, "MkPFS-Ordner nicht gefunden."
+        return False, _satz(t, "mkpfs_fehlt")
     if not os.path.isdir(ordner):
-        return False, f"Ordner nicht gefunden: {ordner}"
+        return False, _satz(t, "ordner_fehlt", ordner=ordner)
     if ziel_im_ordner(ordner, ziel):
-        return False, "Das Ziel liegt im Ordner, der gepackt wird – bitte ein Ziel außerhalb wählen."
+        return False, _satz(t, "ziel_im_ordner")
     if os.path.isdir(ziel):
-        return False, f"Das Ziel ist ein Ordner: {ziel}"
+        return False, _satz(t, "ziel_ist_ordner", ziel=ziel)
     befunde = baum_befunde(ordner, _ignoriert_funktion(_mkpfs_ordner(eltern)))
     if befunde:
         return False, (befund_text or _baum_text)(befunde)
@@ -371,10 +450,11 @@ def exfat_aufbauen(
         _zeitgrenze(TIMEOUT_AUFBAUEN, _ordner_groesse(ordner)),
         ausgabe_cb,
         abbruch,
+        t,
     )
     try:
         if ok and (not os.path.isfile(zwischen) or os.path.getsize(zwischen) <= 0):
-            ok, ausgabe = False, (ausgabe + "\nMkPFS hat kein Abbild geschrieben.").strip()
+            ok, ausgabe = False, (ausgabe + "\n" + _satz(t, "kein_abbild")).strip()
         if ok:
             file_io.datei_ersetzen(zwischen, ziel)
     except OSError as exc:

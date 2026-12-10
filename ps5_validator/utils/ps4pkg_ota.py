@@ -59,12 +59,18 @@ BLOCK_LESEN = 1024 * 1024
 
 
 class OtaFehler(Exception):
-    """Ein Versand ist gescheitert. ``schluessel`` benennt den Grund."""
+    """Ein Versand ist gescheitert. ``schluessel`` benennt den Grund.
 
-    def __init__(self, schluessel: str, text: str = "") -> None:
+    ``text`` ist der deutsche Klartext (Protokolldatei, Ausnahme). ``grund`` geht in den uebersetzten Satz
+    ``ps4ota.fehler_ota_<schluessel>`` und traegt nur sprachneutrale Angaben (Code, Pfad, Antwort); ohne Angabe gilt
+    ``text`` (08.12.2026: bis dahin stand der deutsche Text in allen Sprachen hinter dem uebersetzten Satz).
+    """
+
+    def __init__(self, schluessel: str, text: str = "", grund: "str | None" = None) -> None:
         super().__init__(text or schluessel)
         self.schluessel = schluessel
         self.text = text
+        self.grund = text if grund is None else grund
 
 
 class OtaAbgebrochen(OtaFehler):
@@ -402,9 +408,9 @@ def _json(roh: bytes) -> dict[str, Any]:
     try:
         wert = json.loads(roh.decode("utf-8", "replace"))
     except ValueError as fehler:
-        raise OtaFehler("antwort", "keine JSON-Antwort: %r" % roh[:120]) from fehler
+        raise OtaFehler("antwort", "keine JSON-Antwort: %r" % roh[:120], grund="%r" % roh[:120]) from fehler
     if not isinstance(wert, dict):
-        raise OtaFehler("antwort", "unerwartete Antwort: %r" % roh[:120])
+        raise OtaFehler("antwort", "unerwartete Antwort: %r" % roh[:120], grund="%r" % roh[:120])
     return wert
 
 
@@ -444,7 +450,7 @@ class RpiClient:
                                daten=json.dumps(daten).encode("utf-8"),
                                kopf={"Content-Type": "application/json"}, zeit=self.zeit)
         if status != 200:
-            raise OtaFehler("http", "HTTP %d von /api/%s" % (status, endpunkt))
+            raise OtaFehler("http", "HTTP %d von /api/%s" % (status, endpunkt), grund="HTTP %d /api/%s" % (status, endpunkt))
         antwort = _json(roh)
         if antwort.get("status") not in ("success", None):
             raise OtaFehler("abgelehnt", "%s: %s" % (endpunkt, json.dumps(antwort)[:200]))
@@ -462,7 +468,7 @@ class RpiClient:
         """Gibt der Konsole die Adressen der Pakete (``direct``) und liefert die Aufgabennummer."""
         antwort = self._aufruf("install", {"type": "direct", "packages": list(adressen)})
         if "task_id" not in antwort:
-            raise OtaFehler("antwort", "ohne task_id: %s" % json.dumps(antwort)[:200])
+            raise OtaFehler("antwort", "ohne task_id: %s" % json.dumps(antwort)[:200], grund=json.dumps(antwort)[:200])
         return int(antwort["task_id"])
 
     def fortschritt(self, aufgabe: int) -> RpiFortschritt:
@@ -518,7 +524,7 @@ def rpi_senden(ip: str, dateien: "list[str]", *, port: int = STANDARD_PORT,
     """
     host = eigene_ip or eigene_adresse_fuer(ip)
     if not host:
-        raise OtaFehler("keine_adresse", "keine Adresse dieses Rechners fuer %s" % ip)
+        raise OtaFehler("keine_adresse", "keine Adresse dieses Rechners fuer %s" % ip, grund=ip)
     eigener = server is None
     srv = server or PaketServer(adresse=host, port=server_port, nur_ip=ip)
     try:
@@ -549,7 +555,8 @@ def rpi_senden(ip: str, dateien: "list[str]", *, port: int = STANDARD_PORT,
             if fortschritt is not None:
                 fortschritt(letzter, srv.gesendet())
             if letzter.fehler:
-                raise OtaFehler("konsole_fehler", "Fehlercode 0x%X" % (letzter.fehler & 0xFFFFFFFF))
+                raise OtaFehler("konsole_fehler", "Fehlercode 0x%X" % (letzter.fehler & 0xFFFFFFFF),
+                                grund="0x%X" % (letzter.fehler & 0xFFFFFFFF))
             gesamt = letzter.gesamt_laenge or letzter.laenge
             if gesamt > 0 and (letzter.gesamt_uebertragen or letzter.uebertragen) >= gesamt:
                 return aufgabe
@@ -609,10 +616,12 @@ class DpiClient:
         """``GET /ping`` am API-Port: ``{"ok":true,"name":"pkg-server","version":..,"fw":..,"busy":..}``."""
         status, roh = _anfrage(self.ip, self.api_port, "GET", "/ping", zeit=self.zeit)
         if status != 200:
-            raise OtaFehler("http", "HTTP %d von /ping" % status)
+            raise OtaFehler("http", "HTTP %d von /ping" % status, grund="HTTP %d /ping" % status)
         antwort = _json(roh)
         if antwort.get("name") != "pkg-server":
-            raise OtaFehler("fremd", "Dort antwortet kein OnionHEN-Paketmanager: %s" % json.dumps(antwort)[:120])
+            # grund nur die Antwort: Der Satz selbst steht in ps4ota.fehler_ota_fremd (stand bis 08.12.2026 doppelt da).
+            raise OtaFehler("fremd", "Dort antwortet kein OnionHEN-Paketmanager: %s" % json.dumps(antwort)[:120],
+                            grund=json.dumps(antwort)[:120])
         return antwort
 
     def konfiguration(self) -> dict[str, Any]:
@@ -621,7 +630,7 @@ class DpiClient:
             raise OtaFehler("ohne_web_port")
         status, roh = _anfrage(self.ip, self.web_port, "GET", "/api/config", zeit=self.zeit)
         if status != 200:
-            raise OtaFehler("http", "HTTP %d von /api/config" % status)
+            raise OtaFehler("http", "HTTP %d von /api/config" % status, grund="HTTP %d /api/config" % status)
         return _json(roh)
 
     def abgelegte_groesse(self, name: str) -> int:
@@ -657,19 +666,21 @@ class DpiClient:
                         raise OtaAbgebrochen()
                     block = datei.read(min(BLOCK_LESEN, rest))
                     if not block:
-                        raise OtaFehler("lesen", "Die Datei endet vor ihrer Groesse: %s" % pfad)
+                        # Eigene Aussage, eigener Schluessel (08.12.2026): ps4ota.fehler_ota_datei_kurz.
+                        raise OtaFehler("datei_kurz", "Die Datei endet vor ihrer Groesse: %s" % pfad, grund=pfad)
                     verbindung.send(block)
                     rest -= len(block)
                     bei_bytes(len(block))
             antwort = verbindung.getresponse()
             roh = antwort.read()
         except (OSError, http.client.HTTPException) as fehler:
-            raise OtaFehler("netz", "Block %d: %s" % (versatz, fehler)) from fehler
+            raise OtaFehler("netz", "Block %d: %s" % (versatz, fehler), grund="@%d: %s" % (versatz, fehler)) from fehler
         finally:
             verbindung.close()
         daten = _json(roh)
         if antwort.status != 200 or not daten.get("ok"):
-            raise OtaFehler("abgelehnt", "Block %d: %s" % (versatz, daten.get("error") or antwort.status))
+            raise OtaFehler("abgelehnt", "Block %d: %s" % (versatz, daten.get("error") or antwort.status),
+                            grund="@%d: %s" % (versatz, daten.get("error") or antwort.status))
 
     def hochladen(self, pfad: str, *, name: str = "",
                   fortschritt: "Callable[[int, int], None] | None" = None,
@@ -732,7 +743,8 @@ class DpiClient:
         status, roh = _anfrage(self.ip, self.api_port, "POST", anfrage, zeit=max(self.zeit, 60.0))
         antwort = _json(roh)
         if status != 200 or not antwort.get("ok"):
-            raise OtaFehler("abgelehnt", "Abschluss: %s" % (antwort.get("error") or status))
+            raise OtaFehler("abgelehnt", "Abschluss: %s" % (antwort.get("error") or status),
+                            grund="finalize: %s" % (antwort.get("error") or status))
         return antwort
 
     def warten(self, *, abbruch: "Callable[[], bool] | None" = None, zeitgrenze: float = 1800.0,

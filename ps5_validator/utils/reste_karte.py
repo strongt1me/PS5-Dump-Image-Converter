@@ -37,6 +37,13 @@ def startdateien_zuletzt(namen: "list[str]") -> "list[str]":
 ART_ERGEBNIS = "ergebnis"        # das Ergebnis selbst, unfertig
 ART_NEBEN = "neben"              # eine Teil- oder Baudatei neben dem Ergebnis
 
+#: Gruende aus :func:`entfernen` als Kennungen; das Hauptmodul zeigt sie ueber ``reste.grund.<kennung>`` (08.12.2026, T1-4:
+#: vorher kamen "geschuetzt", "geaendert seit dem Finden" und "Ordner nicht ganz entfernt" deutsch in jede Sprache).
+GRUND_GESCHUETZT = "geschuetzt"
+GRUND_GEAENDERT = "geaendert"
+GRUND_ORDNER_REST = "ordner_rest"
+GRUENDE: frozenset = frozenset({GRUND_GESCHUETZT, GRUND_GEAENDERT, GRUND_ORDNER_REST})
+
 #: So lange darf das Messen der Groessen hoechstens dauern (Sekunden); danach gilt "mindestens".
 ZEITBUDGET_S = 5.0
 
@@ -138,22 +145,23 @@ def entfernen(reste: list[Rest], quelle: str, *, ordner_loeschen: Callable[[str]
 
     ``ordner_loeschen(pfad)`` liefert ``False``, wenn der Ordner nicht ganz weg ist. Jeder Pfad wird vor dem Entfernen noch einmal
     gegen die Quelle geschuetzt; ein Pfad, den es nicht mehr gibt, zaehlt als entfernt. Hat sich ein Pfad seit dem Finden geaendert (Groesse oder
-    Zeit), bleibt er stehen und steht bei den Fehlern ("geaendert seit dem Finden"): Die Karte kann offen geblieben sein, waehrend ein neuer
-    Lauf an derselben Stelle ein fertiges Ergebnis geschrieben hat.
+    Zeit), bleibt er stehen und steht bei den Fehlern (:data:`GRUND_GEAENDERT`): Die Karte kann offen geblieben sein, waehrend ein neuer
+    Lauf an derselben Stelle ein fertiges Ergebnis geschrieben hat. Der Fehler ist eine Kennung aus :data:`GRUENDE` oder der Text
+    eines ``OSError``.
     """
     weg: list[str] = []
     fehler: list[tuple[str, str]] = []
     for rest in reste:
         if schuetzen(rest.pfad, quelle):
-            fehler.append((rest.pfad, "geschuetzt"))
+            fehler.append((rest.pfad, GRUND_GESCHUETZT))
             continue
         if rest.stand and os.path.lexists(rest.pfad) and _stand(rest.pfad) != rest.stand:
-            fehler.append((rest.pfad, "geaendert seit dem Finden"))
+            fehler.append((rest.pfad, GRUND_GEAENDERT))
             continue
         try:
             if os.path.isdir(rest.pfad) and not os.path.islink(rest.pfad):
                 if not ordner_loeschen(rest.pfad) and os.path.exists(rest.pfad):
-                    fehler.append((rest.pfad, "Ordner nicht ganz entfernt"))
+                    fehler.append((rest.pfad, GRUND_ORDNER_REST))
                     continue
             elif os.path.lexists(rest.pfad):
                 datei_loeschen(rest.pfad)

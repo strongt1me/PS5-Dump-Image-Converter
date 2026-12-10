@@ -591,7 +591,7 @@ footer{
     <ul>
       <li><strong>Cet ordinateur :</strong> parcourt vos dossiers d’analyse à la recherche de dossiers dump, d’images et de paquets et les affiche sous forme de cartes ou de liste – avec jaquette, plateforme, format et intégrations.</li>
       <li><strong>PS5 :</strong> montre les sauvegardes aux emplacements de stockage habituels ainsi que les jeux PS5 et PS4 installés.</li>
-      <li><strong>Informations et métadonnées</strong> indique la version, le SDK et le firmware requis – et « BACKPORT requis » lorsque le jeu exige plus que ce que votre PS5 offre.</li>
+      <li><strong>Infos et métadonnées</strong> indique la version, le SDK et le firmware requis – et « BACKPORT requis » lorsque le jeu exige plus que ce que votre PS5 offre.</li>
       <li><strong>Démarrer</strong> lance un titre sur la console via websrv (port 8080) ; si un jeu y est en cours, il est fermé – le programme demande d’abord.</li>
       <li><strong>Copier</strong> envoie vers la PS5 ou télécharge depuis elle, <strong>Convertir</strong> reprend une entrée comme source.</li>
     </ul>
@@ -607,7 +607,7 @@ footer{
     <h3>À quoi sert le WebKit Autoloader, et quelle version dois-je utiliser ?</h3>
     <p>Il crée la vignette <strong>WebKit Autoload</strong> sur la console (écran d’accueil, sous <em>Médias</em>) afin que l’entrée puisse être répétée d’une simple pression. Il se compose d’un <strong>host</strong> sur votre ordinateur – sous forme de programme Windows ou de script Python – et d’un <strong>installateur</strong> qui s’exécute une fois sur la console. Les deux se trouvent sous <strong>CONSOLE › WebKit Autoloader</strong>.</p>
     <ul>
-      <li><strong>Version :</strong> plusieurs sont fournies, de v0.4.0 à v0.8.4. La plus récente est présélectionnée ; le programme retient votre choix, qui s’applique aux trois voies (host en programme Windows, host en script Python, envoi de l’installateur). Si la plus récente ne fonctionne pas chez vous, essayez une version plus ancienne.</li>
+      <li><strong>Version :</strong> plusieurs sont fournies, de v0.4.0 à v0.9.0. La plus récente est présélectionnée ; le programme retient votre choix, qui s’applique aux trois voies (host en programme Windows, host en script Python, envoi de l’installateur). Si la plus récente ne fonctionne pas chez vous, essayez une version plus ancienne.</li>
       <li><strong>Host :</strong> il occupe DNS (UDP 53) et HTTPS (TCP 443) et nécessite donc les droits d’administrateur. Sous Windows, le programme le vérifie avant chaque démarrage par rapport à la version publiée de l’auteur (SHA-256 de la release GitHub)&nbsp;; si ce n’est pas possible, il pose la question (Non par défaut)&nbsp;; si la somme de contrôle ne correspond pas ou si la version publiée manque, il ne démarre pas.</li>
       <li><strong>Installateur :</strong> il arrive sur la console via le port 9021. Si le port est fermé, il passe par FTP à la racine d’une clé USB ; vous l’y récupérez avec le Payload Manager.</li>
     </ul>

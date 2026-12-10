@@ -34,7 +34,8 @@ reiner Lesesocket): Waehrend des Starts wird es mitgelesen, und es entscheidet
 ``launchApp: …0x…`` nach ``launchApp(<ID>)`` (abgelehnt, mit Code). klogsrv
 schickt beim Verbinden den Verlauf der letzten Minuten mit; der zaehlt nicht,
 sonst gaelte ein frueherer Start desselben Titels als Bestaetigung. Ohne
-klogsrv bleibt das Ergebnis nach 503 offen (:data:`UNKLAR`).
+klogsrv bleibt das Ergebnis nach 503 offen (:data:`UNKLAR`; lief klogsrv mit und
+schwieg, :data:`UNKLAR_KLOG`).
 
 Ueber ``http.client`` statt ``urllib``: ``urllib`` nimmt eingestellte
 Proxys, und ein Proxy kann die Konsole im eigenen Netz nicht erreichen.
@@ -61,9 +62,12 @@ KLOG_PORT = 3232
 #: Die Ergebnisse von :func:`titel_starten`.
 GESTARTET = "gestartet"
 ABGELEHNT = "abgelehnt"
-#: websrv hat den Befehl angenommen (503), das Kernel-Protokoll sagt nichts oder fehlt - ob der Titel laeuft, zeigt
-#: nur die Konsole selbst.
+#: websrv hat den Befehl angenommen (503), kein Kernel-Protokoll (klogsrv nicht erreichbar) - ob der Titel laeuft,
+#: zeigt nur die Konsole selbst.
 UNKLAR = "unklar"
+#: Wie :data:`UNKLAR`, aber klogsrv lief mit und schwieg zum Start. Eigene Kennung seit 08.12.2026 (H1-4): Die Oberflaeche
+#: riet sonst auch hier, klogsrv zu starten.
+UNKLAR_KLOG = "unklar_klog"
 UNBEKANNTER_PFAD = "unbekannter_pfad"
 NICHT_ERREICHBAR = "nicht_erreichbar"
 FEHLER = "fehler"
@@ -233,8 +237,11 @@ def titel_starten(adresse: str, kennung: str, *, port: int = PORT,
     try:
         if mitschnitt is not None:
             mitschnitt.vorlauf_abwarten()
-        verbindung = http.client.HTTPConnection(adresse, port, timeout=zeit)
+        verbindung = None
         try:
+            # Der Konstruktor steht im try (gp5 R2U-4): eine Adresse mit Leerzeichen, Tab oder NUL ("192.168.1 .5") wirft hier
+            # schon ``http.client.InvalidURL`` - bis dahin flog sie aus dem Faden, und die Statuszeile blieb auf "Start laeuft".
+            verbindung = http.client.HTTPConnection(adresse, port, timeout=zeit)
             verbindung.request("GET", startpfad(kennung),
                                headers={"Connection": "close"})
             antwort = verbindung.getresponse()
@@ -243,11 +250,21 @@ def titel_starten(adresse: str, kennung: str, *, port: int = PORT,
         except (ConnectionError, socket.timeout, OSError) as exc:
             log.debug("Titelstart: websrv %s:%d nicht erreichbar (%s)", adresse, port, exc)
             return NICHT_ERREICHBAR, str(exc)
+        except http.client.InvalidURL as exc:
+            log.debug("Titelstart: Adresse %r unbrauchbar (%s)", adresse, exc)
+            return FEHLER, "%s: %s" % (adresse, exc)
         except http.client.HTTPException as exc:
             log.debug("Titelstart: Antwort unlesbar (%s)", exc)
             return FEHLER, str(exc)
+        except ValueError as exc:
+            # Ein Rechnername, den es nie geben kann ("ps5..local", ein Teil ueber 63 Zeichen): idna wirft
+            # UnicodeError - bis zum 08.12.2026 flog er aus dem Faden, und die Statuszeile blieb auf "Start laeuft"
+            # (Gesamtpruefung). FEHLER, nicht NICHT_ERREICHBAR: Sonst boete die Oberflaeche an, websrv zu senden.
+            log.debug("Titelstart: Adresse %r unbrauchbar (%s)", adresse, exc)
+            return FEHLER, "%s: %s" % (adresse, exc)
         finally:
-            verbindung.close()
+            if verbindung is not None:
+                verbindung.close()
         log.info("Titelstart %s auf %s: HTTP %d", kennung, adresse, status)
         if status == 404:
             return UNBEKANNTER_PFAD, "HTTP 404"
@@ -269,8 +286,9 @@ def titel_starten(adresse: str, kennung: str, *, port: int = PORT,
                 return ABGELEHNT, code
         if status == 200:
             return GESTARTET, ""
-        return UNKLAR, "HTTP 503, %s" % ("Kernel-Protokoll ohne Ergebnis" if mitschnitt is not None
-                                         else "kein Kernel-Protokoll")
+        if mitschnitt is not None:
+            return UNKLAR_KLOG, "HTTP 503, Kernel-Protokoll ohne Ergebnis"
+        return UNKLAR, "HTTP 503, kein Kernel-Protokoll"
     finally:
         if mitschnitt is not None:
             mitschnitt.schliessen()

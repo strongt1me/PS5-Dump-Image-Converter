@@ -20,8 +20,27 @@ SDK_ORDNER = os.path.join("libs", "sdk")
 DDS2PNG_NAME = "prospero-dds2png.exe" if sys.platform == "win32" else "prospero-dds2png"
 
 
+#: Die Fehlersaetze: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokoll). Die Oberflaeche bildet den Satz ueber
+#: ``konsole_ftp.fehler_text`` aus ``ftp.fehler.<kennung>`` (gp5 R4S-4, 08.12.2026).
+SAETZE = {
+    "sdk_fehlt": "prospero-dds2png nicht gefunden",
+    "sdk_quelle_fehlt": "Quelldatei nicht gefunden: {pfad}",
+    "sdk_nicht_ausfuehrbar": "prospero-dds2png nicht ausfuehrbar: {grund}",
+    "sdk_zeit": "Zeitueberschreitung bei der Konvertierung",
+    "sdk_rueckgabe": "Rueckgabe {code}: {ausgabe}",
+}
+
+
 class Fehler(Exception):
-    """Ein SDK-Werkzeug ist gescheitert; die Meldung ist fuer das Protokoll."""
+    """Ein SDK-Werkzeug ist gescheitert: ``art`` (Kennung aus :data:`SAETZE`) und ``werte``."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, art: str, **werte: object) -> None:
+        super().__init__(SAETZE[art].format(**werte))
+        self.art = art
+        self.werte = dict(werte)
 
 
 def dds2png_suchen(wurzeln: list[str] | None = None) -> str:
@@ -48,9 +67,9 @@ def dds_zu_png(werkzeug: str, quelle: str, ziel: str, *,
         Fehler: Werkzeug fehlt, Quelldatei fehlt oder Lauf gescheitert.
     """
     if not werkzeug or not os.path.isfile(werkzeug):
-        raise Fehler("prospero-dds2png nicht gefunden")
+        raise Fehler("sdk_fehlt")
     if not os.path.isfile(quelle):
-        raise Fehler("Quelldatei nicht gefunden: %s" % quelle)
+        raise Fehler("sdk_quelle_fehlt", pfad=quelle)
 
     argumente = [werkzeug, "decode-dds", quelle, ziel]
     if preserve_alpha:
@@ -61,13 +80,14 @@ def dds_zu_png(werkzeug: str, quelle: str, ziel: str, *,
 
     try:
         proc = subprocess.run(argumente, capture_output=True, timeout=60)
-    except FileNotFoundError as exc:
-        raise Fehler("prospero-dds2png nicht ausfuehrbar") from exc
+    except OSError as exc:
+        # gp5 V4S-2: auch "keine gueltige Anwendung" oder "Zugriff verweigert" - bis dahin flog das ungefangen aus dem Knopf.
+        raise Fehler("sdk_nicht_ausfuehrbar", grund=exc) from exc
     except subprocess.TimeoutExpired as exc:
-        raise Fehler("Zeitueberschreitung bei der Konvertierung") from exc
+        raise Fehler("sdk_zeit") from exc
 
     ausgabe = (proc.stdout + proc.stderr).decode("utf-8", errors="replace").strip()
     if ausgabe and zeile:
         zeile(ausgabe)
     if proc.returncode != 0:
-        raise Fehler("Rueckgabe %d%s" % (proc.returncode, (": " + ausgabe) if ausgabe else ""))
+        raise Fehler("sdk_rueckgabe", code=proc.returncode, ausgabe=ausgabe or "-")

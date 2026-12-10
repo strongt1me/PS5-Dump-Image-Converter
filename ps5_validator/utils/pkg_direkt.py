@@ -57,6 +57,39 @@ class StromFehler(ftp.FtpFehler):
     """Der Datenstrom des Werkzeugs ist unbrauchbar: zu kurz, falsche Rahmen, oder das Werkzeug ist abgestuerzt."""
 
 
+#: Die Fehlersaetze dieses Moduls (Kennung -> deutscher Satz fuer ``str(exc)``), uebersetzt ueber ``ftp.fehler.<kennung>`` von
+#: ``konsole_ftp.fehler_text`` - wie ``konsole_ftp.SAETZE``. Bis 08.12.2026 (gp5 R2S-1, Nachtrag) kamen sie im PKG-Fenster in
+#: jeder Sprache deutsch an. ``_kopf``/``_ende``/``_pfad``: die Stelle im Strom (vorher ein deutscher Satzteil als Wert).
+SAETZE = {
+    "pkg_pfad_unsicher": "Der Pfad {pfad} im Paket laesst sich nicht sicher auf die Konsole uebertragen.",
+    "pkg_strom_unlesbar_kopf": "Der Strom des Werkzeugs liess sich nicht lesen (einem Rahmenkopf): {grund}",
+    "pkg_strom_unlesbar_ende": "Der Strom des Werkzeugs liess sich nicht lesen (dem Endrahmen): {grund}",
+    "pkg_strom_unlesbar_pfad": "Der Strom des Werkzeugs liess sich nicht lesen (einem Pfad): {grund}",
+    "pkg_strom_kurz_kopf": "Der Strom des Werkzeugs endete mitten in einem Rahmenkopf.",
+    "pkg_strom_kurz_ende": "Der Strom des Werkzeugs endete mitten in dem Endrahmen.",
+    "pkg_strom_kurz_pfad": "Der Strom des Werkzeugs endete mitten in einem Pfad.",
+    "pkg_kein_rahmen": "Unerwartete Ausgabe des Werkzeugs ({magie}) - das ist kein Rahmen.",
+    "pkg_pfadlaenge": "Unmoegliche Pfadlaenge im Rahmen: {n}.",
+    "pkg_pfad_kein_utf8": "Ein Pfad im Rahmen ist kein UTF-8.",
+    "pkg_groesse_start": "Unmoegliche Groesse oder Startstelle im Rahmen ({groesse}, {start}) bei {pfad}.",
+    "pkg_keine_dateien": "Im Paket liegen keine Dateien.",
+    "pkg_nicht_vorbereitbar": "{pfad} nicht vorbereitbar: {grund}",
+    "pkg_werkzeug_startet_nicht": "Das Werkzeug laesst sich nicht starten: {grund}",
+    "pkg_falsche_datei": "Das Werkzeug lieferte {geliefert} statt {datei}.",
+    "pkg_ende_statt_datei": "Das Werkzeug lieferte das Ende statt {datei}.",
+    "pkg_endrahmen": "Der Endrahmen nennt {ende} Dateien, gesendet wurden {n}.",
+    "pkg_endet_nicht": "Das Werkzeug beendet sich nach dem Ende des Stroms nicht.",
+    "pkg_rueckgabe": "Das Werkzeug meldet Rueckgabewert {n}.",
+    "pkg_mit_meldung": "{grund} - {meldung}",
+    "pkg_weiter": "{grund}",
+}
+
+
+def _fehler(klasse: type, art: str, **werte: object) -> "ftp.FtpFehler":
+    """Ein Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text (wie ``FtpFehler.aus``)."""
+    return klasse(SAETZE[art].format(**werte), art=art, werte=werte)
+
+
 @dataclass(frozen=True)
 class Datei:
     """Eine Datei im Paket: Pfad (relativ zu ``/app0``, mit ``/``) und logische Groesse."""
@@ -98,7 +131,7 @@ def dateien_und_ordner(baum: Sequence[dict]) -> tuple[list[Datei], list[str]]:
             dateien.append(Datei(pfad, int(eintrag.get("size") or 0)))
     for pfad in [d.pfad for d in dateien] + ordner:
         if not pfad_ok(pfad):
-            raise ftp.FtpFehler("Der Pfad %r im Paket laesst sich nicht sicher auf die Konsole uebertragen." % pfad)
+            raise _fehler(ftp.FtpFehler, "pkg_pfad_unsicher", pfad=repr(pfad))
     return sorted(dateien, key=lambda d: d.pfad), sorted(ordner)
 
 
@@ -106,16 +139,16 @@ def dateien_und_ordner(baum: Sequence[dict]) -> tuple[list[Datei], list[str]]:
 # Der Datenstrom
 # ---------------------------------------------------------------------------------------------------------------------
 def _genau(strom, anzahl: int, was: str) -> bytes:
-    """Liest genau ``anzahl`` Bytes - ein Rohr liefert gern weniger auf einmal."""
+    """Liest genau ``anzahl`` Bytes - ein Rohr liefert gern weniger auf einmal. ``was``: ``kopf``, ``ende`` oder ``pfad``."""
     teile: list[bytes] = []
     noch = anzahl
     while noch > 0:
         try:
             stueck = strom.read(noch)
         except (OSError, ValueError) as fehler:
-            raise StromFehler("Der Strom des Werkzeugs liess sich nicht lesen (%s): %s" % (was, fehler)) from fehler
+            raise _fehler(StromFehler, "pkg_strom_unlesbar_" + was, grund=fehler) from fehler
         if not stueck:
-            raise StromFehler("Der Strom des Werkzeugs endete mitten in %s." % was)
+            raise _fehler(StromFehler, "pkg_strom_kurz_" + was)
         teile.append(stueck)
         noch -= len(stueck)
     return b"".join(teile)
@@ -127,21 +160,21 @@ def rahmen_lesen(strom) -> "Rahmen | int":
     Raises:
         StromFehler: der Strom endet vorzeitig, trägt keinen Rahmen oder einen unmoeglichen (Pfadlaenge, Groesse, Start).
     """
-    magie = _genau(strom, 4, "einem Rahmenkopf")
+    magie = _genau(strom, 4, "kopf")
     if magie == MAGIE_ENDE:
-        return int(struct.unpack("<I", _genau(strom, 4, "dem Endrahmen"))[0])
+        return int(struct.unpack("<I", _genau(strom, 4, "ende"))[0])
     if magie != MAGIE_DATEI:
-        raise StromFehler("Unerwartete Ausgabe des Werkzeugs (%r) - das ist kein Rahmen." % magie)
-    (laenge,) = struct.unpack("<I", _genau(strom, 4, "einem Rahmenkopf"))
+        raise _fehler(StromFehler, "pkg_kein_rahmen", magie=repr(magie))
+    (laenge,) = struct.unpack("<I", _genau(strom, 4, "kopf"))
     if not 0 < laenge <= MAX_PFAD:
-        raise StromFehler("Unmoegliche Pfadlaenge im Rahmen: %d." % laenge)
+        raise _fehler(StromFehler, "pkg_pfadlaenge", n=laenge)
     try:
-        pfad = _genau(strom, laenge, "einem Pfad").decode("utf-8")
+        pfad = _genau(strom, laenge, "pfad").decode("utf-8")
     except UnicodeDecodeError as fehler:
-        raise StromFehler("Ein Pfad im Rahmen ist kein UTF-8.") from fehler
-    groesse, start = struct.unpack("<qq", _genau(strom, 16, "einem Rahmenkopf"))
+        raise _fehler(StromFehler, "pkg_pfad_kein_utf8") from fehler
+    groesse, start = struct.unpack("<qq", _genau(strom, 16, "kopf"))
     if groesse < 0 or not 0 <= start <= groesse:
-        raise StromFehler("Unmoegliche Groesse oder Startstelle im Rahmen (%d, %d) bei %s." % (groesse, start, pfad))
+        raise _fehler(StromFehler, "pkg_groesse_start", groesse=groesse, start=start, pfad=pfad)
     return Rahmen(pfad, groesse, start)
 
 
@@ -227,7 +260,7 @@ class _Uebertrag:
                else wz.baum(self.kommando[0], self.paket, self.popen_extra, passcode=self.passcode))
         dateien, ordner = dateien_und_ordner(baum)
         if not dateien:
-            raise ftp.FtpFehler("Im Paket liegen keine Dateien.")
+            raise _fehler(ftp.FtpFehler, "pkg_keine_dateien")
         self.stand = ftp.Fortschritt(dateien_gesamt=len(dateien), bytes_gesamt=sum(d.groesse for d in dateien))
         try:
             self.verbindung = self._verbinden()
@@ -242,7 +275,7 @@ class _Uebertrag:
             except ftp.FtpFehler:
                 raise
             except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-                raise ftp.FtpFehler("%s nicht vorbereitbar: %s" % (self.fern, fehler)) from fehler
+                raise _fehler(ftp.FtpFehler, "pkg_nicht_vorbereitbar", pfad=self.fern, grund=fehler) from fehler
             offen: list[list] = []                          # [Datei, Startstelle]
             for datei in dateien:
                 aktion, start = (ftp.fortsetzen_ab(datei.groesse, vorhanden.get(datei.pfad))
@@ -274,13 +307,13 @@ class _Uebertrag:
                     self.appe_geht = False
                     offen[0][1] = 0
                     continue
-                raise ftp.FtpFehler("%s nicht schreibbar: %s" % (datei.pfad, fehler)) from fehler
+                raise ftp.FtpFehler.aus("nicht_schreibbar", pfad=datei.pfad, grund=fehler) from fehler
             except ftp.FtpFehler:
                 raise
             except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
                 datei = offen[0][0]
                 if not ftp.ist_netzfehler(fehler):
-                    raise ftp.FtpFehler("%s nicht schreibbar: %s" % (datei.pfad, fehler)) from fehler
+                    raise ftp.FtpFehler.aus("nicht_schreibbar", pfad=datei.pfad, grund=fehler) from fehler
                 if len(offen) < vorher:
                     versuch = 0                              # zwischendurch ging etwas durch: die Zaehlung beginnt neu
                 self.verbindung, versuch, ende = ftp._nach_abriss(  # noqa: SLF001 - dieselbe Behandlung wie ordner_senden
@@ -324,7 +357,7 @@ class _Uebertrag:
                                     env=wz._umgebung(), bufsize=_STROM_BLOCK,   # noqa: SLF001
                                     **(self.popen_extra or {}))
         except OSError as fehler:
-            raise ftp.FtpFehler("Das Werkzeug laesst sich nicht starten: %s" % fehler) from fehler
+            raise _fehler(ftp.FtpFehler, "pkg_werkzeug_startet_nicht", grund=fehler) from fehler
 
     def _lauf(self, offen: list) -> None:
         """Ein Durchgang des Werkzeugs ueber alle offenen Dateien; ``offen`` wird Datei fuer Datei kuerzer."""
@@ -346,19 +379,20 @@ class _Uebertrag:
                     return
                 rahmen = rahmen_lesen(prozess.stdout)
                 if not isinstance(rahmen, Rahmen) or rahmen.pfad != datei.pfad or rahmen.groesse != datei.groesse:
-                    raise StromFehler("Das Werkzeug lieferte %s statt %s." % (
-                        rahmen.pfad if isinstance(rahmen, Rahmen) else "das Ende", datei.pfad))
+                    if isinstance(rahmen, Rahmen):
+                        raise _fehler(StromFehler, "pkg_falsche_datei", geliefert=rahmen.pfad, datei=datei.pfad)
+                    raise _fehler(StromFehler, "pkg_ende_statt_datei", datei=datei.pfad)
                 self._senden(prozess.stdout, rahmen)
                 offen.pop(0)
             ende = rahmen_lesen(prozess.stdout)
             if ende != len(plan):
-                raise StromFehler("Der Endrahmen nennt %s Dateien, gesendet wurden %d." % (ende, len(plan)))
+                raise _fehler(StromFehler, "pkg_endrahmen", ende=ende, n=len(plan))
             try:
                 rueckgabe = prozess.wait(timeout=_ENDE_WARTEN)
             except subprocess.TimeoutExpired as fehler:
-                raise StromFehler("Das Werkzeug beendet sich nach dem Ende des Stroms nicht.") from fehler
+                raise _fehler(StromFehler, "pkg_endet_nicht") from fehler
             if rueckgabe != 0:
-                raise StromFehler("Das Werkzeug meldet Rueckgabewert %d." % rueckgabe)
+                raise _fehler(StromFehler, "pkg_rueckgabe", n=rueckgabe)
         except (StromFehler, ftp.LeseFehler) as fehler:
             # Warum das Werkzeug aufgehoert hat, steht auf stderr - nachlesen, bevor es aufgeraeumt wird.
             grund = ""
@@ -369,7 +403,10 @@ class _Uebertrag:
                     pass
                 leser.join(timeout=2)
                 grund = leser.fehlertext()
-            raise StromFehler("%s%s" % (fehler, " - " + grund if grund else "")) from fehler
+            # ``grund`` (Platzhalter) ist hier der innere Fehler; ``fehler_text`` uebersetzt ihn ueber ``__cause__``.
+            if grund:
+                raise _fehler(StromFehler, "pkg_mit_meldung", grund=fehler, meldung=grund) from fehler
+            raise _fehler(StromFehler, "pkg_weiter", grund=fehler) from fehler
         finally:
             if prozess is not None and prozess.poll() is None:
                 wz._beenden(prozess)                         # noqa: SLF001

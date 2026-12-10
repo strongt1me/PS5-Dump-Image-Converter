@@ -215,7 +215,7 @@ class AufbauenImFensterTests(unittest.TestCase):
             f = self._gui(tmp, ziel_ordner + "/neu.exfat")
             gesehen: list = []
 
-            def falsch(wurzeln, ordner, ziel, zeile, abbruch, befund_text):
+            def falsch(wurzeln, ordner, ziel, zeile, abbruch, befund_text, t=None):    # t seit gp5 R3S-1
                 gesehen.append(befund_text([SimpleNamespace(art="nicht_ascii")]))
                 return False, gesehen[-1]
 

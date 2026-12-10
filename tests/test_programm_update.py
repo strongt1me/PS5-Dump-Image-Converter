@@ -72,9 +72,14 @@ def _freigabe_json(fassung: str = NEU, *, inhalt: bytes = INHALT, digest: bool =
 class _Antwort:
     """Vertritt die Antwort von ``urlopen``: liest in Bloecken, ist ein Kontextmanager."""
 
-    def __init__(self, daten: bytes, pause: float = 0.0) -> None:
+    def __init__(self, daten: bytes, pause: float = 0.0, halt: "threading.Event | None" = None) -> None:
         self._io = io.BytesIO(daten)
         self._pause = pause
+        # ``halt``: nach dem ersten Block warten, bis der Test es setzt - ein Abbruch-Klick kommt so sicher mitten im
+        # Download an. Mit Pausen allein war der Download (40 x 0,02 s) oft schon fertig, bevor der erste Takt der
+        # Oberflaeche lief (Gesamtpruefung 08.12.2026: 2 von 3 Laeufen rot).
+        self._halt = halt
+        self._bloecke = 0
 
     def __enter__(self):
         return self
@@ -85,6 +90,9 @@ class _Antwort:
     def read(self, n: int = -1) -> bytes:
         if self._pause:
             time.sleep(self._pause)
+        if self._halt is not None and self._bloecke == 1:
+            self._halt.wait(10)
+        self._bloecke += 1
         return self._io.read(n)
 
 
@@ -163,6 +171,17 @@ class FreigabeLesenTests(unittest.TestCase):
         freigabe = pu.freigabe_lesen(json.dumps(daten))
         self.assertEqual("", freigabe.anhaenge[0].sha256)
         self.assertEqual("", freigabe.anhaenge[1].sha256)
+
+    def test_assets_ohne_liste_und_tiefe_verschachtelung(self) -> None:
+        """Gesamtpruefung 08.12.2026: ``assets`` als Zahl/Wahrheitswert warf TypeError, tiefes JSON RecursionError."""
+        for anhaenge in (5, True, {"name": "x"}, "text"):
+            with self.subTest(assets=anhaenge):
+                daten = json.loads(_freigabe_json())
+                daten["assets"] = anhaenge
+                freigabe = pu.freigabe_lesen(json.dumps(daten))
+                self.assertIsNotNone(freigabe)
+                self.assertEqual((), freigabe.anhaenge)
+        self.assertIsNone(pu.freigabe_lesen(b"[" * 100000 + b"]" * 100000))
 
 
 class PlattformTests(unittest.TestCase):
@@ -478,6 +497,20 @@ class AblaufTests(unittest.TestCase):
         self.assertEqual(self.downloads, gui._oeffnen_oder_melden.call_args.args[0])
         self.assertTrue(any(z.startswith("progupd.log_schon_da") for z in self.protokoll))
 
+    def test_schon_geladen_fragt_beim_start_nur_einmal(self) -> None:
+        """Gesamtpruefung 08.12.2026: Die Ordner-Frage kam beim Start jeden Tag wieder - auch nach "Nein"."""
+        Path(self.downloads, "%s%s.exe" % (pu.NAME_ANFANG, NEU)).write_bytes(INHALT)
+        gui = self._gui(_freigabe_json())
+        frage = self._suchen(gui, ja=False, auto=True)
+        self.assertEqual(1, frage.call_count)
+        self.assertEqual(NEU, self.einstellungen[pu.SCHON_DA_GEFRAGT])
+        self.assertNotIn(pu.ABGELEHNT, self.einstellungen, "Nein heisst hier: Ordner nicht oeffnen - kein Ablehnen")
+        frage = self._suchen(gui, ja=False, auto=True)
+        self.assertEqual(0, frage.call_count, "am naechsten Tag beim Start keine zweite Frage")
+        self.assertTrue(any(z.startswith("progupd.log_neu") for z in self.protokoll))
+        frage = self._suchen(gui, ja=False)
+        self.assertEqual(1, frage.call_count, "der Knopf in den Einstellungen fragt weiter")
+
     def test_eine_kaputte_vorhandene_datei_wird_neu_angeboten(self) -> None:
         Path(self.downloads, "%s%s.exe" % (pu.NAME_ANFANG, NEU)).write_bytes(b"halb")
         gui = self._gui(_freigabe_json())
@@ -738,10 +771,11 @@ class FensterTests(unittest.TestCase):
 
     # --- Ladefenster ---
 
-    def _laden(self, inhalt: bytes, anhang: pu.Anhang, *, pause: float = 0.0, waehrenddessen=None):
+    def _laden(self, inhalt: bytes, anhang: pu.Anhang, *, pause: float = 0.0, waehrenddessen=None,
+               halt: "threading.Event | None" = None):
         ziel = os.path.join(self.tmp, anhang.name)
         freigabe = pu.Freigabe(fassung=NEU, seite="https://github.com/%s/releases/tag/%s" % (pu.PROJEKT, NEU))
-        with mock.patch.object(self.app, "_programm_update_oeffnen", lambda a: _Antwort(inhalt, pause)), \
+        with mock.patch.object(self.app, "_programm_update_oeffnen", lambda a: _Antwort(inhalt, pause, halt)), \
                 mock.patch.object(self.app, "_oeffnen_oder_melden", return_value=True) as oeffnen, \
                 mock.patch.object(APP.messagebox, "askyesno", return_value=True):
             self.app._programm_update_ladefenster(freigabe, anhang, ziel)
@@ -785,6 +819,8 @@ class FensterTests(unittest.TestCase):
     def test_abbrechen_nimmt_die_teildatei_weg(self) -> None:
         inhalt = b"z" * (40 * pu.BLOCK)
 
+        halt = threading.Event()
+
         def _abbrechen(win) -> None:
             for _ in range(10):
                 _WURZEL.update()
@@ -792,13 +828,36 @@ class FensterTests(unittest.TestCase):
             knopf = self._mit_text(self._alle(win), STRINGS["ps5upd.knopf_abbrechen"]["de"])
             self.assertEqual(1, len(knopf))
             knopf[0].invoke()
+            halt.set()
 
-        ziel, oeffnen, texte = self._laden(inhalt, _anhang(inhalt), pause=0.02, waehrenddessen=_abbrechen)
+        ziel, oeffnen, texte = self._laden(inhalt, _anhang(inhalt), pause=0.02, waehrenddessen=_abbrechen, halt=halt)
         self.assertFalse(os.path.exists(ziel))
         self.assertFalse(os.path.exists(ziel + ".part"))
         oeffnen.assert_not_called()
         self.assertIn(STRINGS["progupd.abgebrochen"]["de"], texte)
         self.assertFalse(any("[UPDATE]" in z for z in self.protokoll), "ein Abbruch ist keine Fehlerzeile")
+
+    def test_beim_programmende_wird_abgebrochen_und_die_teildatei_weggeraeumt(self) -> None:
+        """Gesamtpruefung 08.12.2026: Der Download-Faden war ein Daemon - beim Beenden blieb die ``.part`` liegen."""
+        inhalt = b"z" * (40 * pu.BLOCK)
+        halt = threading.Event()
+        gesehen: list = []
+
+        def _beenden(win) -> None:
+            ziel = self.app._programm_update_lauf["ziel"]
+            frist = time.monotonic() + 10
+            while not os.path.exists(ziel + ".part") and time.monotonic() < frist:
+                time.sleep(0.02)
+            gesehen.append(os.path.exists(ziel + ".part"))
+            threading.Timer(0.3, halt.set).start()     # der Faden haengt im Block; erst danach bemerkt er den Abbruch
+            self.app._programm_update_beim_beenden(warten=10.0)
+            gesehen.append(self.app._programm_update_lauf["faden"].is_alive())
+
+        ziel, oeffnen, _texte = self._laden(inhalt, _anhang(inhalt), pause=0.02, waehrenddessen=_beenden, halt=halt)
+        self.assertEqual([True, False], gesehen, "Anker: die Teildatei lag schon da; danach ist der Faden zu Ende")
+        self.assertFalse(os.path.exists(ziel + ".part"))
+        self.assertFalse(os.path.exists(ziel))
+        oeffnen.assert_not_called()
 
     def test_ein_zweites_angebot_holt_das_offene_fenster_nach_vorn(self) -> None:
         inhalt = b"z" * (40 * pu.BLOCK)

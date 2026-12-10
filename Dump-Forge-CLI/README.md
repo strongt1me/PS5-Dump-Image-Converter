@@ -17,25 +17,26 @@ Der Fortschritt kommt als eine JSON-Zeile je Ereignis auf stdout (`stages`, `pro
 
 ## Fassung und Herkunft
 
-**Dump Forge v0.6.2**, Freigabe vom 05.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.2>).
+**Dump Forge v0.6.3**, Freigabe vom 09.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.3>).
 Seit 0.6.0 liefert der Autor keine Archive mehr, sondern je Betriebssystem und Architektur eine blanke Datei
 (`ps5-dump-forge-cli-<Fassung>-…`). Die Dateien hier sind diese Anhänge, unverändert und nur umbenannt. Bei allen sechs stimmt
-die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (05.12.2026).
+die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (09.12.2026).
 
 | Ordner | Datei | SHA-256 der Datei | Anhang der Freigabe |
 |---|---|---|---|
-| `win-x64/` | `ps5-dump-forge.exe` | `8d818cf747455669cd956ffec34535dff3678fa09ffb107fc7e76b9686059da8` | `ps5-dump-forge-cli-0.6.2-windows-x86-64.exe` |
-| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `6a8fc198decf44dd9766d8aa37db29345ffd8803f811c80679be18b1fb028e79` | `ps5-dump-forge-cli-0.6.2-macos-arm64` |
-| `macos-x64/` | `ps5-dump-forge` (Intel) | `ce93a07ffd4ba53a6db7da965ec7e91fdd614ad486056ac96b50f531dbc48490` | `ps5-dump-forge-cli-0.6.2-macos-x86-64` |
-| `linux-x64/` | `ps5-dump-forge` (statisch) | `9cefe5524ffd7393c478e220493c0fa17bd6571b77e392e412bad1dc1d5e3051` | `ps5-dump-forge-cli-0.6.2-linux-x86-64` |
-| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `a21d72382f97ed6d0422d6b19ec4dba68f8a250d7f93a884fbee11db71268547` | `ps5-dump-forge-cli-0.6.2-windows-arm64.exe` |
-| `linux-arm64/` | `ps5-dump-forge` (statisch) | `bf83db4574fadd2adf55d98c1009db69264e45625b98119d866cca28eddd9d21` | `ps5-dump-forge-cli-0.6.2-linux-arm64` |
+| `win-x64/` | `ps5-dump-forge.exe` | `bf0cb4b28ae511c939d431e61d5c1729b5947ea737be562b7d0eb41708b2fb0b` | `ps5-dump-forge-cli-0.6.3-windows-x86-64.exe` |
+| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `0a80d64ce47d4ad717720e2e9eec91bf8e240f0cf29c4da353a28ada5d5d9fa8` | `ps5-dump-forge-cli-0.6.3-macos-arm64` |
+| `macos-x64/` | `ps5-dump-forge` (Intel) | `7f4ea9da738fed895def5dece91e9e0643976e6af31bb320e9a4dcb6e4df6837` | `ps5-dump-forge-cli-0.6.3-macos-x86-64` |
+| `linux-x64/` | `ps5-dump-forge` (statisch) | `a68cb2cec8bd094f2b3b88b98bbc48433ddc94e0522f561dbb5e8904bb5c7e2d` | `ps5-dump-forge-cli-0.6.3-linux-x86-64` |
+| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `86098f0c53630825fbe3e4e63ce0a8128e14a8bb96742e9bc81acaa02cb9e690` | `ps5-dump-forge-cli-0.6.3-windows-arm64.exe` |
+| `linux-arm64/` | `ps5-dump-forge` (statisch) | `4811be1ebee4c9264213c7b69cf38ad6e3bdae780a591799afe90704e407c663` | `ps5-dump-forge-cli-0.6.3-linux-arm64` |
 
 `LICENSE` (GPL-3.0) und `THIRD-PARTY-NOTICES.md` (die Hinweise zu den in Forge enthaltenen Fremdteilen: ps5upload-Engine,
-ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.2`
-und sind byte-gleich mit denen der Marken `v0.6.1` und `v0.6.0`. Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
+ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.3`
+und sind byte-gleich mit denen der Marken `v0.6.2`, `v0.6.1` und `v0.6.0`. Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
 ampr-emu-ng v0.5.1 (das früher beiliegende ampr_emu 0.4.2.1 ist entfallen). Mit 0.6.2 gemessen (05.12.2026): Beim Umwandeln in
-einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist.
+einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3 bringt
+laut Quelltext dieselbe mit (`crates/ps5-dump-forge-lz4/src/runtime.rs` ist zwischen den Marken unverändert).
 
 **Die neueste NG-Fassung statt der mitgebrachten** (seit 05.12.2026): Schreibt Forge ein Abbild (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`), sieht das Programm danach mit `inspect` nach, welche ampr-emu-ng darin liegt. Ist sie älter als die neueste normale
@@ -45,6 +46,17 @@ zweiten `inspect`, dass sie angekommen ist; das Protokoll nennt beide Fassungen.
 Gemessen 05.12.2026 mit 0.6.2 an allen vier Abbildformaten und an einem Ordner, auch mit zstd- und LZ4-Packs: Forge setzt 0.5.1
 ein, nach dem Tausch trägt das Abbild 0.5.2, und `ampr_emu.index` ist in Ordnung (gepackt unverändert, ungepackt neu
 geschrieben). Ein `.pkg` trägt keine AMPR-Laufzeit; dort geschieht nichts.
+
+**Was 0.6.3 ändert** (09.12.2026): Die Hilfetexte (`--help`, `convert`, `inspect`, `edit`, `update`) sind byte-gleich mit
+0.6.2, ebenso `LICENSE` und `THIRD-PARTY-NOTICES.md`; `inspect --json` liefert an zwei echten Paketen (243 und 669 Felder) dieselben
+Werte. **Ein Paket behält den PlayGo-Stub wieder** (`fakelib/libScePlayGo.sprx`, wie bis 0.6.1): Gemessen an einem kleinen Spiel
+mit dem Stub aus `PlayGo & AMPR_EMU/PlayGo_v0.6/`, `--kraken fast`: 0.6.2 schreibt „leaving out fakelib/libScePlayGo.sprx“ und das
+Paket hat keinen, 0.6.3 schreibt „fpkg: keeping fakelib/libScePlayGo.sprx (pgo_stub)“ und das Paket hat ihn (auch mit dem
+`log`-Stub und dem der Backport-Fakelibs); fehlt er im Spiel, legt auch 0.6.3 keinen dazu. `ampr_emu.index` eines ungepackten
+Spiels bleibt draußen. Der Quellbericht zählt einen fehlenden PlayGo-Stub beim Paketbau darum wieder als Mangel, und das Fenster
+fragt wie bis 0.6.1. Weiter laut Release-Notizen: `.bin`-Programme im Hauptordner des Spiels (etwa `tllr-boot.bin`) werden wie die
+`eboot.bin` signiert, und Sony-Metadaten eines DLC kommen aus dessen eigener Content-ID; laut Quelltext lässt ein Paket außerdem
+die `Saved`-Ordner weg, die ein Unreal-Spiel beim Laufen anlegt. An der Konsole nicht gemessen.
 
 **Was 0.6.2 ändert** (05.12.2026): Neu in der Befehlszeile sind `convert … --patch-base <Basis.pkg>` (ein Patch-`.pkg` wird
 zusammen mit dem Basis-Paket, aus dem es entstand, zum aktualisierten Spiel), `--strip-dlc-emu` (lässt `dlc_emu.ini`, die
@@ -56,8 +68,8 @@ trägt so viele PlayGo-Chunks, wie das Spiel nutzt. Gemessen an einem Testspiel 
 `inspect --json` der Quelle liefert dieselben 144 Felder mit denselben Werten wie 0.6.1; das Paket wird 164'215'321 statt
 164'281'404 Byte groß, Forges eigene Prüfung endet mit Rückgabe 0, und es enthält weder `libScePlayGo.sprx` noch `ampr_emu.index`
 (0.6.1: beide; im Protokoll „leaving out fakelib/libScePlayGo.sprx (PlayGo emulator: a package has the console's own PlayGo)“).
-Der Quellbericht im Bereich PKG / FPKG meldet einen fehlenden PlayGo-Stub beim Paketbau deshalb nur noch als Hinweis und fragt
-nicht mehr danach. Das Programm ruft `--patch-base` und `--strip-dlc-emu` nicht auf.
+Der Quellbericht im Bereich PKG / FPKG meldete einen fehlenden PlayGo-Stub beim Paketbau deshalb nur noch als Hinweis und fragte
+nicht mehr danach (mit 0.6.3 zurückgenommen). Das Programm ruft `--patch-base` und `--strip-dlc-emu` nicht auf.
 
 **Was 0.6.1 ändert** (29.11.2026): Die Hilfetexte von 0.6.0 und 0.6.1 unterscheiden sich nur durch die neue Option
 `convert … --to pkg --dlc <Content-ID>…` (je Zusatzinhalt aus der `dlc_emu.ini` ein eigenes Paket); `inspect --json` liefert am

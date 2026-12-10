@@ -90,6 +90,25 @@ class PkgFpkgSeite:
         self._nachziehen_nach: "str | None" = None
         #: Ob schon ein Paket gewaehlt und erkannt wurde - erst dann nennt der Untertitel den Bereich (31.10.2026).
         self._gewaehlt = False
+        #: Mindestgroesse des Hauptfensters vor der Anhebung durch diese Seite - ``None``, solange nichts angehoben ist.
+        self._min_basis: "tuple[int, int] | None" = None
+        #: Die Hoehe, auf die diese Seite das Fenster zuletzt gesetzt hat (``None``: noch nie).
+        self._gesetzte_hoehe: "int | None" = None
+        #: Ob seit dem Einblenden schon einmal verkleinert wurde - hoechstens einmal je Einblenden, sonst koennte ein Bedarf,
+        #: der von der Hoehe abhaengt, das Fenster endlos wachsen und schrumpfen lassen (Haenger im Grosslauf 09.12.2026).
+        self._geschrumpft = False
+        #: Das letzte Ziel (Breite, Hoehe) einer Vergroesserung und die Hoehe davor: Bleibt das Fenster trotzdem kleiner
+        #: (Fensterverwaltung, ``maxsize``), wird dasselbe Ziel nicht immer wieder angefordert.
+        self._letzter_versuch: "tuple[int, int, int] | None" = None
+        #: Die Hoehe des Fensters, bevor diese Seite es wachsen liess - darunter schrumpft es nicht (gp5 R12C-1).
+        self._hoehe_vorher: "int | None" = None
+        self._mindesthoehe_nach: "str | None" = None
+        #: Wie eng die Abstaende fuer einen niedrigen Bildschirm stehen (0 normal, 1 eng, 2 sehr eng), und die Rahmen in den
+        #: Karten, die das betrifft.
+        self._eng = 0
+        self._karten_innen: "list[tk.Frame]" = []
+        #: Ob seit dem Einblenden schon um die Mindestbreite gebeten wurde (hoechstens einmal, wie beim Schrumpfen).
+        self._breite_versucht = False
         self._bauen()
 
     # ------------------------------------------------------------------
@@ -140,6 +159,8 @@ class PkgFpkgSeite:
         self.bereich = tk.Frame(self.inhalt, bg=c["bg_main"])
         self.bereich.pack(fill="both", expand=True)
         self.rahmen.bind("<Configure>", lambda _e: self._nachziehen_planen(), add="+")
+        self.rahmen.bind("<Map>", lambda e: e.widget is self.rahmen and self._beim_einblenden(), add="+")
+        self.rahmen.bind("<Unmap>", lambda e: e.widget is self.rahmen and self._mindesthoehe_aufheben(), add="+")
         self._untertitel_aktualisieren()
 
     #: Linker Rand der Bereiche in ``bereich`` (die Karte steht dort x Pixel weiter rechts als der Seitenrand).
@@ -221,11 +242,39 @@ class PkgFpkgSeite:
         """
         c = self.c
         karte = tk.Frame(eltern, bg=c["bg_card"], **optionen)
+        # Die Karte ist so hoch wie ihr Inhalt: Waechst der (BAUFORM bei .ffpfsc, die Zeilen zur Konsole), ruft nichts sonst
+        # die Rechnung auf - die Seite selbst bleibt gleich gross (gp5 offen: 50 bis 82 px zu niedrig).
+        karte.bind("<Configure>", lambda _e: self._mindesthoehe_planen(), add="+")
         karte._sb_karte = True
         karte._sb_bild = self.bild_karte
         innen = tk.Frame(karte, bg=c["bg_card"])
-        innen.pack(fill="both", expand=True, padx=30, pady=30)
+        innen.pack(fill="both", expand=True, padx=30, pady=self._karten_polster())
+        self._karten_innen.append(innen)
         return karte, innen
+
+    #: Je Stufe (:meth:`_eng_setzen`): Polster in der Karte oben und unten.
+    _KARTEN_POLSTER = (30, 10, 2)
+
+    def _karten_polster(self) -> int:
+        return self._KARTEN_POLSTER[self._eng]
+
+    def _eng_setzen(self, eng: int) -> None:
+        """Auf einem niedrigen Bildschirm ruecken die Teile zusammen, damit nichts unter den Rand faellt: Stufe 1 (1080p)
+        Untertitel und Karte (64 px); Stufe 2 (1080p bei 150 %) dazu ohne Untertitel - den Bereich nennt auch die Zeile
+        unter dem Quellfeld - und ohne die Raender oben und unten (zusammen rund 130 px)."""
+        if eng == self._eng:
+            return
+        self._eng = eng
+        self._titel.grid_configure(pady=(0, 2) if eng == 2 else (6, 5))
+        self.inhalt.grid_configure(pady=(0, 0 if eng == 2 else 10))
+        if eng == 2:
+            self._untertitel.grid_remove()
+        else:
+            self._untertitel.grid()
+            self._untertitel.grid_configure(pady=(0, 6 if eng else 30))
+        self._karten_innen = [innen for innen in self._karten_innen if innen.winfo_exists()]
+        for innen in self._karten_innen:
+            innen.pack_configure(pady=self._karten_polster())
 
     # ------------------------------------------------------------------
     # Hauptbild
@@ -331,7 +380,122 @@ class PkgFpkgSeite:
             label._natuerlich = gemerkt
         return gemerkt
 
+    #: Wartezeit, bis nach einer Aenderung die Mindesthoehe neu bestimmt wird (die Zeilen brauchen erst ihr Layout).
+    _MINDESTHOEHE_NACH_MS = 120
+    #: ``tk scaling`` bei 125 % - dort sind die folgenden Masse gemessen.
+    _MASSE_BEI = 1.6683
+    #: Mindestbreite des Fensters auf dieser Seite (bei 125 %). Schmaler braucht der Bereich mehr Hoehe, als ein Bildschirm hat
+    #: (gemessen 10.12.2026: 1182 px bei 1260 Breite, 1073 px bei 1600).
+    _MINDESTBREITE = 1600
+    #: Bietet der Bildschirm weniger Hoehe (bei 125 %; 1080p), bekommt das Fenster die ganze Breite und engere Abstaende.
+    _HOEHE_REICHT = 1080
+    #: Darunter (bei 125 %; 1080p oder 1200p mit 150 %) gilt die zweite, engste Stufe.
+    _HOEHE_KNAPP = 960
+
+    def _mindesthoehe_planen(self) -> None:
+        if self._mindesthoehe_nach is not None:
+            return
+        try:
+            self._mindesthoehe_nach = self.rahmen.after(self._MINDESTHOEHE_NACH_MS, self._mindesthoehe_setzen)
+        except tk.TclError:
+            self._mindesthoehe_nach = None
+
+    def _mindesthoehe_setzen(self) -> None:
+        """Haelt die Mindestgroesse des Hauptfensters bei dem, was der sichtbare Bereich braucht.
+
+        Die Seite rollt nicht (Nutzerwunsch 01.11.2026): Das Protokoll nimmt die uebrige Hoehe, ist aber nur eine Zeile
+        hoch, wenn nichts uebrig bleibt. In einem kleinen Fenster (1260 x 700 bei 125 %) lagen dann Zielordner und
+        Start-Knopf unterhalb des Randes (gemessen, gp5 R10D-6). Seit 09.12.2026 waechst das Fenster auf die Hoehe, die der
+        Bereich anfordert - nie ueber den Bildschirm. Seit 10.12.2026 (Nutzerwunsch) hat es dazu eine Mindestbreite
+        (:attr:`_MINDESTBREITE`), und auf niedrigen Bildschirmen ruecken die Abstaende zusammen. Die Anforderung haengt nur
+        von der Breite ab (Umbruch der Hinweise), nicht von der Hoehe: Erst die Breite, im naechsten Durchgang die Hoehe.
+        """
+        self._mindesthoehe_nach = None
+        g = self.g
+        root = g.root
+        try:
+            if self._sichtbar is None or not self.rahmen.winfo_ismapped():
+                return
+            self.rahmen.update_idletasks()
+            if self._min_basis is None:
+                self._min_basis = (int(root.minsize()[0]), int(root.minsize()[1]))
+            basis_b, basis_h = self._min_basis
+            x, y, bereich_b, bereich_h = g._arbeitsbereich_fenster(root)        # der Bildschirm, auf dem es steht
+            rahmen = self.h.knopfmass(g._FENSTER_RAHMEN_HOEHE, root)
+            rand = self.h.knopfmass(16, root)
+            # Nie unter die Taskleiste: der Arbeitsbereich zaehlt samt Fensterrahmen (gp5 R11C-2).
+            grenze = min(bereich_h - rahmen, int(root.maxsize()[1]))
+            grenze_b = min(bereich_b - rand, int(root.maxsize()[0]))
+            if g._aufloesung_verkleinert():                 # von Hand kleiner gewaehlte Aufloesung
+                grenze = min(grenze, g._bildschirm_fuer_fenster()[1] - 72)
+                grenze_b = min(grenze_b, g._bildschirm_fuer_fenster()[0] - rand)
+            # Die Masse sind bei 125 % gemessen. Anders als ``knopfmass`` auch nach unten umgerechnet: Bei 100 % ist alles
+            # kleiner, und das Fenster muss auf 1080p nicht die ganze Breite nehmen.
+            faktor = float(root.tk.call("tk", "scaling")) / self._MASSE_BEI
+            eng = sum(grenze < hoehe_ * faktor for hoehe_ in (self._HOEHE_REICHT, self._HOEHE_KNAPP))
+            self._eng_setzen(eng)
+            for name in (ps4_dump_image.FENSTER_ATTRIBUT, ps5_pkg_fenster.FENSTER_ATTRIBUT):
+                fenster = getattr(g, name, None)            # auch ein inzwischen erst gebauter Bereich
+                if fenster is not None:
+                    fenster.eng_setzen(eng)
+            breit = grenze_b if eng else min(round(self._MINDESTBREITE * faktor), grenze_b)
+            breit = max(basis_b, breit)
+            nur_normal = root.state() == "normal"
+            if root.minsize()[0] != breit:
+                root.minsize(breit, root.minsize()[1])
+            if nur_normal and root.winfo_width() < breit and not self._breite_versucht:
+                self._breite_versucht = True
+                links = max(x, min(root.winfo_x(), x + bereich_b - breit - rand))
+                root.geometry("%dx%d+%d+%d" % (breit, root.winfo_height(), links, root.winfo_y()))
+                self._mindesthoehe_planen()         # die Hoehe haengt von der Breite ab: im naechsten Durchgang
+                return
+            self.rahmen.update_idletasks()
+            fehlt = self.bereich.winfo_reqheight() - self.bereich.winfo_height()
+            hoehe = root.winfo_height()
+            neu = max(basis_h, min(hoehe + fehlt, grenze))
+            if tuple(root.minsize()) != (breit, neu):
+                root.minsize(breit, neu)
+            versuch = (root.winfo_width(), neu, hoehe)
+            # Nie unter die Hoehe, die das Fenster vor dem ersten Wachsen hatte (gp5 R12C-1: 1000 -> 1132 -> 894).
+            ziel = max(neu, self._hoehe_vorher or 0)
+            if nur_normal and hoehe < neu and versuch != self._letzter_versuch:
+                if hoehe != self._gesetzte_hoehe:       # nicht der zweite Schritt eines eigenen Wachsens
+                    self._hoehe_vorher = hoehe
+                oben = max(y, min(root.winfo_y(), y + bereich_h - neu - rahmen))
+                root.geometry("%dx%d+%d+%d" % (root.winfo_width(), neu, root.winfo_x(), oben))
+                self._gesetzte_hoehe = neu
+                self._letzter_versuch = versuch
+            elif nur_normal and hoehe > ziel and hoehe == self._gesetzte_hoehe and not self._geschrumpft:
+                # Die erste Messung sah noch ein unfertiges Layout und gab zu viel: zurueck auf das, was gebraucht wird (R11D-3).
+                # Nur, wenn die Hoehe noch die ist, die diese Seite gesetzt hat - eine vom Nutzer gezogene bleibt.
+                root.geometry("%dx%d" % (root.winfo_width(), ziel))
+                self._gesetzte_hoehe = ziel
+                self._geschrumpft = True
+        except (tk.TclError, ValueError) as exc:
+            logger.debug("Mindesthoehe nicht setzbar: %s", exc)
+
+    def _beim_einblenden(self) -> None:
+        self._neu_messen()
+
+    def _neu_messen(self) -> None:
+        """Ein neuer Bereich oder ein neues Einblenden darf wieder einmal wachsen und einmal schrumpfen (gp5 R12D-2:
+        nach PS4 -> PS5 blieb das Fenster bis 173 px zu hoch, weil die PS4-Seite das Schrumpfen schon verbraucht hatte)."""
+        self._geschrumpft = False
+        self._letzter_versuch = None
+        self._breite_versucht = False
+        self._mindesthoehe_planen()
+
+    def _mindesthoehe_aufheben(self) -> None:
+        """Beim Verlassen der Seite gilt wieder die Mindestgroesse des Hauptfensters."""
+        basis, self._min_basis = self._min_basis, None
+        if basis is not None:
+            try:
+                self.g.root.minsize(*basis)
+            except tk.TclError:
+                pass
+
     def _nachziehen_planen(self) -> None:
+        self._mindesthoehe_planen()
         if self._nachziehen_nach is not None:
             return
         try:
@@ -364,6 +528,7 @@ class PkgFpkgSeite:
                     continue
                 w, hh = self._natuerliche_groesse(label)
                 ausschnitt = self.bild_hinter(label, w, hh)
+                seitenbild.lesbar(self.g, label, ausschnitt)
                 if ausschnitt is None:
                     label.configure(image="")
                     continue
@@ -456,6 +621,8 @@ class PkgFpkgSeite:
                     label.pack_forget()
             except tk.TclError:
                 pass
+        # Eine zweizeilige Fehlermeldung braucht mehr Hoehe als die leere Zeile (gp5 R11D-1).
+        self._mindesthoehe_planen()
 
     def _meldung_in_bereich(self, text: str) -> None:
         """Dieselbe Meldung auch ins Protokoll des gerade sichtbaren Bereichs - eine Fehlwahl bleibt nicht stumm."""
@@ -580,6 +747,8 @@ class PkgFpkgSeite:
         abdeckung = self._vorlegen(win) if win.winfo_manager() != "pack" else None
         if self._sichtbar is not None and self._sichtbar is not win:
             self._sichtbar.pack_forget()
+            self._geschrumpft = False
+            self._letzter_versuch = None
         if win.winfo_manager() != "pack":
             win.pack(fill="both", expand=True)
         if abdeckung is not None:

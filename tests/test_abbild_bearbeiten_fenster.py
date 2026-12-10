@@ -68,8 +68,18 @@ class _AttrenGui:
     def _set_mode_from_sidebar(self, modus) -> None:
         self.current_mode.set(modus)
 
+    sprache = "de"
+
+    def _praefix(self) -> str:
+        return "Label:" if self.sprache == "de" else "Label-%s:" % self.sprache
+
     def _zielformat_label(self, schluessel, modus="", quelle="") -> str:
-        return "Label:" + schluessel
+        return self._praefix() + schluessel
+
+    def _get_selected_target_type(self) -> str:
+        """Wie das Original: nur Beschriftungen der aktuellen Sprache sind bekannt, alles andere ist ""."""
+        wert = str(self.target_format.get())
+        return wert[len(self._praefix()):] if wert.startswith(self._praefix()) else ""
 
     def _launch_task(self) -> None:
         self.eingestellt = {"modus": self.current_mode.get(), "quelle": self.source_path.get(),
@@ -113,6 +123,18 @@ class AufgabeStartenTests(unittest.TestCase):
                          "die Oberflaeche steht wieder, wie sie war")
         # Gesamtpruefung 23.11.2026: auch das Zielformat - vorher blieb das des Bearbeitens stehen.
         self.assertEqual("alt-format", gui.target_format.get())
+
+    def test_sprachwechsel_im_lauf_behaelt_das_zielformat(self) -> None:
+        """Gesamtpruefung 08.12.2026 (T1-2): Zurueckgesetzt wurde die Beschriftung der alten Sprache - sie passte zu
+        keinem Eintrag mehr, und der naechste Start lehnte mit "Bitte ein Zielformat waehlen" ab."""
+        gui = _AttrenGui()
+        gui.target_format.set(gui._zielformat_label("ffpfs"))
+        self.assertTrue(fz.aufgabe_starten(gui, "Q", "Z", "folder", lambda *a: None))
+        gui.sprache = "en"                 # der Anwender schaltet waehrend des Laufs um
+        gui.beenden(True, "A")
+        gui.abarbeiten()
+        self.assertEqual("ffpfs", gui._get_selected_target_type())
+        self.assertEqual("Label-en:ffpfs", gui.target_format.get())
 
     def test_misserfolg_wird_gemeldet(self) -> None:
         gui = _AttrenGui()

@@ -138,7 +138,8 @@ def knoepfe_unter_liste(zeile: "tk.Misc", knopfblock: "tk.Misc", feld: "tk.Misc"
     return _anordnen
 
 
-def hinweise_bei_platzmangel_ausblenden(seite: "tk.Misc", hinweise: Sequence[tuple]) -> "callable":
+def hinweise_bei_platzmangel_ausblenden(seite: "tk.Misc", hinweise: Sequence[tuple],
+                                        gesperrt: "callable | None" = None) -> "callable":
     """Blendet erklaerende Hinweisabsaetze aus, solange die Seite sonst ueber den unteren Rand hinausragt.
 
     Gebraucht, weil der Umbruch der Reihe (:func:`zeile_umbrechen`) und die umbrechende Schritt-Ueberschrift eine Karte
@@ -148,22 +149,27 @@ def hinweise_bei_platzmangel_ausblenden(seite: "tk.Misc", hinweise: Sequence[tup
     Protokollzeilen).
 
     Aus, wenn der Platzbedarf der Seite (``winfo_reqheight``) ihre Hoehe uebersteigt; wieder an, wenn er mit den
-    Hinweisen zurueck hineinpasst. Ein Zurueck, das gleich wieder ausgeblendet wuerde, wird bei dieser Hoehe nicht
-    noch einmal versucht (kein Flackern).
+    Hinweisen zurueck hineinpasst. Passt es beim Zurueckholen doch nicht, wird der gemessene Bedarf der Hinweise
+    gemerkt; der naechste Versuch kommt erst, wenn er damit rechnerisch passt (kein Flackern).
 
     Args:
         seite: Die Seite (ihre Hoehe entscheidet).
         hinweise: Paare ``(Label, Anker)``: der Hinweis (gepackt) und das Element, **hinter** dem er wieder
             eingesetzt wird.
+        gesperrt: Liefert ``True``, solange die Hinweise nicht zurueckkommen duerfen (etwa weil ein anderer Text ihretwegen
+            gekuerzt steht).
 
     Returns:
         Die Pruefung (ohne Argumente aufrufbar) - fuer Tests.
     """
     hinweise = [(h, a) for h, a in hinweise]
-    zustand = {"aus": False, "frei": 0, "infos": [], "gesperrt_bei": 0}
+    zustand = {"aus": False, "frei": 0, "infos": []}
 
     def _pruefen(_ereignis=None) -> None:
         try:
+            # gp5 R4D-1: erst die Umbrueche setzen lassen. Unter Last waren sie nach 120/450 ms noch nicht fertig, die
+            # Pruefung sah zu wenig Bedarf, und die Hochladen-Knoepfe blieben 78 px unter dem Rand.
+            seite.update_idletasks()
             hoch = int(seite.winfo_height())
             if hoch <= 1:
                 return
@@ -178,13 +184,18 @@ def hinweise_bei_platzmangel_ausblenden(seite: "tk.Misc", hinweise: Sequence[tup
                 seite.update_idletasks()
                 zustand["frei"] = max(0, bedarf - int(seite.winfo_reqheight()))
                 zustand["aus"] = True
-            elif zustand["aus"] and hoch > zustand["gesperrt_bei"] and bedarf + zustand["frei"] + 4 <= hoch:
+            elif (zustand["aus"] and bedarf + zustand["frei"] + 4 <= hoch
+                    and not (gesperrt is not None and gesperrt())):
                 for (hinweis, anker), info in zip(hinweise, zustand["infos"]):
                     hinweis.pack(after=anker, **info)
                 zustand["aus"] = False
                 seite.update_idletasks()
-                if int(seite.winfo_reqheight()) > hoch:      # doch zu hoch: wieder weg und bei dieser Hoehe nicht erneut
-                    zustand["gesperrt_bei"] = hoch
+                voll = int(seite.winfo_reqheight())
+                if voll > hoch:      # doch zu hoch: wieder weg und den gemessenen Bedarf der Hinweise merken
+                    # gp5 R5C-1: Eine gesperrte Fensterhoehe blieb nach einem Sprachwechsel (Bedarf noch unbekannt) auch
+                    # dann gesperrt, wenn spaeter Platz war. Mit dem gemerkten Bedarf kommt der naechste Versuch erst,
+                    # wenn er rechnerisch passt - das verhindert das Flackern ebenso.
+                    zustand["frei"] = voll - bedarf
                     for hinweis, _anker in hinweise:
                         hinweis.pack_forget()
                     zustand["aus"] = True
@@ -206,6 +217,11 @@ def hinweise_bei_platzmangel_ausblenden(seite: "tk.Misc", hinweise: Sequence[tup
         except tk.TclError:
             pass
 
+    def _zuruecksetzen() -> None:
+        """Den gemerkten Bedarf der Hinweise verwerfen: Er stammt von den Texten der alten Sprache (gp5 R4D-4)."""
+        zustand["frei"] = 0
+
+    _pruefen.zuruecksetzen = _zuruecksetzen
     seite.bind("<Configure>", _geplant, add="+")
     _geplant()
     return _pruefen

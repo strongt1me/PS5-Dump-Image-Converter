@@ -65,13 +65,27 @@ _GLEICHSETZUNG = {
 #: Woerter hinter der Fassung, die nichts unterscheiden ("_Beta", "_Beta2").
 #: Alles andere dahinter (``-dr``, ``-ng``, ``-zhttp``) gehoert zur Kennung:
 #: Es sind eigene Reihen, und ihre Nummern sind nicht vergleichbar.
-_RAUSCHEN = frozenset({"beta", "final", "release", "stable"})
+_RAUSCHEN = frozenset({"alpha", "beta", "rc", "pre", "final", "release", "stable"})
+
+
+#: Eine Vorabkennung direkt hinter der Nummer (``-beta3``, ``_rc1``) gehoert zur Fassung; ``-dr_Beta2`` dagegen nicht.
+_VORAB = re.compile(r"[-_]((?:alpha|beta|rc|pre)\d*)(?![0-9A-Za-z])", re.IGNORECASE)
+_VORAB_WORTE = frozenset({"alpha", "beta", "rc", "pre"})
 
 
 def fassung_aus_name(dateiname: str) -> str:
-    """Die Fassung aus einem Dateinamen, oder ein leerer Text."""
-    treffer = _FASSUNG.search(os.path.splitext(str(dateiname or ""))[0])
-    return treffer.group(1).rstrip(".") if treffer else ""
+    """Die Fassung aus einem Dateinamen, oder ein leerer Text.
+
+    gp5: ``OnionHEN_v1.0.0-beta3`` ist ``1.0.0-beta3``, nicht ``1.0.0`` - sonst galt die mitgelieferte beta3 gegen die
+    Spiegel-Fassung ``1.0.0-beta3`` als veraltet.
+    """
+    stamm = os.path.splitext(str(dateiname or ""))[0]
+    treffer = _FASSUNG.search(stamm)
+    if not treffer:
+        return ""
+    fassung = treffer.group(1).rstrip(".")
+    vorab = _VORAB.match(stamm, treffer.end())
+    return fassung + "-" + vorab.group(1).lower() if vorab else fassung
 
 
 def kennung_aus_name(dateiname: str) -> str:
@@ -194,7 +208,11 @@ def vergleiche(unsere: str, ihre: str) -> str:
         if isinstance(links, int) and isinstance(rechts, int):
             return "aelter" if links < rechts else "neuer"
         return "unklar"
-    return "aelter" if len(a) < len(b) else "neuer"
+    laenger, kuerzer_ist_unsere = (b, True) if len(a) < len(b) else (a, False)
+    # gp5: Was nach gleicher Nummer mit einer Vorabkennung weitergeht, ist aelter (1.0.0-beta3 vor 1.0.0).
+    if laenger[min(len(a), len(b))] in _VORAB_WORTE:
+        return "neuer" if kuerzer_ist_unsere else "aelter"
+    return "aelter" if kuerzer_ist_unsere else "neuer"
 
 
 def rueckstaende(payloads: dict[str, str],

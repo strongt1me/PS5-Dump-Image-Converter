@@ -133,8 +133,118 @@ def sicherer_zielpfad(ordner: str, relativ: str) -> "str | None":
     return voll
 
 
+#: Die Fehlersaetze dieses Moduls: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokolldatei, aeltere Aufrufer). Die Oberflaeche
+#: bildet den Satz in der Sprache des Anwenders aus ``ftp.fehler.<kennung>`` mit denselben Platzhaltern (:func:`fehler_text`).
+#: Bis 08.12.2026 (gp5 R2S-1) kamen diese Saetze deutsch in jeder Sprache an ("[AMPR] FTP upload failed: x nicht schreibbar: ...").
+SAETZE = {
+    "keine_adresse": "Keine PS5-Adresse angegeben.",
+    "nicht_erreichbar": "{ziel}:{port} nicht erreichbar - laeuft ftpsrv? ({grund})",
+    "nicht_lesbar": "{pfad} nicht lesbar: {grund}",
+    "abgebrochen": "Auf Wunsch abgebrochen.",
+    "zu_tief": "{pfad} liegt mehr als {n} Ebenen tief - Verweis im Kreis?",
+    "zu_wenig_platz": "Zu wenig Platz in {ordner}: {frei} frei, {noetig} noetig.",
+    "verlaesst_ziel": "{pfad} fuehrt aus dem Zielordner heraus - vor dieser Datei beendet.",
+    "windows_name": "{pfad} laesst sich unter Windows nicht speichern (Zeichen wie : oder ? im Namen) - vor dieser Datei beendet.",
+    "nicht_speicherbar": "{pfad} nicht speicherbar: {grund}",
+    "nicht_ladbar": "{pfad} nicht ladbar: {grund}",
+    "speichern_nach_lesen": "{pfad} nicht speicherbar: {grund} (der Download wurde zu Ende gelesen, ftpsrv bleibt bedienbar)",
+    "quelle_unlesbar": "die Quelle liess sich nicht lesen: {grund}",
+    "quelle_zu_kurz": "die Quelle endete {n} Byte zu frueh",
+    "ordner_unlesbar": "Ordner nicht lesbar, es wurde nichts gesendet: {pfad} ({grund})",
+    "kein_ordner": "Kein Ordner: {pfad}",
+    "nicht_schreibbar": "{pfad} nicht schreibbar: {grund}",
+    "nicht_schreibbar_versuche": "{pfad} nicht schreibbar: {grund} (nach {n} Versuchen)",
+    "nicht_umbenennbar": "{pfad} nicht umbenennbar: {grund}",
+    "ersetzen_unvollstaendig": "{pfad} nicht umbenennbar ({grund}); die bisherige Datei liegt unter {beiseite}, die neue unter "
+                               "{pfad} ({zurueck})",
+    "unvollstaendig": "{pfad} unvollstaendig uebertragen ({ist} von {soll} Byte)",
+    "groesse_falsch": "{pfad} hat auf der Konsole {ist} statt {erwartet} Byte",
+}
+
+
 class FtpFehler(RuntimeError):
-    """Der FTP-Zugriff ist fehlgeschlagen."""
+    """Der FTP-Zugriff ist fehlgeschlagen.
+
+    ``str(exc)`` ist der deutsche Satz (Protokolldatei, aeltere Aufrufer). ``art`` ist eine sprachneutrale Kennung aus :data:`SAETZE`,
+    ``werte`` sind ihre Platzhalter; daraus bildet :func:`fehler_text` den Satz in der Sprache des Anwenders. Ohne ``art`` (ein
+    Aufrufer mit eigenem, schon uebersetztem Text) gilt der Text, wie er ist.
+    """
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "FtpFehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
+
+
+def fehler_text(exc: BaseException, t: "Callable[..., str]",
+                groesse: "Callable[[int], str] | None" = None) -> str:
+    """Der Text eines Fehlers aus diesem Modul in der Sprache von ``t`` (``t(schluessel, **werte)``); anderes bleibt ``str(exc)``.
+
+    Eine Ursache aus diesem Modul (``raise ... from``), die im Platzhalter ``grund`` steckt, wird ebenfalls uebersetzt - so wird aus
+    "x nicht lesbar: die Quelle endete 5 Byte zu frueh" ein Satz ganz in einer Sprache. Die rohe Einzelheit von ftplib oder dem
+    Betriebssystem bleibt, wie sie ist. ``groesse`` formt Bytezahlen (Vorgabe ``"<n> B"``).
+    """
+    form = groesse or (lambda n: "%d B" % n)
+
+    def _mit_kennung(fehler: "BaseException | None") -> bool:
+        # FtpFehler und Klassen anderer Module, die sich ausdruecklich anmelden (``ps5_pkg_werkzeug.Fehler``, gp5 R3S-3).
+        return (isinstance(fehler, FtpFehler) or bool(getattr(type(fehler), "KENNUNG_UEBERSETZBAR", False))) \
+            and bool(getattr(fehler, "art", "")) and isinstance(getattr(fehler, "werte", None), dict)
+
+    def _satz(fehler: BaseException, tiefe: int) -> str:
+        # Auch Kennungen anderer Module mit ``ftp.fehler.<art>`` (``pkg_direkt.SAETZE``, ``ps5_pkg_werkzeug.SAETZE``); fehlt der
+        # Schluessel, bleibt str().
+        if not _mit_kennung(fehler):
+            return str(fehler)
+        art = fehler.art                                       # type: ignore[attr-defined]
+        werte = dict(fehler.werte)                             # type: ignore[attr-defined]
+        for name, wert in list(werte.items()):
+            if tiefe < 4 and isinstance(wert, Meldung):          # gp5 R6C-2: Teile eines zusammengesetzten Satzes
+                werte[name] = wert.vorsilbe + _satz(wert.ursache, tiefe + 1)
+        ursache = fehler.__cause__
+        if "grund" in werte and tiefe < 4 and _mit_kennung(ursache):
+            werte["grund"] = _satz(ursache, tiefe + 1)
+        for name in ("ist", "soll", "erwartet", "frei", "noetig"):
+            if isinstance(werte.get(name), int) and not isinstance(werte.get(name), bool):
+                werte[name] = form(werte[name])
+        schluessel = "ftp.fehler." + art
+        try:
+            text = t(schluessel, **werte)
+        except (KeyError, IndexError, ValueError):
+            return str(fehler)
+        return str(fehler) if text == schluessel else text
+
+    return _satz(exc, 0)
+
+
+class Meldung(str):
+    """Ein deutscher Fehlersatz (``str``), der seine Ausnahme behaelt - die Oberflaeche uebersetzt ihn mit :func:`meldung_text`.
+
+    Fuer Wege, die Fehler als Liste von Saetzen zurueckgeben (Updates-Fenster, AMPR-Holen). Bis 08.12.2026 (gp5 V4S-1)
+    standen diese Saetze deutsch in jeder Sprache. ``vorsilbe`` ist der sprachfreie Anfang (Name der Datei oder Fassung).
+    """
+
+    ursache: BaseException
+    vorsilbe: str
+
+    def __new__(cls, text: str, ursache: BaseException, vorsilbe: str = "") -> "Meldung":
+        meldung = super().__new__(cls, text)
+        meldung.ursache = ursache
+        meldung.vorsilbe = vorsilbe
+        return meldung
+
+
+def meldung_text(grund: str, t: "Callable[..., str]", groesse: "Callable[[int], str] | None" = None) -> str:
+    """``grund`` in der Sprache von ``t``, wenn es eine :class:`Meldung` mit Kennung ist; sonst unveraendert."""
+    ursache = getattr(grund, "ursache", None)
+    if ursache is None or not getattr(ursache, "art", ""):
+        return str(grund)
+    return getattr(grund, "vorsilbe", "") + fehler_text(ursache, t, groesse)
 
 
 class FtpAbgebrochen(FtpFehler):
@@ -209,7 +319,7 @@ def verbinden(adresse: str, port: int = FTP_PORT,
     """Baut eine Verbindung auf. ``ftpsrv`` verlangt keine Anmeldung."""
     ziel = (adresse or "").strip()
     if not ziel:
-        raise FtpFehler("Keine PS5-Adresse angegeben.")
+        raise FtpFehler.aus("keine_adresse")
 
     verbindung = ftplib.FTP()
     try:
@@ -219,9 +329,7 @@ def verbinden(adresse: str, port: int = FTP_PORT,
         # das scheitert an jeder Firewall auf dem PC.
         verbindung.set_pasv(True)
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-        raise FtpFehler(
-            "%s:%d nicht erreichbar - laeuft ftpsrv? (%s)"
-            % (ziel, int(port), fehler)) from fehler
+        raise FtpFehler.aus("nicht_erreichbar", ziel=ziel, port=int(port), grund=fehler) from fehler
     return verbindung
 
 
@@ -254,7 +362,7 @@ def auflisten(verbindung: ftplib.FTP, pfad: str) -> list[Eintrag]:
     try:
         verbindung.cwd(ziel)
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-        raise FtpFehler("%s nicht lesbar: %s" % (ziel, fehler)) from fehler
+        raise FtpFehler.aus("nicht_lesbar", pfad=ziel, grund=fehler) from fehler
     try:
         return sorted(
             (Eintrag(name=name,
@@ -266,13 +374,13 @@ def auflisten(verbindung: ftplib.FTP, pfad: str) -> list[Eintrag]:
     except (ftplib.error_perm, ftplib.error_proto):
         pass  # Kein MLSD - unten mit LIST weiter.
     except Exception as fehler:  # noqa: BLE001
-        raise FtpFehler("%s nicht lesbar: %s" % (ziel, fehler)) from fehler
+        raise FtpFehler.aus("nicht_lesbar", pfad=ziel, grund=fehler) from fehler
 
     zeilen: list[str] = []
     try:
         verbindung.retrlines("LIST", zeilen.append)
     except Exception as fehler:  # noqa: BLE001
-        raise FtpFehler("%s nicht lesbar: %s" % (ziel, fehler)) from fehler
+        raise FtpFehler.aus("nicht_lesbar", pfad=ziel, grund=fehler) from fehler
 
     eintraege: list[Eintrag] = []
     for zeile in zeilen:
@@ -311,15 +419,13 @@ def _durchlaufen(verbindung: ftplib.FTP, wurzel: str,
     offen = [(wurzel, 0)]
     while offen:
         if abbruch is not None and abbruch():
-            raise FtpAbgebrochen("Auf Wunsch abgebrochen.")
+            raise FtpAbgebrochen.aus("abgebrochen")
         ordner, tiefe = offen.pop(0)
         for eintrag in auflisten(verbindung, ordner):
             voll = posixpath.join(ordner, eintrag.name)
             if eintrag.ordner:
                 if tiefe >= MAX_TIEFE:
-                    raise FtpFehler(
-                        "%s liegt mehr als %d Ebenen tief - Verweis im Kreis?"
-                        % (voll, MAX_TIEFE))
+                    raise FtpFehler.aus("zu_tief", pfad=voll, n=MAX_TIEFE)
                 offen.append((voll, tiefe + 1))
             else:
                 yield voll, eintrag
@@ -384,9 +490,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
         except OSError:
             frei = -1
         if 0 <= frei < bytes_gesamt:
-            raise FtpFehler(
-                "Zu wenig Platz in %s: %s frei, %s noetig."
-                % (ziel, menge_lesbar(frei), menge_lesbar(bytes_gesamt)))
+            raise FtpFehler.aus("zu_wenig_platz", ordner=ziel, frei=menge_lesbar(frei), noetig=menge_lesbar(bytes_gesamt))
 
     stand = Fortschritt(dateien_gesamt=dateien_gesamt,
                         bytes_gesamt=bytes_gesamt)
@@ -404,22 +508,15 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
 
             relativ = posixpath.relpath(pfad, fern)
             if not bleibt_im_ziel(relativ):
-                raise FtpFehler(
-                    "%s fuehrt aus dem Zielordner heraus - vor dieser Datei "
-                    "beendet." % relativ)
+                raise FtpFehler.aus("verlaesst_ziel", pfad=relativ)
             if not unter_windows_speicherbar(relativ):
                 # Umbenennen wuerde den Dump still veraendern; also ehrlich
                 # enden - vor dem RETR, wo das der Konsole nicht schadet.
-                raise FtpFehler(
-                    "%s laesst sich unter Windows nicht speichern (Zeichen "
-                    "wie : oder ? im Namen) - vor dieser Datei beendet."
-                    % relativ)
+                raise FtpFehler.aus("windows_name", pfad=relativ)
             datei = ziel / Path(relativ)
             ziel_voll = os.path.abspath(ziel)
             if os.path.commonpath([ziel_voll, os.path.abspath(datei)]) != ziel_voll:
-                raise FtpFehler(
-                    "%s fuehrt aus dem Zielordner heraus - vor dieser Datei "
-                    "beendet." % relativ)
+                raise FtpFehler.aus("verlaesst_ziel", pfad=relativ)
             datei.parent.mkdir(parents=True, exist_ok=True)
 
             stand.aktuell = relativ
@@ -430,8 +527,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                 ausgabe = open(datei, "wb")
             except OSError as fehler:
                 # Noch kein RETR unterwegs - hier darf es einfach enden.
-                raise FtpFehler("%s nicht speicherbar: %s"
-                                % (relativ, fehler)) from fehler
+                raise FtpFehler.aus("nicht_speicherbar", pfad=relativ, grund=fehler) from fehler
             # Scheitert das Schreiben auf dem PC, wird der RETR trotzdem zu
             # Ende gelesen: Eine Ausnahme im Rueckruf wuerde ihn mittendrin
             # abreissen (siehe Modulkopf). Gemeldet wird danach.
@@ -463,8 +559,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                     datei.unlink()
                 except OSError:
                     pass
-                raise FtpFehler("%s nicht ladbar: %s"
-                                % (pfad, fehler)) from fehler
+                raise FtpFehler.aus("nicht_ladbar", pfad=pfad, grund=fehler) from fehler
             finally:
                 try:
                     ausgabe.close()
@@ -475,10 +570,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                     datei.unlink()
                 except OSError:
                     pass
-                raise FtpFehler(
-                    "%s nicht speicherbar: %s (der Download wurde zu Ende "
-                    "gelesen, ftpsrv bleibt bedienbar)"
-                    % (relativ, schreibfehler[0])) from schreibfehler[0]
+                raise FtpFehler.aus("speichern_nach_lesen", pfad=relativ, grund=schreibfehler[0]) from schreibfehler[0]
 
             stand.dateien += 1
             if auf_fortschritt is not None:
@@ -501,12 +593,17 @@ class GroesseFalsch(FtpFehler):
     """Nach dem Senden hat die Datei auf der Konsole eine andere Groesse - ein neuer Versuch klaert, was dort liegt.
 
     ``erwartet`` und ``ist`` (Byte) stehen zur Verfuegung, wo der Aufrufer die Meldung in der Sprache des Anwenders selbst bildet.
+    ``pfad`` ist das Ziel auf der Konsole (08.12.2026, S1-9: die Bibliothek baut daraus ihren uebersetzten Text).
     """
 
-    def __init__(self, text: str = "", erwartet: "int | None" = None, ist: "int | None" = None) -> None:
-        super().__init__(text)
+    def __init__(self, text: str = "", erwartet: "int | None" = None, ist: "int | None" = None,
+                 pfad: str = "") -> None:
+        vollstaendig = erwartet is not None and ist is not None
+        super().__init__(text, art="groesse_falsch" if vollstaendig else "",
+                         werte={"pfad": pfad or "?", "ist": ist, "erwartet": erwartet} if vollstaendig else None)
         self.erwartet = erwartet
         self.ist = ist
+        self.pfad = pfad
 
 
 def ist_netzfehler(fehler: BaseException) -> bool:
@@ -593,9 +690,9 @@ class _Begrenzt:
         try:
             daten = self._quelle.read(wunsch)
         except OSError as fehler:
-            raise LeseFehler("die Quelle liess sich nicht lesen: %s" % fehler) from fehler
+            raise LeseFehler.aus("quelle_unlesbar", grund=fehler) from fehler
         if not daten:
-            raise LeseFehler("die Quelle endete %d Byte zu frueh" % self.noch)
+            raise LeseFehler.aus("quelle_zu_kurz", n=self.noch)
         self.noch -= len(daten)
         return daten
 
@@ -641,7 +738,8 @@ def datei_senden(verbindung: ftplib.FTP, eingabe: IO[bytes], groesse: int, ziel:
     if pruefen:
         tatsaechlich = groesse_fern(verbindung, ziel)
         if tatsaechlich is not None and tatsaechlich != groesse:
-            raise GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (ziel, tatsaechlich, groesse))
+            raise GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (ziel, tatsaechlich, groesse),
+                                erwartet=int(groesse), ist=tatsaechlich, pfad=ziel)
 
 
 def warten(sekunden: float, abbruch: "Callable[[], bool] | None" = None) -> bool:
@@ -698,7 +796,7 @@ def _lokale_dateien(wurzel: Path) -> "list[Path]":
             if pfad.is_file():
                 gefunden.append(pfad)
     if fehler:
-        raise FtpFehler("Ordner nicht lesbar, es wurde nichts gesendet: %s (%s)" % (getattr(fehler[0], "filename", "") or wurzel, fehler[0]))
+        raise FtpFehler.aus("ordner_unlesbar", pfad=getattr(fehler[0], "filename", "") or wurzel, grund=fehler[0])
     return sorted(gefunden)
 
 
@@ -725,7 +823,7 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
     """
     quelle = Path(lokal)
     if not quelle.is_dir():
-        raise FtpFehler("Kein Ordner: %s" % quelle)
+        raise FtpFehler.aus("kein_ordner", pfad=quelle)
 
     dateien = _lokale_dateien(quelle)
     stand = Fortschritt(dateien_gesamt=len(dateien),
@@ -794,17 +892,17 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
                         stand.fortgesetzt += 1
                     break
                 except LeseFehler as fehler:
-                    raise FtpFehler("%s nicht lesbar: %s" % (relativ, fehler)) from fehler
+                    raise FtpFehler.aus("nicht_lesbar", pfad=relativ, grund=fehler) from fehler
                 except ftplib.error_perm as fehler:
                     if start > 0 and appe_geht:
                         # Der Server nimmt kein APPE (oder lehnt es hier ab): Die Datei geht neu, ab jetzt alle so.
                         logger.info("APPE abgelehnt (%s) - %s wird neu gesendet", fehler, relativ)
                         appe_geht = False
                         continue
-                    raise FtpFehler("%s nicht schreibbar: %s" % (relativ, fehler)) from fehler
+                    raise FtpFehler.aus("nicht_schreibbar", pfad=relativ, grund=fehler) from fehler
                 except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
                     if not ist_netzfehler(fehler):
-                        raise FtpFehler("%s nicht schreibbar: %s" % (relativ, fehler)) from fehler
+                        raise FtpFehler.aus("nicht_schreibbar", pfad=relativ, grund=fehler) from fehler
                     verbindung, versuch, ende = _nach_abriss(
                         fehler, relativ, adresse, port, versuch, versuche, pause, abbruch, verbindung, stand)
                     if ende:
@@ -832,7 +930,7 @@ def _nach_abriss(fehler: BaseException, relativ: str, adresse: str, port: int, v
     """
     schliessen(verbindung)
     if versuch >= versuche:
-        raise FtpFehler("%s nicht schreibbar: %s (nach %d Versuchen)" % (relativ, fehler, versuch + 1)) from fehler
+        raise FtpFehler.aus("nicht_schreibbar_versuche", pfad=relativ, grund=fehler, n=versuch + 1) from fehler
     logger.warning("%s: %s - verbinde neu (%d/%d)", relativ, fehler, versuch + 1, versuche)
     stand.wiederholt += 1
     neu, versuch = wiederverbinden(adresse, port, versuch, versuche, pause, abbruch)
@@ -865,7 +963,7 @@ def vorhanden(adresse: str, pfad: str, port: int = FTP_PORT) -> bool:
         except ftplib.error_perm:
             return False
         except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-            raise FtpFehler("%s nicht lesbar: %s" % (oben, fehler)) from fehler
+            raise FtpFehler.aus("nicht_lesbar", pfad=oben, grund=fehler) from fehler
         return any(e.name == name for e in auflisten(verbindung, oben or "/"))
     finally:
         schliessen(verbindung)
@@ -923,14 +1021,14 @@ def umbenennen(verbindung: ftplib.FTP, alt: str, neu: str) -> None:
         # ``neu``, ist ``.alt`` vielleicht die einzige bisherige Fassung und
         # bleibt.
         if not _ziel_da(verbindung, neu):
-            raise FtpFehler("%s nicht umbenennbar: %s" % (alt, erster)) from erster
+            raise FtpFehler.aus("nicht_umbenennbar", pfad=alt, grund=erster) from erster
         _still_loeschen(verbindung, beiseite)
         try:
             verbindung.rename(neu, beiseite)
         except ftplib.all_errors:
             # Das Ziel laesst sich nicht bewegen - dann lag es nicht am Ziel,
             # und der erste Fehler ist der Grund.
-            raise FtpFehler("%s nicht umbenennbar: %s" % (alt, erster)) from erster
+            raise FtpFehler.aus("nicht_umbenennbar", pfad=alt, grund=erster) from erster
 
     try:
         verbindung.rename(alt, neu)
@@ -938,11 +1036,9 @@ def umbenennen(verbindung: ftplib.FTP, alt: str, neu: str) -> None:
         try:
             verbindung.rename(beiseite, neu)
         except ftplib.all_errors as zurueck:
-            raise ErsetzenUnvollstaendig(
-                "%s nicht umbenennbar (%s); die bisherige Datei liegt unter "
-                "%s, die neue unter %s (%s)"
-                % (alt, fehler, beiseite, alt, zurueck)) from fehler
-        raise FtpFehler("%s nicht umbenennbar: %s" % (alt, fehler)) from fehler
+            raise ErsetzenUnvollstaendig.aus(
+                "ersetzen_unvollstaendig", pfad=alt, grund=fehler, beiseite=beiseite, zurueck=zurueck) from fehler
+        raise FtpFehler.aus("nicht_umbenennbar", pfad=alt, grund=fehler) from fehler
     _still_loeschen(verbindung, beiseite)
 
 
@@ -1003,11 +1099,11 @@ def datei_ablegen(verbindung: ftplib.FTP, eingabe: IO[bytes], ziel: str,
         tatsaechlich = groesse_fern(verbindung, zwischen)
         if tatsaechlich is not None and tatsaechlich != merker.bytes:
             raise GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (zwischen, tatsaechlich, merker.bytes),
-                                erwartet=merker.bytes, ist=tatsaechlich)
+                                erwartet=merker.bytes, ist=tatsaechlich, pfad=zwischen)
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
         if merker.gelesen:                   # der Server hat STOR angenommen: die Zwischendatei ist von diesem Lauf
             _still_loeschen(verbindung, zwischen)
-        raise FtpFehler("%s nicht schreibbar: %s" % (ziel, fehler)) from fehler
+        raise FtpFehler.aus("nicht_schreibbar", pfad=ziel, grund=fehler) from fehler
     try:
         umbenennen(verbindung, zwischen, ziel)
     except ErsetzenUnvollstaendig:
@@ -1082,24 +1178,20 @@ def datei_holen(verbindung: ftplib.FTP, fern: str, lokal: "str | Path") -> bool:
             # SIZE nannte eine Groesse - die Datei gibt es. ftpsrv antwortet aber auf JEDEN Fehler mit 550 (``ftp_perror``,
             # auch bei EIO mitten im RETR oder EACCES): Das ist ein Lesefehler, kein "gibt es nicht". Bis zum 28.11.2026
             # hiess es False, und der AMPR-Mitschnitt ueberschrieb eine vorhandene Datei ohne Sicherung (Gesamtpruefung).
-            raise FtpFehler("%s nicht lesbar: %s" % (fern, fehler)) from fehler
+            raise FtpFehler.aus("nicht_lesbar", pfad=fern, grund=fehler) from fehler
         logger.debug("%s (noch) nicht auf der Konsole: %s", fern, fehler)
         return False
     except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
         _lokale_zwischendatei_loeschen(zwischen)
-        raise FtpFehler("%s nicht lesbar: %s" % (fern, fehler)) from fehler
+        raise FtpFehler.aus("nicht_lesbar", pfad=fern, grund=fehler) from fehler
     if schreibfehler:
         _lokale_zwischendatei_loeschen(zwischen)
-        raise FtpFehler(
-            "%s nicht speicherbar: %s (der Download wurde zu Ende gelesen, "
-            "ftpsrv bleibt bedienbar)" % (lokal_pfad, schreibfehler[0])) from schreibfehler[0]
+        raise FtpFehler.aus("speichern_nach_lesen", pfad=lokal_pfad, grund=schreibfehler[0]) from schreibfehler[0]
 
     tatsaechlich = zwischen.stat().st_size
     if erwartet is not None and tatsaechlich != erwartet:
         _lokale_zwischendatei_loeschen(zwischen)
-        raise FtpFehler(
-            "%s unvollstaendig uebertragen (%d von %d Byte)"
-            % (fern, tatsaechlich, erwartet))
+        raise FtpFehler.aus("unvollstaendig", pfad=fern, ist=int(tatsaechlich), soll=int(erwartet))
 
     os.replace(zwischen, lokal_pfad)
     return True

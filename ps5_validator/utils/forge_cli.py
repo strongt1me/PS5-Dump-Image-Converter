@@ -29,6 +29,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import konsole_ftp
 from . import programm_sdk
 from . import ps5_pkg_werkzeug as wz
 from .plattform import temp_ordner_anlegen
@@ -619,6 +620,8 @@ def convert_argumente(quelle: str, ziel: str, *, kraken: str = "fast", voll_prue
     Seit Forge 0.6.2 folgt ein Paket den Regeln von sdk-fpkg279-fix15: Es laesst ``fakelib/libScePlayGo.sprx`` ("PlayGo emulator:
     a package has the console's own PlayGo"), ``sce_sys/lem_notification.dat`` und bei einem **ungepackten** Spiel ``ampr_emu.index``
     weg (gemessen 05.12.2026 an einem 262-MB-Spiel mit AMPR EMU und PlayGo-Stub: 0.6.1 schrieb beide ins Paket, 0.6.2 keinen).
+    Forge 0.6.3 behaelt den PlayGo-Stub wieder ("fpkg: keeping fakelib/libScePlayGo.sprx (pgo_stub)", gemessen 09.12.2026), legt
+    aber keinen dazu, wenn das Spiel keinen hat; ``ampr_emu.index`` eines ungepackten Spiels bleibt weiter draussen.
     """
     if format != "pkg" and format not in ABBILD_ZIELE:
         raise wz.Fehler("Unbekanntes Zielformat: %s" % format)
@@ -651,7 +654,70 @@ def _fehlertext(ausgabe: str) -> str:
     for z in reversed(zeilen):
         if z.startswith("ps5-dump-forge:"):
             return z.split(":", 1)[1].strip()
-    return " | ".join(zeilen[-3:]) or "Dump Forge meldet einen Fehler ohne Text."
+    return " | ".join(zeilen[-3:]) or EIGENE_SAETZE["ohne_text"]
+
+
+#: Die eigenen Saetze dieses Moduls - (Kennung -> deutscher Klartext fuer Protokolldatei und Ausnahme). Uebersetzt werden sie im Fenster
+#: und im Hauptmodul ueber :func:`fehler_verstaendlich` / :func:`zeile_verstaendlich` mit ``ps5pkg.forge_<kennung>`` (08.12.2026: bis
+#: dahin standen sie deutsch im Protokoll jeder Sprache). Die Platzhalter heissen wie die des Textschluessels.
+EIGENE_SAETZE = {
+    "ohne_text": "Dump Forge meldet einen Fehler ohne Text.",
+    "kein_ergebnis": "Dump Forge meldet kein Ergebnis: {grund}",
+    "ausgabe_fehlt": "Dump Forge meldet Erfolg, aber die Ausgabedatei fehlt: {pfad}",
+    "ng_nicht_drin": "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng {fassung}",
+    "weitere_zeilen": "... und {n} weitere Zeilen dieser Art",
+}
+
+
+def _satz_muster(vorlage: str) -> "re.Pattern[str]":
+    """Die Vorlage als Muster: ``{name}`` wird zur Gruppe; davor darf der Name einer Ausnahme stehen (``"Fehler: ..."``)."""
+    teile = re.split(r"\{(\w+)\}", vorlage)
+    muster = "".join(re.escape(t) if i % 2 == 0 else "(?P<%s>.*)" % t for i, t in enumerate(teile))
+    return re.compile(r"^(?:\w+: )?" + muster + r"$", re.S)
+
+
+_SATZ_MUSTER = {kennung: _satz_muster(vorlage) for kennung, vorlage in EIGENE_SAETZE.items()}
+
+
+def _satz_genau(text: str, t: "Callable[..., str]") -> "str | None":
+    """Genau einer der :data:`EIGENE_SAETZE` (ganzer Text) in der Sprache von ``t`` - sonst ``None``."""
+    for kennung, muster in _SATZ_MUSTER.items():
+        treffer = muster.match(str(text).strip())
+        if treffer:
+            werte = treffer.groupdict()
+            if "grund" in werte:
+                werte["grund"] = fehler_verstaendlich(werte["grund"], t)   # "kein Ergebnis: <Satz ohne Text>"
+            return t("ps5pkg.forge_" + kennung, **werte)
+    return None
+
+
+def _eigener_satz(text: str, t: "Callable[..., str]") -> "str | None":
+    """Einer der :data:`EIGENE_SAETZE` in der Sprache von ``t`` - ``None``, wenn ``text`` keiner ist.
+
+    Auch zusammengesetzt als ``<Satz> (<Fehler>)`` oder ``<Fehler> (<Satz>)``, wie :func:`ng_einsetzen` ihn baut, wenn nach einem
+    gescheiterten ``edit`` auch ``inspect`` scheitert (gp5 R2U-6: das verankerte Muster liess "Dump Forge meldet einen Fehler ohne
+    Text. (...)" deutsch stehen). Geprueft werden nur die erste und die letzte Klammer, je Teil ohne weitere Zerlegung.
+    """
+    satz = _satz_genau(text, t)
+    if satz is not None:
+        return satz
+    text = str(text).strip()
+    if not text.endswith(")"):
+        return None
+    for stelle in sorted({text.find(" ("), text.rfind(" (")}):
+        if stelle <= 0:
+            continue
+        kopf, innen = text[:stelle], text[stelle + 2:-1]
+        kopf_satz, innen_satz = _satz_genau(kopf, t), _satz_genau(innen, t)
+        if kopf_satz is not None or innen_satz is not None:
+            return "%s (%s)" % (kopf if kopf_satz is None else kopf_satz, innen if innen_satz is None else innen_satz)
+    return None
+
+
+def zeile_verstaendlich(text: str, t: "Callable[..., str]") -> str:
+    """Eine Protokollzeile von :func:`bauen`/:func:`ng_einsetzen` in der Sprache von ``t``; Forges eigene Zeilen bleiben, wie sie sind."""
+    satz = _eigener_satz(text, t)
+    return text if satz is None else satz
 
 
 #: Wie Dump Forge einen Spielordner ablehnt, der Eintraege enthaelt, die sich nicht umwandeln lassen (``scan.rs``, gemessen 19.11.2026 an der
@@ -676,6 +742,9 @@ def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     Jeder andere Text kommt unveraendert zurueck, ebenso eine Zeile mit einer Art, die Forge neu eingefuehrt hat. ``t`` ist die
     Uebersetzungsfunktion des Fensters (``t(schluessel, **werte)``).
     """
+    satz = _eigener_satz(text, t)                 # die eigenen Saetze des Moduls (08.12.2026)
+    if satz is not None:
+        return satz
     zeilen = str(text).splitlines()
     kopf = SCAN_KOPF.match(zeilen[0].strip()) if zeilen else None
     if kopf is None:
@@ -741,7 +810,7 @@ class _Strom:
 
     def rest_melden(self) -> None:
         if self.verworfen and self.zeile:
-            self.zeile("... und %d weitere Zeilen dieser Art" % self.verworfen)
+            self.zeile(EIGENE_SAETZE["weitere_zeilen"].format(n=self.verworfen))
 
 
 def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_pruefen: bool = False,
@@ -794,12 +863,12 @@ def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Ze
     if rc != 0:
         raise wz.Fehler(_fehlertext(aus))
     if ergebnis is None or not isinstance(ergebnis.get("Ok"), dict):
-        raise wz.Fehler("Dump Forge meldet kein Ergebnis: %s" % _fehlertext(aus))
+        raise wz.Fehler(EIGENE_SAETZE["kein_ergebnis"].format(grund=_fehlertext(aus)))
     ok = ergebnis["Ok"]
     pruef = ok.get("verify") if isinstance(ok.get("verify"), dict) else {}
     pfad = str(ok.get("output", "") or ziel)
     if not os.path.isfile(pfad):
-        raise wz.Fehler("Dump Forge meldet Erfolg, aber die Ausgabedatei fehlt: %s" % pfad)
+        raise wz.Fehler(EIGENE_SAETZE["ausgabe_fehlt"].format(pfad=pfad))
     return ForgeBau(
         pfad=pfad, bytes=int(ok.get("bytes", 0) or 0), dateien=int(ok.get("files", 0) or 0),
         pruefungen=[str(z) for z in (ok.get("checks") or [])], modus=str(pruef.get("mode", "fast") or "fast"),
@@ -894,7 +963,7 @@ def ng_einsetzen(werkzeug: str, abbild: str, laufzeit: str, neueste: str, *, zei
     except wz.Fehler as exc:
         if str(exc) == "abgebrochen":
             raise
-        return NgTausch(fehler=str(exc))
+        return NgTausch(fehler=konsole_ftp.Meldung(str(exc), exc))      # gp5 R5S-1: die Kennung geht mit
     if not ng_aelter(vorher, neueste):
         return NgTausch(vorher=vorher, nachher=vorher)
     argumente = [*vorspann, *edit_argumente(abbild, [(laufzeit, LAUFZEIT_PFAD)],
@@ -905,13 +974,14 @@ def ng_einsetzen(werkzeug: str, abbild: str, laufzeit: str, neueste: str, *, zei
     except wz.Fehler as exc:
         if str(exc) == "abgebrochen":
             raise
-        fehler = str(exc)
+        fehler = konsole_ftp.Meldung(str(exc), exc)
     try:
         nachher = ng_fassung(inspect_daten(werkzeug, abbild, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann))
     except wz.Fehler as exc:
         if str(exc) == "abgebrochen":
             raise
-        raise wz.Fehler("%s (%s)" % (fehler or "Dump Forge edit", exc)) from exc
+        raise wz.Fehler.aus("pkgwz_zweimal", erst=fehler or "Dump Forge edit",
+                            dann=konsole_ftp.Meldung(str(exc), exc)) from exc      # gp5 R6C-2: beide Kennungen gehen mit
     if not fehler and nachher != neueste:
-        fehler = "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng %s" % (nachher or "-")
+        fehler = EIGENE_SAETZE["ng_nicht_drin"].format(fassung=nachher or "-")
     return NgTausch(vorher=vorher, nachher=nachher, fehler=fehler)

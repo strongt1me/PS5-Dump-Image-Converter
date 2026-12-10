@@ -32,6 +32,41 @@ logger = logging.getLogger("PS5Converter.ui.seitenbild")
 #: Rahmen, die nur ein Strich sind (Trennlinien, Reiterunterstrich): kein Bild darunter.
 _STRICH = 4
 
+#: Farbrollen eines Designs, die eine Schrift tragen kann.
+_SCHRIFTROLLEN = ("fg_primary", "fg_secondary", "fg_accent", "fg_success", "fg_warning", "fg_error")
+
+
+def schriftrolle(gui, farbe) -> str:
+    """Die Rolle eines Designs, deren Farbe ``farbe`` ist (aktuelles Design zuerst) - sonst leer.
+
+    Die anderen Designs zaehlen mit: Eine Seite, die vor einem Designwechsel gebaut wurde, kennt noch dessen Farben.
+    """
+    wert = str(farbe).lower()
+    paletten = [getattr(gui, "_COLORS", None) or {}] + list((getattr(gui, "_THEMES", None) or {}).values())
+    for palette in paletten:
+        for rolle in _SCHRIFTROLLEN:
+            if str(palette.get(rolle, "")).lower() == wert:
+                return rolle
+    return ""
+
+
+def lesbar(gui, label: tk.Label, ausschnitt) -> None:
+    """Haelt die Schrift eines Labels auf seinem Bildausschnitt lesbar - wie bei den Aufgaben 1 bis 6.
+
+    Das Hintergrundbild gehoert nicht zum Design: In den hellen Designs stand die dunkle Schrift dieser Seiten auf dem
+    dunklen Bild (gp5 R8D-6, 1,0 bis 1,8 : 1). Eine Farbe, die zu keiner Rolle gehoert, bleibt, wie sie ist.
+    """
+    pruefen = getattr(gui, "_beschriftung_lesbar_machen", None)
+    if pruefen is None:
+        return
+    try:
+        if getattr(label, "_caption_fg_role", None) is None:
+            label._caption_fg_role = schriftrolle(gui, label.cget("fg"))     # type: ignore[attr-defined]
+        if label._caption_fg_role:                                            # type: ignore[attr-defined]
+            pruefen(label, ausschnitt)
+    except tk.TclError as exc:
+        logger.debug("Schrift nicht gegen das Bild gehalten: %s", exc)
+
 
 class Seitenbild:
     """Haelt eine Seite durchsichtig. ``hinter(widget, breite, hoehe)`` liefert den Bildausschnitt hinter ``widget``."""
@@ -404,6 +439,13 @@ class Seitenbild:
                 ergebnis = _o(cnf, **kw) if cnf else _o(**kw)
                 if any(k in kw for k in ("text", "font", "wraplength", "image", "width", "padx", "pady")) or cnf:
                     self.planen()
+                werte = dict(cnf, **kw) if isinstance(cnf, dict) else kw
+                farbe = werte.get("fg", werte.get("foreground"))
+                if farbe is not None and not getattr(_l, "_sb_faerbt", False):
+                    # Der Programmteil setzt eine andere Farbe (Zustand, Fehler): neue Rolle, sofort wieder geprueft.
+                    _l._caption_fg_role = schriftrolle(self.g, farbe)       # type: ignore[attr-defined]
+                    if _l._caption_fg_role and getattr(self.g, "_schrift_nach_grund", None) is not None:
+                        self.g._schrift_nach_grund(_l, getattr(_l, "_caption_grund", None))
                 return ergebnis
 
             label.configure = _configure                    # type: ignore[assignment]
@@ -432,7 +474,9 @@ class Seitenbild:
             # Hat jemand das Bild zwischendurch weggenommen (``image=""``), kommt es neu.
             if label._sb_foto is None or str(label.cget("image")) == str(label._sb_foto):   # type: ignore[attr-defined]
                 return
-        foto = self._foto(label, b, h)
+        ausschnitt = self.hinter(label, int(b), int(h), (0, 0))
+        lesbar(self.g, label, ausschnitt)
+        foto = None if ausschnitt is None else ImageTk.PhotoImage(ausschnitt.convert("RGB"), master=self.g.root)
         if foto is None:
             label._sb_foto = None                           # type: ignore[attr-defined]
             label.configure(image="")

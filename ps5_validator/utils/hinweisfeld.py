@@ -38,6 +38,7 @@ class Hinweisfeld:
         self._text = text
         self._hinweis = tk.StringVar(master=feld, value="")
         self.zeigt_hinweis = False
+        feld._hinweisfeld = self      # der Sprachwechsel frischt den Hinweis auf (umbeschriften)
         # Die normale Schriftfarbe merken: ein ``ttk.Entry`` kennt "" (Stilfarbe), ein ``tk.Entry`` (die runden Felder der
         # Seiten PKG / FPKG) verlangt eine echte Farbe - ``foreground=""`` wirft dort einen TclError.
         try:
@@ -48,6 +49,7 @@ class Hinweisfeld:
         feld.bind("<ButtonPress>", self._fokus_rein, add="+")
         feld.bind("<FocusIn>", self._fokus_rein, add="+")
         feld.bind("<FocusOut>", lambda _e: self.aktualisieren(), add="+")
+        feld.bind("<Configure>", lambda _e: self.aktualisieren(), add="+")     # andere Breite, andere Kuerzung
         # Die Spur verschwindet mit dem Feld: Sonst haelt der Tcl-Befehl der Spur das Feld samt Bildern fuer immer am Leben
         # (jede zerstoerte Seite liess so Bilder und GDI-Objekte stehen, siehe ``spur_bis_zerstoert``).
         bibliothek_raster.spur_bis_zerstoert(feld, self.variable, lambda *_a: self.aktualisieren())
@@ -71,6 +73,21 @@ class Hinweisfeld:
         except tk.TclError:
             pass   # Fenster schon zerstoert
 
+    def _passt(self) -> bool:
+        self.feld.xview_moveto(0)
+        return self.feld.xview()[1] >= 0.999
+
+    def _einpassen(self, text: str) -> None:
+        """Ein zu langer Hinweis wurde mitten im Wort abgeschnitten: erst nur der erste Satz, dann ganze Woerter und "…"."""
+        if self.feld.winfo_width() <= 1 or self._passt():
+            return
+        satz, punkt, _rest = text.partition(". ")
+        self._hinweis.set(satz + punkt.strip())
+        woerter = satz.split()
+        while not self._passt() and len(woerter) > 1:
+            woerter.pop()
+            self._hinweis.set(" ".join(woerter).rstrip(" ,;:–-(") + " …")
+
     def aktualisieren(self) -> None:
         """Zeigt oder verbirgt den Hinweis und zieht Text und Farbe nach (Aufgabe, Sprache, Design)."""
         try:
@@ -82,6 +99,7 @@ class Hinweisfeld:
             self._hinweis.set(text)
             self.feld.configure(textvariable=self._hinweis, foreground=self._grau())
             self.zeigt_hinweis = True
+            self._einpassen(text)
         except tk.TclError:
             pass   # Fenster schon zerstoert
         except Exception as exc:  # noqa: BLE001

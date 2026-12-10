@@ -57,8 +57,39 @@ _MENGE_AB = 16 * 1024 * 1024
 _FORTSCHRITT = re.compile(r"\[#{2,}\]\s*(\d{1,3})%\s*(.*)")
 
 
+#: Die eigenen Fehlersaetze dieses Moduls: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokoll, aeltere Aufrufer). Die
+#: Oberflaeche bildet den Satz ueber ``konsole_ftp.fehler_text`` aus ``ftp.fehler.<kennung>`` in der Sprache des Fensters
+#: (wie bei ``pkg_direkt.SAETZE``). Bis 08.12.2026 (gp5 R3S-3) stand er im PKG-Fenster deutsch in jeder Sprache.
+SAETZE = {
+    "pkgwz_startet_nicht": "Das Werkzeug laesst sich nicht starten: {grund}",
+    "pkgwz_keine_antwort": "Keine Antwort des Werkzeugs: {ausgabe}",
+    "pkgwz_antwort_unlesbar": "Antwort des Werkzeugs nicht lesbar: {grund}",
+    "pkgwz_param_unlesbar": "param.json nicht lesbar: {grund}",
+    "pkgwz_param_form": "param.json hat nicht die erwartete Form",
+    "pkgwz_ohne_text": "kein Text",
+    "pkgwz_zweimal": "{erst} ({dann})",     # zwei Fehler nacheinander; die Teile uebersetzen sich einzeln
+}
+
+
 class Fehler(Exception):
-    """Ein Lauf des Werkzeugs ist gescheitert; die Meldung ist fuer das Protokoll gedacht."""
+    """Ein Lauf des Werkzeugs ist gescheitert; die Meldung ist fuer das Protokoll gedacht.
+
+    Mit ``art`` (Kennung aus :data:`SAETZE`) und ``werte`` uebersetzt ``konsole_ftp.fehler_text`` den Satz; ohne ``art`` (ein
+    Aufrufer mit eigenem, schon uebersetztem Text) gilt der Text, wie er ist.
+    """
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "Fehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
 
 
 def unterordner() -> str:
@@ -218,7 +249,7 @@ def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, 
         prozess = subprocess.Popen([werkzeug, *argumente], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, env=_umgebung(temp), bufsize=0, **extra)
     except OSError as exc:
-        raise Fehler("Das Werkzeug laesst sich nicht starten: %s" % exc) from exc
+        raise Fehler.aus("pkgwz_startet_nicht", grund=exc) from exc
     assert prozess.stdout is not None
     with _LAUFEND_SPERRE:
         _LAUFEND.add(prozess)
@@ -292,16 +323,23 @@ def _json_aus(ausgabe: str) -> dict[str, Any]:
     anfang = ausgabe.find("{")
     ende = ausgabe.rfind("}")
     if anfang < 0 or ende < anfang:
-        raise Fehler("Keine Antwort des Werkzeugs: %s" % ausgabe.strip()[:300])
+        raise Fehler.aus("pkgwz_keine_antwort", ausgabe=ausgabe.strip()[:300])
     try:
         return json.loads(ausgabe[anfang:ende + 1])
     except ValueError as exc:
-        raise Fehler("Antwort des Werkzeugs nicht lesbar: %s" % exc) from exc
+        raise Fehler.aus("pkgwz_antwort_unlesbar", grund=exc) from exc
 
 
 def _fehlertext(ausgabe: str) -> str:
     zeilen = [z for z in ausgabe.splitlines() if z.startswith(("[error]", "[usage]"))]
     return (zeilen[-1] if zeilen else ausgabe.strip().splitlines()[-1] if ausgabe.strip() else "kein Text")[:300]
+
+
+def _lauf_fehler(ausgabe: str) -> Fehler:
+    """Der Fehler eines gescheiterten Laufs; ohne jede Ausgabe mit uebersetzbarem Satz (gp5 R4S-3)."""
+    if not ausgabe.strip():
+        return Fehler.aus("pkgwz_ohne_text")
+    return Fehler(_fehlertext(ausgabe))
 
 
 #: Ein Debug-Passcode des Werkzeugs: genau 32 druckbare ASCII-Zeichen (0x20-0x7e). Leer heisst "der Standard des
@@ -326,7 +364,7 @@ def inspect(werkzeug: str, paket: str, popen_extra: dict | None = None) -> dict[
     """
     rc, aus = laufen(werkzeug, ["inspect", paket, "--json"], popen_extra=popen_extra)
     if rc != 0:
-        raise Fehler(_fehlertext(aus))
+        raise _lauf_fehler(aus)
     return _json_aus(aus)
 
 
@@ -340,7 +378,7 @@ def pruefen(werkzeug: str, paket: str, *, passcode: str = "", zeile: _Zeile | No
     try:
         return _json_aus(aus)
     except Fehler:
-        raise Fehler(_fehlertext(aus)) from None
+        raise _lauf_fehler(aus) from None
 
 
 #: Eine Title-ID, wie sie in einen Dateinamen darf: vier Buchstaben und fuenf Ziffern (``PPSA01234``, ``CUSA12345``).
@@ -582,6 +620,15 @@ class GroesseUnvollstaendig(OSError):
         self.dateien = int(dateien)
 
 
+def _anzeigename(ordner: str) -> str:
+    """Der Name eines Ordners fuer die Zeilen von :func:`ordner_groesse` - bei einer Laufwerkswurzel (``E:\\``) der ganze Pfad.
+
+    ``os.path.basename("E:\\")`` ist leer; die Zeile hiess dann ``[info] : 3 Dateien`` und passte auf kein Muster des Fensters
+    (``Ps5PkgFenster._LESBAR``), sie blieb deutsch (gp5 R3U-3).
+    """
+    return os.path.basename(str(ordner).rstrip("\\/")) or str(ordner)
+
+
 def ordner_groesse(ordner: str, melden: _Zeile | None = None, fortschritt: "Callable[[int], None] | None" = None,
                    abbruch: "Callable[[], bool] | None" = None) -> int:
     """Die Summe der Dateigroessen unter ``ordner``; ``melden`` bekommt am Ende eine Zeile (Dateizahl).
@@ -609,6 +656,9 @@ def ordner_groesse(ordner: str, melden: _Zeile | None = None, fortschritt: "Call
             fortschritt(dateien)
 
     ergebnis = file_io.groesse_summieren(ordner, beobachter=beobachten, abbruch=abbruch)
+    # Die drei Zeilen unten sind Muster in Ps5PkgFenster._LESBAR, das sie uebersetzt (08.12.2026): Wortlaut nur gemeinsam
+    # aendern (Waechter tests/test_gp5_sprachen.py). Der Name ist nie leer (Laufwerkswurzel, gp5 R3U-3).
+    name = _anzeigename(ordner)
     if ergebnis.abgebrochen:
         raise GroesseAbgebrochen(ordner)
     if ergebnis.verknuepfungen and melden:
@@ -616,20 +666,20 @@ def ordner_groesse(ordner: str, melden: _Zeile | None = None, fortschritt: "Call
         # bisher erst nach STARTEN, englisch. Hier steht er vorher.
         melden("[WARNUNG] %s: %d symbolische Verknuepfung(en), Junction(s) oder Reparsepunkt(e) (z. B. OneDrive-Platzhalter) im Ordner (%s%s) - "
                "Dump Forge wandelt so einen Ordner nicht um; entferne sie vor dem Umwandeln"
-               % (os.path.basename(ordner), ergebnis.verknuepfungen, ", ".join(ergebnis.beispiele),
+               % (name, ergebnis.verknuepfungen, ", ".join(ergebnis.beispiele),
                   ", ..." if ergebnis.verknuepfungen > len(ergebnis.beispiele) else ""))
     if ergebnis.fehler:
         text = "%d Eintraege unter %s nicht lesbar" % (ergebnis.fehler, ordner)
         if melden:
             melden("[WARNUNG] %s: %d Eintraege nicht lesbar - die Groesse ist unvollstaendig%s"
-                   % (os.path.basename(ordner), ergebnis.fehler,
+                   % (name, ergebnis.fehler,
                       " (mindestens %.2f GB in %d Dateien)" % (ergebnis.summe / 1024 ** 3, ergebnis.dateien)
                       if ergebnis.dateien else ""))
         if ergebnis.dateien:
             raise GroesseUnvollstaendig(text, ergebnis.summe, ergebnis.dateien)
         raise OSError(text)
     if melden:
-        melden("[info] %s: %d Dateien, %.2f GB" % (os.path.basename(ordner), ergebnis.dateien, ergebnis.summe / 1024 ** 3))
+        melden("[info] %s: %d Dateien, %.2f GB" % (name, ergebnis.dateien, ergebnis.summe / 1024 ** 3))
     return ergebnis.summe
 
 
@@ -652,9 +702,9 @@ def ordner_lesen(ordner: str, arbeitsordner: str | None = None, melden: _Zeile |
     try:
         param = json.loads(Path(pfad).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
-        raise Fehler("param.json nicht lesbar: %s" % exc) from exc
+        raise Fehler.aus("pkgwz_param_unlesbar", grund=exc) from exc
     if not isinstance(param, dict):
-        raise Fehler("param.json hat nicht die erwartete Form")
+        raise Fehler.aus("pkgwz_param_form")
     gezaehlt, unbekannt, teilweise = 0, False, False
     if groesse:
         try:
@@ -687,7 +737,7 @@ def baum(werkzeug: str, paket: str, popen_extra: dict | None = None, *, passcode
     if rc == -1:
         raise Fehler("abgebrochen")
     if rc != 0:
-        raise Fehler(_fehlertext(aus))
+        raise _lauf_fehler(aus)
     eintraege = _json_aus(aus).get("entries", [])
     return [e for e in eintraege if isinstance(e, dict) and e.get("path")]
 
@@ -727,7 +777,7 @@ def mitglieder_extrahieren(werkzeug: str, paket: str, ziel: str, pfade: "list[st
     if rc == -1:
         raise Fehler("abgebrochen")
     if rc != 0:
-        raise Fehler(_fehlertext(aus))
+        raise _lauf_fehler(aus)
 
 
 def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zeile: _Zeile | None = None,
@@ -875,7 +925,7 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
                 raise Fehler("abgebrochen")
             ok = [z for z in aus.splitlines() if z.startswith("OK")]
         if rc != 0 or not ok:
-            raise Fehler(_fehlertext(aus))
+            raise _lauf_fehler(aus)
         return ok[-1]
     finally:
         ende.set()

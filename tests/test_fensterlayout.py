@@ -1489,6 +1489,12 @@ class FortschrittszeileTests(unittest.TestCase):
         """
         leiste = self.app.action_bar
         etikett = self.app.size_label
+        if getattr(self.app, "_groessenfeld_unten", False):
+            # Zu schmale Leiste (seit 08.12.2026, R2D-1): Das Feld steht unter dem Balken, Spalte 4 gibt ihren Platz frei.
+            if etikett.winfo_manager():                 # leer steht es dort gar nicht (gp5 R7D-1)
+                self.assertEqual((1, 2), (int(etikett.grid_info()["row"]), int(etikett.grid_info()["column"])))
+            self.assertEqual(0, int(leiste.grid_columnconfigure(4)["minsize"]))
+            return
         umbruch = int(float(str(etikett.cget("wraplength"))))
         polster = etikett.grid_info().get("padx", 0)
         if isinstance(polster, (tuple, list)):

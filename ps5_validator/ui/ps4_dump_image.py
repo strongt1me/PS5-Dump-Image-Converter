@@ -37,6 +37,7 @@ from typing import Callable
 from ps5_validator.ui import hauptknoepfe
 from ps5_validator.utils import bibliothek_raster as raster
 from ps5_validator.utils import forge_cli
+from ps5_validator.utils import i18n
 from ps5_validator.utils import orbispkg
 from ps5_validator.utils import ps4_abbild as ab
 from ps5_validator.utils import ps4_fortschritt, ps4_werkzeug
@@ -177,6 +178,16 @@ class Ps4DumpImageFenster:
     # ------------------------------------------------------------------
     # Aufbau
     # ------------------------------------------------------------------
+    def eng_setzen(self, stufe: int) -> None:
+        """Sehr niedriger Bildschirm (Stufe 2, siehe ``pkg_fpkg_seite``): Die Abschnitte ruecken zusammen, damit das Protokoll
+        darunter sichtbar bleibt (1080p bei 150 %)."""
+        knapp = stufe >= 2
+        if knapp == self._knapp:
+            return
+        self._knapp = knapp
+        for teil, normal, eng in self._abstaende:
+            teil.pack_configure(pady=eng if knapp else normal)
+
     def _bauen(self, vorgabe: str) -> None:
         g, t, c = self.g, self.t, self.c
         pw = g._pw
@@ -187,6 +198,16 @@ class Ps4DumpImageFenster:
             # das fruehere Popup-Fenster (1000x820), sonst bleibt der Rahmen 1x1 px - Kinder, die auf ein echtes
             # Groessenereignis warten (etwa eine FlussZeile), bekommen dann nie eines.
             self.win.place(x=0, y=0, width=1000, height=820)
+        #: Fuer ``eng_setzen``: (Teil, Abstand oben/unten normal, auf einem sehr niedrigen Bildschirm).
+        self._knapp = False
+        abstaende: "list[tuple]" = []
+        self._abstaende = abstaende
+
+        def mit_abstand(teil, normal: tuple, eng: tuple, **optionen):
+            teil.pack(pady=normal, **optionen)
+            abstaende.append((teil, normal, eng))
+            return teil
+
         # Seit 30.10.2026 wie die Seite PS5 PKG und die Aufgaben 1 bis 6: Titel und Quellfeld stehen im Kopf der Seite
         # (``pkg_fpkg_seite``), der Inhalt rollt ueber ``_build_scrollable_body`` statt ueber eine eigene Rollflaeche,
         # und die Knopfleiste (bricht um) steht wie bei Aufgabe 1 unter den Abschnitten, das Protokoll darunter.
@@ -202,7 +223,7 @@ class Ps4DumpImageFenster:
         else:
             konf = koerper
         if self._quelle_bauer is not None:
-            self._quelle_bauer(konf).pack(fill="x", pady=(0, 6))
+            mit_abstand(self._quelle_bauer(konf), (0, 6), (0, 2), fill="x")
         # Alles unter dem Quellfeld liegt in einem eigenen Rahmen (``rest_zeigen`` blendet ihn ein und aus).
         konf = tk.Frame(konf, bg=c["bg_main"])
         konf.pack(fill="x")
@@ -253,15 +274,18 @@ class Ps4DumpImageFenster:
                 activebackground=c["bg_main"], activeforeground=c["fg_primary"], highlightthickness=0, bd=0))
 
         # ── Gefundene Spiele ────────────────────────────────────────────
-        tk.Label(konf, text=t("ps4pkg.games_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
-                 fg=c["fg_primary"], anchor="w").pack(fill="x", padx=0, pady=(14, 5))
+        mit_abstand(tk.Label(konf, text=t("ps4pkg.games_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
+                             fg=c["fg_primary"], anchor="w"), (14, 5), (2, 2), fill="x", padx=0)
         liste_rahmen = tk.Frame(konf, bg=c["bg_main"])
         liste_rahmen.pack(fill="x")
         spalten = ("title_id", "plattform", "titel", "version", "teile")
         self.liste = pw.Treeview(liste_rahmen, columns=spalten, show="headings", height=4, selectmode="extended")
-        for spalte, breite in zip(spalten, (100, 80, 250, 80, 170)):
+        # Nur Titel und Bestandteile geben nach: Dehnten alle, standen nach dem Schmalerziehen Title-ID und Version abgeschnitten
+        # da ("CUSA0000"), und mit 250 px fuer den Titel ragte die Liste schon beim Oeffnen hinaus (gp5 R14D-2).
+        for spalte, breite in zip(spalten, (100, 80, 100, 80, 100)):
             self.liste.heading(spalte, text=t(f"ps4pkg.col_{spalte}"), anchor="w")
-            self.liste.column(spalte, width=breite, anchor="w")
+            self.liste.column(spalte, width=breite, anchor="w", stretch=spalte in ("titel", "teile"))
+        self.liste.spalten_sichern(muster={"title_id": "CUSA00000", "version": "00.00"})
         self.liste.tag_configure("ps5", foreground=c["fg_warning"])
         self.liste.tag_configure("nicht_baubar", foreground=c["fg_secondary"])
         self.liste.pack(side="left", fill="both", expand=True)
@@ -274,16 +298,16 @@ class Ps4DumpImageFenster:
         self.playgo_hinweis.pack(fill="x", padx=0, pady=(4, 0))
 
         # ── Ziel und Einstellungen ──────────────────────────────────────
-        tk.Label(konf, text=t("ps4pkg.output_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
-                 fg=c["fg_primary"], anchor="w").pack(fill="x", padx=0, pady=(14, 5))
+        mit_abstand(tk.Label(konf, text=t("ps4pkg.output_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
+                             fg=c["fg_primary"], anchor="w"), (14, 5), (2, 2), fill="x", padx=0)
         ziel_reihe = tk.Frame(konf, bg=c["bg_main"])
         ziel_reihe.pack(fill="x")
         pw.Entry(ziel_reihe, textvariable=self.ziel_var, font=(F, pt(12)), bg=c["bg_card"], fg=c["fg_primary"],
                  insertbackground=c["fg_primary"], relief="flat").pack(side="left", fill="x", expand=True, ipady=3)
         pw.Button(ziel_reihe, text=t("ps5pkg.choose_target"), command=self._ziel_waehlen, hoehe=36,
                   fett=True).pack(side="left", padx=(8, 0))
-        tk.Label(konf, text=t("ps4pkg.temp_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
-                 fg=c["fg_primary"], anchor="w").pack(fill="x", padx=0, pady=(14, 5))
+        mit_abstand(tk.Label(konf, text=t("ps4pkg.temp_label").upper(), font=(F, pt(9), "bold"), bg=c["bg_main"],
+                             fg=c["fg_primary"], anchor="w"), (14, 5), (2, 2), fill="x", padx=0)
         temp_reihe = tk.Frame(konf, bg=c["bg_main"])
         temp_reihe.pack(fill="x")
         pw.Entry(temp_reihe, textvariable=self.temp_var, font=(F, pt(12)), bg=c["bg_card"], fg=c["fg_primary"],
@@ -294,7 +318,7 @@ class Ps4DumpImageFenster:
         # Format, Stufe, Worker und DLC wie die Zeile ZIELFORMAT / KOMPRESSION / WORKER / BEIM ERSTELLEN EINBAUEN der
         # Aufgabe 1: je eine Spalte mit kleiner Fettschrift ueber dem Feld. Bei der Mindestbreite bricht die Zeile um.
         einstell = raster.FlussZeile(konf, g._bibliothek_zeichner(), grund="bg_main", abstand=(24, 10))
-        einstell.pack(fill="x", padx=0, pady=(14, 0))
+        mit_abstand(einstell, (14, 0), (4, 0), fill="x", padx=0)
 
         def spalte(titel: str) -> tk.Frame:
             rahmen = tk.Frame(einstell, bg=c["bg_main"])
@@ -304,7 +328,7 @@ class Ps4DumpImageFenster:
             return rahmen
 
         sp = spalte(t("ps4pkg.format_label"))
-        self.format_box = pw.Combobox(sp, textvariable=self.format_var, state="readonly", width=24,
+        self.format_box = pw.Combobox(sp, textvariable=self.format_var, state="readonly",
                                       values=tuple(self._formate.values()), font=(F, pt(10)))
         self.format_box.pack(anchor="w")
         sp = spalte(t("ps4pkg.level_label"))
@@ -329,10 +353,10 @@ class Ps4DumpImageFenster:
         self._rest_unten = unten
         self._rest_sichtbar = True
         leiste = raster.FlussZeile(unten, g._bibliothek_zeichner(), grund="bg_main", abstand=(10, 6))
-        leiste.pack(fill="x", pady=(20, 0))
+        mit_abstand(leiste, (20, 0), (4, 0), fill="x")
         self.leiste = leiste
         balken_reihe = tk.Frame(unten, bg=c["bg_main"])
-        balken_reihe.pack(fill="x", pady=(14, 3))
+        mit_abstand(balken_reihe, (14, 3), (2, 0), fill="x")
         self.prozent_var = tk.StringVar(value="0 %")
         tk.Label(balken_reihe, textvariable=self.prozent_var, width=6, anchor="e", font=(F, pt(10), "bold"),
                  bg=c["bg_main"], fg=c["fg_primary"]).pack(side="right", padx=(8, 0))
@@ -346,7 +370,7 @@ class Ps4DumpImageFenster:
         # Feste Hoehe (die Seite rollt): in der Rollflaeche gaebe es keinen freien Platz, auf den ``expand`` wirken koennte.
         self.protokoll = pw.Text(unten, height=1, font=(self.M, pt(9)), bg=c["console_bg"], fg=c["console_fg"],
                                  relief="flat", insertbackground=c["console_fg"], wrap="word")
-        self.protokoll.pack(fill="both", expand=True, pady=(6, 10))
+        mit_abstand(self.protokoll, (6, 10), (2, 0), fill="both", expand=True)
         # Hinweise ("⚠ PlayGo-Dateien gefunden ...") in der Warnfarbe, fett - wie im Status-Log der Aufgaben 1 bis 6 und auf Seite 7.
         self.protokoll.tag_configure("hinweis", foreground=c.get("fg_warning", "#f0a32e"), font=(self.M, pt(9), "bold"))
         #: Dump-Ordner, zu denen der PlayGo-Hinweis schon im Protokoll steht (die Auswahl in der Liste wechselt oft).
@@ -408,6 +432,37 @@ class Ps4DumpImageFenster:
         if zahl == 0 and null_ist_vorgabe:
             return vorgabe
         return max(kleinst, min(groesst, zahl))
+
+    def sprache_nachziehen(self) -> None:
+        """Nach einem Sprachwechsel: Formatliste und Ruhestatus neu - die gewaehlte Kennung bleibt."""
+        kennung = self._format_name()
+        t = self.t
+        self._formate = {ab.FORMAT_DUMP: t("ps4dib.format_dump"), ab.FORMAT_FFPFSC: t("ps4dib.format_ffpfsc"),
+                         ab.FORMAT_EXFAT: t("ps4dib.format_exfat"), ab.FORMAT_PKG: t("ps4dib.format_pkg")}
+        self.format_var.set(self._formate[kennung])
+        self._formate_anpassen()
+        for s in self.spiele.values():                       # an Ort und Stelle: die Auswahl bleibt
+            if self.liste.exists(s.title_id):
+                self.liste.item(s.title_id, values=self._zeilenwerte(s))
+        if self.status_var.get() in set(i18n.STRINGS["ps4pkg.status_idle"].values()):
+            self.status_var.set(t("ps4pkg.status_idle"))
+        self._sende_dialog_nachziehen()
+
+    def _sende_dialog_nachziehen(self) -> None:
+        """Kopfzeile, Titel und "automatisch" des offenen Sendedialogs in der neuen Sprache."""
+        offen = getattr(self, "_sende_dialog", None)
+        if offen is None:
+            return
+        dlg, kopf, anzahl, gesamt, pc_var, pc_box = offen
+        if not dlg.winfo_exists():
+            self._sende_dialog = None
+            return
+        dlg.title(self.t("ps4dib.btn_senden"))
+        kopf.configure(text=self.t("ps4dib.senden_kopf", anzahl=anzahl, groesse=self.g._fmt_bytes(gesamt)))
+        auto, neu = set(i18n.STRINGS["ps4ota.ota_pc_auto"].values()), self.t("ps4ota.ota_pc_auto")
+        pc_box.configure(values=tuple(neu if str(w) in auto else w for w in pc_box.values))
+        if pc_var.get() in auto:
+            pc_var.set(neu)
 
     def _format_name(self) -> str:
         """Die Kennung des gewaehlten Formats."""
@@ -678,23 +733,27 @@ class Ps4DumpImageFenster:
                 self._protokoll(self.t("ps4dib.ohne_basis_hinweis", title_id=s.title_id))
         self._liste_fuellen()
 
+    def _zeilenwerte(self, s) -> tuple:
+        """Die Spalten eines Spiels in der Liste, in der Sprache der Oberflaeche."""
+        plattform = ps4_werkzeug.plattform(s.title_id)
+        anzeige = {"ps4": "PS4", "ps5": "PS5"}.get(plattform, self.t("ps4pkg.platform_unknown"))
+        if s.dump_ordner:
+            teile = self.t("ps4dib.teile_dump")
+        else:
+            teile = self.t("ps4pkg.parts", patches=len(s.updates), dlc=len(s.zusaetze))
+            if len(s.basen) > 1:
+                teile = self.t("ps4dib.basen_zaehler", anzahl=len(s.basen)) + ", " + teile
+            if not s.baubar:
+                teile = self.t("ps4pkg.not_buildable") + " - " + teile
+        return (s.title_id, anzeige, s.titel, s.version, teile)
+
     def _liste_fuellen(self, auswaehlen: str = "") -> None:
         gemerkt = auswaehlen or (self.liste.selection()[0] if self.liste.selection() else "")
         self.liste.delete(*self.liste.get_children())
         for s in sorted(self.spiele.values(), key=lambda x: (x.titel.lower(), x.title_id)):
             plattform = ps4_werkzeug.plattform(s.title_id)
-            anzeige = {"ps4": "PS4", "ps5": "PS5"}.get(plattform, self.t("ps4pkg.platform_unknown"))
-            if s.dump_ordner:
-                teile = self.t("ps4dib.teile_dump")
-            else:
-                teile = self.t("ps4pkg.parts", patches=len(s.updates), dlc=len(s.zusaetze))
-                if len(s.basen) > 1:
-                    teile = self.t("ps4dib.basen_zaehler", anzahl=len(s.basen)) + ", " + teile
-                if not s.baubar:
-                    teile = self.t("ps4pkg.not_buildable") + " - " + teile
             tags = ("ps5",) if plattform == "ps5" else (() if s.baubar else ("nicht_baubar",))
-            self.liste.insert("", "end", iid=s.title_id, tags=tags,
-                              values=(s.title_id, anzeige, s.titel, s.version, teile))
+            self.liste.insert("", "end", iid=s.title_id, tags=tags, values=self._zeilenwerte(s))
         if gemerkt and self.liste.exists(gemerkt):
             self.liste.selection_set(gemerkt)
         elif self.liste.get_children():
@@ -1361,9 +1420,9 @@ class Ps4DumpImageFenster:
         serverport_var = tk.StringVar(value="0")
         erkannt_var = tk.StringVar(value="")
         gesamt = sum(p.groesse for p in pakete)
-        tk.Label(rahmen, text=t("ps4dib.senden_kopf", anzahl=len(pakete), groesse=self.g._fmt_bytes(gesamt)),
-                 font=(F, pt(10), "bold"), bg=c["bg_main"], fg=c["fg_primary"], anchor="w",
-                 justify="left").pack(fill="x", pady=(0, 8))
+        kopf = tk.Label(rahmen, text=t("ps4dib.senden_kopf", anzahl=len(pakete), groesse=self.g._fmt_bytes(gesamt)),
+                        font=(F, pt(10), "bold"), bg=c["bg_main"], fg=c["fg_primary"], anchor="w", justify="left")
+        kopf.pack(fill="x", pady=(0, 8))
         zeile_art = tk.Frame(rahmen, bg=c["bg_main"])
         zeile_art.pack(fill="x", pady=(0, 6))
         for wert, schluessel in ((ART_DPI, "ps4ota.ota_art_dpi"), (ART_RPI, "ps4ota.ota_art_rpi")):
@@ -1387,6 +1446,8 @@ class Ps4DumpImageFenster:
         pc_box = pw.Combobox(zeile_pc, textvariable=pc_var, width=22, font=(F, pt(9)),
                              values=tuple([t("ps4ota.ota_pc_auto")] + ota.lokale_adressen()))
         pc_box.pack(side="left")
+        # Der Dialog ist nicht modal: Bei einem Sprachwechsel zieht ``sprache_nachziehen`` ihn nach.
+        self._sende_dialog = (dlg, kopf, len(pakete), gesamt, pc_var, pc_box)
         tk.Label(zeile_pc, text=t("ps4ota.ota_serverport"), font=(F, pt(9)), bg=c["bg_main"],
                  fg=c["fg_secondary"]).pack(side="left", padx=(14, 6))
         pw.Entry(zeile_pc, textvariable=serverport_var, width=7, font=(F, pt(9)), bg=c["bg_card"], fg=c["fg_primary"],
@@ -1402,6 +1463,8 @@ class Ps4DumpImageFenster:
             if art_var.get() == ART_RPI:
                 zeile_pc.pack(fill="x", pady=3, before=erkannt_zeile)
                 hinweis.configure(text=t("ps4ota.ota_hinweis_rpi"))
+                # Die Zeile kommt dazu: das Fenster waechst mit, sonst sind die Knoepfe abgeschnitten (gp5 R15D-1).
+                self.g._fenster_auf_inhalt_wachsen(dlg, 640, 440, True)
             else:
                 zeile_pc.pack_forget()
                 hinweis.configure(text=t("ps4ota.ota_hinweis_dpi"))
@@ -1455,7 +1518,8 @@ class Ps4DumpImageFenster:
                         lambda a, pfad=p.pfad: au.arbeit_ota_dpi(a, pfad, adresse, port, t), quelle=p.pfad, ziel=adresse)
             else:
                 pc = pc_var.get().strip()
-                eigene = "" if (not pc or pc == t("ps4ota.ota_pc_auto")) else pc
+                # Jede Sprache zaehlt: Der Text im Feld kann aelter sein als die Sprache des Programms (gp5 R9C-2).
+                eigene = "" if (not pc or pc in i18n.STRINGS["ps4ota.ota_pc_auto"].values()) else pc
                 try:
                     server_port = max(0, int(serverport_var.get().strip() or "0"))
                 except ValueError:

@@ -111,6 +111,10 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
         "quelle": gui.source_path.get(),
         "ziel": gui.dest_path.get(),
         "format": gui.target_format.get(),
+        # Der Schluessel, nicht nur die Beschriftung: Wechselt waehrend des Laufs die Sprache, passt die gemerkte
+        # Beschriftung zu keinem Eintrag mehr, und der naechste Start lehnte mit "Bitte ein Zielformat waehlen" ab
+        # (Gesamtpruefung 08.12.2026).
+        "format_schluessel": gui._get_selected_target_type(),
         "sammel": list(getattr(gui, "_batch_sources", []) or []),
     }
 
@@ -122,7 +126,11 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
             gui._batch_sources = vorher["sammel"]
             # Auch das Zielformat - zuletzt, nach Aufgabe und Quelle, deren Wechsel die Liste der Formate neu fuellt. Bis zum
             # 23.11.2026 blieb das Format des Bearbeitens stehen, und die naechste Umwandlung erzeugte es (Gesamtpruefung).
-            gui.target_format.set(vorher["format"])
+            if vorher["format_schluessel"]:
+                gui.target_format.set(gui._zielformat_label(vorher["format_schluessel"], vorher["modus"],
+                                                            vorher["quelle"]))
+            else:
+                gui.target_format.set(vorher["format"])
         except Exception as exc:  # noqa: BLE001 - die Oberflaeche darf an einer Wiederherstellung nicht scheitern
             logger.debug("Oberflaeche nicht wiederhergestellt: %s", exc)
 

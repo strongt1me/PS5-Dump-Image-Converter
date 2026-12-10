@@ -17,10 +17,11 @@ Konsole zu loeschen, und ein Einhaengen waere ein Eingriff, den der
 Anwender an anderer Stelle bewusst ausloest. Wer die uebrigen braucht,
 nimmt die mitgelieferte Weboberflaeche der Konsole.
 
-**Erreichbarkeit ist die Ausnahme, nicht die Regel.** Ab Werk lauscht
-die Schnittstelle auf ``127.0.0.1:10101`` - also nur fuer Programme auf
-der PS5 selbst. Vom PC aus geht es erst, wenn in der ``config.ini``
-zusaetzlich ``api_bind_address=0.0.0.0`` steht. Deshalb meldet dieses
+**Erreichbarkeit ist nicht sicher.** Bis 1.7beta7 lauschte die
+Schnittstelle ab Werk nur auf ``127.0.0.1:10101`` - also nur fuer
+Programme auf der PS5 selbst; seit 1.7beta8 ist ``api_bind_address``
+ab Werk ``0.0.0.0``. Aeltere Fassungen, eine eigene ``config.ini`` oder
+ein nicht laufendes ShadowMount+ bleiben moeglich. Deshalb meldet dieses
 Modul einen unerreichbaren Dienst als gewoehnlichen Fall mit Grund,
 nicht als Fehler.
 

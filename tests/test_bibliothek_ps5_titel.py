@@ -171,7 +171,7 @@ def _gui():
     return gui
 
 
-#: ShadowMount+ antwortet nicht - so steht es ab Werk (die Schnittstelle lauscht nur auf 127.0.0.1).
+#: ShadowMount+ antwortet nicht - laeuft nicht, ist aelter als 1.7beta8 (lauschte nur auf 127.0.0.1) oder anders eingestellt.
 SM_STILL = shadowmount_api.Antwort(False, {}, "im Test nicht erreichbar")
 
 
@@ -311,6 +311,18 @@ class OhneQuelleTests(unittest.TestCase):
         """Ab Werk lauscht die Schnittstelle nur auf der Konsole selbst. Dann genuegt,
         dass der Suchlauf in den Ablagen keine Sicherung dieser Kennung fand."""
         eintraege, _fehler = _suchlauf(_Konsole(self._angemeldet(_bestand(), "PPSA00002")))
+        self.assertTrue(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+
+    def test_shadowmount_schweigt_und_ein_abbild_ohne_kennung_liegt_da(self) -> None:
+        """Gesamtpruefung 08.12.2026: Ein gefundenes Abbild, dessen Name zu keinem Titel passt, kann die Quelle sein -
+        ohne Antwort von ShadowMount+ ist "Ohne Quelle" dann geraten und unterbleibt."""
+        bestand = self._angemeldet(_bestand(), "PPSA00002")
+        bestand["/mnt/usb0/homebrew/Arcade_Game_Zone.ffpfsc"] = b"\0" * 64
+        eintraege, _fehler = _suchlauf(_Konsole(bestand))
+        self.assertTrue([e for e in eintraege if not e.get("title_id")], "Anker: das Abbild ohne Kennung wurde gefunden")
+        self.assertFalse(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
+        # Antwortet ShadowMount+, zaehlt seine Liste - auch mit dem Abbild ohne Kennung.
+        eintraege, _fehler = _suchlauf(_Konsole(bestand), sm=self._sm())
         self.assertTrue(self._nach_kennung(eintraege)["PPSA00002"].get("quelle_fehlt"))
 
     def test_mit_sicherung_kein_zweiter_eintrag(self) -> None:

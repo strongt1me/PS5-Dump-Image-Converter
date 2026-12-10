@@ -203,7 +203,10 @@ class PkgFpkgUnterseitenTests(unittest.TestCase):
         s.quelle_var.set("")
         _WURZEL.update()
         self.assertTrue(hinweis.zeigt_hinweis)
-        self.assertEqual(self.app._t("pkg_fpkg_seite.source_hint"), feld.tk.globalgetvar(str(feld.cget("textvariable"))))
+        # Ist das Feld zu schmal, steht ein gekuerzter Anfang darin (utils/hinweisfeld), nie ein abgeschnittenes Wort.
+        gezeigt = str(feld.tk.globalgetvar(str(feld.cget("textvariable"))))
+        self.assertTrue(gezeigt.strip(" …"))
+        self.assertTrue(self.app._t("pkg_fpkg_seite.source_hint").startswith(gezeigt.rstrip(" …")), gezeigt)
         self.assertEqual("", s._hinweis.winfo_manager(), "keine leere Zeile unter dem Feld")
         s.quelle_var.set(r"C:\Spiele\spiel.pkg")
         _WURZEL.update()

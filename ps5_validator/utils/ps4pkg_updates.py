@@ -85,12 +85,18 @@ _TITLE_ID = re.compile(r"^[A-Z]{4}\d{5}$")
 
 
 class UpdateFehler(Exception):
-    """Die Abfrage oder der Download ist gescheitert; ``schluessel`` nennt den Grund."""
+    """Die Abfrage oder der Download ist gescheitert; ``schluessel`` nennt den Grund.
 
-    def __init__(self, schluessel: str, text: str = "") -> None:
+    ``text`` ist der deutsche Klartext (Protokolldatei, Ausnahme); ``grund`` und ``werte`` fuellen den uebersetzten Satz
+    ``ps4ota.fehler_update_<schluessel>`` und tragen nur sprachneutrale Angaben (08.12.2026, wie ``OtaFehler``).
+    """
+
+    def __init__(self, schluessel: str, text: str = "", grund: "str | None" = None, **werte: object) -> None:
         super().__init__(text or schluessel)
         self.schluessel = schluessel
         self.text = text
+        self.grund = text if grund is None else grund
+        self.werte = werte
 
 
 @dataclass
@@ -417,7 +423,8 @@ def herunterladen(info: UpdateInfo, ziel_ordner: str, *,
 
     Raises:
         UpdateFehler: ``ohne_teile`` (kein Verzeichnis), ``hash`` (ein Teil ist
-            beschaedigt), ``netz``, ``http``, ``abgebrochen``, ``schreiben``.
+            beschaedigt), ``groesse`` (ein Teil hat die falsche Laenge), ``netz``, ``http``, ``abgebrochen``,
+            ``schreiben``.
     """
     verz = info.verzeichnis
     if verz is None or not verz.teile:
@@ -482,9 +489,11 @@ def herunterladen(info: UpdateInfo, ziel_ordner: str, *,
                 except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as fehler:
                     raise UpdateFehler("netz", str(fehler) or type(fehler).__name__) from fehler
                 if teil.hash and pruefsumme is not None and pruefsumme.hexdigest() != teil.hash:
-                    raise UpdateFehler("hash", "Teil %d: %s" % (nummer + 1, teil.url))
+                    raise UpdateFehler("hash", "Teil %d: %s" % (nummer + 1, teil.url), grund=teil.url, teil=nummer + 1)
                 if teil.groesse and geschrieben != teil.groesse:
-                    raise UpdateFehler("hash", "Teil %d hat %d statt %d Bytes" % (nummer + 1, geschrieben, teil.groesse))
+                    # Eigene Aussage, eigener Schluessel (08.12.2026): ps4ota.fehler_update_groesse.
+                    raise UpdateFehler("groesse", "Teil %d hat %d statt %d Bytes" % (nummer + 1, geschrieben, teil.groesse),
+                                       grund="", teil=nummer + 1, ist=geschrieben, soll=teil.groesse)
                 geladen += geschrieben
                 ausgabe.flush()
                 with open(markierung, "w", encoding="utf-8") as m:

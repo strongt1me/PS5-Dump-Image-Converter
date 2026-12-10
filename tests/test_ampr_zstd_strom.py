@@ -208,7 +208,7 @@ class FehlerTests(_Grundlage):
         baum = sb.UeberlagerBaum(sb.OrdnerBaum(self.spiel), entfernt=["data/klein.cfg"])
         with self.assertRaises(z.ZstdPackFehler) as ctx:
             z.messen(baum, self.auswahl, stufe=3)
-        self.assertIn("fehlt in der Quelle", str(ctx.exception))
+        self.assertEqual("ampr_pack.quelle_fehlt: data/klein.cfg", str(ctx.exception))   # Kennung seit 08.12.2026
 
     def test_zu_kurze_datei_im_baum(self) -> None:
         baum = sb.OrdnerBaum(self.spiel)

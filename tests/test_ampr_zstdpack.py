@@ -446,7 +446,7 @@ class LesevorlaufTests(_Ordner):
         Path(self.spiel, "Media", "zufall.bin").write_bytes(b"anders lang")
         with self.assertRaises(z.ZstdPackFehler) as ctx:
             z.packen(self.spiel, self.packs, auswahl)
-        self.assertIn("hat sich waehrend des Packens veraendert", str(ctx.exception))
+        self.assertIn("ampr_pack.veraendert: ", str(ctx.exception))       # Kennung seit 08.12.2026
         shutil.rmtree(self.packs)
         os.remove(Path(self.spiel, "Media", "zufall.bin"))
         with self.assertRaises(OSError):

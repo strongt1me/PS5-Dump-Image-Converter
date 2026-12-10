@@ -154,7 +154,7 @@ class EntfernenTests(_Basis):
         weg, fehler = rk.entfernen([rk.Rest(str(self.quelle), rk.ART_ERGEBNIS, 100, False)], str(self.quelle),
                                    ordner_loeschen=_loeschen, datei_loeschen=os.remove)
         self.assertEqual([], weg)
-        self.assertEqual([(str(self.quelle), "geschuetzt")], fehler)
+        self.assertEqual([(str(self.quelle), rk.GRUND_GESCHUETZT)], fehler)
         self.assertTrue(self.quelle.exists())
 
     def test_ein_fehler_beim_loeschen_wird_gemeldet_und_stoppt_den_rest_nicht(self):
@@ -542,7 +542,7 @@ class StandUndNebenendungenTests(unittest.TestCase):
         self.datei("Spiel.exfat", b"y" * 5000)                       # ein neuer Lauf hat das Ergebnis fertig geschrieben
         weg, fehler = rk.entfernen(reste, self.quelle, ordner_loeschen=lambda p: False, datei_loeschen=os.remove)
         self.assertEqual([], weg)
-        self.assertEqual([(ergebnis, "geaendert seit dem Finden")], fehler)
+        self.assertEqual([(ergebnis, rk.GRUND_GEAENDERT)], fehler)
         self.assertTrue(os.path.exists(ergebnis))
 
     def test_ein_unveraenderter_rest_wird_entfernt(self) -> None:

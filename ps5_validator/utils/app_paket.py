@@ -265,8 +265,7 @@ def senden(adresse: str, paket: AppPaket, port: int = konsole_ftp.FTP_PORT,
                         verbindung.storbinary("STOR %s" % zielpfad, eingabe,
                                               callback=_gelesen)
                 except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-                    raise konsole_ftp.FtpFehler(
-                        "%s nicht schreibbar: %s" % (datei.relativ, fehler)) from fehler
+                    raise konsole_ftp.FtpFehler.aus("nicht_schreibbar", pfad=datei.relativ, grund=fehler) from fehler
                 stand.dateien += 1
                 _melden()
             if not stand.abgebrochen:

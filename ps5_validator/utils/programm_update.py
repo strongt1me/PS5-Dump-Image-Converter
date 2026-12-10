@@ -37,6 +37,9 @@ EINSTELLUNG = "programm_update_pruefen"
 VORGABE = True
 ZULETZT = "programm_update_zuletzt"
 ABGELEHNT = "programm_update_abgelehnt"
+#: Die Fassung, zu der beim Start schon einmal gefragt wurde, ob der Ordner mit der bereits geladenen Datei aufgehen soll -
+#: danach fragt nur noch der Knopf in den Einstellungen (Gesamtpruefung 08.12.2026: sonst jeden Tag dieselbe Frage).
+SCHON_DA_GEFRAGT = "programm_update_schon_da_gefragt"
 ABSTAND_STUNDEN = 24
 
 #: Die Endung des Anhangs je System (so heissen die Anhaenge seit v2.0.0: ``PS5_Dump_Image_Converter_v2.0.5.exe``,
@@ -137,7 +140,8 @@ def freigabe_lesen(rohtext) -> "Freigabe | None":
     """Die Antwort von :data:`ADRESSE` als :class:`Freigabe`; ``None`` bei einem Entwurf, einer Vorabfassung oder unbrauchbarem Text."""
     try:
         daten = json.loads(rohtext.decode("utf-8", "replace") if isinstance(rohtext, (bytes, bytearray)) else str(rohtext))
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError: tief verschachteltes JSON (Gesamtpruefung 08.12.2026) - ebenso unbrauchbar wie kaputtes.
         return None
     if not isinstance(daten, dict) or daten.get("draft") or daten.get("prerelease"):
         return None
@@ -147,7 +151,10 @@ def freigabe_lesen(rohtext) -> "Freigabe | None":
     seite = str(daten.get("html_url") or "")
     if not seite.startswith("https://github.com/%s/" % PROJEKT):
         seite = "https://github.com/%s/releases" % PROJEKT
-    anhaenge = tuple(a for a in (_anhang(r) for r in (daten.get("assets") or [])) if a is not None)
+    # ``assets`` keine Liste (Zahl, Wahrheitswert, Objekt): keine Anhaenge statt TypeError (Gesamtpruefung 08.12.2026).
+    roh_anhaenge = daten.get("assets")
+    roh_anhaenge = roh_anhaenge if isinstance(roh_anhaenge, list) else []
+    anhaenge = tuple(a for a in (_anhang(r) for r in roh_anhaenge) if a is not None)
     return Freigabe(fassung=fassung, titel=str(daten.get("name") or ""), seite=seite,
                     datum=str(daten.get("published_at") or "")[:10], anhaenge=anhaenge)
 

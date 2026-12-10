@@ -140,7 +140,8 @@ def auswaehlen(baum: Any, index_pfad: str, profil_pfad: str, abbruch: Callable[[
         config = ampr_pack.load_config(Path(profil_pfad))
         eintraege = fmt.read_ampridx3(Path(index_pfad))
     except (ampr_pack.PackError, ValueError, OSError) as exc:
-        raise Lz4PackFehler("Profil oder Index nicht lesbar: %s" % exc) from exc
+        # Kennung statt deutschem Satz (08.12.2026): uebersetzt ueber ampr_pack.profil_unlesbar_detail.
+        raise Lz4PackFehler("ampr_pack.profil_unlesbar: %s" % exc) from exc
     dateien = baum.suchen()
     index_name = config.index_name.replace("\\", "/").lstrip("/")
     ausgabe_glob = ampr_pack._pack_output_glob(config.pack_pattern)
@@ -160,9 +161,10 @@ def auswaehlen(baum: Any, index_pfad: str, profil_pfad: str, abbruch: Callable[[
             continue
         datei = dateien.get(rel)
         if datei is None:
-            raise Lz4PackFehler("%s fehlt in der Quelle" % rel)
+            raise Lz4PackFehler("ampr_pack.quelle_fehlt: %s" % rel)
         if config.validate_index_metadata and datei.groesse != eintrag.size:
-            raise Lz4PackFehler("Groesse von %s weicht vom Index ab (Index %d, Quelle %d)" % (rel, eintrag.size, datei.groesse))
+            # Einzelheit sprachneutral: "<pfad> (<Index>/<Quelle>)", der Satz steht in ampr_pack.groesse_anders_detail.
+            raise Lz4PackFehler("ampr_pack.groesse_anders: %s (%d/%d)" % (rel, eintrag.size, datei.groesse))
         gruppe = config.groups[regel.group]
         if gruppe.stripe_large_files and gruppe.pack_count > 1 and datei.groesse >= gruppe.stripe_threshold:
             raise Lz4NichtImStrom("Striping grosser Dateien (Gruppe %s)" % regel.group)
@@ -528,7 +530,7 @@ def _folge(auswahl: Lz4Auswahl, dateien: "dict[str, Any]", arbeiter: int, abbruc
                 continue
             datei = dateien.get(punkt.rel)
             if datei is None or datei.groesse != punkt.groesse:
-                raise Lz4PackFehler("%s hat sich waehrend des Packens veraendert" % punkt.rel)
+                raise Lz4PackFehler("ampr_pack.veraendert: %s" % punkt.rel)
             block = 1 << punkt.regel.block_shift
             yield ("datei", punkt, None)
             puffer = bytearray()

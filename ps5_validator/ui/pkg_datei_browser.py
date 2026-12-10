@@ -20,6 +20,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from ps5_validator.ui.zeilenhoehe import treeview_zeilenhoehe
+from ps5_validator.utils import konsole_ftp as ftp
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
 
 logger = logging.getLogger("PS5Converter.ui.pkg_datei_browser")
@@ -133,7 +134,7 @@ class PkgDateiBrowser:
                         fieldbackground=c["bg_card"], borderwidth=0)
         stil.configure("PkgBrowser.Treeview.Heading", font=(F, pt(8), "bold"),
                        background=c["bg_main"], foreground=c["fg_secondary"])
-        stil.map("PkgBrowser.Treeview", background=[("selected", c.get("accent", "#3a7fd5"))],
+        stil.map("PkgBrowser.Treeview", background=[("selected", c.get("accent_btn", "#2e6be6"))],
                  foreground=[("selected", "#ffffff")])
 
         tree = ttk.Treeview(mitte, columns=("typ", "groesse"), style="PkgBrowser.Treeview",
@@ -153,25 +154,27 @@ class PkgDateiBrowser:
 
         # --- Statuszeile ---
         status_leiste = tk.Frame(win, bg=c["bg_main"], padx=14, pady=4)
-        status_leiste.pack(fill="x")
+        # Status und Knoepfe vor der Liste einreihen: Sonst verschwanden die Knoepfe in einem kleinen Fenster (680 x 460
+        # bei 175 %, gp5 offen).
+        status_leiste.pack(side="bottom", fill="x", before=mitte)
         self._status_var = tk.StringVar(value=g.t("ps5pkg.browser_loading"))
         tk.Label(status_leiste, textvariable=self._status_var, font=(F, pt(8)),
                  bg=c["bg_main"], fg=c["fg_secondary"], anchor="w").pack(side="left", fill="x", expand=True)
 
         # --- Knopfleiste ---
         leiste = tk.Frame(win, bg=c["bg_main"], padx=14, pady=8)
-        leiste.pack(fill="x")
+        leiste.pack(side="bottom", fill="x", before=status_leiste)
         self._btn_auswahl = tk.Button(leiste, text=g.t("ps5pkg.browser_btn_extract_sel"),
                                       font=(F, pt(9)), state="disabled",
                                       command=self._extrahieren_auswahl,
-                                      bg=c.get("accent", "#3a7fd5"), fg="#ffffff",
-                                      activebackground=c.get("accent", "#3a7fd5"),
+                                      bg=c["bg_card"], fg="#ffffff", disabledforeground=c["fg_secondary"],
+                                      activebackground=c.get("accent_btn", "#2e6be6"),
                                       relief="flat", padx=12, pady=5)
         self._btn_auswahl.pack(side="left")
         self._btn_alle = tk.Button(leiste, text=g.t("ps5pkg.browser_btn_extract_all"),
                                    font=(F, pt(9)), state="disabled",
                                    command=self._extrahieren_alle,
-                                   bg=c["bg_card"], fg=c["fg_primary"],
+                                   bg=c["bg_card"], fg=c["fg_primary"], disabledforeground=c["fg_secondary"],
                                    activebackground=c["bg_card"],
                                    relief="flat", padx=12, pady=5)
         self._btn_alle.pack(side="left", padx=(8, 0))
@@ -194,7 +197,7 @@ class PkgDateiBrowser:
             eintraege = wz.baum(self._werkzeug, self._paket, passcode=self._passcode)
             self._q.put(("ok", eintraege))
         except wz.Fehler as exc:
-            self._q.put(("fehler", str(exc)))
+            self._q.put(("fehler", ftp.fehler_text(exc, self._g.t)))        # gp5 R3S-3: Kennung in der Sprache des Fensters
         except Exception as exc:  # noqa: BLE001
             logger.exception("PkgDateiBrowser: Laden")
             self._q.put(("fehler", str(exc)))
@@ -246,7 +249,7 @@ class PkgDateiBrowser:
         dateien = sum(1 for e in eintraege if e.get("type") != "dir")
         ordner = sum(1 for e in eintraege if e.get("type") == "dir")
         self._status_var.set(self._g.t("ps5pkg.browser_count", dateien=dateien, ordner=ordner))
-        self._btn_auswahl.configure(state="normal")
+        self._auswahl_knopf(True)
         self._btn_alle.configure(state="normal")
 
     # ------------------------------------------------------------------ Extraktion
@@ -293,8 +296,14 @@ class PkgDateiBrowser:
             return
         self._extrahieren_starten(alle, ziel)
 
+    def _auswahl_knopf(self, frei: bool) -> None:
+        """Gesperrt in Kartenfarbe: Grau auf der Akzentfarbe war nicht zu lesen (Kontrast 1,11, gp5 R14D-6)."""
+        c = self._g.c
+        self._btn_auswahl.configure(state="normal" if frei else "disabled",
+                                    bg=c.get("accent_btn", "#2e6be6") if frei else c["bg_card"])
+
     def _extrahieren_starten(self, pfade: list[str], ziel: str) -> None:
-        self._btn_auswahl.configure(state="disabled")
+        self._auswahl_knopf(False)
         self._btn_alle.configure(state="disabled")
         self._status_var.set(self._g.t("ps5pkg.browser_extracting", anzahl=len(pfade)))
         threading.Thread(target=self._extrahieren_arbeit, args=(pfade, ziel),
@@ -307,7 +316,7 @@ class PkgDateiBrowser:
                                       arbeitsordner=self._g._arbeitsordner())
             self._q.put(("extract_ok", ziel))
         except wz.Fehler as exc:
-            self._q.put(("extract_fehler", str(exc)))
+            self._q.put(("extract_fehler", ftp.fehler_text(exc, self._g.t)))
         except Exception as exc:  # noqa: BLE001
             logger.exception("PkgDateiBrowser: Extrahieren")
             self._q.put(("extract_fehler", str(exc)))
@@ -320,7 +329,7 @@ class PkgDateiBrowser:
         except queue.Empty:
             self.win.after(TAKT_MS, self._takt_extraktion)
             return
-        self._btn_auswahl.configure(state="normal")
+        self._auswahl_knopf(True)
         self._btn_alle.configure(state="normal")
         if art == "extract_ok":
             self._status_var.set(self._g.t("ps5pkg.browser_extracted_ok", ordner=daten))

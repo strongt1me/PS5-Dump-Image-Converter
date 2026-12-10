@@ -621,28 +621,26 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(1, len(self.aufrufe), "mit Ja wird gebaut")
         self.assertIn(_de("ps5pkg.emu_log"), self.f.protokoll.get("1.0", "end"))
 
-    def test_fehlt_der_playgo_stub_wird_beim_paket_nicht_gefragt(self) -> None:
-        """Dump Forge 0.6.2 laesst den PlayGo-Stub in jedem Paket weg (ein Paket nutzt das PlayGo der Konsole, gemessen 05.12.2026).
-
-        Bis dahin fragte das Fenster hier und bot an, statt des Pakets ein Abbild mit dem Stub zu bauen.
-        """
+    def test_fehlt_der_playgo_stub_wird_ebenso_gefragt(self) -> None:
+        """Dump Forge 0.6.3 behaelt einen PlayGo-Stub im Paket, legt aber keinen dazu (gemessen 09.12.2026) - fehlt er, fragt das
+        Fenster wieder wie bis 05.12.2026 (unter Forge 0.6.2, das den Stub in jedem Paket wegliess, nur ein Hinweis)."""
         self._laden(self._abbild_mit_fakten(**self._PLAYGO))
         with self._attrappe():
             self._starten_und_warten()
-        self.assertEqual([], self._fragen())
-        self.assertEqual(1, len(self.aufrufe), "ohne Rueckfrage gebaut")
-        self.assertIn("[HINWEIS] " + _de("bericht.playgo_paket_ohne", merkmal="sce_sys/playgo-scenario.json"),
-                      self.f.protokoll.get("1.0", "end"))
+        fragen = self._fragen()
+        self.assertEqual(1, len(fragen))
+        self.assertIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1])
+        self.assertNotIn("• DLC EMU:", fragen[0][1])
+        self.assertEqual(1, len(self.aufrufe))
 
-    def test_fehlen_dlc_und_playgo_fragt_es_nur_nach_dlc(self) -> None:
+    def test_fehlen_beide_steht_es_in_einer_frage(self) -> None:
         self._laden(self._abbild_mit_fakten(**self._DLC, **self._PLAYGO))
         with self._attrappe():
             self._starten_und_warten()
         fragen = self._fragen()
         self.assertEqual(1, len(fragen), "eine Frage, nicht zwei")
         self.assertIn(_de("ps5pkg.emu_zeile_dlc", merkmal="addcont0"), fragen[0][1])
-        self.assertNotIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1],
-                         "der PlayGo-Stub kommt ohnehin nicht ins Paket")
+        self.assertIn(_de("ps5pkg.emu_zeile_playgo", merkmal="sce_sys/playgo-scenario.json"), fragen[0][1])
 
     def test_mit_nein_wird_nicht_gebaut_und_nichts_bleibt_liegen(self) -> None:
         self._laden(self._abbild_mit_fakten(**self._DLC))
@@ -659,7 +657,6 @@ class ForgeFensterTests(_ForgeBasis):
         faelle = {
             "DLC schon emuliert": dict(dlc_vorhanden=True, dlc_emuliert=True, dlc_merkmal="addcont0"),
             "PlayGo-Stub liegt darin": dict(playgo_merkmal="sce_sys/playgo-scenario.json", emulatoren=("playgo",)),
-            "PlayGo-Stub fehlt (kommt nicht ins Paket)": dict(playgo_merkmal="sce_sys/playgo-scenario.json"),
             "weder DLC noch PlayGo": dict(),
             "AMPR fehlt (legt Forge selbst dazu)": dict(ampr_importiert=True, ampr_fehlt=True),
         }
@@ -1080,6 +1077,43 @@ class EinbauSeiteTests(_ForgeBasis):
             self.f.win.update_idletasks()
         self.assertFalse(karte._eng)
         self.assertEqual(voll, box.winfo_reqwidth(), "bei Platz wieder nach dem laengsten Eintrag")
+
+    def test_zielformat_wird_wieder_breit_wenn_die_beschriftung_die_spalte_bestimmt(self) -> None:
+        """gp5 R12D-1: Nach IT -> FR blieb "Extraire vers la..." gekuerzt, obwohl es passte: Die Rueckkehr rechnete mit einer
+        Breite aus der alten Sprache und uebersah, dass die breitere Beschriftung die Spalte ohnehin so breit macht."""
+        karte, box = self.karte, self.f.format_box
+        self.f.win.update_idletasks()
+        karte._eng = False
+        karte._format_zeichen = None
+        box.configure(width=None)
+        voll = box.winfo_reqwidth()
+        box.configure(width=karte.FORMAT_ENG)
+        karte._eng, karte._format_breit = True, voll + 200       # Breite aus einer anderen Sprache
+        reihe = 600
+        with mock.patch.object(karte._format_titel, "winfo_reqwidth", return_value=voll + 40), \
+                mock.patch.object(karte.reihe, "winfo_reqwidth", return_value=reihe):
+            karte._reihe_anpassen(reihe + 5)
+        self.assertFalse(karte._eng, "die Spalte wird nicht breiter - das Feld darf zurueck")
+        self.assertEqual(voll, box.winfo_reqwidth())
+        # Gegenrichtung: bestimmt das Feld die Spalte und fehlt der Platz, bleibt es schmal.
+        box.configure(width=karte.FORMAT_ENG)
+        karte._eng = True
+        eng = box.winfo_reqwidth()
+        with mock.patch.object(karte._format_titel, "winfo_reqwidth", return_value=10), \
+                mock.patch.object(karte.reihe, "winfo_reqwidth", return_value=reihe):
+            karte._reihe_anpassen(reihe + (voll - eng) - 1)
+        self.assertTrue(karte._eng)
+        self.assertEqual(eng, box.winfo_reqwidth())
+        box.configure(width=None)
+        karte._eng = False
+
+    def test_die_ampr_fassung_steht_ganz_in_der_kurzinfo(self) -> None:
+        """gp5 R12D-3: Das schmale Feld zeigt "NG 0.5.2 debug" als "NG 0.5.2..." - ohne Kurzinfo war der Wert nirgends zu lesen."""
+        variable = self.app.ampr_version_var
+        self.addCleanup(variable.set, variable.get())
+        variable.set("NG 0.5.2 debug")
+        self.karte.abgleichen(True, True)
+        self.assertEqual("NG 0.5.2 debug", self.karte._kurzinfos["version"].text)
 
     def test_die_zusatzfunktionen_liegen_im_rechtsklick_menue_des_protokolls(self) -> None:
         f = self.f
@@ -1846,7 +1880,7 @@ class EinbauSeiteTests(_ForgeBasis):
     def test_das_entpacken_wird_erst_nach_der_rueckfrage_gemeldet(self) -> None:
         """Sagt der Anwender bei der Rueckfrage zu fehlendem DLC EMU "Nein", wird nichts gebaut - und nichts vom Entpacken gesagt.
 
-        (Bis 05.12.2026 mit fehlendem PlayGo-Stub - danach fragt das Fenster dazu beim Paket nicht mehr.)
+        (Bis 05.12.2026 mit fehlendem PlayGo-Stub; unter Forge 0.6.2 fragte das Fenster dazu beim Paket nicht.)
         """
         pfad = self._abbild()
         self.infos[pfad].fakten = fc.QuellFakten(gepackt="zstd", dlc_vorhanden=True, dlc_merkmal="addcont0")

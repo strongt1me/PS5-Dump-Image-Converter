@@ -135,7 +135,7 @@ class AufbauenTests(_Temp):
         ziel = os.path.join(self.wurzel, "bestand.exfat")
         Path(ziel).write_bytes(b"ALT" * 1000)
 
-        def falsch(eltern, argumente, timeout, ausgabe_cb=None, abbruch=None):
+        def falsch(eltern, argumente, timeout, ausgabe_cb=None, abbruch=None, t=None):
             Path(argumente[-1]).write_bytes(b"halb")          # die Zwischendatei
             return False, "Platte voll"
 

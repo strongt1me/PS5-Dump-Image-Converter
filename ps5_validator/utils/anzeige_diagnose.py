@@ -118,8 +118,9 @@ SPEICHER_ZUWACHS_MB = 800
 
 #: Tk gibt Bilder nur frei, wenn niemand mehr auf sie zeigt. Haeufen sie
 #: sich, wurde bei jedem Neuzeichnen eines angelegt und keines verworfen -
-#: die haeufigste Ursache fuer stetig wachsenden Speicher in Tk.
-TK_BILDER_GRENZE = 200
+#: die haeufigste Ursache fuer stetig wachsenden Speicher in Tk. Mit geladener
+#: PS5-PKG-Seite sind es ohne jedes Leck 256 (gp5 R14D-4, 10.12.2026).
+TK_BILDER_GRENZE = 400
 
 #: Dasselbe fuer ``after``-Auftraege: ein Zeitgeber, der sich selbst neu
 #: bestellt und nie abbestellt wird, macht die Oberflaeche zaeh.

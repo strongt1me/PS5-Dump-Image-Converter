@@ -710,11 +710,12 @@ def _datei_bloecke(pfad: str, groesse: int) -> Iterator[list[bytes]]:
             menge = min(LESE_BLOCK, groesse - gelesen)
             daten = fh.read(menge)
             if len(daten) < menge:
-                raise ZstdPackFehler("%s ist kuerzer als gemeldet" % pfad)
+                # Kennungen statt deutscher Saetze (08.12.2026), uebersetzt ueber ampr_pack.<kennung>_detail.
+                raise ZstdPackFehler("ampr_pack.kuerzer: %s" % pfad)
             gelesen += menge
             yield [daten[i:i + CHUNK_SIZE] for i in range(0, menge, CHUNK_SIZE)]
         if fh.read(1):
-            raise ZstdPackFehler("%s ist waehrend des Packens gewachsen" % pfad)
+            raise ZstdPackFehler("ampr_pack.gewachsen: %s" % pfad)
 
 
 def _chunk_wort(offset: int, band: int, gespeichert: int, codec: int) -> int:
@@ -932,7 +933,7 @@ def _ordner_bloecke(wurzel: str) -> "Callable[[str, int], Iterator[list[bytes]]]
     def fuer(rel: str, groesse: int) -> Iterator[list[bytes]]:
         voll = os.path.join(wurzel, *rel.split("/"))
         if os.path.getsize(voll) != groesse:
-            raise ZstdPackFehler("%s hat sich waehrend des Packens veraendert" % rel)
+            raise ZstdPackFehler("ampr_pack.veraendert: %s" % rel)
         return _datei_bloecke(voll, groesse)
     return fuer
 
@@ -943,9 +944,9 @@ def _baum_bloecke(dateien: "dict[str, Any]") -> "Callable[[str, int], Iterator[l
     def fuer(rel: str, groesse: int) -> Iterator[list[bytes]]:
         datei = dateien.get(rel)
         if datei is None:
-            raise ZstdPackFehler("%s fehlt in der Quelle" % rel)
+            raise ZstdPackFehler("ampr_pack.quelle_fehlt: %s" % rel)
         if datei.groesse != groesse:
-            raise ZstdPackFehler("%s hat sich waehrend des Packens veraendert" % rel)
+            raise ZstdPackFehler("ampr_pack.veraendert: %s" % rel)
         return _stuecke_zu_bloecken(datei)
     return fuer
 

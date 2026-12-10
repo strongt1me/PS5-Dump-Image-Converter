@@ -26,6 +26,7 @@ import webbrowser
 from tkinter import messagebox
 from typing import Callable
 
+from ps5_validator.utils import konsole_ftp
 from ps5_validator.utils import plattform
 from ps5_validator.utils import werkzeug_updates as wu
 
@@ -135,7 +136,7 @@ class _Postfach:
                 self.z["zeilen"].append(("updates.log_abgelegt", {"pfad": str(werte.get("text", ""))}))
             elif art == "fehler":
                 self.z["zeilen"].append(("updates.log_fehler", {"name": str(werte.get("name", "")),
-                                                                  "grund": str(werte.get("text", ""))}))
+                                                                  "grund": werte.get("text", "")}))
             elif art == "ohne_summe":
                 self.z["zeilen"].append(("updates.log_ohne_summe", {"datei": str(werte.get("text", ""))}))
             elif art == "frisch":
@@ -425,6 +426,10 @@ class UpdatesFenster:
         self._details_zeigen(self._aktuelle_zeile())
         self._knoepfe_pruefen()
 
+    def sprache_nachziehen(self) -> None:
+        """Nach einem Sprachwechsel: Gruppen, Status, Details und Knoepfe neu; Auswahl und Haken bleiben."""
+        self._liste_neu(self.befunde)
+
     def _aktuelle_zeile(self) -> str:
         try:
             auswahl = self.liste.selection()
@@ -681,6 +686,8 @@ class UpdatesFenster:
             befunde, post.z["befunde"] = post.z["befunde"], None
             fertig, post.z["fertig"] = post.z["fertig"], None
         for schluessel, werte in zeilen:
+            if "grund" in werte:        # gp5 V4S-1: Ablehnungen beim Laden in der Sprache des Fensters
+                werte = dict(werte, grund=konsole_ftp.meldung_text(werte["grund"], self.t))
             self._protokoll(self.t(schluessel, **werte))
         if pruefe is not None and pruefe[1]:
             self.balken["value"] = 100.0 * pruefe[0] / pruefe[1]

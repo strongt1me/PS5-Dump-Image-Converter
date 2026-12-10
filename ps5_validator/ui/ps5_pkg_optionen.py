@@ -102,6 +102,7 @@ class Optionen:
         self.forge_voll_var = tk.BooleanVar(master=self.win)
         self.forge_backport_var = tk.BooleanVar(master=self.win)
         self.kraken_kerne_var = tk.StringVar(master=self.win)
+        self._namen_merken()
         self._bauen()
         self._felder_fuellen(self.aktuell)
         self._liste_zeigen()
@@ -131,6 +132,26 @@ class Optionen:
     @staticmethod
     def _schluessel_zu(namen: dict[str, str], text: str, vorgabe: str) -> str:
         return next((k for k, v in namen.items() if v == text), vorgabe)
+
+    def _namen_merken(self) -> None:
+        """Die Auswahltexte, wie sie im Dialog stehen - zurueckuebersetzt wird nur mit ihnen.
+
+        Der Dialog ist nicht modal: Nach einem Sprachwechsel suchte ``werte_aus_feldern`` den alten Anzeigetext in der
+        neuen Tabelle und speicherte still die Vorgaben (gp5 R9C-1).
+        """
+        self._namen = {"sort": self._sortierungen(), "aktion": self._aktionen(), "forge": self._forge_stufen()}
+
+    def sprache_nachziehen(self) -> None:
+        """Die Auswahlfelder in der neuen Sprache - die gewaehlten Schluessel bleiben."""
+        felder = (("sort", "sort_box", self.sort_var, "titel"), ("aktion", "aktion_box", self.aktion_var, "umwandeln"),
+                  ("forge", "forge_kraken_box", self.forge_kraken_var, "fast"))
+        gewaehlt = [self._schluessel_zu(self._namen[art], var.get(), vorgabe) for art, _box, var, vorgabe in felder]
+        self._namen_merken()
+        for (art, box, var, _vorgabe), schluessel in zip(felder, gewaehlt):
+            if getattr(self, box, None) is not None:
+                getattr(self, box).configure(values=list(self._namen[art].values()))
+            var.set(self._namen[art][schluessel])
+        self.win.title(self.t("ps5pkg.opt_window_title"))
 
     # ------------------------------------------------------------------
     # Aufbau
@@ -282,7 +303,7 @@ class Optionen:
                  anchor="w", justify="left", wraplength=760).pack(fill="x", pady=(2, 8))
         self._beschriftung(karte, "ps5pkg.opt_forge_level").pack(anchor="w")
         self.forge_kraken_box = self.pw.Combobox(karte, textvariable=self.forge_kraken_var,
-                                                 values=list(self._forge_stufen().values()), state="readonly", width=24)
+                                                 values=list(self._namen["forge"].values()), state="readonly", width=24)
         self.forge_kraken_box.pack(anchor="w", pady=(4, 0))
         tk.Label(karte, text=t("ps5pkg.opt_forge_level_hint"), font=(F, pt(9)), bg=c["bg_card"], fg=c["fg_secondary"],
                  anchor="w", justify="left", wraplength=760).pack(fill="x", pady=(4, 10))
@@ -308,7 +329,7 @@ class Optionen:
         self._info(karte, "ps5pkg.opt_view_info")
         self._haken(karte, "ps5pkg.opt_cover", self.cover_var)
         self._beschriftung(karte, "ps5pkg.opt_sort").pack(anchor="w", pady=(14, 4))
-        self.sort_box = self.pw.Combobox(karte, textvariable=self.sort_var, values=list(self._sortierungen().values()),
+        self.sort_box = self.pw.Combobox(karte, textvariable=self.sort_var, values=list(self._namen["sort"].values()),
                                          state="readonly", width=24)
         self.sort_box.pack(anchor="w")
 
@@ -336,7 +357,7 @@ class Optionen:
         tk.Label(karte, text=self.t("ps5pkg.opt_out_temp_dir_hint"), font=(F, pt(9)), bg=c["bg_card"],
                  fg=c["fg_secondary"], anchor="w", justify="left", wraplength=760).pack(fill="x", pady=(4, 12))
         self._beschriftung(karte, "ps5pkg.opt_out_action").pack(anchor="w")
-        self.aktion_box = self.pw.Combobox(karte, textvariable=self.aktion_var, values=list(self._aktionen().values()),
+        self.aktion_box = self.pw.Combobox(karte, textvariable=self.aktion_var, values=list(self._namen["aktion"].values()),
                                            state="readonly", width=24)
         self.aktion_box.pack(anchor="w", pady=(4, 12))
         self._beschriftung(karte, "ps5pkg.opt_out_format").pack(anchor="w")
@@ -392,10 +413,10 @@ class Optionen:
         self.passcode_zeigen_var.set(False)
         if hasattr(self, "passcode_feld"):
             tk.Entry.configure(self.passcode_feld, show="•")
-        self.sort_var.set(self._sortierungen().get(werte.get(opt.SORTIERUNG), self._sortierungen()["titel"]))
-        self.aktion_var.set(self._aktionen().get(werte.get(opt.AKTION), self._aktionen()["umwandeln"]))
+        self.sort_var.set(self._namen["sort"].get(werte.get(opt.SORTIERUNG), self._namen["sort"]["titel"]))
+        self.aktion_var.set(self._namen["aktion"].get(werte.get(opt.AKTION), self._namen["aktion"]["umwandeln"]))
         self.format_var.set(self._formate().get(werte.get(opt.FORMAT), self._formate()[opt.STANDARD_FORMAT]))
-        self.forge_kraken_var.set(self._forge_stufen().get(werte.get(opt.FORGE_KRAKEN), self._forge_stufen()["fast"]))
+        self.forge_kraken_var.set(self._namen["forge"].get(werte.get(opt.FORGE_KRAKEN), self._namen["forge"]["fast"]))
         self.forge_voll_var.set(bool(werte.get(opt.FORGE_VOLL_PRUEFEN, False)))
         self.forge_backport_var.set(bool(werte.get(opt.FORGE_BACKPORT_ENTFERNEN, False)))
         self.kraken_kerne_var.set(str(werte.get(opt.KRAKEN_KERNE, 0)))
@@ -411,14 +432,14 @@ class Optionen:
             opt.COVER: bool(self.cover_var.get()),
             opt.OEFFNEN: bool(self.oeffnen_var.get()),
             opt.PASSCODE: self.passcode_var.get(),
-            opt.FORGE_KRAKEN: self._schluessel_zu(self._forge_stufen(), self.forge_kraken_var.get(), "fast"),
+            opt.FORGE_KRAKEN: self._schluessel_zu(self._namen["forge"], self.forge_kraken_var.get(), "fast"),
             opt.FORGE_VOLL_PRUEFEN: bool(self.forge_voll_var.get()),
             opt.FORGE_BACKPORT_ENTFERNEN: bool(self.forge_backport_var.get()),
             opt.KRAKEN_KERNE: max(0, min(256, _int_safe(self.kraken_kerne_var.get(), 0))),
             opt.ZIEL: self.ziel_var.get().strip(),
             opt.TEMP_ORDNER: self.temp_ordner_var.get().strip(),
-            opt.SORTIERUNG: self._schluessel_zu(self._sortierungen(), self.sort_var.get(), "titel"),
-            opt.AKTION: self._schluessel_zu(self._aktionen(), self.aktion_var.get(), "umwandeln"),
+            opt.SORTIERUNG: self._schluessel_zu(self._namen["sort"], self.sort_var.get(), "titel"),
+            opt.AKTION: self._schluessel_zu(self._namen["aktion"], self.aktion_var.get(), "umwandeln"),
             opt.FORMAT: self._schluessel_zu(self._formate(), self.format_var.get(), opt.STANDARD_FORMAT),
         }
 
@@ -452,12 +473,12 @@ class Optionen:
             messagebox.showerror(self.t("ps5pkg.window_title"), self.t("ps5pkg.opt_import_failed", grund=str(exc)),
                                  parent=self.win)
             return
-        gueltig, probleme = opt.importieren_pruefen(daten)
+        gueltig, probleme = opt.importieren_pruefen(daten, self.t)       # Probleme in der Fenstersprache (08.12.2026)
         if not gueltig:
             messagebox.showerror(self.t("ps5pkg.window_title"),
                                  self.t("ps5pkg.opt_import_failed", grund="\n".join(probleme)), parent=self.win)
             return
-        diff = opt.unterschiede(self.werte_aus_feldern(), gueltig)
+        diff = opt.unterschiede(self.werte_aus_feldern(), gueltig, self.t)
         if not diff:
             messagebox.showinfo(self.t("ps5pkg.window_title"), self.t("ps5pkg.opt_import_same"), parent=self.win)
             return

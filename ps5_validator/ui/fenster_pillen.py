@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 import types
 from tkinter import ttk
 from typing import Any, Callable
@@ -805,6 +806,23 @@ class Treeview(_MitKarte, ttk.Treeview):
         karte = self._karte_bauen(master, look, rolle)
         ttk.Treeview.__init__(self, karte.innen, **opt)
         self._einsetzen()
+
+    def spalten_sichern(self, inhalt: "tuple[str, ...]" = (), muster: "dict[str, str] | None" = None, rand: int = 20) -> None:
+        """Keine Spalte schmaler als ihre Ueberschrift - fuer ``inhalt`` auch nicht schmaler als ihre Zellen, fuer ``muster``
+        nicht schmaler als der genannte Beispielwert. Gemessen mit der Schrift der Tabelle (gp5 R14D-2/3)."""
+        self._spalten_sicherung = (inhalt, muster, rand)      # nach einem Sprachwechsel erneut (utils/umbeschriften)
+        stil = ttk.Style(self)
+        name = str(self.cget("style") or "Treeview")
+        kopf = tkfont.Font(root=self, font=stil.lookup(name + ".Heading", "font") or "TkHeadingFont")
+        zellen = tkfont.Font(root=self, font=stil.lookup(name, "font") or "TkDefaultFont")
+        for spalte in self.cget("columns"):
+            bedarf = [kopf.measure(str(self.heading(spalte, "text")))]
+            if spalte in inhalt:
+                bedarf.extend(zellen.measure(str(self.set(zeile, spalte))) for zeile in self.get_children(""))
+            if muster and spalte in muster:
+                bedarf.append(zellen.measure(muster[spalte]))
+            noetig = max(bedarf) + rand
+            self.column(spalte, minwidth=noetig, width=max(int(self.column(spalte, "width")), noetig))
 
 
 class LabelFrame(_Huelle, tk.Frame):

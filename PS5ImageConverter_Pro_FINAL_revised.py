@@ -125,6 +125,7 @@ from ps5_validator.utils import file_io
 from ps5_validator.utils import forge_cli
 from ps5_validator.utils import klog_hinweise
 from ps5_validator.utils import programm_sdk
+from ps5_validator.utils import umbeschriften
 from ps5_validator.utils import quellbericht
 from ps5_validator.utils import werkzeug_updates
 from ps5_validator.utils.tk_masse import cget_pixel
@@ -249,7 +250,7 @@ from ps5_validator.utils.param_manifest import (
 from ps5_validator.utils.i18n import (AMPR_METHODE_ASSETPACK, AMPR_METHODE_KEYS,
                                       AMPR_METHODE_NORMAL, BAUFORM_KEYS,
                                       DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES,
-                                      VERIFY_STUFEN, sprachquelle as i18n_sprachquelle,
+                                      STRINGS as i18n_STRINGS, VERIFY_STUFEN, sprachquelle as i18n_sprachquelle,
                                       startsprache as i18n_startsprache,
                                       ZSTD_LEVEL_KEYS, translate as i18n_translate)
 from ps5_validator.utils.ini_config import (
@@ -2955,6 +2956,9 @@ class DelayedTooltip:
     def __init__(self, widget: tk.Widget, text: str, *, delay_ms: int = 2200, wraplength: int = 320) -> None:
         self.widget = widget
         self.text = text
+        #: ``(x, y)`` auf dem Bildschirm statt unter dem ganzen Element - fuer Kurzinfos je Tabellenzeile.
+        self.ort: "tuple[int, int] | None" = None
+        widget.__dict__.setdefault("_kurzhinweise", []).append(self)      # fuer den Sprachwechsel
         self.delay_ms = max(250, int(delay_ms))
         self.wraplength = wraplength
         self._after_id: str | None = None
@@ -2982,6 +2986,10 @@ class DelayedTooltip:
         try:
             x = self.widget.winfo_rootx() + 18
             y = self.widget.winfo_rooty() + self.widget.winfo_height() + 8
+            oben = self.widget.winfo_rooty()                      # dorthin weicht sie, wenn unten kein Platz ist
+            if self.ort is not None:
+                x, y = self.ort
+                oben = y - 36
         except Exception:
             return
         tip = tk.Toplevel(self.widget, bg="#111827")
@@ -3013,8 +3021,7 @@ class DelayedTooltip:
             bereich = _system_arbeitsbereich_am_punkt(
                 self.widget.winfo_rootx() + self.widget.winfo_width() // 2, self.widget.winfo_rooty(),
                 (self.widget.winfo_screenwidth(), self.widget.winfo_screenheight()))
-            neu = _system_kurzinfo_ort(x, y, label.winfo_reqwidth(), label.winfo_reqheight(), bereich,
-                                       self.widget.winfo_rooty())
+            neu = _system_kurzinfo_ort(x, y, label.winfo_reqwidth(), label.winfo_reqheight(), bereich, oben)
             if neu != (x, y):
                 tip.wm_geometry(f"+{neu[0]}+{neu[1]}")
         except tk.TclError as exc:
@@ -4590,6 +4597,20 @@ def _strom_rueckfall_entpackt_archiv(methode):
     return huelle
 
 
+class _TextMeldeLabel(ttk.Label):
+    """``ttk.Label``, das nach einem neuen Text ``bei_text`` ruft (gp5 R7D-1: das Groessenfeld der Knopfleiste)."""
+
+    bei_text = None
+
+    def configure(self, cnf=None, **kw):
+        ergebnis = super().configure(cnf, **kw)
+        if self.bei_text is not None and ("text" in kw or (isinstance(cnf, dict) and "text" in cnf)):
+            self.bei_text()
+        return ergebnis
+
+    config = configure
+
+
 class PS5ConverterGUI:
     """Grafische Benutzeroberfläche für den PS5 DUMP & IMAGE Converter."""
 
@@ -5351,6 +5372,8 @@ class PS5ConverterGUI:
         self._current_language: str = i18n_startsprache(_saved_language)
         # Das Protokoll sagt, wer die Sprache bestimmt hat (auch eine vergessene Umgebungsvariable faellt so auf).
         logger.info("Startsprache %s (%s)", self._current_language, i18n_sprachquelle(_saved_language))
+        #: Die Sprache, in der die Oberflaeche gerade beschriftet ist (fuer :meth:`_seiten_umbeschriften`).
+        self._angezeigte_sprache = self._current_language
 
         # 1d. Offene Werkzeugfenster, damit derselbe Knopf sie wieder
         # schliesst. Der Schluessel ist der Methodenname des Knopfes.
@@ -6020,7 +6043,7 @@ class PS5ConverterGUI:
         self._copy_done_bytes: int = 0             # Bereits kopierte Bytes (thread-safe via GIL)
         self._copy_total_exact: bool = False       # True nur wenn Gesamtbytes des Schritts wirklich bekannt sind
         self._copy_rate_bps: float = 0.0           # Kopierrate für laufende Byte-Phasen
-        self._copy_rate_trend: str = ""           # Trendtext zur Kopierrate
+        self._copy_rate_trend: str = ""           # Trend-Kennung stabil/steigend/fallend (Anzeige ueber progress.trend_*, 08.12.2026)
         self._monitor_total_bytes: int = 0         # Gesamt-Bytes für Datei-Schreibphase
         self._monitor_done_bytes: int = 0          # Sicher beobachtete Ziel-Bytes
         self._monitor_total_exact: bool = False    # False wenn nur Quellgröße als Obergrenze bekannt ist
@@ -6564,15 +6587,21 @@ class PS5ConverterGUI:
     #: ``geometry()`` meint die Flaeche *im* Rahmen - der Rahmen kommt oben drauf.
     _FENSTER_RAHMEN_HOEHE = 47
 
-    def _arbeitsbereich_fenster(self) -> tuple[int, int, int, int]:
+    def _arbeitsbereich_fenster(self, win=None) -> tuple[int, int, int, int]:
         """Wo ein Fenster stehen darf: ``(x, y, breite, hoehe)`` des ersten Bildschirms ohne Taskleiste.
+
+        Mit ``win`` der Bildschirm, auf dem dieses Fenster steht: Wer ein schon sichtbares Fenster vergroessert, darf es
+        nicht an den Massen des ersten ausrichten - vom zweiten Bildschirm sprang es sonst weg (gp5 R13C-1).
 
         Die Grenze fuer die Groesse eines Fensters war der ganze Bildschirm. Ein Fenster, das bis dorthin
         wuchs (Bildschirm minus 80), ragte mit seinem unteren Rand unter die Taskleiste: bei 1200 Punkten
         Bildschirm und 60 Punkten Taskleiste ueber 60 Punkte - und die Knopfreihe ganz unten war nicht mehr
         zu sehen (Meldung vom 05.10.2026 an "App direkt installieren").
         """
-        return _system_arbeitsbereich(self._bildschirm_erkannt())
+        if win is None:
+            return _system_arbeitsbereich(self._bildschirm_erkannt())
+        return _system_arbeitsbereich_am_punkt(win.winfo_rootx() + win.winfo_width() // 2, win.winfo_rooty(),
+                                               self._bildschirm_erkannt())
 
     def _fenster_mitte(self, win, breite: int, hoehe: int) -> tuple[int, int]:
         """``(x, y)`` fuer ein Fenster der Groesse ``breite`` x ``hoehe`` (Flaeche im Rahmen) mittig im Arbeitsbereich.
@@ -6740,6 +6769,8 @@ class PS5ConverterGUI:
             **kwargs: Optionale Platzhalterwerte für dynamische Texte (z. B. Pfade, Zahlen).
         """
         text = i18n_translate(getattr(self, "_current_language", DEFAULT_LANGUAGE), key, **kwargs)
+        # Welche Schluessel wirklich in Gebrauch sind, entscheidet beim Sprachwechsel bei gleichlautenden Texten.
+        self.__dict__.setdefault("_benutzte_schluessel", set()).add(key)
         # ShadowMount+ ab 1.7beta12 (Nutzerwunsch 09.11.2026): Wer dieses Format gewaehlt hat, liest in den Meldungen
         # die Schluessel der neuen config.ini (update_emulators -> [emulators] update_enabled).
         if self._sm_format_gespeichert() == sm_cfg.FORMAT_V2:
@@ -6981,6 +7012,16 @@ class PS5ConverterGUI:
 
     def _apply_language(self) -> None:
         """Setzt den Text aller registrierten und der Sprach-Grundgerüst-Widgets neu."""
+        _alte_sprache = getattr(self, "_angezeigte_sprache", None)
+        self._angezeigte_sprache = self._current_language
+        # Die Engine merkte sich Abschlusstext und Vorlagen der Startsprache: nach einem Wechsel mitten im Lauf standen
+        # Sprachen gemischt in der Statuszeile ("Fini - running for 1:23"; gp5 R10C-1).
+        _engine = getattr(self, "progress_engine", None)
+        if _engine is not None:
+            _fertig_alt, _engine.fertig_text = _engine.fertig_text, self._t("progress.abgeschlossen")
+            _engine.teil_texte = self._teil_texte()
+            if getattr(_engine, "_status_text", None) == _fertig_alt:
+                _engine._status_text = _engine.fertig_text
         self._hinweisfelder_aktualisieren()
         for btn, mode in getattr(self, "mode_buttons", []):
             btn.config(text=self._t(f"mode.{mode}"))
@@ -7081,6 +7122,8 @@ class PS5ConverterGUI:
                 self._webkit_seite_beschriften()
             except tk.TclError:
                 pass
+        # Die Seite "Y2JB Updater": der Ruhetext der beiden Statuszeilen (gp5 R3D-4).
+        self._konsole_y2jb_beschriften()
         # Die Seite einer Weboberflaeche (seit 26.09.2026): Name und Status.
         try:
             self._webseite_beschriften()
@@ -7114,7 +7157,13 @@ class PS5ConverterGUI:
         # Schlüssel teils dauerhaft auf Deutsch eingefroren).
         current_mode = str(getattr(self, "current_mode", tk.StringVar()).get() or "").strip()
         if current_mode and hasattr(self, "header_label"):
-            self._set_mode_from_sidebar(current_mode)
+            # Das erneute Setzen der Aufgabe loest die Spur auf ``current_mode`` aus; waehrend eines Laufs wuerde sie
+            # die Spiel-Infos auf "..." stellen (gp5 R9C-6). Die Quelle hat sich nicht geaendert: nur umbeschriften.
+            self._nur_umbeschriften = bool(getattr(self, "is_running", False))
+            try:
+                self._set_mode_from_sidebar(current_mode)
+            finally:
+                self._nur_umbeschriften = False
 
         # Kompressionsstufen-Dropdown: Werte und aktuelle Auswahl neu übersetzen,
         # ohne die gewählte Stufe (1/3/6/9) zu verändern.
@@ -7191,6 +7240,82 @@ class PS5ConverterGUI:
             # Nach dem Neuzeichnen: Die Textbreiten der Karte haben sich mit
             # der Sprache geaendert, also stimmen auch die Abstaende nicht mehr.
             self.root.after_idle(self._kartenzeilen_ordnen)
+
+        if _alte_sprache and _alte_sprache != self._current_language and hasattr(self, "root"):
+            self._seiten_umbeschriften(_alte_sprache)
+
+    def _offene_fenster_einpassen(self) -> None:
+        """Nach dem Umbeschriften: Labelbreiten sichern und Fenster wachsen lassen, wenn der neue Text mehr braucht.
+
+        Die Pruefung lief nur beim Oeffnen. Ein "Direccion de la consola" in einem Label mit fester Zeichenbreite wurde
+        nach dem Wechsel links abgeschnitten (gp5 R10D-1).
+        """
+        stapel = list(self.root.winfo_children())
+        while stapel:
+            w = stapel.pop()
+            try:
+                stapel.extend(w.winfo_children())
+                if isinstance(w, tk.Toplevel) and w.winfo_exists():
+                    breite, hoehe = self._fenster_geometrie(w)[:2]
+                    self._fenster_auf_inhalt_wachsen(w, breite, hoehe, any(w.resizable()))
+            except tk.TclError:
+                continue
+
+    def _fenstertitel_nachziehen(self, alt: str) -> None:
+        """Die Titel der offenen Fenster in die neue Sprache (nur wortgleiche Texte der alten Sprache ohne Platzhalter).
+
+        ``win.title`` ist keine Widget-Option und blieb deshalb stehen (gp5 R10C-2). Gleichlautende Titel mehrerer
+        Schluessel werden nur uebersetzt, wenn alle dieselbe neue Fassung haben.
+        """
+        neu = self._current_language
+        ziele: "dict[str, set[str]]" = {}
+        for eintrag in i18n_STRINGS.values():
+            von, nach = eintrag.get(alt), eintrag.get(neu)
+            if von and nach and "{" not in von:
+                ziele.setdefault(von, set()).add(nach)
+        stapel = list(self.root.winfo_children())
+        while stapel:
+            w = stapel.pop()
+            try:
+                stapel.extend(w.winfo_children())
+                if isinstance(w, tk.Toplevel):
+                    treffer = ziele.get(w.title())
+                    if treffer is not None and len(treffer) == 1:
+                        w.title(next(iter(treffer)))
+            except tk.TclError:
+                continue
+
+    def _seiten_umbeschriften(self, alt: str) -> None:
+        """gp5: Die einmal gebauten Seiten (PKG / FPKG, AMPR EMU Manager, Mitschnitt) in die neue Sprache bringen."""
+        try:
+            self._fenstertitel_nachziehen(alt)
+            selbst = [eintrag[0] for eintrag in getattr(self, "_i18n_widgets", [])]
+            selbst += [knopf for knopf, _x in getattr(self, "mode_buttons", [])]
+            selbst += [knopf for knopf, _x in getattr(self, "_konsole_knoepfe", [])]
+            uebersetzer = umbeschriften.Uebersetzer(i18n_STRINGS, alt, self._current_language,
+                                                    benutzt=set(self.__dict__.get("_benutzte_schluessel", ())))
+            umbeschriften.nachziehen(self.root, uebersetzer, auslassen={str(w) for w in selbst})
+            self.root.after_idle(self._beschriftungen_nach_text_pruefen)      # Texte auf dem Hintergrundbild
+            self.root.after_idle(self._offene_fenster_einpassen)
+            seite = getattr(self, pkg_fpkg_seite.SEITE_ATTRIBUT, None)
+            if seite is not None:
+                seite._untertitel_aktualisieren()
+                seite._nachziehen_planen()
+            # Auswahlfelder und zusammengesetzte Anzeigen erneuert jede Seite selbst.
+            einstellungen = getattr(self, "_einstellungen_dialog", None)
+            if einstellungen is not None and einstellungen.winfo_exists():
+                einstellungen._sprache_nachziehen()
+            for attribut in (pkg_fpkg_seite.ps4_dump_image.FENSTER_ATTRIBUT,
+                             pkg_fpkg_seite.ps5_pkg_fenster.FENSTER_ATTRIBUT, ampr_seite.SEITE_ATTRIBUT,
+                             updates_fenster.FENSTER_ATTRIBUT):
+                bereich = getattr(self, attribut, None)
+                if bereich is not None and callable(getattr(bereich, "sprache_nachziehen", None)):
+                    try:
+                        bereich.sprache_nachziehen()
+                    except (tk.TclError, AttributeError) as exc:
+                        logger.debug("Seite %s nicht nachziehbar: %s", attribut, exc)
+        except (tk.TclError, AttributeError) as exc:
+            logger.debug("Seiten nicht umbeschriftbar: %s", exc)
 
     def _get_config_path(self) -> str:
         """Gibt den Pfad zur Konfigurationsdatei zurück.
@@ -9142,10 +9267,14 @@ class PS5ConverterGUI:
                 # Eine neue Aufgabe laeuft: Sie kann in denselben Zielordner schreiben. Die Karte bleibt offen und gilt danach weiter.
                 self._append_to_log(self._t("log.reste_laeuft_noch"))
                 return
-            try:
-                knopf_entfernen.state(["disabled"])        # nicht doppelt klicken, solange geloescht wird
-            except (tk.TclError, AttributeError) as exc:
-                logger.debug("Knopf Entfernen nicht gesperrt: %s", exc)
+            # Beide Knoepfe sperren, solange geloescht wird: "Behalten" schrieb sonst "Die Reste bleiben liegen" ins
+            # Protokoll, und gleich darauf meldete der Loeschfaden "Rest entfernt" (Gesamtpruefung 08.12.2026).
+            stand["loescht"] = True
+            for _knopf in (knopf_entfernen, knopf_behalten):
+                try:
+                    _knopf.state(["disabled"])
+                except (tk.TclError, AttributeError) as exc:
+                    logger.debug("Knopf der Reste-Karte nicht gesperrt: %s", exc)
 
             def _loeschen() -> None:                     # ein grosser Ordner dauert: nicht im Hauptfaden
                 weg, fehler = reste_karte.entfernen(
@@ -9155,6 +9284,9 @@ class PS5ConverterGUI:
                     for pfad in weg:
                         self._append_to_log(self._t("log.reste_entfernt", pfad=pfad))
                     for pfad, grund in fehler:
+                        # Kennungen uebersetzt seit 08.12.2026 (T1-4); ein OSError-Text bleibt, wie er ist.
+                        if grund in reste_karte.GRUENDE:
+                            grund = self._t("reste.grund." + grund)
                         self._append_to_log(self._t("log.reste_fehler", pfad=pfad, fehler=grund))
                     try:
                         fenster.destroy()
@@ -9164,13 +9296,18 @@ class PS5ConverterGUI:
 
             threading.Thread(target=_loeschen, name="reste-entfernen", daemon=True).start()
 
+        stand = {"loescht": False}
+
         def _behalten() -> None:
+            if stand["loescht"]:
+                return
             self._append_to_log(self._t("log.reste_behalten"))
             fenster.destroy()
 
         reihe = tk.Frame(fenster, bg=c["bg_main"], padx=18, pady=14)
         reihe.pack(side="bottom", fill="x")
-        self._pw.Button(reihe, text=self._t("reste.behalten"), command=_behalten).pack(side="right")
+        knopf_behalten = self._pw.Button(reihe, text=self._t("reste.behalten"), command=_behalten)
+        knopf_behalten.pack(side="right")
         knopf_entfernen = self._pw.Button(reihe, text=self._t("reste.entfernen"), style="Accent.TButton", command=_entfernen)
         knopf_entfernen.pack(side="right", padx=(0, 8))
         fenster.transient(self.root)
@@ -11312,6 +11449,7 @@ class PS5ConverterGUI:
         # Auch der Inhalt selbst meldet sich: Eine andere Aufgabe zeigt
         # andere Felder, und damit aendert sich die noetige Hoehe.
         content_area.bind("<Configure>", self._on_inhalt_configure, add="+")
+        # add="+" auch beim Bild unten (gp5 R3T-2): ohne es ersetzte die Bindung des Bildes diese und alle davor.
 
         # Hauptbild im Content-Bereich: ein eigenes, auf content_area skaliertes
         # Hintergrund-Label an unterster Z-Ebene - das Bild steht in den Rand-/
@@ -11324,7 +11462,7 @@ class PS5ConverterGUI:
             # auf die um das Padding verkleinerte Innenflaeche (siehe sidebar_bg_label).
             self.content_bg_label.place(x=-40, y=0, relwidth=1, relheight=1, width=80, height=0)
             self.content_bg_label.lower()
-            content_area.bind("<Configure>", self._on_content_area_configure)
+            content_area.bind("<Configure>", self._on_content_area_configure, add="+")
 
         # Beschriftungen, die direkt auf dem Content-Hintergrund sitzen (Header,
         # Untertitel, Status/Größe) und deren Kastenfarbe bei vorhandenem
@@ -11927,7 +12065,7 @@ class PS5ConverterGUI:
             state="readonly",
             font=(UI_SCHRIFT, pt(10)),
             values=list(self._bauform_options.keys()),
-            width=34,
+            width=39,        # 39: "exFAT dentro del contenedor (recomendado)" ganz (gp5 R6D-4)
         )
         self.bauform_combo.grid(row=7, column=1, columnspan=2, sticky="w",
                                 pady=(self._BAUFORM_ABSTAND_OBEN, 2))
@@ -12227,7 +12365,7 @@ class PS5ConverterGUI:
         # innerhalb der reservierten Spalte - Platz geht dadurch keiner
         # verloren. Bis zum 13.09.2026 waren das feste 520 px; bei 125 %
         # Anzeigeskalierung reichte das nicht, siehe _fortschrittstext_breite.
-        self.size_label = ttk.Label(
+        self.size_label = _TextMeldeLabel(
             action_bar,
             text="",
             anchor="w",
@@ -12248,6 +12386,64 @@ class PS5ConverterGUI:
             4, weight=0, minsize=_textbreite + _abstand_links)
         self.size_label.grid(row=0, column=4, padx=(_abstand_links, 0), sticky="w")
         self._content_caption_labels.append(self.size_label)
+        # Gesamtpruefung 08.12.2026 (R2D-1/R2S-2): Ist die Leiste schmaler als Knoepfe + kleinster Balken + Prozent +
+        # Textspalte (bei 125 % unter ~1880 px Fensterbreite, bei 150 % sogar maximiert), ragte das Feld rechts aus der
+        # Leiste, Rate und ETA fehlten, bei Mindestgroesse das ganze Feld. Dann steht es in einer zweiten Zeile unter
+        # Balken und Prozent und bricht an der dort freien Breite um; reicht der Platz wieder, kehrt es zurueck. Die
+        # Entscheidung haengt nur an der Breite, der Wechsel aendert nur die Hoehe - kein Hin und Her.
+        self._groessenfeld_unten = False
+        _spalte4 = _textbreite + _abstand_links
+
+        def _groessenfeld_einpassen(ereignis: "tk.Event | None" = None) -> None:
+            if ereignis is not None and ereignis.widget is not action_bar:
+                return
+            try:
+                breite = action_bar.winfo_width()
+                if breite <= 1:
+                    return
+                x_balken = int(action_bar.grid_bbox(2, 0)[0])
+                prozent = max(56, self.percent_label.winfo_reqwidth() + 15)
+                unten = breite < x_balken + 200 + prozent + _spalte4
+                umbruch_neu = False
+                if unten:
+                    frei = max(120, breite - x_balken - 4)
+                    if not self._groessenfeld_unten:
+                        action_bar.grid_columnconfigure(4, weight=0, minsize=0)
+                        self.size_label.grid_configure(row=1, column=2, columnspan=3, padx=(0, 0), pady=(4, 0))
+                    if int(float(str(self.size_label.cget("wraplength")))) != frei:
+                        self.size_label.configure(wraplength=frei)
+                        umbruch_neu = True
+                elif self._groessenfeld_unten:
+                    action_bar.grid_columnconfigure(4, weight=0, minsize=_spalte4)
+                    self.size_label.grid_configure(row=0, column=4, columnspan=1, padx=(_abstand_links, 0), pady=0)
+                    self.size_label.configure(wraplength=_textbreite)
+                    umbruch_neu = True
+                if umbruch_neu:
+                    # gp5 R3D-1: Der gemerkte Zuschnitt gilt fuer den alten Umbruch - sonst trug das Feld bis zum naechsten
+                    # Text ein Bild in alter Groesse (gemessen 591x60 Feld, 256x60 Bild statt 591x40).
+                    self.size_label._caption_natural_size = None
+                if unten != self._groessenfeld_unten or umbruch_neu:
+                    # Das Etikett traegt seinen Bildausschnitt als Hintergrund - an neuer Stelle neu zuschneiden.
+                    self._schedule_caption_redraw(self._redraw_content_captions)
+                self._groessenfeld_unten = unten
+                # gp5 R7D-1: Ein leeres Feld belegt unten keine zweite Zeile - bei 150 % schob sie sonst schon im
+                # Ruhezustand die Statuszeile unter den Fensterrand.
+                if unten and not str(self.size_label.cget("text")):
+                    if self.size_label.winfo_manager():
+                        self.size_label.grid_remove()
+                        self.size_label.configure(image="")          # kein alter Ausschnitt fuers naechste Zeigen
+                        self.size_label._caption_bg_photo = None
+                        self.size_label._caption_natural_text = None
+                elif not self.size_label.winfo_manager():
+                    self.size_label.grid()
+                    self.size_label._caption_natural_size = None
+                    self._schedule_caption_redraw(self._redraw_content_captions)
+            except (tk.TclError, TypeError, ValueError):
+                pass
+
+        self._groessenfeld_einpassen = _groessenfeld_einpassen
+        self.size_label.bei_text = _groessenfeld_einpassen
+        action_bar.bind("<Configure>", _groessenfeld_einpassen, add="+")
 
         # Console (Dark Console Style)
         console_frame = ttk.Frame(content_area, style="Card.TFrame", padding=1)
@@ -12292,6 +12488,11 @@ class PS5ConverterGUI:
                 zelle = content_area.grid_bbox(0, 5)
                 breite = int(zelle[2]) if zelle and int(zelle[2]) > 50 else int(content_area.winfo_width())
                 neu = max(200, breite - 12)
+                stufen = getattr(self, "stufen_label", None)           # gp5 R6D-5: gleiche Zellbreite, sonst rechts weg
+                if stufen is not None and abs(int(float(str(stufen.cget("wraplength")) or 0)) - neu) > 1:
+                    stufen.configure(wraplength=neu)
+                    stufen._caption_natural_size = None
+                    self._schedule_caption_redraw(self._redraw_content_captions)
                 if abs(int(float(str(self.status_label.cget("wraplength")) or 0)) - neu) <= 1:
                     return
                 self.status_label.configure(wraplength=neu)
@@ -12304,6 +12505,8 @@ class PS5ConverterGUI:
         def _statuszeile_umbrechen(ereignis: tk.Event) -> None:
             if ereignis.widget in (content_area, self.status_label):
                 content_area.after_idle(_statuszeile_anwenden)          # erst, wenn das Raster steht
+            if ereignis.widget is self.status_label:
+                content_area.after_idle(self._caption_lage_nachfuehren, self.status_label)      # gp5 R4D-2
 
         # Am Behaelter (Fenster wird groesser/kleiner) UND am Label selbst: Aendert sich nur der Text, bleibt der Behaelter
         # gleich gross und meldet nichts - das Label aber wird breiter oder schmaler und meldet es. Ohne Aenderung des
@@ -12385,6 +12588,7 @@ class PS5ConverterGUI:
         # Felder und Klapplisten als Pillen (seit v1.9.62) - erst jetzt, weil
         # ihre bisherige Groesse gemessen und beibehalten wird.
         self._pillenfelder_einrichten()
+        self._klapplisten_nach_wert()
 
         # Initialen Modus setzen
         self._set_mode_from_sidebar("pack_folder")
@@ -12707,6 +12911,9 @@ class PS5ConverterGUI:
                               font=(UI_SCHRIFT, pt(9)), bg=c["bg_main"],
                               fg=c["fg_secondary"], anchor="w", justify="left")
         untertitel.pack(fill="x", pady=(2, 12))
+        # Spanisch und Franzoesisch sind bei Mindestbreite breiter als der Platz: umbrechen, sonst bricht der Satz mitten
+        # drin ab (gp5 R13D-2).
+        untertitel.bind("<Configure>", lambda e: untertitel.configure(wraplength=max(100, e.width - 8)))
         self._register_translatable(untertitel, "tafel.subtitle")
 
         kopf = tk.Frame(tafel, bg=c["bg_main"])
@@ -12867,7 +13074,6 @@ class PS5ConverterGUI:
             tabelle.column(spalte, width=breite, anchor=ausrichtung, stretch=dehnen)
         leiste = ttk.Scrollbar(rahmen, orient="vertical", command=tabelle.yview,
                                style="Karte.Vertical.TScrollbar")
-        tabelle.configure(yscrollcommand=leiste.set)
         tabelle.grid(row=0, column=0, sticky="nsew")
         leiste.grid(row=0, column=1, sticky="ns", padx=(4, 0))
         rahmen.grid_columnconfigure(0, weight=1)
@@ -12877,6 +13083,38 @@ class PS5ConverterGUI:
         # Der Stern in der ersten Spalte (Klick) und die Leertaste waehlen den Favoriten.
         tabelle.bind("<Button-1>", self._konsole_tafel_klick, add="+")
         tabelle.bind("<space>", self._konsole_tafel_leertaste)
+        # "Wofuer" passt in kaum einer Breite ganz: Beim Zeigen auf eine Zeile nennt die Kurzinfo den ganzen Zweck (gp5 R14D-5).
+        kurz = DelayedTooltip(tabelle, "", delay_ms=600, wraplength=430)
+        self._konsole_tafel_kurzinfo = kurz
+        zeile_unter_maus = [""]
+
+        def _zweck_vergessen(_ereignis=None) -> None:
+            zeile_unter_maus[0] = ""
+            kurz._hide()
+            kurz.text = ""
+
+        oben = [""]
+
+        def _gerollt(erstes: str, letztes: str) -> None:
+            leiste.set(erstes, letztes)
+            if erstes != oben[0]:           # gerollt (Rad, Tasten, Leiste): unter der Maus steht eine andere Zeile (gp5 R15)
+                oben[0] = erstes
+                _zweck_vergessen()
+
+        def _zweck_unter_maus(ereignis) -> None:
+            kennung = tabelle.identify_row(ereignis.y)
+            if kennung == zeile_unter_maus[0]:
+                return
+            zeile_unter_maus[0] = kennung
+            kurz._hide()
+            kurz.text = str(tabelle.set(kennung, "zweck")) if kennung else ""
+            kurz.ort = (ereignis.x_root + 18, ereignis.y_root + 18)
+            if kennung:
+                kurz._schedule()
+
+        tabelle.bind("<Motion>", _zweck_unter_maus, add="+")
+        tabelle.bind("<Leave>", _zweck_vergessen, add="+")
+        tabelle.configure(yscrollcommand=_gerollt)
         self._konsole_tafel_fuellen(konsole_dienste.pruefen(""))
         self._konsole_favoriten_anzeigen()
 
@@ -13010,7 +13248,7 @@ class PS5ConverterGUI:
                 stand["hinweis"] = "dienste.status_plugin_fertig"
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Plugin nicht abgelegt")
-                self._konsole_tafel_melden("log.fehler_zeile", text=str(exc))
+                self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
             finally:
                 if ftp is not None:
                     try:
@@ -13222,7 +13460,7 @@ class PS5ConverterGUI:
                         host, stand["uebersicht"])
             except Exception as exc:  # noqa: BLE001
                 logger.exception("PS5-Suche gescheitert")
-                self._konsole_tafel_melden("log.fehler_zeile", text=str(exc))
+                self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
                 stand["hinweis"] = "dienste.status_failed"
             finally:
                 # Der Takt im Hauptfaden gibt die Knoepfe frei.
@@ -13268,7 +13506,7 @@ class PS5ConverterGUI:
                     ip, uebersicht, texte)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Konsolentafel gescheitert")
-                self._konsole_tafel_melden("log.fehler_zeile", text=str(exc))
+                self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
                 stand["hinweis"] = "dienste.status_failed"
             finally:
                 self._konsole_tafel_laeuft["aktiv"] = False
@@ -13303,7 +13541,7 @@ class PS5ConverterGUI:
                 stand.update(uebersicht=konsole_dienste.pruefen(ip), geprueft=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Payload-Start gescheitert")
-                self._konsole_tafel_melden("log.fehler_zeile", text=str(exc))
+                self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
                 stand["hinweis"] = "dienste.status_failed"
             finally:
                 self._konsole_tafel_laeuft["aktiv"] = False
@@ -13349,7 +13587,7 @@ class PS5ConverterGUI:
                 stand.update(uebersicht=uebersicht, geprueft=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Favoriten gescheitert")
-                self._konsole_tafel_melden("log.fehler_zeile", text=str(exc))
+                self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
                 stand["hinweis"] = "dienste.status_failed"
             finally:
                 self._konsole_tafel_laeuft["aktiv"] = False
@@ -13499,7 +13737,9 @@ class PS5ConverterGUI:
         except ValueError:
             messagebox.showinfo(t("qr.titel"), t("qr.zu_lang", adresse=adresse), parent=self.root)
             return
-        win = self._build_modern_toplevel(t("qr.titel"), 460, 600, min_width=400, min_height=520)
+        # Mindestbreite = Startbreite: Schmaler brach der Hinweis eine Zeile mehr um und schob "Schliessen" aus dem Fenster
+        # (bei 100 %, gp5 offen).
+        win = self._build_modern_toplevel(t("qr.titel"), 460, 600, min_width=460, min_height=520)
         self._build_modern_header(win, t("qr.titel"), t("qr.untertitel"))
         rahmen = tk.Frame(win, bg=c["bg_main"], padx=22, pady=10)
         rahmen.pack(fill="both", expand=True)
@@ -14546,7 +14786,7 @@ class PS5ConverterGUI:
                         _melden("konsole.coolsyscent_port")
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Weboberflaeche %s gescheitert", kennung)
-                _melden("log.fehler_zeile", text=str(exc))
+                _melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
             finally:
                 self._konsole_webdienst_aktiv = ""
                 self._hauptfaden_planen(self._konsole_webdienst_hinweis_schliessen)
@@ -14813,10 +15053,26 @@ class PS5ConverterGUI:
             self._register_translatable(etikett, schluessel)
             return etikett
 
+        statuszeilen: list = []
+
         def _statuszeile(eltern, variable) -> "tk.Label":
-            zeile = tk.Label(eltern, textvariable=variable, font=(UI_SCHRIFT, pt(9)), bg=karte_bg,
+            # gp5 R3D-5: Die Zeile zeigt eine Kopie des Texts. Passt ein langer Text (FTP-Fehler) nicht mehr auf die Seite
+            # - sie hat keinen Rollbalken -, wird nur die Anzeige gekuerzt (_statuszeilen_einpassen); der volle Text steht
+            # im Tooltip und bleibt in ``variable``.
+            anzeige = tk.StringVar(master=eltern, value=variable.get())
+            zeile = tk.Label(eltern, textvariable=anzeige, font=(UI_SCHRIFT, pt(9)), bg=karte_bg,
                              fg=c["fg_secondary"], anchor="w", wraplength=400, justify="left")
             zeile.bind("<Configure>", lambda e: zeile.configure(wraplength=max(100, e.width - 8)))
+            zeile._volltext_var = variable
+            zeile._anzeige_var = anzeige
+            zeile._volltext_tipp = DelayedTooltip(zeile, "", delay_ms=600, wraplength=520)
+
+            def _uebernehmen(*_args) -> None:
+                anzeige.set(variable.get())
+                zeile._volltext_tipp.text = ""
+
+            bibliothek_raster.spur_bis_zerstoert(zeile, variable, _uebernehmen)
+            statuszeilen.append(zeile)
             return zeile
 
         # ---- Leiste: Adresse der PS5 (gilt fuer beide Karten) --------------------
@@ -14922,7 +15178,7 @@ class PS5ConverterGUI:
                         raise ValueError(self._t("y2jbupdater.err_digest"))
                     ergebnis = ("", ziel_pfad_lokal)
                 except Exception as exc:                        # noqa: BLE001
-                    ergebnis = (str(exc)[:200], "")
+                    ergebnis = (self._ftp_fehler_text(exc), "")     # gp5 R4S-2: in der Sprache, nie leer
                 self._spaeter_im_fenster(seite, _download_fertig, ergebnis)
                 self._spaeter_im_fenster(seite, lambda: release_laden_knopf.configure(state="normal"))
 
@@ -15001,7 +15257,9 @@ class PS5ConverterGUI:
                             ftp, handle, self._ampr_ftp_join(ziel_ordner, y2jb_updater.DATEINAME), _block)
                     fehler = ""
                 except Exception as exc:                        # noqa: BLE001
-                    fehler = str(exc)[:200]
+                    # gp5 R2S-1/R2T-3: konsole_ftp-Texte in der Sprache; R3D-6: ungekuerzt (die Zeile bricht um, und
+                    # "Ersetzen unvollstaendig" verlor sonst den Grund, warum das Zuruecklegen scheiterte).
+                    fehler = self._ftp_fehler_text(exc)
                 finally:
                     if ftp is not None:
                         try:
@@ -15104,7 +15362,7 @@ class PS5ConverterGUI:
                         raise ValueError(self._t("y2jbupdater.err_digest"))
                     ergebnis = ("", ziel_pfad_lokal)
                 except Exception as exc:                        # noqa: BLE001
-                    ergebnis = (str(exc)[:200], "")
+                    ergebnis = (self._ftp_fehler_text(exc), "")     # gp5 R4S-2: in der Sprache, nie leer
                 self._spaeter_im_fenster(seite, _update_download_fertig, ergebnis)
 
             threading.Thread(target=_lauf, daemon=True, name="y2jb-update-download").start()
@@ -15180,7 +15438,9 @@ class PS5ConverterGUI:
                             ftp, handle, self._ampr_ftp_join(usb_ordner, y2jb_updater.UPDATE_DATEINAME), _block)
                     fehler = ""
                 except Exception as exc:                        # noqa: BLE001
-                    fehler = str(exc)[:200]
+                    # gp5 R2S-1/R2T-3: konsole_ftp-Texte in der Sprache; R3D-6: ungekuerzt (die Zeile bricht um, und
+                    # "Ersetzen unvollstaendig" verlor sonst den Grund, warum das Zuruecklegen scheiterte).
+                    fehler = self._ftp_fehler_text(exc)
                 finally:
                     if ftp is not None:
                         try:
@@ -15214,7 +15474,7 @@ class PS5ConverterGUI:
                     else:
                         ergebnis = ("", werkzeug_updates.freigaben_lesen(antwort.text))
                 except Exception as exc:                        # noqa: BLE001
-                    ergebnis = (str(exc)[:200], [])
+                    ergebnis = (self._ftp_fehler_text(exc)[:200], [])
                 self._spaeter_im_fenster(seite, fertig, ergebnis)
 
             threading.Thread(target=_lauf, daemon=True, name="y2jb-releases").start()
@@ -15272,7 +15532,112 @@ class PS5ConverterGUI:
 
         # Reicht die Hoehe nicht (kleinstes Fenster, hohe Skalierung), gehen zuerst die erklaerenden Hinweise in den
         # Karten - nicht die Knoepfe unten: Die Seite hat keinen Rollbalken.
-        hinweise_bei_platzmangel_ausblenden(seite, ((hinweis_ziel, zeile_ziel), (hinweis_usb, zeile_usb)))
+        # gp5 R4H-1: Steht ein Statustext gekuerzt, bleiben die Hinweise weg - der Fehlertext geht vor der Erklaerung.
+        platz_pruefen = hinweise_bei_platzmangel_ausblenden(
+            seite, ((hinweis_ziel, zeile_ziel), (hinweis_usb, zeile_usb)),
+            gesperrt=lambda: any(z._volltext_tipp.text for z in statuszeilen))
+
+        # gp5 R3D-5: Auch ein laengerer Statustext (FTP-Fehler) macht die Seite hoeher, ohne dass sie ein <Configure>
+        # meldet - die Zeile ragte bei Mindestgroesse unten hinaus (gemessen bis 127 px). Nach jedem neuen Text also
+        # dieselbe Pruefung, wenn der Umbruch sich gesetzt hat; reicht das Ausblenden der Hinweise nicht, wird die Anzeige
+        # der laengsten Zeile gekuerzt, bis die Seite passt.
+        einpassen_stand: dict = {"auftrag": None}
+
+        def _statuszeilen_einpassen() -> None:
+            einpassen_stand["auftrag"] = None
+            try:
+                hoch = int(seite.winfo_height())
+                if hoch <= 1:
+                    return
+                for zeile in statuszeilen:
+                    zeile._anzeige_var.set(zeile._volltext_var.get())
+                    zeile._volltext_tipp.text = ""
+                seite.update_idletasks()
+                platz_pruefen()                              # gp5 R4H-1: die Hinweise am vollen Text entscheiden
+                seite.update_idletasks()
+                if int(seite.winfo_reqheight()) <= hoch:
+                    return
+
+                def _kuerzen(laenge: int) -> None:
+                    for z in statuszeilen:
+                        voll = z._volltext_var.get()
+                        z._anzeige_var.set(voll if len(voll) <= laenge else voll[:laenge].rstrip() + " …")
+                    seite.update_idletasks()
+
+                # gp5 R4H-2: eine gemeinsame Hoechstlaenge fuer alle Zeilen. Nacheinander gekuerzt verlor die erste fast
+                # alles (22 Zeichen), waehrend die zweite ihre 66 behielt.
+                unten_n = 20                                 # mindestens 20 Zeichen bleiben stehen
+                oben_n = max(unten_n, max((len(z._volltext_var.get()) for z in statuszeilen), default=0))
+                while unten_n < oben_n:
+                    mitte = (unten_n + oben_n + 1) // 2
+                    _kuerzen(mitte)
+                    if int(seite.winfo_reqheight()) <= hoch:
+                        unten_n = mitte
+                    else:
+                        oben_n = mitte - 1
+                _kuerzen(unten_n)
+                for z in statuszeilen:
+                    voll = z._volltext_var.get()
+                    if len(voll) <= unten_n:
+                        continue
+                    # gp5 R4D-3: Spart das Kuerzen dieser Zeile keine Hoehe (kurzer Ruhetext), bleibt sie ganz.
+                    bedarf, gekuerzt = int(seite.winfo_reqheight()), z._anzeige_var.get()
+                    z._anzeige_var.set(voll)
+                    seite.update_idletasks()
+                    if int(seite.winfo_reqheight()) > max(bedarf, hoch):
+                        z._anzeige_var.set(gekuerzt)
+                        z._volltext_tipp.text = voll
+                        seite.update_idletasks()
+            except tk.TclError as exc:
+                logger.debug("Y2JB-Statuszeilen nicht einpassbar: %s", exc)
+
+        def _einpassen_planen(*_args) -> None:
+            try:
+                if einpassen_stand["auftrag"] is not None:
+                    seite.after_cancel(einpassen_stand["auftrag"])
+                einpassen_stand["auftrag"] = seite.after(600, _statuszeilen_einpassen)
+            except tk.TclError:
+                pass
+
+        def _status_geaendert(*_args) -> None:
+            try:
+                seite.after(150, platz_pruefen)
+                seite.after(450, platz_pruefen)
+            except tk.TclError:
+                pass
+            _einpassen_planen()
+
+        for _variable in (status_var, update_status_var):
+            bibliothek_raster.spur_bis_zerstoert(seite, _variable, _status_geaendert)
+
+        def _nach_sprachwechsel() -> None:
+            platz_pruefen.zuruecksetzen()
+            _status_geaendert()
+
+        # gp5 R4D-4: Stehen in beiden Zeilen Meldungen, setzt der Sprachwechsel keine Variable - er stoesst selbst an.
+        self._konsole_y2jb_neu_einpassen = _nach_sprachwechsel
+        # Auch bei groesserem oder kleinerem Fenster: der volle Text zurueck, wenn er wieder passt.
+        seite.bind("<Configure>", lambda e: _einpassen_planen() if e.widget is seite else None, add="+")
+
+        # gp5 R3D-4: Der Ruhetext folgt dem Sprachwechsel (_apply_language -> _konsole_y2jb_beschriften); Meldungen eines
+        # Laufs bleiben, wie sie kamen - sie sind ein Verlauf.
+        for _variable in (status_var, update_status_var):
+            _variable._ruhetext = self._t("y2jbupdater.status_keine_datei")
+        self._konsole_y2jb_ruhezeilen = (status_var, update_status_var)
+
+    def _konsole_y2jb_beschriften(self) -> None:
+        """Ruhetexte der beiden Y2JB-Statuszeilen in der aktuellen Sprache (gp5 R3D-4)."""
+        neu = self._t("y2jbupdater.status_keine_datei")
+        for variable in getattr(self, "_konsole_y2jb_ruhezeilen", ()):
+            try:
+                if variable.get() == getattr(variable, "_ruhetext", None):
+                    variable.set(neu)
+                variable._ruhetext = neu
+            except tk.TclError as exc:
+                logger.debug("Y2JB-Statuszeile nicht neu beschriftbar: %s", exc)
+        neu_einpassen = getattr(self, "_konsole_y2jb_neu_einpassen", None)
+        if neu_einpassen is not None:
+            neu_einpassen()
 
     # --- Die Seite "WebKit Autoloader" (Knopf 2 der Ansicht KONSOLE) ---------------
     #
@@ -15464,7 +15829,8 @@ class PS5ConverterGUI:
             anzeige[text] = nummer
         self._webkit_anzeige = anzeige
         try:
-            box.configure(values=list(anzeige))
+            # So breit wie der laengste Eintrag: Mit fest 18 Zeichen fehlte bei "v0.9.0 (la plus récente)" das Ende (gp5 R13D-3).
+            box.configure(values=list(anzeige), width=max([18] + [len(text) for text in anzeige]))
         except tk.TclError as exc:
             logger.debug("Fassungsliste nicht setzbar: %s", exc)
         var.set(next((text for text, nummer in anzeige.items() if nummer == gewaehlt), ""))
@@ -15563,6 +15929,9 @@ class PS5ConverterGUI:
             self.header_label.config(text=full_text.split(" (")[0])
         if hasattr(self, "subtitle_label"):
             self.subtitle_label.config(text=self._t("main.config_for", task=full_text))
+        # gp5 R5D-1: Der Hintergrundausschnitt ist auf den alten Text zugeschnitten - ohne neuen Schnitt stand neben
+        # einem laengeren Titel ein schwarzer Kasten.
+        self._schedule_caption_redraw(self._redraw_content_captions)
         self._refresh_target_format_options(mode)
 
         # Sidebar-Buttons hervorheben (ungewaehlt: die dunkle Flaeche der Pillen)
@@ -15698,16 +16067,20 @@ class PS5ConverterGUI:
                         self._batch_sources = []
         # Kompressions-Level ist fest auf 7 (empfohlen) – kein Dropdown
         # Aufgabe 6: ffpkg zu ffpfsc – kein Dokan noetig
-        if mode in self._MODE_TOOLTIPS and hasattr(self, "status_label"):
+        # Waehrend eines Laufs kommt hier nur der Sprachwechsel an (die Aufgabenknoepfe sind gesperrt): Statuszeile und
+        # Spiel-Infos gehoeren dann dem Auftrag. Sonst standen vier Mal "..." und die Aufgabenbeschreibung da (gp5 R9C-6).
+        laeuft = bool(getattr(self, "is_running", False))
+        if mode in self._MODE_TOOLTIPS and hasattr(self, "status_label") and not laeuft:
             self.status_label.config(
                 text=self._t("mode_tooltip." + mode)
             )
-        elif mode == "ampr_manager" and hasattr(self, "status_label"):
+        elif mode == "ampr_manager" and hasattr(self, "status_label") and not laeuft:
             self.status_label.config(
                 text=self._t("main.status_ampr_manager")
             )
         # Trigger Metadaten-Check
-        self._on_source_path_changed()
+        if not laeuft:
+            self._on_source_path_changed()
         self._refresh_release_test_gate_badge()
 
     def _format_label_to_key(self, label: str) -> str:
@@ -16549,6 +16922,7 @@ class PS5ConverterGUI:
             for _asset_faden in list(getattr(self, "_asset_pack_faeden", [])):
                 if _asset_faden.is_alive():
                     _asset_faden.join(30.0)
+            self._programm_update_beim_beenden()
             self._force_dismount_all()
             self._cleanup_exit_temp_targets(
                 checkpoint_mode=shutdown_mode,
@@ -18884,8 +19258,9 @@ class PS5ConverterGUI:
                 return False
             ende = (verify.winfo_rootx() - karte.winfo_rootx()
                     + verify.winfo_width())
+            # gp5 R7C-1: mit den Grundbreiten gerechnet - sonst setzte der gewaehlte Wert die Zeile um.
             noetig = (ende + self._ZEILE_ABSTAND_GRUPPE
-                      + self._einbauzeile_breite())
+                      + self._einbauzeile_breite() - self._klapplisten_mehrbreite())
             return noetig <= karte.winfo_width() - self._KARTEN_INNENRAND
         except Exception as exc:
             logger.debug("Platz der Einbauzeile nicht messbar: %s", exc)
@@ -19089,6 +19464,7 @@ class PS5ConverterGUI:
                 self._integrationszeile_hoehe_setzen()
                 self._hinweisbreite_setzen(daneben=False)
             self._einbauzeile_daneben = daneben
+            self._klapplisten_einpassen_planen()
             logger.debug("Einbauzeile %s", "neben der Prüfstufe"
                          if daneben else "in eigener Zeile")
         except Exception as exc:
@@ -19279,6 +19655,11 @@ class PS5ConverterGUI:
         except Exception as exc:
             logger.debug("Content-Hintergrundbild konnte nicht aktualisiert werden: %s", exc)
         self._redraw_content_captions()
+        # Die Karte schneidet ihr Bild aus derselben Flaeche (_compute_card_bg_image): eine andere Hoehe der
+        # Inhaltsflaeche ist ein anderer Ausschnitt, auch wenn die Karte selbst gleich gross bleibt (gp5 R8D-7).
+        karte = getattr(self, "path_card", None)
+        if karte is not None and karte.winfo_width() > 1 and karte.winfo_height() > 1:
+            self._apply_card_bg_resize(karte.winfo_width(), karte.winfo_height())
 
     def _flaechenbild(self, quelle: "Image.Image", breite: int, hoehe: int):
         """Liefert `quelle` formatfuellend auf (breite, hoehe) - und merkt sich das.
@@ -19546,10 +19927,24 @@ class PS5ConverterGUI:
             return
         for label in getattr(self, "_content_caption_labels", []):
             try:
+                self._caption_beim_anzeigen_zeichnen(label, self._redraw_content_captions)
                 if not label.winfo_exists() or not label.winfo_ismapped():
                     continue
                 self._make_caption_borderless(label)
                 text = str(label.cget("text"))
+                if not text:
+                    # gp5 R3D-2: Ein leeres Feld traegt kein Bild - sonst blieb der Ausschnitt des letzten Textes stehen
+                    # (zugeschnitten fuer eine andere Stelle und Groesse; der Zuschnitt fuer "" ist leer).
+                    # gp5 R6D-6: Ganz ohne Bild stand das leere Groessenfeld als 1 px breiter dunkler Strich in der Leiste.
+                    breite, hoehe = self._caption_natuerliche_groesse(label)
+                    crop = self._compute_content_bg_crop(label, max(2, breite), hoehe)
+                    photo = ImageTk.PhotoImage(crop) if crop is not None else None
+                    label.config(image=photo if photo is not None else "", compound="center")
+                    label._caption_bg_photo = photo
+                    label._caption_natural_size = (max(2, breite), hoehe)
+                    label._caption_natural_text = ""
+                    label._caption_lage = None
+                    continue
                 natural_size = getattr(label, "_caption_natural_size", None)
                 natural_text = getattr(label, "_caption_natural_text", None)
                 if natural_size is None or natural_text != text:
@@ -19566,9 +19961,182 @@ class PS5ConverterGUI:
                 photo = ImageTk.PhotoImage(crop)
                 label._caption_bg_photo = photo  # Referenz halten (sonst GC durch Tk)
                 label.config(image=photo, compound="center")
+                label._caption_lage = self._caption_lage_im_inhalt(label)
             except Exception as exc:
                 logger.debug("Content-Beschriftung konnte nicht neu gezeichnet werden: %s", exc)
         self._rollpruefung_nach_beschriftung()
+        self._caption_lage_nachpruefen_planen()
+
+    def _caption_beim_anzeigen_zeichnen(self, label, zeichnen) -> None:
+        """gp5 R6D-1/2: Die Zeichenroutinen ueberspringen ein nicht angezeigtes Label - dann zeichnet erst sein Anzeigen.
+
+        Ohne das standen nach einem Sprachwechsel in der Ansicht KONSOLE beim Zurueckkehren Kaesten bis 101 px Breite.
+        """
+        if getattr(label, "_caption_beim_anzeigen", False):
+            return
+        try:
+            label.bind("<Map>", lambda _e: self._schedule_caption_redraw(zeichnen), add="+")
+            label._caption_beim_anzeigen = True
+        except (tk.TclError, AttributeError) as exc:
+            logger.debug("Beschriftung meldet ihr Anzeigen nicht: %s", exc)
+
+    def _beschriftungen_nach_text_pruefen(self) -> None:
+        """gp5 R6D-3: Wird ein Text kuerzer, haelt das alte Bild die Feldgroesse - kein <Configure>, kein Neuzuschnitt.
+
+        Die Statuszeile stand dann mittig auf dem alten Bild statt rechtsbuendig (gemessen bis 410 px vom Rand). Der
+        Sekundentakt holt den Zuschnitt nach, gleich wer den Text gesetzt hat.
+        """
+        for name, zeichnen in (("_content_caption_labels", self._redraw_content_captions),
+                               ("_card_caption_labels", self._redraw_card_captions),
+                               ("_sidebar_caption_labels", self._redraw_sidebar_captions)):
+            try:
+                if any(label.winfo_ismapped()
+                       and str(label.cget("text")) != getattr(label, "_caption_natural_text", None)
+                       for label in getattr(self, name, [])):
+                    self._schedule_caption_redraw(zeichnen)
+            except tk.TclError as exc:
+                logger.debug("Beschriftungstexte nicht pruefbar: %s", exc)
+
+    #: Klapplisten, die nur bei freiem Platz breiter werden: (Feld, Wert, letztes Bedienelement ihrer Zeile).
+    _KLAPPLISTEN_MIT_PLATZ: tuple[tuple[str, str, str], ...] = (
+        ("format_combo", "target_format", "verify_combo"),
+        ("ampr_version_combo", "ampr_version_var", "backport_fw_combo"),
+    )
+
+    def _klapplisten_nach_wert(self) -> None:
+        """gp5 R6D-4: Ein langer gewaehlter Wert soll im geschlossenen Feld ganz dastehen.
+
+        Die meisten Werte passen in die Grundbreiten. Laenger sind "Dump-Ordner (mit Einbau)", ".ffpfs (unkomprimiert)"
+        und eine alte NG-Beta: Ihr Feld waechst nur, soweit seine Zeile bis zum Innenrand der Karte Platz hat - im
+        kleinsten Fenster hat sie fast keinen, dann zeigt der Kurzhinweis den ganzen Wert. Ohne diese Grenze ragte
+        PRUEFUNG bis 72 px aus der Karte.
+        """
+        felder = [getattr(self, name, None) for name, _wert, _rand in self._KLAPPLISTEN_MIT_PLATZ]
+        if any(feld is None for feld in felder):
+            return
+        for feld, (_name, wert_name, _rand) in zip(felder, self._KLAPPLISTEN_MIT_PLATZ):
+            feld._grundbreite = int(str(feld.cget("width")))
+            feld._ganzer_wert = DelayedTooltip(feld, "", delay_ms=600, wraplength=430)
+            bibliothek_raster.spur_bis_zerstoert(feld, getattr(self, wert_name),
+                                                 lambda *_a: self._klapplisten_einpassen_planen())
+        felder[0].master.bind("<Configure>", lambda _e: self._klapplisten_einpassen_planen(), add="+")
+        self._klapplisten_einpassen_planen()
+
+    def _klapplisten_einpassen_planen(self) -> None:
+        """Buendelt das Einpassen auf den naechsten Leerlauf (dann steht das Raster)."""
+        if getattr(self, "_klapplisten_bestellt", False):
+            return
+        try:
+            self.root.after_idle(self._klapplisten_einpassen)
+            self._klapplisten_bestellt = True
+        except (tk.TclError, RuntimeError) as exc:
+            logger.debug("Klapplisten nicht einpassbar: %s", exc)
+
+    def _klapplisten_mehrbreite(self) -> int:
+        """Pixel, um die die Klapplisten gerade ueber ihrer Grundbreite stehen."""
+        import tkinter.font as tkfont  # noqa: PLC0415
+
+        mehr = 0
+        for name, _wert, _rand in self._KLAPPLISTEN_MIT_PLATZ:
+            feld = getattr(self, name, None)
+            grund = getattr(feld, "_grundbreite", None)
+            if grund is not None:
+                null = tkfont.Font(root=self.root, font=feld.cget("font")).measure("0")
+                mehr += (int(str(feld.cget("width"))) - grund) * null
+        return mehr
+
+    def _klapplisten_einpassen(self) -> None:
+        """Siehe :meth:`_klapplisten_nach_wert`."""
+        import tkinter.font as tkfont  # noqa: PLC0415
+
+        self._klapplisten_bestellt = True      # waehrend des Laufs nicht noch einmal (update_idletasks)
+        try:
+            for name, _wert, _rand in self._KLAPPLISTEN_MIT_PLATZ:      # erst alle auf Grundbreite, dann messen
+                feld = getattr(self, name)
+                if int(str(feld.cget("width"))) != feld._grundbreite:
+                    feld.configure(width=feld._grundbreite)
+                feld._ganzer_wert.text = ""
+            # gp5 R7D-3: Die Elemente hinter der Fassung stehen per place noch an den alten Stellen.
+            self._kartenzeile_ausrichten(self._kartenzeilen()[1])
+            for name, wert_name, rand_name in self._KLAPPLISTEN_MIT_PLATZ:
+                feld, rand = getattr(self, name), getattr(self, rand_name, None)
+                grund = feld._grundbreite
+                wert = str(getattr(self, wert_name).get())
+                schrift = tkfont.Font(root=self.root, font=feld.cget("font"))
+                null = max(1, schrift.measure("0"))
+                fehlt = -(-schrift.measure(wert) // null) - grund
+                if fehlt <= 0 or rand is None or not feld.winfo_ismapped() or not rand.winfo_ismapped():
+                    continue
+                karte = feld.master
+                karte.update_idletasks()
+                ende = rand.winfo_rootx() - karte.winfo_rootx() + rand.winfo_width()
+                if getattr(self, "_einbauzeile_daneben", False):
+                    # Dann steht die Einbauzeile hinter PRUEFUNG: dieselbe Rechnung wie _einbauzeile_passt_daneben.
+                    pruef = self.verify_combo
+                    ende = max(ende, pruef.winfo_rootx() - karte.winfo_rootx() + pruef.winfo_width()
+                               + self._ZEILE_ABSTAND_GRUPPE + self._einbauzeile_breite())
+                frei = karte.winfo_width() - self._KARTEN_INNENRAND - ende
+                plus = max(0, min(fehlt, frei // null))
+                if plus:
+                    feld.configure(width=grund + plus)
+                    self._kartenzeile_ausrichten(self._kartenzeilen()[1])
+                if plus < fehlt:
+                    feld._ganzer_wert.text = wert
+        except (tk.TclError, AttributeError) as exc:
+            logger.debug("Klapplisten nicht einpassbar: %s", exc)
+        finally:
+            self._klapplisten_bestellt = False
+
+    def _caption_lage_im_inhalt(self, label) -> "tuple[int, int]":
+        """Lage relativ zum Inhaltsbereich - an ihr wird der Ausschnitt geschnitten (Rollen aendert sie nicht)."""
+        return (label.winfo_rootx() - self.content_area.winfo_rootx(), label.winfo_rooty() - self.content_area.winfo_rooty())
+
+    def _caption_lage_nachfuehren(self, label) -> None:
+        """gp5 R4D-2: Rueckt ``label`` spaeter (Balken weg, Leiste niedriger), wird sein Ausschnitt neu geschnitten.
+
+        Nur bei abweichender Lage - sonst liefe Bild -> ``<Configure>`` -> Bild im Kreis.
+        """
+        try:
+            lage = getattr(label, "_caption_lage", None)
+            if lage is not None and label.winfo_ismapped() and self._caption_lage_im_inhalt(label) != lage:
+                self._schedule_caption_redraw(self._redraw_content_captions)
+        except tk.TclError as exc:
+            logger.debug("Lage der Beschriftung nicht nachfuehrbar: %s", exc)
+
+    def _caption_lage_nachpruefen_planen(self) -> None:
+        """gp5 R3D-7: Nach dem Setzen der Bilder einmal pruefen, ob eine Beschriftung dadurch verrutscht ist.
+
+        Der Ausschnitt wird an der Lage geschnitten, die das Feld VOR seinem neuen Bild hat. Wird es dadurch niedriger
+        (zwei Zeilen -> eine), rueckt es in seiner Zeile senkrecht zur Mitte - gemessen 10 px - und der Ausschnitt sass
+        bis zum naechsten Text zu hoch. Die Nachpruefung zeichnet dann genau einmal neu; sie bestellt sich selbst nicht
+        wieder (kein Hin und Her).
+        """
+        if getattr(self, "_caption_lage_pruefung_laeuft", False) or getattr(self, "root", None) is None:
+            return
+        self._caption_lage_pruefung_laeuft = True
+
+        def _pruefen() -> None:
+            try:
+                verrutscht = False
+                for label in getattr(self, "_content_caption_labels", []):
+                    lage = getattr(label, "_caption_lage", None)
+                    if lage is None or not label.winfo_exists() or not label.winfo_ismapped():
+                        continue
+                    if self._caption_lage_im_inhalt(label) != lage:
+                        verrutscht = True
+                        break
+                if verrutscht:
+                    self._redraw_content_captions()
+            except tk.TclError as exc:
+                logger.debug("Lage der Beschriftungen nicht pruefbar: %s", exc)
+            finally:
+                self._caption_lage_pruefung_laeuft = False
+
+        try:
+            self.root.after(60, _pruefen)
+        except (tk.TclError, RuntimeError) as exc:
+            self._caption_lage_pruefung_laeuft = False
+            logger.debug("Nachpruefung der Beschriftungen nicht planbar: %s", exc)
 
     def _rollpruefung_nach_beschriftung(self) -> None:
         """Bestellt die Rollpruefung, nachdem Beschriftungen ihr Bild bekommen haben.
@@ -19732,6 +20300,7 @@ class PS5ConverterGUI:
         self._sidebar_fw_chips_setzen(list(getattr(getattr(self, "_sidebar_fw_label", None), "_chips", []) or []))
         for label in getattr(self, "_sidebar_caption_labels", []):
             try:
+                self._caption_beim_anzeigen_zeichnen(label, self._redraw_sidebar_captions)
                 if not label.winfo_exists() or not label.winfo_ismapped():
                     continue
                 self._make_caption_borderless(label)
@@ -19806,6 +20375,8 @@ class PS5ConverterGUI:
             ersatz = bibliothek_zeichnen.schrift_auf_bild(self._farbe_als_hex(farbe), grund)
             if ersatz != self._farbe_als_hex(farbe):
                 neu = ersatz
+        # Der Merker sagt den Unterlegten (``seitenbild``): Diese Farbe kommt von hier, nicht vom Programmteil.
+        label._sb_faerbt = True
         try:
             if ist_ttk:
                 label.configure(foreground=("" if not rolle and neu == farbe else neu))
@@ -19813,6 +20384,8 @@ class PS5ConverterGUI:
                 label.configure(fg=neu)
         except tk.TclError as exc:
             logger.debug("Schriftfarbe einer Beschriftung nicht gesetzt: %s", exc)
+        finally:
+            label._sb_faerbt = False
 
     @staticmethod
     def _flaeche_ueber_bild(img: "Image.Image", farbe: str,
@@ -20953,6 +21526,7 @@ class PS5ConverterGUI:
                 # ausgeblendet liefern winfo_x/y veraltete Werte und damit einen
                 # unpassenden Ausschnitt. Beim Wiedereinblenden zeichnet
                 # _refresh_target_format_options neu.
+                self._caption_beim_anzeigen_zeichnen(label, self._redraw_card_captions)
                 if not label.winfo_exists() or not label.winfo_ismapped():
                     continue
                 self._make_caption_borderless(label)
@@ -21929,7 +22503,7 @@ class PS5ConverterGUI:
         wurzeln = self._archiv_wurzeln()
         if endung != ".zip" and not archiv_quelle.siebenzip_suchen(wurzeln):
             messagebox.showerror(self._t("dialog.title.invalid_source"),
-                                 self._t("quelle.siebenzip_fehlt"), parent=self.root)
+                                 self._t("quelle.siebenzip_fehlt", ordner=archiv_quelle.ORDNER), parent=self.root)
             return
         basis = self._get_runtime_temp_dir()
         try:
@@ -22249,7 +22823,8 @@ class PS5ConverterGUI:
         endung = os.path.splitext(archiv)[1].lower()
         wurzeln = self._archiv_wurzeln()
         if endung != ".zip" and not archiv_quelle.siebenzip_suchen(wurzeln):
-            return "", "", self._t("quelle.siebenzip_fehlt")
+            # Ordnername aus archiv_quelle.ORDNER (08.12.2026: en/es/it/fr nannten noch 26.05)
+            return "", "", self._t("quelle.siebenzip_fehlt", ordner=archiv_quelle.ORDNER)
         basis = self._get_runtime_temp_dir()
         try:
             frei = shutil.disk_usage(basis).free
@@ -23191,6 +23766,7 @@ class PS5ConverterGUI:
 
     def _telemetry_tick(self) -> None:
         """Aktualisiert die Telemetrie-Anzeige einmal pro Sekunde, solange eine Aufgabe läuft."""
+        self._beschriftungen_nach_text_pruefen()
         if not self.is_running:
             self._telemetry_tmp_base_free = None
             self._telemetry_tmp_peak_used = 0
@@ -23679,6 +24255,8 @@ class PS5ConverterGUI:
         Zeigt die Werte sofort in der Fortschrittsanzeige und Info-Box an,
         noch bevor der Benutzer auf Start drückt.
         """
+        if _args and getattr(self, "_nur_umbeschriften", False):
+            return
         if _args:
             # Der Hinweistext der Quelle haengt an der Aufgabe: sofort nachziehen, die Berechnung folgt entprellt.
             self._hinweisfelder_aktualisieren()
@@ -26000,20 +26578,33 @@ class PS5ConverterGUI:
         tk.Frame(container, bg=self._COLORS["border"], height=1).pack(fill="x", pady=(10, 4))
         patch_head = tk.Frame(container, bg=self._COLORS["bg_main"])
         patch_head.pack(fill="x", pady=(0, 4))
-        tk.Label(patch_head, text=self._t("info_popup.updates_header"),
-             font=(UI_SCHRIFT, pt(9), "bold"),
-             fg=self._COLORS["fg_accent"],
-             bg=self._COLORS["bg_main"]).pack(side="left", anchor="w")
-        tk.Label(patch_head, textvariable=self._patch_status_var,
-             font=(UI_SCHRIFT, pt(8)),
-             fg=self._COLORS["fg_secondary"],
-             bg=self._COLORS["bg_main"]).pack(side="right", anchor="e")
-        # Angefangene (abgebrochene) Update-Downloads dieses Spiels von der Platte nehmen.
+        _patch_kopf = tk.Label(patch_head, text=self._t("info_popup.updates_header"),
+                               font=(UI_SCHRIFT, pt(9), "bold"),
+                               fg=self._COLORS["fg_accent"],
+                               bg=self._COLORS["bg_main"])
+        _patch_kopf.pack(side="left", anchor="w")
+        # Angefangene (abgebrochene) Update-Downloads dieses Spiels von der Platte nehmen. Zuerst gepackt, damit eine lange
+        # Statusmeldung den Knopf nicht zusammendrueckt (gp5 R10D-4): Die Meldung bricht stattdessen um.
         _teil_knopf = self._pw.Button(patch_head, text=self._t("info_popup.teil_loeschen"),
                                       command=self._info_teil_loeschen, style="Klein.TButton",
                                       bg=self._COLORS["bg_main"])
-        _teil_knopf.pack(side="right", padx=(0, 12))
+        _teil_knopf.pack(side="right")
         self._tooltip(_teil_knopf, "info_popup.teil_loeschen_hint", delay_ms=600, wraplength=420)
+        _patch_status = tk.Label(patch_head, textvariable=self._patch_status_var,
+                                 font=(UI_SCHRIFT, pt(8)),
+                                 fg=self._COLORS["fg_secondary"],
+                                 bg=self._COLORS["bg_main"], justify="right")
+        _patch_status.pack(side="right", anchor="e", padx=(0, 12))
+
+        def _patch_status_umbrechen(_ereignis=None) -> None:
+            try:
+                frei = (patch_head.winfo_width() - _patch_kopf.winfo_reqwidth() - _teil_knopf.winfo_reqwidth()
+                        - knopfmass(40, patch_head))
+                _patch_status.configure(wraplength=max(knopfmass(120, patch_head), frei))
+            except tk.TclError:
+                pass
+
+        patch_head.bind("<Configure>", _patch_status_umbrechen, add="+")
 
         # ── Auskunft und Knopf, solange der Abruf gesperrt ist ──────────────
         # Ohne diesen Bereich stand der Anwender vor einer leeren Liste ohne
@@ -28585,9 +29176,31 @@ class PS5ConverterGUI:
     #: Write 496, Extr. 385. Die seltene Zeile "... geschrieben | Obergrenze
     #: ~..." (657 px, nur bei ungenauer Gesamtgroesse) darf weiter umbrechen -
     #: fuer sie Platz zu halten, kostete den Balken in jedem Lauf 90 px.
-    _FORTSCHRITTSTEXT_MUSTER: tuple[str, ...] = (
-        "Copy: 888.88/888.88 GB | Rest: 888.88 GB | 888.8 MB/s (steigend) | ETA: 888:88",
-    )
+    #: Seit 08.12.2026 ist das Feld uebersetzt (progress.size_*): Die Muster
+    #: entstehen deshalb in allen fuenf Sprachen, die Breite reicht fuer die
+    #: laengste - sonst braeche die Zeile nach einem Sprachwechsel wieder um.
+    @staticmethod
+    def _fortschrittstext_muster() -> tuple[str, ...]:
+        zahl = {"done": "888.88", "total": "888.88", "rest": "888.88"}
+        roh = {"done": "888.88 GB", "total": "888.88 GB", "rest": "888.88 GB"}
+        zeilen: list[str] = []
+        for sprache in SUPPORTED_LANGUAGES:
+            def _tr(schluessel: str, **werte: object) -> str:
+                return i18n_translate(sprache, schluessel, **werte)
+            trend = max((_tr("progress.trend_" + k)
+                         for k in ("stabil", "steigend", "fallend")), key=len)
+            phase = max((_tr("progress.size_phase_" + k)
+                         for k in ("extract", "unpack", "verify", "compare", "other")), key=len)
+            zeilen += [
+                "%s | 888.8 MB/s (%s) | ETA: 888:88" % (_tr("progress.size_copy", **zahl), trend),
+                "%s | 888.8 MB/s | ETA: 888:88" % _tr("progress.size_write", **zahl),
+                "%s | 888.8 MB/s | ETA: 888:88" % _tr("progress.size_compress", **zahl),
+                "%s | 888.8 MB/s | ETA: 888:88" % _tr("progress.size_payload", **roh),
+                "%s | 888.8 MB/s | ETA: 888:88" % _tr("progress.size_phase_percent", phase=phase,
+                                                      pct="88.8", total="888.88"),
+            ]
+        return tuple(zeilen)
+
     #: Nie schmaler als die frueheren festen 520 px.
     _FORTSCHRITTSTEXT_MINDESTBREITE = 520
 
@@ -28608,7 +29221,7 @@ class PS5ConverterGUI:
             import tkinter.font as tkfont  # noqa: PLC0415
             schrift = tkfont.Font(root=self.root, font=self.size_label.cget("font"))
             breite = max(schrift.measure(muster)
-                         for muster in self._FORTSCHRITTSTEXT_MUSTER)
+                         for muster in self._fortschrittstext_muster())
         except Exception as exc:  # noqa: BLE001
             logger.debug("Fortschrittstext nicht messbar: %s", exc)
             return self._FORTSCHRITTSTEXT_MINDESTBREITE
@@ -30482,6 +31095,7 @@ class PS5ConverterGUI:
             self.progress_var.set(0)
         if hasattr(self, "size_label"):
             self.size_label.config(text="")
+            self._schedule_caption_redraw(self._redraw_content_captions)     # gp5 R3D-2: altes Bild weg
         self.console_view.delete("1.0", tk.END)
         self._vorab_log_ausgeben()
         effective_tmp = self._get_runtime_temp_dir()
@@ -31483,15 +32097,12 @@ class PS5ConverterGUI:
             if engine_eta_seconds is not None and engine_eta_seconds >= 0.0:
                 precise_eta_seconds = engine_eta_seconds
                 eta_source = "engine_compress"
+            # Groessenfeld uebersetzt (08.12.2026): bis dahin stand "Kompr./Rest" in jeder Sprache.
+            new_size = self._t("progress.size_compress", done=f"{done_gb:.2f}",
+                               total=f"{total_gb:.2f}", rest=f"{rem_gb:.2f}")
             if engine_rate_bps is not None and engine_rate_bps > 0.0:
                 rate_mb = engine_rate_bps / (1024 ** 2)
-                new_size = (
-                    f"Kompr.: {done_gb:.2f}/{total_gb:.2f} GB"
-                    f" | Rest: {rem_gb:.2f} GB"
-                    f" | {rate_mb:.1f} MB/s"
-                )
-            else:
-                new_size = f"Kompr.: {done_gb:.2f}/{total_gb:.2f} GB | Rest: {rem_gb:.2f} GB"
+                new_size += f" | {rate_mb:.1f} MB/s"
         elif (
             engine_phase in {"extract", "unpack", "verify", "compare"}
             and engine_pct is not None
@@ -31507,52 +32118,48 @@ class PS5ConverterGUI:
             )
             if total_b > 0:
                 total_gb = total_b / (1024 ** 3)
-                phase_label = {
-                    "extract": "Extr.",
-                    "unpack": "Unpack",
-                    "verify": "Verify",
-                    "compare": "Compare",
-                }.get(engine_phase, "Verarb.")
+                phase_label = self._t("progress.size_phase_" + (
+                    engine_phase if engine_phase in {"extract", "unpack", "verify", "compare"}
+                    else "other"))
                 if engine_eta_seconds is not None and engine_eta_seconds >= 0.0:
                     precise_eta_seconds = engine_eta_seconds
                     eta_source = f"engine_{engine_phase}"
+                new_size = self._t("progress.size_phase_percent", phase=phase_label,
+                                   pct=f"{engine_pct:.1f}", total=f"{total_gb:.2f}")
                 if engine_rate_bps is not None and engine_rate_bps > 0.0:
                     rate_mb = engine_rate_bps / (1024 ** 2)
-                    new_size = (
-                        f"{phase_label}: {engine_pct:.1f}% von {total_gb:.2f} GB"
-                        f" | {rate_mb:.1f} MB/s"
-                    )
-                else:
-                    new_size = f"{phase_label}: {engine_pct:.1f}% von {total_gb:.2f} GB"
+                    new_size += f" | {rate_mb:.1f} MB/s"
             else:
                 new_size = ""
         elif self._copy_total_bytes > 0:
             done_b = max(0, min(int(self._copy_done_bytes), int(self._copy_total_bytes)))
             rem_b = max(0, int(self._copy_total_bytes) - done_b)
             rate_bps = float(getattr(self, "_copy_rate_bps", 0.0) or 0.0)
+            # Trend ist eine Kennung; uebersetzt wird erst hier (08.12.2026).
             trend = str(getattr(self, "_copy_rate_trend", "") or "")
+            if trend in ("stabil", "steigend", "fallend"):
+                trend = self._t("progress.trend_" + trend)
+            else:
+                trend = ""
             total_exact = bool(getattr(self, "_copy_total_exact", False))
             if total_exact:
                 done_gb = done_b / (1024 ** 3)
                 total_gb = int(self._copy_total_bytes) / (1024 ** 3)
                 rem_gb = rem_b / (1024 ** 3)
+                new_size = self._t("progress.size_copy", done=f"{done_gb:.2f}",
+                                   total=f"{total_gb:.2f}", rest=f"{rem_gb:.2f}")
                 if rate_bps > 0.0:
                     rate_mb = rate_bps / (1024 ** 2)
                     precise_eta_seconds = (rem_b / rate_bps) if rem_b > 0 else 0.0
                     eta_source = "copy"
-                    new_size = (
-                        f"Copy: {done_gb:.2f}/{total_gb:.2f} GB"
-                        f" | Rest: {rem_gb:.2f} GB"
-                        f" | {rate_mb:.1f} MB/s"
-                    )
+                    new_size += f" | {rate_mb:.1f} MB/s"
                     if trend:
                         new_size += f" ({trend})"
-                else:
-                    new_size = f"Copy: {done_gb:.2f}/{total_gb:.2f} GB | Rest: {rem_gb:.2f} GB"
             else:
-                new_size = f"Copy: {self._fmt_bytes(done_b)} geschrieben"
+                new_size = self._t("progress.size_copy_written", done=self._fmt_bytes(done_b))
                 if self._copy_total_bytes > 0:
-                    new_size += f" | Obergrenze ~{self._fmt_bytes(int(self._copy_total_bytes))}"
+                    new_size += " | " + self._t(
+                        "progress.size_upper_bound", size=self._fmt_bytes(int(self._copy_total_bytes)))
                 if rate_bps > 0.0:
                     new_size += f" | {rate_bps / (1024 ** 2):.1f} MB/s"
                     if trend:
@@ -31566,21 +32173,18 @@ class PS5ConverterGUI:
                 done_gb = done_b / (1024 ** 3)
                 total_gb = int(self._monitor_total_bytes) / (1024 ** 3)
                 rem_gb = rem_b / (1024 ** 3)
+                new_size = self._t("progress.size_write", done=f"{done_gb:.2f}",
+                                   total=f"{total_gb:.2f}", rest=f"{rem_gb:.2f}")
                 if rate_bps > 0.0:
                     rate_mb = rate_bps / (1024 ** 2)
                     precise_eta_seconds = (rem_b / rate_bps) if rem_b > 0 else 0.0
                     eta_source = "monitor"
-                    new_size = (
-                        f"Write: {done_gb:.2f}/{total_gb:.2f} GB"
-                        f" | Rest: {rem_gb:.2f} GB"
-                        f" | {rate_mb:.1f} MB/s"
-                    )
-                else:
-                    new_size = f"Write: {done_gb:.2f}/{total_gb:.2f} GB | Rest: {rem_gb:.2f} GB"
+                    new_size += f" | {rate_mb:.1f} MB/s"
             else:
-                new_size = f"Write: {self._fmt_bytes(done_b)} geschrieben"
+                new_size = self._t("progress.size_write_written", done=self._fmt_bytes(done_b))
                 if self._monitor_total_bytes > 0:
-                    new_size += f" | Obergrenze ~{self._fmt_bytes(int(self._monitor_total_bytes))}"
+                    new_size += " | " + self._t(
+                        "progress.size_upper_bound", size=self._fmt_bytes(int(self._monitor_total_bytes)))
                 if rate_bps > 0.0:
                     new_size += f" | {rate_bps / (1024 ** 2):.1f} MB/s"
         elif (
@@ -31597,19 +32201,12 @@ class PS5ConverterGUI:
             payload_t0 = float(getattr(pe, "_payload_t0", 0.0) or 0.0)
             elapsed = max(0.001, time.monotonic() - payload_t0) if payload_t0 > 0.0 else 0.0
             rate_bps = (done_b / elapsed) if elapsed > 0.0 and done_b > 0 else 0.0
+            new_size = self._t("progress.size_payload", done=self._fmt_bytes(done_b),
+                               total=self._fmt_bytes(total_b), rest=self._fmt_bytes(rem_b))
             if rate_bps > 0.0:
                 precise_eta_seconds = (rem_b / rate_bps) if rem_b > 0 else 0.0
                 eta_source = "payload"
-                new_size = (
-                    f"Verarb.: {self._fmt_bytes(done_b)}/{self._fmt_bytes(total_b)}"
-                    f" | Rest: {self._fmt_bytes(rem_b)}"
-                    f" | {rate_bps / (1024 ** 2):.1f} MB/s"
-                )
-            else:
-                new_size = (
-                    f"Verarb.: {self._fmt_bytes(done_b)}/{self._fmt_bytes(total_b)}"
-                    f" | Rest: {self._fmt_bytes(rem_b)}"
-                )
+                new_size += f" | {rate_bps / (1024 ** 2):.1f} MB/s"
         elif self.task_total_source_bytes > 0:
             new_size = self._t("info.source_size",
                                size=self._fmt_bytes(self.task_total_source_bytes))
@@ -34915,6 +35512,9 @@ class PS5ConverterGUI:
                         mode, str(getattr(self, "_lauf_zielformat", "") or ""))
                     if hasattr(self, "size_label") and _size_text:
                         self.size_label.config(text=_size_text)
+                        # gp5 R3D-8: Ohne Neuzeichnen behielt der Schlusstext das Bild des letzten Lauftexts (256x60 statt
+                        # 160x20, Leiste 112 statt 72 px) - und danach kommt kein Takt mehr, der es richtet.
+                        self._schedule_caption_redraw(self._redraw_content_captions)
                     self.run_btn.config(state=tk.NORMAL)
                     self.abort_btn.config(state=tk.DISABLED)
                     # Fortschrittsbalken und Prozent-Label ausblenden
@@ -35806,7 +36406,8 @@ class PS5ConverterGUI:
                 popen_extra=self._werkzeug_popen_extra(), platz_pruefen=platz)
         except ps5_pkg_werkzeug.Fehler as exc:
             if self.is_running:
-                self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.entpacken_fehler", grund=str(exc))))
+                self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.entpacken_fehler",
+                                                                   grund=konsole_ftp.fehler_text(exc, self._t))))
             return False
         finally:
             self.progress_engine.teilschritt_ende()
@@ -35995,7 +36596,8 @@ class PS5ConverterGUI:
             self._set_status(self._t("pkgquelle.status_forge_stufe", stufe=self._forge_stufe_text(stufe), prozent=int(prozent)))
 
         def zeile(text_zeile: str) -> None:
-            self._append_to_log(str(text_zeile).rstrip("\n") + "\n")
+            # Eigene Zeilen von forge_cli uebersetzt (08.12.2026), Forges Zeilen unveraendert.
+            self._append_to_log(forge_cli.zeile_verstaendlich(str(text_zeile).rstrip("\n"), self._t) + "\n")
 
         def _zahl(schluessel: str, vorgabe: int) -> int:
             try:
@@ -36046,7 +36648,8 @@ class PS5ConverterGUI:
         except ps5_pkg_werkzeug.Fehler as exc:
             if self.is_running:
                 self._append_to_log(self._t('log.auto.0088', v0=self._t(
-                    "pkgquelle.forge_fehler", grund=forge_cli.fehler_verstaendlich(str(exc), self._t))))
+                    "pkgquelle.forge_fehler",
+                    grund=forge_cli.fehler_verstaendlich(konsole_ftp.fehler_text(exc, self._t), self._t))))
             return False
         except OSError as exc:
             if self.is_running:
@@ -37289,7 +37892,10 @@ class PS5ConverterGUI:
                 progress_start=3.0,
                 progress_end=45.0,
             ):
-                self._append_to_log(self._t("log.exfat_umpacken_leser_scheitert"))
+                # gp5 R3H-1: Bei Namen, die Windows gleichsetzt, steht der Grund schon im Protokoll - der Rat zum Umweg ueber
+                # Aufgabe 3 fuehrte nicht weiter (sie lehnt dasselbe Abbild ab).
+                if not getattr(self, "_exfat_namen_abgelehnt", False):
+                    self._append_to_log(self._t("log.exfat_umpacken_leser_scheitert"))
                 return False
             self._phase_dauer_melden("phase.entpacken", t_entpacken)
 
@@ -39972,8 +40578,9 @@ class PS5ConverterGUI:
         if tausch.getauscht:
             melden(self._t("ps5pkg.forge_ng_eingesetzt", alt=tausch.vorher, neu=tausch.nachher))
         elif tausch.fehler and (tausch.vorher or forge_cli.ng_aelter(tausch.nachher, neueste)):
+            # grund uebersetzt (08.12.2026): der Satz "Dump Forge meldet Erfolg, ..." stand sonst deutsch in jeder Sprache.
             melden(self._t("ps5pkg.forge_ng_nicht_eingesetzt", neu=neueste, alt=tausch.nachher or tausch.vorher or "-",
-                           grund=tausch.fehler))
+                           grund=forge_cli.fehler_verstaendlich(konsole_ftp.meldung_text(tausch.fehler, self._t), self._t)))
         elif tausch.fehler:
             logger.debug("NG-Fassung im Abbild nicht lesbar (%s): %s", abbild, tausch.fehler)
 
@@ -40944,7 +41551,7 @@ class PS5ConverterGUI:
                 frei = bool(self.ampr_integrate_var.get()) and self._ampr_methode() == AMPR_METHODE_ASSETPACK
             except (AttributeError, tk.TclError):
                 frei = False
-            combo.configure(values=texte, width=max(10, min(16, max(len(t) for t in texte))))
+            combo.configure(values=texte, width=max(10, min(17, max(len(t) for t in texte))))      # 17: gp5 R6D-4
             self._ampr_stufe_var.set(angezeigt)
             combo.configure(state="readonly" if frei else "disabled")
             pfeil = getattr(self, "ampr_stufe_pfeil", None)
@@ -42817,11 +43424,11 @@ class PS5ConverterGUI:
             return True
         except ampr_zstdpack.ZstdPackFehler as exc:
             grund = str(exc)
-            schluessel = grund.split(":", 1)[0]
-            if schluessel.startswith(("ampr_pack.", "ampr_zstd.")) and ":" not in grund:
+            if re.fullmatch(r"ampr_(?:pack|zstd)\.\w+", grund):
                 self._append_to_log(self._t(grund))
             else:
-                self._append_to_log(self._t("ampr_zstd.fehlgeschlagen", error=grund))
+                # "<kennung>: <einzelheit>" uebersetzt (08.12.2026), stand bis dahin roh da.
+                self._append_to_log(self._t("ampr_zstd.fehlgeschlagen", error=self._zstd_fehler_text(exc)))
             return False
         except Exception as exc:  # noqa: BLE001
             logger.exception("zstd-Messdurchgang: unerwarteter Fehler")
@@ -43033,11 +43640,11 @@ class PS5ConverterGUI:
             self._append_to_log(self._t("ampr_zstd.hinweis_ng"))
         except ampr_zstdpack.ZstdPackFehler as exc:
             grund = str(exc)
-            schluessel = grund.split(":", 1)[0]
-            if schluessel.startswith(("ampr_pack.", "ampr_zstd.")) and ":" not in grund:
+            if re.fullmatch(r"ampr_(?:pack|zstd)\.\w+", grund):
                 self._append_to_log(self._t(grund))
             else:
-                self._append_to_log(self._t("ampr_zstd.fehlgeschlagen", error=grund))
+                # "<kennung>: <einzelheit>" uebersetzt (08.12.2026), stand bis dahin roh da.
+                self._append_to_log(self._t("ampr_zstd.fehlgeschlagen", error=self._zstd_fehler_text(exc)))
             return False
         except Exception as exc:  # noqa: BLE001
             logger.exception("zstd-Packs: unerwarteter Fehler")
@@ -43062,7 +43669,7 @@ class PS5ConverterGUI:
             ergebnis_r = ampr_zstdpack.originale_entfernen(
                 ordner, index, abbruch=lambda: not self.is_running)
         except ampr_zstdpack.ZstdPackFehler as exc:
-            self._append_to_log(self._t("ampr_pack.originale_fehlgeschlagen", error=exc))
+            self._append_to_log(self._t("ampr_pack.originale_fehlgeschlagen", error=self._zstd_fehler_text(exc)))
             return False
         self._append_to_log(self._t(
             "ampr_pack.originale_entfernt", count=ergebnis_r["files"],
@@ -43246,7 +43853,8 @@ class PS5ConverterGUI:
             try:
                 weg = ampr_zstdpack.originale_entfernen(ordner, index, abbruch=abbruch)
             except Fehler as exc:
-                raise Fehler(self._t("ampr_pack.originale_fehlgeschlagen", error=exc)) from exc
+                # gp5 R3H-2: die Kennung (ampr_pack.abgebrochen ...) uebersetzt, wie in _ampr_zstdpakete_bauen.
+                raise Fehler(self._t("ampr_pack.originale_fehlgeschlagen", error=self._zstd_fehler_text(exc))) from exc
             entfernt = int(weg["files"])
             melden(self._t("ampr_pack.originale_entfernt", count=weg["files"],
                            size=self._fmt_bytes(weg["bytes"]), dirs=weg["directories"]))
@@ -44293,7 +44901,7 @@ class PS5ConverterGUI:
                         netzfehler[0], len(fehler))
             sichtbar = [z for z in fehler if not z.endswith(": " + netzfehler[0])]
         for zeile in sichtbar:
-            melden(self._t("ampr.update_fehler", fehler=zeile))
+            melden(self._t("ampr.update_fehler", fehler=konsole_ftp.meldung_text(zeile, self._t)))
         if auto:
             if geantwortet and not fehler:
                 self._ng_auto_vermerken()          # ein Fehlschlag beim Holen wird beim naechsten Start wiederholt
@@ -44473,6 +45081,13 @@ class PS5ConverterGUI:
         if auto and str(self._load_setting(programm_update.ABGELEHNT, "") or "") == freigabe.fassung:
             logger.info("Programm-Update: %s hat der Anwender schon abgelehnt - beim Start keine Rueckfrage", freigabe.fassung)
             return
+        # Liegt die Fassung schon geladen da, fragt der Start nur einmal, ob der Ordner aufgehen soll. Bis zum 08.12.2026
+        # kam die Frage jeden Tag wieder, wer bewusst bei der alten Fassung blieb, konnte sie nur mit Loeschen der Datei
+        # loswerden (Gesamtpruefung). Der Knopf in den Einstellungen fragt weiter.
+        if auto and angebot.get("schon_da") and \
+                str(self._load_setting(programm_update.SCHON_DA_GEFRAGT, "") or "") == freigabe.fassung:
+            logger.info("Programm-Update: %s liegt schon geladen vor, beim Start schon einmal gefragt", freigabe.fassung)
+            return
         self._programm_update_anbieten(freigabe, angebot, parent)
 
     def _programm_update_anbieten(self, freigabe, angebot: dict, parent=None) -> None:
@@ -44494,7 +45109,10 @@ class PS5ConverterGUI:
             return
         if angebot.get("schon_da"):
             self._append_to_log(self._t("progupd.log_schon_da", neu=freigabe.fassung, pfad=ziel))
-            if messagebox.askyesno(titel, self._t("progupd.frage_schon_da", neu=freigabe.fassung, pfad=ziel), parent=eltern):
+            offen = messagebox.askyesno(titel, self._t("progupd.frage_schon_da", neu=freigabe.fassung, pfad=ziel),
+                                        parent=eltern)
+            self._save_setting(programm_update.SCHON_DA_GEFRAGT, freigabe.fassung)
+            if offen:
                 self._oeffnen_oder_melden(os.path.dirname(ziel), titel=titel, parent=eltern)
             return
         frage = self._t("progupd.frage", neu=freigabe.fassung, alt=APP_VERSION, datei=anhang.name,
@@ -44568,6 +45186,23 @@ class PS5ConverterGUI:
         if not self._programm_update_suchen(auto=False, rueckmeldung=_zeile, fertig=_ende, parent=parent):
             _zeile(self._t("ampr.update_anzeige_schon"))
             _ende()
+
+    def _programm_update_beim_beenden(self, warten: "float | None" = None) -> None:
+        """Beim Programmende und beim Neustart: einen laufenden Download der neuen Fassung abbrechen und warten, bis er
+        aufgeraeumt hat.
+
+        Der Faden war ein Daemon und starb mit dem Prozess - die ``.part`` (bis ~350 MB) blieb im Download-Ordner liegen
+        (Gesamtpruefung 08.12.2026). Abgebrochen nimmt :func:`programm_update.laden` die Teildatei selbst weg. Der Abbruch
+        greift erst vor dem naechsten Block, ein stockender Lesevorgang darf bis ``_AMPR_UPDATE_FRIST`` dauern - darum
+        wartet es ohne Angabe so lange plus etwas Luft (R2H-3).
+        """
+        if warten is None:
+            warten = float(self._AMPR_UPDATE_FRIST) + 5.0
+        lauf = getattr(self, "_programm_update_lauf", None) or {}
+        faden = lauf.get("faden")
+        if lauf.get("aktiv") and faden is not None and faden.is_alive():
+            lauf["abbruch"].set()
+            faden.join(warten)
 
     def _programm_update_ladefenster(self, freigabe, anhang, ziel: str) -> None:
         """Laedt die neue Fassung mit sichtbarem Fortschritt; danach geht der Ordner auf.
@@ -44717,7 +45352,11 @@ class PS5ConverterGUI:
 
         schliessen_btn.configure(command=_schliessen)
         win.protocol("WM_DELETE_WINDOW", _schliessen)
-        threading.Thread(target=_arbeit, daemon=True, name="programm-update-laden").start()
+        faden = threading.Thread(target=_arbeit, daemon=True, name="programm-update-laden")
+        # Fuer das Programmende (_shutdown): Abbruch setzen und warten, bis die Teildatei weg ist.
+        lauf["abbruch"] = abbruch
+        lauf["faden"] = faden
+        faden.start()
         _takt()
 
     #: Wohin Sicherungen der ``config.ini`` von der Konsole gehen. Wie der
@@ -45613,6 +46252,8 @@ class PS5ConverterGUI:
                 progress_end=24.0,
             ):
                 search_root = tmp_extract
+            elif getattr(self, "_exfat_namen_abgelehnt", False):
+                pass                        # 08.12.2026 (gp5 F1-3): Namenskollision gemeldet - kein OSFMount-Ausweichweg
             else:
                 self._append_to_log(self._t('log.auto.0162'))
                 self._set_status(self._t("status.mount_exfat"))
@@ -46799,6 +47440,8 @@ class PS5ConverterGUI:
             # Abgebrochen, nicht gescheitert: Der OSFMount-Weg darf nicht anlaufen. Er legte den eben
             # entfernten Zielordner leer wieder an (Fenstermessung 04.11.2026, Aufgabe 3 und 6).
             return False
+        if getattr(self, "_exfat_namen_abgelehnt", False):
+            return False                    # 08.12.2026 (gp5 F1-3): Namenskollision - OSFMount/robocopy ueberschriebe genauso
         self._append_to_log(self._t('log.auto.0223'))
         self.progress_engine.begin_prepare(self._t("progress.prepare.find_osfmount"))
         self.root.after(0, lambda: self.status_label.config(
@@ -48408,6 +49051,12 @@ class PS5ConverterGUI:
                 progress_end=progress_end,
             )
 
+        # R2H-1: ``mkpfs unpack`` ueberschreibt bei exFAT gleichgesetzte Namen still - vorher pruefen, sonst schlug erst die
+        # Vollstaendigkeitspruefung mit einem ungenauen "unvollstaendig" an.
+        self._exfat_namen_abgelehnt = False
+        if kind == "exfat" and self._exfat_namen_vorab_ablehnen(inner_path):
+            return False
+
         entpackt = self._execute_mkpfs(
             ["unpack", "--overwrite", inner_path, out_dir],
             monitor_target_path=out_dir,
@@ -48439,6 +49088,8 @@ class PS5ConverterGUI:
 
         if not self.is_running:
             return False                    # abgebrochen, nicht gescheitert: kein Ausweichweg
+        if getattr(self, "_exfat_namen_abgelehnt", False):
+            return False                    # 08.12.2026 (gp5 F1-3): Namenskollision - OSFMount/robocopy ueberschriebe genauso
         self._append_to_log(self._t('log.auto.0255'))
         return self._extract_exfat_via_osfmount(
             inner_path,
@@ -49715,12 +50366,49 @@ class PS5ConverterGUI:
                     logger.debug("Teildatei nicht entfernbar (%s): %s", teil_path, exc)
 
     def _zstd_fehler_text(self, exc: BaseException) -> str:
-        """Der Text zu einer ``ZstdPackFehler``: Schluessel wie ``ampr_zstd.band_fehlt`` werden uebersetzt, anderes bleibt wie es ist."""
+        """Der Text zu einer ``ZstdPackFehler``: Schluessel wie ``ampr_zstd.band_ungueltig`` werden uebersetzt, anderes bleibt wie es ist.
+
+        Seit 08.12.2026 auch die Form ``<kennung>: <einzelheit>`` (bis dahin roh im Protokoll, z. B. "ampr_zstd.band_kurz: x.bin"):
+        uebersetzt ueber ``<kennung>_detail`` mit ``{detail}`` - nicht ueber ``<kennung>`` selbst, denn ``ampr_zstd.index_fehlt`` ist
+        schon eine Protokollzeile mit anderer Bedeutung. Wird an jeder Stelle genutzt, die den Text zeigt.
+        """
         grund = str(exc)
-        schluessel = grund.split(":", 1)[0]
-        if schluessel.startswith(("ampr_pack.", "ampr_zstd.")) and ":" not in grund:
-            return self._t(grund)
+        schluessel, trenner, einzelheit = grund.partition(":")
+        if re.fullmatch(r"ampr_(?:pack|zstd)\.\w+", schluessel):
+            if not trenner:
+                return self._t(grund)
+            text = self._t(schluessel + "_detail", detail=einzelheit.strip())
+            if text != schluessel + "_detail":
+                return text
         return grund
+
+    def _ftp_fehler_text(self, exc: BaseException) -> str:
+        """Fehlertext einer Bibliotheksuebertragung; eine falsche Groesse (auch als Ursache) in der Sprache des Anwenders.
+
+        08.12.2026 (S1-9): bis dahin kam "... hat auf der Konsole %d statt %d Byte" roh in jeder Sprache an. Die Groessen
+        tragen die genaue Bytezahl mit: gerundet sahen "9.31 GB" und "9.31 GB" bei 4 MiB Abweichung gleich aus (R2H-2).
+        """
+        def _groesse(wert: int) -> str:
+            return "%s (%d B)" % (self._fmt_bytes(wert), wert)
+
+        fehler: "BaseException | None" = exc
+        for _ in range(4):
+            # Nur durch Fehler aus konsole_ftp hindurch: Ein eigener, schon uebersetzter Text (WebKit-USB-Weg: OSError mit
+            # webkit.log_usb_groesse_falsch ``from`` dem FtpFehler) bleibt stehen (gp5 R2S-1).
+            if not isinstance(fehler, konsole_ftp.FtpFehler):
+                break
+            if isinstance(fehler, konsole_ftp.GroesseFalsch) and fehler.ist is not None \
+                    and fehler.erwartet is not None:
+                return self._t("library.groesse_falsch", datei=fehler.pfad or "?",
+                               erwartet=_groesse(int(fehler.erwartet)),
+                               ist=_groesse(int(fehler.ist)))
+            fehler = fehler.__cause__
+        # gp5 R2S-1: jeder andere Fehler aus konsole_ftp ueber seine Kennung (``FtpFehler.art``) in der Sprache des Anwenders;
+        # bis dahin kamen "x nicht schreibbar: ...", "nach 3 Versuchen", "nicht erreichbar - laeuft ftpsrv?" deutsch an.
+        # Alles andere (ftplib, OSError, ein schon uebersetzter Text) bleibt ``str(exc)``.
+        # gp5 Runde 4: nie leer. ``EOFError()`` von ftplib hat keinen Text, und die Aufrufer pruefen ``if fehler:`` - der
+        # Abbruch waere als Erfolg gemeldet worden.
+        return konsole_ftp.fehler_text(exc, self._t, groesse=_groesse) or type(exc).__name__
 
     def _create_ffpfsc_aus_strom(
         self,
@@ -50016,6 +50704,42 @@ class PS5ConverterGUI:
         return self._pruefstand()._verify_exfat_file_count(
             exfat_path, expected_file_count)
 
+    @staticmethod
+    def _exfat_namenskollisionen(src_path: Path) -> list[str]:
+        """Pfade im exFAT-Abbild, die Windows als denselben Namen ansieht (``ufs2_dateisystem.namenskollisionen_pfade``:
+        NTFS-Tabelle, Punkt/Leerzeichen am Ende zaehlt nicht). Leer, wenn keine - oder wenn sich das Abbild hier nicht lesen
+        laesst: Dann meldet ``extract_exfat_image`` den Lesefehler selbst (08.12.2026, gp5 F1-3)."""
+        try:
+            from mkpfs.exfat import ExfatReader  # pyright: ignore[reportMissingImports]
+            with open(src_path, "rb") as fh:
+                stapel = list(ExfatReader(fh).root_entries())
+            pfade: list[str] = []
+            while stapel:
+                eintrag = stapel.pop()
+                pfade.append(str(eintrag.rel_path))
+                stapel.extend(getattr(eintrag, "children", None) or [])
+        except Exception:
+            return []
+        return ufs2_dateisystem.namenskollisionen_pfade(pfade)
+
+    def _exfat_namen_vorab_ablehnen(self, src_file: "str | Path") -> bool:
+        """True (mit Meldung im Protokoll), wenn das exFAT-Abbild Namen traegt, die Windows gleichsetzt.
+
+        Vor JEDEM Entpacken eines exFAT-Abbilds: ``mkpfs unpack`` prueft das nicht und ueberschreibt still - bis R2H-1
+        (08.12.2026) stand die Pruefung nur im Rueckfallweg :meth:`_extract_exfat_to_folder_mkpfs`. Setzt
+        ``_exfat_namen_abgelehnt``, damit die Aufrufer keinen Ausweichweg nehmen (der ueberschriebe genauso).
+        """
+        mkpfs_parent = self._extract_embedded_mkpfs()
+        if mkpfs_parent and mkpfs_parent not in sys.path:
+            sys.path.insert(0, mkpfs_parent)
+        kollisionen = self._exfat_namenskollisionen(Path(src_file))
+        if not kollisionen:
+            return False
+        beispiele = ", ".join(repr(n) for n in kollisionen[:5]) + (", ..." if len(kollisionen) > 5 else "")
+        self._append_to_log(self._t("ufs2_extract.names_collide", count=len(kollisionen), names=beispiele))
+        self._exfat_namen_abgelehnt = True
+        return True
+
     def _extract_exfat_to_folder_mkpfs(
         self,
         src_file: str,
@@ -50028,6 +50752,9 @@ class PS5ConverterGUI:
     ) -> bool:
         """Extrahiert ein raw-exFAT-Image nativ ueber die vendorte MkPFS-Engine."""
 
+        # Zuerst zuruecksetzen: Ein True aus einem frueheren Lauf haette die Aufrufer sonst an einem fruehen Ausstieg hier
+        # vom OSFMount-Ausweichweg abgehalten (R2H-5).
+        self._exfat_namen_abgelehnt = False
         mkpfs_parent = self._extract_embedded_mkpfs()
         if not mkpfs_parent:
             self._append_to_log(self._t('log.auto.0264'))
@@ -50048,6 +50775,11 @@ class PS5ConverterGUI:
         dest_path = Path(dest_folder).expanduser().resolve()
         if not src_path.is_file():
             self._append_to_log(self._t('log.auto.0275', v0=src_path))
+            return False
+
+        # 08.12.2026 (gp5 F1-3): Namen, die Windows gleichsetzt (``a``/``a.``/``a ``/``A``), ueberschrieben sich beim
+        # Entpacken still. Vorher pruefen, nichts anfassen; die Aufrufer nehmen danach keinen OSFMount-Ausweichweg.
+        if self._exfat_namen_vorab_ablehnen(src_path):
             return False
 
         # Nie einen Ordner leeren, in dem die Quelle liegt (H8-1).
@@ -50736,6 +51468,17 @@ class PS5ConverterGUI:
                   relief="flat", cursor="hand2", padx=20, pady=8,
                   command=_on_close).pack(pady=16)
 
+        # Jeder Textblock direkt auf der Flaeche bricht an der Breite um, die das Fenster ihm laesst: Mit festem
+        # Umbruch (500/620 px) war er bei Mindestbreite in jeder Sprache abgeschnitten (gemessen 08.12.2026).
+        for _textblock in inner.winfo_children():
+            if isinstance(_textblock, tk.Label) and not str(_textblock.cget("image")) \
+                    and str(_textblock.cget("text")).strip():
+                try:
+                    _vorgabe = int(float(str(_textblock.cget("wraplength"))))
+                except (tk.TclError, ValueError):
+                    _vorgabe = 0
+                self._umbruch_folgt_platz(_textblock, _vorgabe)
+
         win.lift()
         win.focus_force()
 
@@ -51081,6 +51824,8 @@ class PS5ConverterGUI:
                 if text:
                     dank = tk.Label(karte, text=text, font=(UI_SCHRIFT, pt(9), "italic"),
                                     bg=c["bg_card"], fg=c["fg_primary"], anchor="w", justify="left")
+                    dank._neu_beschriften = (lambda d=dank, e=eintrag:
+                                             d.configure(text=e.dank_text(self._current_language)))
                 karten.append((karte, dank))
                 liste.append(karte)
             raster_je_gruppe.append((raster, liste))
@@ -51212,18 +51957,23 @@ class PS5ConverterGUI:
                      font=(UI_SCHRIFT, pt(10), "bold"),
                      bg=self._COLORS["bg_main"], fg=self._COLORS["fg_accent"]).pack(anchor="w", padx=24)
 
-        def _link(display_text, url):
+        def _vorsatz_nachziehen(lbl, schluessel: str) -> None:
+            if schluessel:      # "  >  " davor: der allgemeine Sprachnachzug erkennt den Text nicht (gp5 R16)
+                lbl._neu_beschriften = lambda: lbl.configure(text=f"  ➤  {self._t(schluessel)}")
+
+        def _link(display_text, url, schluessel: str = ""):
             lbl = tk.Label(inner, text=f"  ➤  {display_text}",
                            font=(UI_SCHRIFT, pt(10)),
                            bg=self._COLORS["bg_main"], fg=self._COLORS["link_fg"],
                            cursor="hand2", anchor="w", justify="left",
                            wraplength=rw - 80)
             lbl.pack(anchor="w", padx=30, pady=2)
+            _vorsatz_nachziehen(lbl, schluessel)
             lbl.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
             lbl.bind("<Enter>", lambda e: lbl.config(fg=self._COLORS["link_hover"], font=(UI_SCHRIFT, pt(10), "underline")))
             lbl.bind("<Leave>", lambda e: lbl.config(fg=self._COLORS["link_fg"], font=(UI_SCHRIFT, pt(10))))
 
-        def _file_link(display_text, *parts):
+        def _file_link(display_text, *parts, schluessel: str = ""):
             """Wie _link, oeffnet aber eine mitgelieferte Datei statt einer URL.
 
             Der Pfad wird ueber _bundled_resource aufgeloest, damit der Eintrag
@@ -51240,6 +51990,8 @@ class PS5ConverterGUI:
                            wraplength=rw - 80)
             lbl.pack(anchor="w", padx=30, pady=2)
 
+            _vorsatz_nachziehen(lbl, schluessel)
+
             def _oeffnen(_e=None, p=pfad):
                 self._oeffnen_oder_melden(p, parent=win)
 
@@ -51247,23 +51999,14 @@ class PS5ConverterGUI:
             lbl.bind("<Enter>", lambda e: lbl.config(fg=self._COLORS["link_hover"], font=(UI_SCHRIFT, pt(10), "underline")))
             lbl.bind("<Leave>", lambda e: lbl.config(fg=self._COLORS["link_fg"], font=(UI_SCHRIFT, pt(10))))
 
-        def _install_action(idx, title, subtitle, cmd):
+        def _install_action(idx, titel_schluessel, unter_schluessel, cmd):
             row = tk.Frame(inner, bg=self._COLORS["bg_main"])
             row.pack(fill="x", padx=24, pady=4)
 
-            left = tk.Label(
-                row,
-                text=f"{idx}. {title}\n{subtitle}",
-                font=(UI_SCHRIFT, pt(10)),
-                bg=self._COLORS["bg_main"],
-                fg=self._COLORS["fg_primary"],
-                justify="left",
-                anchor="w",
-                wraplength=rw - 260,
-            )
-            left.pack(side="left", fill="x", expand=True)
-
-            self._pw.Button(
+            # Der Knopf zuerst: ``pack`` verteilt den Platz in Packreihenfolge, gequetscht wird, was zuletzt kam. Stand
+            # der Text vorn, schnitt er in es/fr die Beschriftung des Knopfs an (199 statt 249 px, gemessen
+            # 08.12.2026); der Umbruch des Texts folgt jetzt der Breite, die neben dem Knopf bleibt.
+            knopf = self._pw.Button(
                 row,
                 text=self._t("resources.install_button"),
                 font=(UI_SCHRIFT, pt(9), "bold"),
@@ -51276,7 +52019,36 @@ class PS5ConverterGUI:
                 padx=12,
                 pady=6,
                 command=cmd,
-            ).pack(side="right", padx=(10, 0))
+            )
+            knopf.pack(side="right", padx=(10, 0))
+
+            left = tk.Label(
+                row,
+                text=f"{idx}. {self._t(titel_schluessel)}\n{self._t(unter_schluessel)}",
+                font=(UI_SCHRIFT, pt(10)),
+                bg=self._COLORS["bg_main"],
+                fg=self._COLORS["fg_primary"],
+                justify="left",
+                anchor="w",
+                wraplength=rw - 260,
+            )
+            left.pack(side="left", fill="x", expand=True)
+            left._neu_beschriften = lambda: left.configure(
+                text=f"{idx}. {self._t(titel_schluessel)}\n{self._t(unter_schluessel)}")
+
+            def _umbruch(_ereignis=None, _zeile=row, _text=left, _knopf=knopf) -> None:
+                if _zeile.winfo_width() <= 1:      # noch nicht gezeichnet
+                    return
+                breite = max(120, _zeile.winfo_width() - _knopf.winfo_reqwidth() - 16)
+                try:
+                    if int(float(str(_text.cget("wraplength")))) != breite:
+                        _text.configure(wraplength=breite)
+                except (tk.TclError, ValueError):
+                    pass
+
+            row.bind("<Configure>", _umbruch, add="+")
+            # Wird nur der Knopf breiter (Sprachwechsel), aendert sich die Zeile nicht: dann bricht der Text hier neu um.
+            knopf.bind("<Configure>", _umbruch, add="+")
 
         # Kopfzeile
         tk.Label(inner, text=self._t("resources.header"),
@@ -51294,11 +52066,12 @@ class PS5ConverterGUI:
         # Abschnitt 2
         _section(self._t("resources.section_dotnet_vcpp"))
         _link(self._t("resources.dotnet_download"),
-              "https://dotnet.microsoft.com/en-us/download")
+              "https://dotnet.microsoft.com/en-us/download", schluessel="resources.dotnet_download")
         _link(".NET Framework Download",
               "https://dotnet.microsoft.com/en-us/download/dotnet-framework")
         _link(self._t("resources.vcredist_link"),
-              "https://learn.microsoft.com/de-de/cpp/windows/latest-supported-vc-redist?view=msvc-170")
+              "https://learn.microsoft.com/de-de/cpp/windows/latest-supported-vc-redist?view=msvc-170",
+              schluessel="resources.vcredist_link")
 
         # Abschnitt 3
         _section(self._t("resources.section_scene_links"))
@@ -51327,7 +52100,7 @@ class PS5ConverterGUI:
         _link("zftpd – Zero-Copy-FTP/HTTP-Daemon, Port 2120 (seregonwar, MIT)",
               "https://github.com/seregonwar/zftpd")
         _file_link(self._t("resources.payload_licenses_link"),
-                   "THIRD_PARTY_LICENSES.md")
+                   "THIRD_PARTY_LICENSES.md", schluessel="resources.payload_licenses_link")
         _link("PS5 Payloads v1.8 – Releases (aldostools)",
               "https://github.com/aldostools/PS5-Payloads/releases/tag/1.8")
         _link("GarlicSaves – PS5 Save Management",
@@ -51342,20 +52115,20 @@ class PS5ConverterGUI:
         _section(self._t("resources.section_background_install"))
         _install_action(
             19,
-            self._t("resources.install_osfmount_title"),
-            self._t("resources.install_osfmount_subtitle"),
+            "resources.install_osfmount_title",
+            "resources.install_osfmount_subtitle",
             self._install_osfmount_background,
         )
         _install_action(
             20,
-            self._t("resources.install_dokan2_title"),
-            self._t("resources.install_dokan2_subtitle"),
+            "resources.install_dokan2_title",
+            "resources.install_dokan2_subtitle",
             self._install_dokan2_background,
         )
         _install_action(
             21,
-            self._t("resources.install_filezilla_title"),
-            self._t("resources.install_filezilla_subtitle"),
+            "resources.install_filezilla_title",
+            "resources.install_filezilla_subtitle",
             self._install_filezilla_background,
         )
 
@@ -51519,8 +52292,8 @@ class PS5ConverterGUI:
         """Baut das Fenster zur Übersicht/Zusammenführung erkannter Split-Sets auf."""
         c = self._COLORS
         win = self._build_modern_toplevel(
-            self._t("pkg_merger.window_title", folder=folder), 800, 560,
-            min_width=680, min_height=460,
+            self._t("pkg_merger.window_title", folder=folder), 880, 560,
+            min_width=780, min_height=460,                # darunter ragte die letzte Spalte hinaus (gp5 R14D-3)
         )
 
         self._build_modern_header(win, self._t("pkg_merger.window_title", folder=folder), self._t("pkg_merger.header_text"))
@@ -51546,6 +52319,7 @@ class PS5ConverterGUI:
         tree.column("meta", width=120, anchor="center")
         tree.column("status", width=160, anchor="w")
         tree.grid(row=0, column=0, sticky="nsew")
+        tree.spalten_sichern()
 
         for nummer, split_set in enumerate(split_sets):
             status = self._t("pkg_merger.status_complete") if split_set.has_root else self._t("pkg_merger.status_incomplete")
@@ -51563,6 +52337,7 @@ class PS5ConverterGUI:
                 self._t("common.yes") if split_set.meta else self._t("common.no"),
                 status,
             ))
+        tree.spalten_sichern(inhalt=("status",))     # "Vollstaendig (_0 vorhanden)" braucht mehr als 160 px
 
         log_frame = tk.Frame(win, bg=c["bg_main"], padx=16)
         tk.Label(
@@ -53681,7 +54456,7 @@ class PS5ConverterGUI:
                 lauf["fehler"] = self._t("library.uebertragung_abgebrochen")
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Bibliothek: Ordneruebertragung gescheitert")
-                lauf["fehler"] = str(exc)
+                lauf["fehler"] = self._ftp_fehler_text(exc)
             finally:
                 self._bibliothek_uebertragungen = max(
                     0, self._bibliothek_uebertragungen - 1)
@@ -54551,7 +55326,8 @@ class PS5ConverterGUI:
         ShadowMount+ ihn nicht unter seinen Spielen fuehrt
         (:meth:`_bibliothek_sm_verfuegbar`; dort stehen nur Titel mit
         erreichbarer Quelle) - antwortet ShadowMount+ nicht, genuegt, dass der
-        Suchlauf keine Sicherung mit dieser Kennung gefunden hat.
+        Suchlauf keine Sicherung mit dieser Kennung gefunden hat, sofern er jede
+        gefundene Datei einer Kennung zuordnen konnte (sonst bleibt es offen).
 
         Args:
             fortschritt: ``(stufe, getan, gesamt, text)`` fuer das
@@ -54618,8 +55394,15 @@ class PS5ConverterGUI:
         if angemeldet:
             # Eine Frage an ShadowMount+ fuer alle - und nur, wenn es einen angemeldeten Titel ohne Sicherung gibt.
             verfuegbar = self._bibliothek_sm_verfuegbar(host)
+            # Antwortet ShadowMount+ nicht, ist der Suchlauf der einzige Anhalt - aber nur, wenn er jede gefundene
+            # Datei einer Kennung zuordnen konnte. Ein Abbild ohne lesbare Kennung kann genau die fehlende Quelle sein;
+            # "Ohne Quelle" waere dann geraten (Gesamtpruefung 08.12.2026).
+            unbekannt = any(not str(e.get("title_id") or "").strip() for e in vorhandene)
             for eintrag in angemeldet:
-                if verfuegbar is None or eintrag["title_id"] not in verfuegbar:
+                if verfuegbar is None:
+                    if not unbekannt:
+                        eintrag["quelle_fehlt"] = True
+                elif eintrag["title_id"] not in verfuegbar:
                     eintrag["quelle_fehlt"] = True
         return titel
 
@@ -55461,7 +56244,8 @@ class PS5ConverterGUI:
                     tatsaechlich = konsole_ftp.groesse_fern(ftp, teil_entfernt)
                     if tatsaechlich is not None and tatsaechlich != int(lauf["getan"]):
                         raise konsole_ftp.GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (
-                            teil_entfernt, tatsaechlich, int(lauf["getan"])))
+                            teil_entfernt, tatsaechlich, int(lauf["getan"])),
+                            erwartet=int(lauf["getan"]), ist=tatsaechlich, pfad=teil_entfernt)
                     # Ersetzen, ohne vorher zu loeschen: Bis zum 24.09.2026
                     # stand hier delete + rename. Wies der Server das
                     # Umbenennen ab, raeumte das finally auch noch die .tmp
@@ -55477,7 +56261,7 @@ class PS5ConverterGUI:
             except _KopieAbgebrochen:
                 lauf["fehler"] = self._t("library.uebertragung_abgebrochen")
             except Exception as exc:  # noqa: BLE001
-                lauf["fehler"] = str(exc)
+                lauf["fehler"] = self._ftp_fehler_text(exc)
             finally:
                 if lauf["fehler"]:
                     if ist_download:
@@ -56069,9 +56853,22 @@ class PS5ConverterGUI:
         status_punkt = tk.Label(statuszeile, text="●", font=(UI_SCHRIFT, pt(9)),
                                 bg=c["bg_main"], fg=c["fg_secondary"])
         status_punkt.pack(side="left", padx=(0, 6))
-        tk.Label(statuszeile, textvariable=status_var, font=(UI_SCHRIFT, pt(9)),
-                 bg=c["bg_main"], fg=c["fg_secondary"], anchor="w",
-                 justify="left").pack(side="left", fill="x", expand=True)
+        status_text = tk.Label(statuszeile, textvariable=status_var, font=(UI_SCHRIFT, pt(9)),
+                               bg=c["bg_main"], fg=c["fg_secondary"], anchor="w",
+                               justify="left", wraplength=600)
+        status_text.pack(side="left", fill="x", expand=True)
+
+        # Gesamtpruefung 08.12.2026 (R2D-2): Ohne Umbruch schnitt die Zeile lange Meldungen rechts ab - bei "Start
+        # unklar" mit langem Titel genau den Satz, wie man es pruefen kann. Umgebrochen wird an der Breite der Zeile.
+        def _status_umbrechen(_ereignis: "tk.Event | None" = None) -> None:
+            try:
+                frei = max(120, statuszeile.winfo_width() - status_punkt.winfo_reqwidth() - 6 - 4)
+                if statuszeile.winfo_width() > 1 and int(float(str(status_text.cget("wraplength")))) != frei:
+                    status_text.configure(wraplength=frei)
+            except tk.TclError:
+                pass
+
+        statuszeile.bind("<Configure>", _status_umbrechen, add="+")
         reihen = {"pc": tk.Frame(seite, bg=c["bg_main"]),
                   "ps5": tk.Frame(seite, bg=c["bg_main"])}
 
@@ -57591,8 +58388,12 @@ class PS5ConverterGUI:
                 return
             if ergebnis == titelstart.UNKLAR:
                 # websrv hat den Befehl angenommen, bestaetigen kann nur das Kernel-Protokoll - ohne klogsrv keine
-                # Warnung, nur der ehrliche Stand in der Statuszeile.
-                _status("library.start_unklar", name=name)
+                # Warnung, nur der ehrliche Stand in der Statuszeile. Der Port ist seit 08.12.2026 der eingestellte (H1-4).
+                _status("library.start_unklar", name=name, port=self._ps5_klog_port())
+                return
+            if ergebnis == titelstart.UNKLAR_KLOG:
+                # klogsrv lief mit und schwieg: der Rat, ihn zu starten, waere hier falsch (H1-4, 08.12.2026).
+                _status("library.start_unklar_klog", name=name)
                 return
             _status("library.start_gescheitert", name=name)
             _punkt("fg_warning")
@@ -57886,7 +58687,7 @@ class PS5ConverterGUI:
                 ("konvertieren", "library.karte_konvertieren", "flaeche", False)):
             knopf = bibliothek_raster.KartenKnopf(
                 streifen_zeile, z, self._t(schluessel), stil=stil, chevron=pfeil, fett=(name == "start"),
-                hoehe=30, breite=(z.px(190) if name == "info" else None),
+                hoehe=30,                  # so breit wie der Text: fest 190 schnitt "Informations et…" ab (gp5 R14D-1)
                 command=lambda n=name: _streifen_aktion(n),
                 gesperrt_befehl=lambda n=name: _streifen_gesperrt(n))
             streifen_zeile.hinzufuegen(knopf, rechts=True)
@@ -58539,6 +59340,8 @@ class PS5ConverterGUI:
         rest = [self.root]
         while rest and len(flaechen) < self._DIAGNOSE_FLAECHEN_GRENZE:
             widget = rest.pop()
+            if getattr(widget, "diagnose_verdeckt", False):  # gestapelte, verdeckte Seite (gp5 R14D-4)
+                continue
             try:
                 rest.extend(widget.winfo_children())
             except Exception:
@@ -61176,6 +61979,7 @@ class PS5ConverterGUI:
                     verschluesselt,
                     eintrag.get("schluesselindex", 0),
                 ))
+            tree.spalten_sichern()      # bei 150 % standen "Verschluess" und "Schluesse" da (gp5 offen)
             tv_vsb = self._pw.Scrollbar(tree_frame, orient="vertical",
                                    command=tree.yview)
             tree.configure(yscrollcommand=tv_vsb.set)
@@ -61408,6 +62212,7 @@ class PS5ConverterGUI:
         ):
             baum.heading(spalte, text=self._t(schluessel), anchor=anker)
             baum.column(spalte, width=breite, anchor=anker, stretch=(spalte == "status"))
+        baum.spalten_sichern()                      # "Avanzamento" braucht mehr als 90 px (gp5 R14D-3)
         vsb = self._pw.Scrollbar(rahmen, orient="vertical", command=baum.yview)
         baum.configure(yscrollcommand=vsb.set)
         baum.grid(row=0, column=0, sticky="nsew")
@@ -63731,7 +64536,9 @@ class PS5ConverterGUI:
             except Exception:                         # noqa: BLE001 - SIZE ist optional
                 groesse = None
             if groesse is not None:
-                raise konsole_ftp.FtpFehler("%s nicht lesbar: %s" % (pfad, exc)) from exc
+                # Uebersetzt seit 08.12.2026 (S1-9, Waechter fuer *Fehler-Konstruktoren): kam roh in den Dialog.
+                raise konsole_ftp.FtpFehler(self._t("validator.datei_unlesbar",
+                                                    fehler="%s: %s" % (pfad, exc))) from exc
             logger.debug("%s nicht auf der Konsole: %s", pfad, exc)
             return ""
         # Verlustfrei (ini_config.datei_text): Bis zum 04.12.2026 mit "replace" - ein ANSI-Umlaut kam als EF BF BD zurueck.
@@ -64443,14 +65250,13 @@ class PS5ConverterGUI:
                                 max(560, int(sh * 0.68))))
         dlg.minsize(640, 460)
 
-        tk.Label(dlg, text=frage, font=(UI_SCHRIFT, pt(11), "bold"),
-                 bg=c["bg_main"], fg=c["fg_primary"], anchor="w",
-                 wraplength=620, justify="left").pack(
-                     fill="x", padx=20, pady=(18, 6))
-        tk.Label(dlg, text=erklaerung, font=(UI_SCHRIFT, pt(9)),
-                 bg=c["bg_main"], fg=c["fg_secondary"], anchor="w",
-                 wraplength=620, justify="left").pack(
-                     fill="x", padx=20, pady=(0, 12))
+        # Umbruch an der Breite statt fest 620/600 px: Bei Mindestbreite waren Frage und Erlaeuterungen in jeder
+        # Sprache abgeschnitten (gemessen 08.12.2026, bis zu 46 px).
+        _frage_lbl = tk.Label(dlg, text=frage, font=(UI_SCHRIFT, pt(11), "bold"),
+                              bg=c["bg_main"], fg=c["fg_primary"], anchor="w",
+                              wraplength=620, justify="left")
+        _frage_lbl.pack(fill="x", padx=20, pady=(18, 6))
+        self._umbruch_folgt_platz(_frage_lbl, 620)
 
         def _waehlen(wert: str) -> None:
             antwort["wert"] = wert
@@ -64464,7 +65270,7 @@ class PS5ConverterGUI:
         self._pw.Button(fuss, text=self._t("action.cancel"),
                    command=lambda: _waehlen("")).pack(side="right")
 
-        # Rollflaeche fuer die Auswahl - dasselbe Muster wie im
+        # Rollflaeche fuer Erklaerung und Auswahl - dasselbe Muster wie im
         # CREDITS-Fenster.
         rollflaeche = tk.Canvas(dlg, bg=c["bg_main"], highlightthickness=0)
         leiste = self._pw.Scrollbar(dlg, orient="vertical",
@@ -64484,6 +65290,14 @@ class PS5ConverterGUI:
         dlg.bind("<Button-4>", lambda e: rollflaeche.yview_scroll(-1, "units"))
         dlg.bind("<Button-5>", lambda e: rollflaeche.yview_scroll(1, "units"))
 
+        # Die Erklaerung rollt mit: Fest ueber der Rollflaeche verdraengte eine lange im kleinen Fenster die ganze Auswahl
+        # (640 x 460 bei 175 %, gp5 offen).
+        _erklaerung_lbl = tk.Label(innen, text=erklaerung, font=(UI_SCHRIFT, pt(9)),
+                                   bg=c["bg_main"], fg=c["fg_secondary"], anchor="w",
+                                   wraplength=620, justify="left")
+        _erklaerung_lbl.pack(fill="x", padx=20, pady=(0, 12))
+        self._umbruch_folgt_platz(_erklaerung_lbl, 620)
+
         for nummer, (wert, beschriftung, erlaeuterung) in enumerate(optionen):
             karte = self._pw.Karte(innen, bg=c["bg_card"], padx=12, pady=10)
             karte.pack(fill="x", padx=20, pady=(0, 8))
@@ -64496,10 +65310,11 @@ class PS5ConverterGUI:
                 tk.Label(reihe, text=self._t("amprgen.recommended"),
                          font=(UI_SCHRIFT, pt(8), "bold"), bg=c["bg_card"],
                          fg=c["accent"]).pack(side="left", padx=(10, 0))
-            tk.Label(karte, text=erlaeuterung, font=(UI_SCHRIFT, pt(9)),
-                     bg=c["bg_card"], fg=c["fg_secondary"], anchor="w",
-                     wraplength=600, justify="left").pack(
-                         fill="x", pady=(6, 0))
+            _erlaeuterung_lbl = tk.Label(karte, text=erlaeuterung, font=(UI_SCHRIFT, pt(9)),
+                                         bg=c["bg_card"], fg=c["fg_secondary"], anchor="w",
+                                         wraplength=600, justify="left")
+            _erlaeuterung_lbl.pack(fill="x", pady=(6, 0))
+            self._umbruch_folgt_platz(_erlaeuterung_lbl, 600)
 
         dlg.update_idletasks()
         # Mittig ueber dem Elternfenster - sonst erscheint er in der Ecke.
@@ -64716,7 +65531,7 @@ class PS5ConverterGUI:
                     ftp = self._ampr_ftp_connect(host, self._ps5_ftp_port())
                     melde(self._t("amprgen.console_ok", host=host))
                 except Exception as exc:              # noqa: BLE001
-                    melde(self._t("amprgen.console_failed", error=exc))
+                    melde(self._t("amprgen.console_failed", error=self._ftp_fehler_text(exc)))
                     host = ""
             if not host:
                 wahl = self._ampr_gen_frage(
@@ -64990,7 +65805,7 @@ class PS5ConverterGUI:
                         except sm_cfg.GrundlageVeraendert as exc:
                             melde("!! " + str(exc))
                         except Exception as exc:      # noqa: BLE001
-                            melde(self._t("amprgen.failed", error=exc))
+                            melde(self._t("amprgen.failed", error=self._ftp_fehler_text(exc)))
                     else:
                         melde(self._t("amprgen.config_kept"))
 
@@ -65049,7 +65864,7 @@ class PS5ConverterGUI:
             melde(self._t("amprgen.finished"))
             melde(self._t("amprgen.next_steps"))
         except Exception as exc:                      # noqa: BLE001
-            melde(self._t("amprgen.failed", error=exc))
+            melde(self._t("amprgen.failed", error=self._ftp_fehler_text(exc)))
         finally:
             if ftp is not None:
                 try:
@@ -65302,7 +66117,7 @@ class PS5ConverterGUI:
                 ftp = self._ampr_ftp_connect(host, self._ps5_ftp_port())
                 melde(self._t("amprgen.console_ok", host=host))
             except Exception as exc:                          # noqa: BLE001
-                melde(self._t("amprgen.console_failed", error=exc))
+                melde(self._t("amprgen.console_failed", error=self._ftp_fehler_text(exc)))
                 return
             if abgebrochen():
                 melde(self._t("amprmitschnitt.cancelled"))
@@ -65531,7 +66346,7 @@ class PS5ConverterGUI:
             # Nicht lesbar ist nicht "keine Datei": Mit "" ginge es weiter, und das Umstellen schriebe eine fast leere
             # config.ini ueber die bestehende (Gesamtpruefung 01.12.2026).
             melde("!! " + self._t("amprmitschnitt.backup_failed",
-                                 path=sm_gen.CONFIG_PFAD, error=exc))
+                                 path=sm_gen.CONFIG_PFAD, error=self._ftp_fehler_text(exc)))
             return None
         if not config_text:
             melde(self._t("amprmitschnitt.sm_config_fehlt"))
@@ -65897,7 +66712,7 @@ class PS5ConverterGUI:
             melde("!! " + str(exc))
             return False
         except Exception as exc:                          # noqa: BLE001 - Verbindung, ftplib
-            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=exc))
+            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=self._ftp_fehler_text(exc)))
             return False
         # None: Der gemerkte Stand passt nicht (mehr) zur Ansicht - nach dem Nachlesen eben nur, wenn eine andere Stelle im
         # Spalt dazwischen gelesen hat. Dann wie bis zum 04.12.2026 die Ansicht sichern und ohne Byte-Rueckweg
@@ -65911,7 +66726,7 @@ class PS5ConverterGUI:
                 datei.write(datei_bytes(config_text if datei_vorher is None else datei_vorher))
         except OSError as exc:
             melde("!! " + self._t("amprmitschnitt.backup_failed",
-                                 path=sm_gen.CONFIG_PFAD, error=exc))
+                                 path=sm_gen.CONFIG_PFAD, error=self._ftp_fehler_text(exc)))
             return False
         rueckweg["config"] = {
             "vorher": config_text, "geschrieben": None,
@@ -65922,12 +66737,12 @@ class PS5ConverterGUI:
         try:
             self._ampr_gen_config_schreiben(ftp, config_text, aenderungen)
         except Exception as exc:                          # noqa: BLE001
-            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=exc))
+            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=self._ftp_fehler_text(exc)))
             return False
         try:
             jetzt = self._ampr_gen_config_lesen(ftp)
         except Exception as exc:                          # noqa: BLE001 - Verbindung, ftplib
-            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=exc))
+            melde("!! " + self._t("amprmitschnitt.sm_switch_failed", error=self._ftp_fehler_text(exc)))
             return False
         rueckweg["config"]["geschrieben"] = jetzt
         rueckweg["config"]["datei_geschrieben"] = self._sm_datei_zur_ansicht(jetzt)
@@ -65954,7 +66769,7 @@ class PS5ConverterGUI:
             anzahl, _doppelte = self._build_ampr_index_local(
                 Path(dump), Path(dump) / self._AMPR_INDEX_NAME)
         except Exception as exc:                              # noqa: BLE001
-            melde("!! " + self._t("amprmitschnitt.index_failed", error=exc))
+            melde("!! " + self._t("amprmitschnitt.index_failed", error=self._ftp_fehler_text(exc)))
             return False
         melde(self._t("amprmitschnitt.index_built", count=anzahl))
         return True
@@ -66082,7 +66897,7 @@ class PS5ConverterGUI:
             os.makedirs(os.path.dirname(kopie), exist_ok=True)
             vorhanden = konsole_ftp.datei_holen(ftp, fern, kopie)
         except (OSError, konsole_ftp.FtpFehler) as exc:
-            melde("!! " + self._t("amprmitschnitt.backup_failed", path=fern, error=exc))
+            melde("!! " + self._t("amprmitschnitt.backup_failed", path=fern, error=self._ftp_fehler_text(exc)))
             return None
         if not vorhanden:
             return ""
@@ -66216,7 +67031,7 @@ class PS5ConverterGUI:
                         unvollstaendig = True
                         break
             except Exception as exc:                      # noqa: BLE001 - Verbindung, ftplib
-                fehler = str(exc)
+                fehler = self._ftp_fehler_text(exc)
                 unvollstaendig = True
             finally:
                 if ftp is not None:
@@ -66364,7 +67179,7 @@ class PS5ConverterGUI:
                         meldungen = self._ampr_mitschnitt_ordner_stilllegen(
                             ftp, eintrag["ordner"])
                     except konsole_ftp.FtpFehler as exc:
-                        fehler = str(exc)
+                        fehler = self._ftp_fehler_text(exc)
                         continue
                     offen.pop("datei%d" % nummer, None)
                     for text in meldungen:
@@ -66374,7 +67189,7 @@ class PS5ConverterGUI:
                     try:
                         konsole_ftp.umbenennen(ftp, fern, still)
                     except konsole_ftp.FtpFehler as exc:
-                        fehler = str(exc)
+                        fehler = self._ftp_fehler_text(exc)
                         continue
                     offen.pop("datei%d" % nummer, None)
                     _beides(self._t("amprmitschnitt.restore_lib_still", path=fern,
@@ -66389,7 +67204,7 @@ class PS5ConverterGUI:
                                else self._t("amprmitschnitt.sm_vorgabe"))
                     for k, v in config["werte"].items())))
         except Exception as exc:                          # noqa: BLE001 - Verbindung, ftplib
-            fehler = str(exc)
+            fehler = self._ftp_fehler_text(exc)
         finally:
             if ftp is not None:
                 try:
@@ -66547,7 +67362,7 @@ class PS5ConverterGUI:
                 ergebnis = arbeit(ftp)
             except Exception as exc:
                 logger.debug("autoloader: %s", exc)
-                meldung = self._t("autoloader.error_generic", error=exc)
+                meldung = self._t("autoloader.error_generic", error=self._ftp_fehler_text(exc))
                 # Ueber _spaeter_im_fenster statt root.after: Wer das Fenster
                 # schliesst, waehrend die FTP-Arbeit laeuft - und das tut man
                 # genau dann, wenn sie zu lange dauert -, hatte sonst zwei
@@ -67570,7 +68385,7 @@ class PS5ConverterGUI:
                                                  _melden, kategorie)
                 except Exception as exc:
                     logger.debug("appinstall: %s", exc)
-                    meldung = self._t("appinstall.error_generic", error=exc)
+                    meldung = self._t("appinstall.error_generic", error=self._ftp_fehler_text(exc))
                     # Der Ausgang gehoert auch ins Programmprotokoll: Wer das
                     # Fenster waehrend der Uebertragung schliesst, erfuhr bis
                     # v1.9.24 nie, ob die App angekommen ist.
@@ -70732,10 +71547,10 @@ class PS5ConverterGUI:
             # der Fehler sonst verloren - er stand weder im Protokoll
             # noch im Diagnosebericht, und niemand konnte ihn melden.
             self._webkit_zeile(
-                self._t("webkit.usb_failed", fehler=exc) + "\n")
+                self._t("webkit.usb_failed", fehler=self._ftp_fehler_text(exc)) + "\n")
             self._im_hauptfaden(
                 messagebox.showerror, self._t("webkit.title"),
-                self._t("webkit.usb_failed", fehler=exc), parent=parent)
+                self._t("webkit.usb_failed", fehler=self._ftp_fehler_text(exc)), parent=parent)
             return
 
         try:
@@ -70788,10 +71603,10 @@ class PS5ConverterGUI:
             # der Fehler sonst verloren - er stand weder im Protokoll
             # noch im Diagnosebericht, und niemand konnte ihn melden.
             self._webkit_zeile(
-                self._t("webkit.usb_failed", fehler=exc) + "\n")
+                self._t("webkit.usb_failed", fehler=self._ftp_fehler_text(exc)) + "\n")
             self._im_hauptfaden(
                 messagebox.showerror, self._t("webkit.title"),
-                self._t("webkit.usb_failed", fehler=exc), parent=parent)
+                self._t("webkit.usb_failed", fehler=self._ftp_fehler_text(exc)), parent=parent)
             return
         finally:
             try:
@@ -70919,7 +71734,8 @@ class PS5ConverterGUI:
 
     def _webkit_symbole_setzen(self) -> None:
         """Setzt die drei Symbole der Seite in der aktuellen Sprache (beim Bau und nach jedem Sprachwechsel)."""
-        sprache = "en" if getattr(self, "_current_language", "de") == "en" else "de"
+        # Bildtext gibt es nur auf Deutsch und Englisch: Wer nicht Deutsch waehlt, bekommt die englische Fassung.
+        sprache = "de" if getattr(self, "_current_language", "de") == "de" else "en"
         for art, schild in getattr(self, "_webkit_symbolschilder", {}).items():
             foto = self._webkit_symbol_laden(art, sprache)
             try:
@@ -71205,7 +72021,7 @@ class PS5ConverterGUI:
                 except Exception as exc:
                     # Meldung vor dem Einplanen bilden - siehe _run_backport:
                     # exc existiert nach dem except-Block nicht mehr.
-                    meldung = self._t("remote_ini.status_load_failed", error=exc)
+                    meldung = self._t("remote_ini.status_load_failed", error=self._ftp_fehler_text(exc))
                     # Ob dort ueberhaupt keine Datei liegt, wird NICHT geraten:
                     # ftplib wirft error_perm bei jeder 5xx-Antwort, auch auf
                     # das TYPE I und das PASV vor dem RETR und auf die Quittung
@@ -71317,7 +72133,15 @@ class PS5ConverterGUI:
             if ist_v2:
                 status_var.set(status_var.get() + " " + self._t("smcfg.editor_v2"))
 
+        # Ein Schreibvorgang zur Zeit: Ein zweiter Klick, waehrend der erste noch lief, las schon den neuen Stand der
+        # Konsole, hielt ihn fuer "abweichend" und meldete "nichts geschrieben", obwohl geschrieben war
+        # (Gesamtpruefung 08.12.2026, gemessen mit FTP-Attrappe).
+        schreiben_stand = {"laeuft": False}
+
         def _push_to_ps5() -> None:
+            if schreiben_stand["laeuft"]:
+                status_var.set(self._t("remote_ini.status_writing"))
+                return
             kopfzeile = self._t("remote_ini.written_by", title=title,
                                 programm=programmname.NAME)
             roh = geladen["text"]
@@ -71375,6 +72199,7 @@ class PS5ConverterGUI:
             status_var.set(self._t("remote_ini.status_writing"))
 
             def _write_ok() -> None:
+                schreiben_stand["laeuft"] = False
                 # Was jetzt auf der Konsole liegt, ist genau dieser Text - sonst
                 # verlangte jedes weitere Schreiben ein neues Laden.
                 geladen["text"] = ini_text
@@ -71386,6 +72211,7 @@ class PS5ConverterGUI:
                 # Der gelesene Stand gehoert nicht zu dem, was dort liegt: Er
                 # ist der falsche Ausgangspunkt und wird verworfen, nicht
                 # benutzt.
+                schreiben_stand["laeuft"] = False
                 geladen["text"] = None
                 status_var.set(self._t("remote_ini.status_target_changed"))
                 messagebox.showwarning(
@@ -71398,6 +72224,12 @@ class PS5ConverterGUI:
 
             def worker() -> None:
                 import ftplib  # noqa: PLC0415
+
+                def _abweichend_melden() -> None:
+                    # Wie Erfolg und Fehler auch ins Protokoll: Bei geschlossenem Fenster verwirft _spaeter_im_fenster
+                    # den Rueckruf, und dass nichts geschrieben wurde, erfuhr niemand (R2H-4).
+                    self._append_to_log("%s: %s" % (remote_config_path, self._t("remote_ini.status_target_changed")))
+                    self._spaeter_im_fenster(win, _ziel_abweichend)
 
                 try:
                     ftp = _ftp_connect_blocking(zugang)
@@ -71426,7 +72258,7 @@ class PS5ConverterGUI:
                                 # der Fall, fuer den es _ziel_abweichend gibt -
                                 # sonst laese der Anwender hier eine rohe
                                 # 550-Zeile statt der dafuer gebauten Meldung.
-                                self._spaeter_im_fenster(win, _ziel_abweichend)
+                                _abweichend_melden()
                                 return
                             # Beim Anlegen ist ein Nein zu erwarten - aber nur
                             # ein dauerhaftes, ohne empfangene Bytes und mit
@@ -71441,10 +72273,10 @@ class PS5ConverterGUI:
                             # Format 2: verglichen werden die beiden Dateien selbst, nicht die Ansicht.
                             jetzt_profile = self._sm_datei_lesen(ftp, sm_cfg.PROFILES_PFAD)
                             if (jetzt, jetzt_profile) != (stand_v2["config"], stand_v2["profiles"]):
-                                self._spaeter_im_fenster(win, _ziel_abweichend)
+                                _abweichend_melden()
                                 return
                         elif jetzt != roh:
-                            self._spaeter_im_fenster(win, _ziel_abweichend)
+                            _abweichend_melden()
                             return
                         remote_dir = remote_config_path.rsplit("/", 1)[0]
                         try:
@@ -71469,11 +72301,20 @@ class PS5ConverterGUI:
                             ftp.quit()
                         except Exception:
                             pass
+                    # Auch ins Protokoll: Wer das Fenster waehrend des Schreibens schliesst, sah das Ergebnis sonst nie -
+                    # ein Fehlschlag blieb still (Gesamtpruefung 08.12.2026). _append_to_log ist fadensicher.
+                    self._append_to_log("%s: %s" % (remote_config_path, self._t("remote_ini.status_write_ok")))
                     self._spaeter_im_fenster(win, _write_ok)
                 except Exception as exc:
-                    meldung = self._t("remote_ini.status_write_failed", error=exc)
-                    self._spaeter_im_fenster(win, lambda: status_var.set(meldung))
+                    meldung = self._t("remote_ini.status_write_failed", error=self._ftp_fehler_text(exc))
+                    self._append_to_log("%s: %s" % (remote_config_path, meldung))
 
+                    def _fehlgeschlagen(text: str) -> None:
+                        schreiben_stand["laeuft"] = False
+                        status_var.set(text)
+                    self._spaeter_im_fenster(win, _fehlgeschlagen, meldung)
+
+            schreiben_stand["laeuft"] = True
             threading.Thread(target=worker, daemon=True).start()
 
         def _fetch_debug_log() -> None:
@@ -71520,13 +72361,22 @@ class PS5ConverterGUI:
                             os.remove(zwischen)
                     except OSError as aufraeum:
                         logger.debug("Zwischendatei nicht loeschbar: %s", aufraeum)
-                    meldung = self._t("remote_ini.status_fetch_failed", error=exc)
+                    meldung = self._t("remote_ini.status_fetch_failed", error=self._ftp_fehler_text(exc))
                     self._spaeter_im_fenster(win, lambda: status_var.set(meldung))
 
             threading.Thread(target=worker, daemon=True).start()
 
         list_btn_row = tk.Frame(body, bg=c["bg_main"])
-        list_btn_row.pack(fill="x", pady=(8, 0))
+        # gp5 R3D-3: vor der dehnbaren Tabelle an den unteren Rand - sonst nahm die Tabelle ihre volle Hoehe zuerst, und
+        # bei mehrzeiliger Statuszeile (150 %) wurden die vier Knoepfe gequetscht oder gar nicht mehr abgebildet.
+        # Die Tabelle steckt in ihrer abgerundeten Karte: vor das Kind von ``body`` packen, das sie traegt.
+        _tabellenhuelle = tree
+        while _tabellenhuelle.master is not None and _tabellenhuelle.master is not body:
+            _tabellenhuelle = _tabellenhuelle.master
+        if _tabellenhuelle.master is body and _tabellenhuelle.winfo_manager() == "pack":
+            list_btn_row.pack(side="bottom", fill="x", pady=(8, 0), before=_tabellenhuelle)
+        else:
+            list_btn_row.pack(side="bottom", fill="x", pady=(8, 0))
         self._pw.Button(list_btn_row, text=self._t("action.add_ellipsis"), command=_add_row).pack(side="left")
         self._pw.Button(list_btn_row, text=self._t("action.edit_ellipsis"), command=_edit_row).pack(side="left", padx=(8, 0))
         self._pw.Button(list_btn_row, text=self._t("action.remove"), command=_remove_row).pack(side="left", padx=(8, 0))
@@ -71913,6 +72763,7 @@ class PS5ConverterGUI:
                     pass
             # Mit dem Knopf verschwindet die Spur (sonst haelt sie das ganze Fenster am Leben).
             bibliothek_raster.spur_bis_zerstoert(knopf, variable, _nachziehen)
+            knopf._neu_beschriften = _nachziehen      # auch beim Sprachwechsel (gp5 R16)
 
         _knopftext_nachziehen(btn_js, js_port_var, "jsloader.send_js_button")
         _knopftext_nachziehen(btn_elf, elf_port_var, "jsloader.send_elf_button")
@@ -72068,6 +72919,9 @@ class PS5ConverterGUI:
                                   font=(UI_SCHRIFT, pt(10), "bold"), padx=16, pady=7,
                                   command=_toggle_logserver)
         btn_logserver.pack(side="left", padx=(0, 8))
+        btn_logserver._neu_beschriften = lambda: btn_logserver.config(text=self._t(
+            "jsloader.stop_logserver_button" if _logserver_state["running"] else "jsloader.start_logserver_button",
+            port=self._JS_LOGSERVER_PORT))
 
         # ("Konsole leeren" steht weiter oben – siehe Anmerkung dort.)
 
@@ -72432,10 +73286,8 @@ class PS5ConverterGUI:
                 lauf["uhr"] = None
 
         def _fehlertext(fehler: str) -> str:
-            # Das Modul nennt manche Gruende als Uebersetzungsschluessel.
-            return (self._t(fehler) if fehler.startswith("ampr_pack.")
-                    or (fehler.startswith("ampr_zstd.") and ":" not in fehler)
-                    else fehler).strip()
+            # Das Modul nennt manche Gruende als Uebersetzungsschluessel, seit 08.12.2026 auch "<kennung>: <einzelheit>".
+            return self._zstd_fehler_text(fehler).strip()
 
         def _starten(arbeit, uhr_schluessel: str) -> None:
             """Startet ``arbeit`` im Faden; sperrt die Knoepfe bis zum Ende."""
@@ -72543,7 +73395,7 @@ class PS5ConverterGUI:
                 _melden(self._t("assetpack_tool.log_check_start"))
                 index = ampr_zstdpack.pruefen(ordner, "", abbruch=_abbruch)
             except ampr_zstdpack.ZstdPackFehler as exc:
-                raise ampr_assetpakete.PackFehler(str(exc)) from exc
+                raise ampr_assetpakete.PackFehler(self._zstd_fehler_text(exc)) from exc
             _melden(self._t("assetpack_tool.zstd_check_ok", files=len(index.dateien), chunks=len(index.chunks),
                             size=self._fmt_bytes(index.logische_bytes)))
             _melden(self._t("assetpack_tool.log_check_gut"))
@@ -72646,7 +73498,7 @@ class PS5ConverterGUI:
                         ordner, melden=_melden, abbruch=_abbruch, phase=_phase, originale_entfernen=weg,
                         ng_ueber_shadowmount=lib_fehlt)
                 except ampr_zstdpack.ZstdPackFehler as exc:
-                    raise ampr_assetpakete.PackFehler(str(exc)) from exc
+                    raise ampr_assetpakete.PackFehler(self._zstd_fehler_text(exc)) from exc
                 finally:
                     # Der Ordner hat sich geaendert: ein gemerkter Befund stimmt nicht mehr.
                     merk["ordner"] = ""
@@ -72687,7 +73539,7 @@ class PS5ConverterGUI:
                               else ampr_assetpakete.entpack_platzbedarf(
                                   _befund_fuer(ordner), in_ordner=not ziel))
                 except ampr_zstdpack.ZstdPackFehler as exc:
-                    raise ampr_assetpakete.PackFehler(str(exc)) from exc
+                    raise ampr_assetpakete.PackFehler(self._zstd_fehler_text(exc)) from exc
                 messort = ordner if not ziel else (
                     ziel if os.path.isdir(ziel) else os.path.dirname(ziel) or ziel)
                 try:
@@ -72714,7 +73566,7 @@ class PS5ConverterGUI:
                             _melden(self._t("assetpack_tool.zstd_unpack_ordner_ok", files=erg["files"],
                                             size=self._fmt_bytes(erg["bytes"]), entfernt=erg["entfernt"]))
                     except ampr_zstdpack.ZstdPackFehler as exc:
-                        raise ampr_assetpakete.PackFehler(str(exc)) from exc
+                        raise ampr_assetpakete.PackFehler(self._zstd_fehler_text(exc)) from exc
                     merk["ordner"] = ""
                     merk["befund"] = None
                 elif ziel:
@@ -73624,7 +74476,7 @@ class PS5ConverterGUI:
             # Die Meldung darf die Auskunft nicht zu Fall bringen: Diese
             # Methode wird auch ohne fertig aufgebaute Oberflaeche geprueft.
             try:
-                self._append_to_log(self._t("klog.usb.list_failed", fehler=exc))
+                self._append_to_log(self._t("klog.usb.list_failed", fehler=self._ftp_fehler_text(exc)))
             except Exception:
                 pass
             return []
@@ -73794,7 +74646,7 @@ class PS5ConverterGUI:
             logger.warning("KLOG-Payload auf USB fehlgeschlagen: %s", exc)
             try:
                 self._im_hauptfaden(messagebox.showerror, titel,
-                                    self._t("klog.usb.failed", fehler=exc),
+                                    self._t("klog.usb.failed", fehler=self._ftp_fehler_text(exc)),
                                     parent=parent)
             except Exception as fehler:  # noqa: BLE001 - Programm wird beendet
                 logger.debug("KLOG-Fehlermeldung nicht anzeigbar: %s", fehler)
@@ -74352,7 +75204,7 @@ class PS5ConverterGUI:
             with open(local_path, "rb") as handle:
                 konsole_ftp.datei_ablegen(ftp, handle, remote_dst)
         except Exception as exc:
-            self._append_to_log(self._t("ampr.ftp_upload_failed", name=name, error=exc))
+            self._append_to_log(self._t("ampr.ftp_upload_failed", name=name, error=self._ftp_fehler_text(exc)))
             return False
         self._append_to_log(self._t("ampr.ftp_uploaded", path=remote_dst))
         # Stumme Falle: Manche FTP-Payloads legen Dateien ohne Ausführungsrecht
@@ -74422,7 +75274,7 @@ class PS5ConverterGUI:
                 return False, count
             return True, count
         except Exception as exc:
-            self._append_to_log(self._t("ampr.ftp_error", error=exc))
+            self._append_to_log(self._t("ampr.ftp_error", error=self._ftp_fehler_text(exc)))
             return False, 0
         finally:
             if ftp is not None:
@@ -74887,13 +75739,15 @@ class PS5ConverterGUI:
         # Hinweis: Neustart noetig, damit die Oberflaeche vollstaendig im
         # neuen Design dargestellt wird (viele Zusatzfenster lesen die
         # Palette nur beim Erstellen, nicht bei jedem Theme-Wechsel neu ein).
-        tk.Label(
+        _hinweis = tk.Label(
             body,
             text=self._t("theme_dialog.restart_hint"),
             font=(UI_SCHRIFT, pt(8)),
             bg=c["bg_card"], fg=c["fg_secondary"],
             wraplength=560, justify="left", anchor="w",
-        ).pack(fill="x", pady=(10, 0))
+        )
+        _hinweis.pack(fill="x", pady=(10, 0))
+        self._umbruch_folgt_platz(_hinweis, 560)
 
         # Buttons
         btn_row = tk.Frame(body, bg=c["bg_card"])
@@ -74946,6 +75800,9 @@ class PS5ConverterGUI:
                   activebackground=c["border"], activeforeground=c["fg_primary"],
                   relief="flat", cursor="hand2", padx=16, pady=7,
                   command=dlg.destroy).pack(side="left", padx=(10, 0))
+        # Jede Theme-Zeile (Name + Beschreibung) soll in eine Zeile passen - das von Hand gesetzte Minimum 560 war
+        # dafuer zu klein (gemessen 08.12.2026); es folgt jetzt dem Inhalt.
+        self._mindestbreite_nach_inhalt(dlg, body)
 
     #: Groesse, in der das Einstellungsfenster aufgeht - dieselbe wie die
     #: grossen Werkzeugfenster (PS4-PKG, Downloads, BACKPORT: 980 breit).
@@ -74980,6 +75837,10 @@ class PS5ConverterGUI:
                                       echt_breite=echt[0], echt_hoehe=echt[1])
         return self._t("settings_dialog.anzeige_status",
                        skala=teil_skala, aufloesung=teil_aufloesung)
+
+    def _beschriftung_merken(self, widget, schluessel: str, **werte) -> None:
+        """Ein fester Text mit Platzhaltern baut sich beim Sprachwechsel selbst neu (``utils/umbeschriften``)."""
+        widget._neu_beschriften = lambda: widget.configure(text=self._t(schluessel, **werte))
 
     def _neustart_wegen_anzeige(self, dlg) -> bool:
         """Startet das Programm neu, damit Skalierung und Aufloesung gelten.
@@ -75103,6 +75964,8 @@ class PS5ConverterGUI:
             regler.configure(to=max(grenze, wahl["skala"] or 0))
             grenze_var.set(self._t("settings_dialog.anzeige_grenze", max=grenze, breite=breite))
 
+        grenze_text._neu_beschriften = _grenze_nachziehen      # Sprachwechsel bei offenem Dialog (gp5 R16)
+
         def _position_setzen(prozent: int) -> None:
             intern["setzen"] = True
             try:
@@ -75127,6 +75990,16 @@ class PS5ConverterGUI:
         def _box_setzen(aufloesung) -> None:
             box.set(auto_text if aufloesung is None else ask.aufloesung_anzeige(*aufloesung))
 
+        def _aufloesung_beschriften() -> None:
+            nonlocal auto_text
+            automatisch = box.get() == auto_text
+            auto_text = self._t("settings_dialog.anzeige_aufloesung_auto", breite=echt[0], hoehe=echt[1])
+            box.configure(values=[auto_text] + [ask.aufloesung_anzeige(b, h) for b, h in liste])
+            if automatisch:
+                box.set(auto_text)
+
+        box._neu_beschriften = _aufloesung_beschriften
+
         # --- Zustand, Hinweis, Knoepfe ---
         status_var = tk.StringVar(master=body)
         status = tk.Label(body, textvariable=status_var, font=(UI_SCHRIFT, pt(9), "bold"),
@@ -75134,6 +76007,7 @@ class PS5ConverterGUI:
                           justify="left", anchor="w")
         status._var = status_var
         status.pack(anchor="w", fill="x", pady=(8, 4))
+        status._neu_beschriften = lambda: status_var.set(self._anzeige_status_text(*_gespeichert()))
         hinweis = tk.Label(body, text=self._t("settings_dialog.anzeige_geaendert"),
                            font=(UI_SCHRIFT, pt(8)), bg=c["bg_card"], fg=c["fg_warning"],
                            wraplength=460, justify="left", anchor="w")
@@ -75251,9 +76125,11 @@ class PS5ConverterGUI:
         tk.Label(body, text=self._t("settings_dialog.arbeitsordner_section"), font=(UI_SCHRIFT, pt(11), "bold"),
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
         standard = arbeitsordner.standard_ordner() or tempfile.gettempdir()
-        tk.Label(body, text=self._t("settings_dialog.arbeitsordner_hint", standard=standard), font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"], wraplength=460, justify="left", anchor="w").pack(
-                     anchor="w", fill="x", pady=(2, 6))
+        erklaerung = tk.Label(body, text=self._t("settings_dialog.arbeitsordner_hint", standard=standard),
+                              font=(UI_SCHRIFT, pt(8)), bg=c["bg_card"], fg=c["fg_secondary"], wraplength=460,
+                              justify="left", anchor="w")
+        erklaerung.pack(anchor="w", fill="x", pady=(2, 6))
+        self._beschriftung_merken(erklaerung, "settings_dialog.arbeitsordner_hint", standard=standard)
         zeile = tk.Frame(body, bg=c["bg_card"])
         zeile.pack(anchor="w", fill="x", pady=(0, 10))
         var = tk.StringVar(value=self._arbeitsordner_anzeige())
@@ -75304,6 +76180,28 @@ class PS5ConverterGUI:
         )
         dlg.lift()
         dlg.focus_force()
+        # Auswahlfelder zeigen Texte, gespeichert werden Schluessel: Nach einem Sprachwechsel werden Werte und
+        # Rueckuebersetzungstabelle neu gesetzt, der gewaehlte Schluessel bleibt (gp5 R10C-4).
+        self._einstellungen_dialog = dlg
+        _wahlen: list = []
+        _nachzieher: list = []
+
+        def _wahl_merken(box, var, zurueck: dict, namen_fn, reihenfolge=None) -> None:
+            _wahlen.append((box, var, zurueck, namen_fn, reihenfolge))
+
+        def _dialog_sprache_nachziehen() -> None:
+            for box, var, zurueck, namen_fn, reihenfolge in _wahlen:
+                schluessel = zurueck.get(var.get())
+                namen = namen_fn()
+                zurueck.clear()
+                zurueck.update({text: kennung for kennung, text in namen.items()})
+                box.configure(values=[namen[k] for k in (reihenfolge or namen)])
+                if schluessel in namen:
+                    var.set(namen[schluessel])
+            for aufruf in _nachzieher:
+                aufruf()
+
+        dlg._sprache_nachziehen = _dialog_sprache_nachziehen
 
         self._build_modern_header(dlg, self._t("settings_dialog.title_bar"))
 
@@ -75328,11 +76226,14 @@ class PS5ConverterGUI:
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
 
         _soll_breite, _soll_hoehe, _soll_leiste = self._hintergrund_sollmasse()
-        tk.Label(body, text=self._t("settings_dialog.background_hint",
-                                    breite=_soll_breite, hoehe=_soll_hoehe),
-                 font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"],
-                 wraplength=410, justify="left", anchor="w").pack(anchor="w", fill="x", pady=(4, 8))
+        bild_hinweis = tk.Label(body, text=self._t("settings_dialog.background_hint",
+                                                   breite=_soll_breite, hoehe=_soll_hoehe),
+                                font=(UI_SCHRIFT, pt(8)),
+                                bg=c["bg_card"], fg=c["fg_secondary"],
+                                wraplength=410, justify="left", anchor="w")
+        bild_hinweis.pack(anchor="w", fill="x", pady=(4, 8))
+        self._beschriftung_merken(bild_hinweis, "settings_dialog.background_hint",
+                                  breite=_soll_breite, hoehe=_soll_hoehe)
 
         # Die Vorschauen zeigen das Bild so, wie es nach Helligkeit und
         # Kontrast im Fenster steht. Aendert sich ein Bildregler, zeichnen
@@ -75366,6 +76267,7 @@ class PS5ConverterGUI:
         )
         status_label.pack(anchor="w", fill="x", pady=(0, 14))
         _refresh_status()
+        _nachzieher.append(_refresh_status)
 
         # --- Mitgelieferte Hintergrundbilder direkt anbieten ---
         # Nur die Querformate: Die hohen Sidebar-Bilder stehen weiter unten in
@@ -75504,11 +76406,14 @@ class PS5ConverterGUI:
                  font=(UI_SCHRIFT, pt(11), "bold"),
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
 
-        tk.Label(body, text=self._t("settings_dialog.sidebar_background_hint",
-                                    breite=_soll_leiste, hoehe=_soll_hoehe),
-                 font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"],
-                 wraplength=460, justify="left", anchor="w").pack(anchor="w", fill="x", pady=(4, 12))
+        leisten_hinweis = tk.Label(body, text=self._t("settings_dialog.sidebar_background_hint",
+                                                      breite=_soll_leiste, hoehe=_soll_hoehe),
+                                   font=(UI_SCHRIFT, pt(8)),
+                                   bg=c["bg_card"], fg=c["fg_secondary"],
+                                   wraplength=460, justify="left", anchor="w")
+        leisten_hinweis.pack(anchor="w", fill="x", pady=(4, 12))
+        self._beschriftung_merken(leisten_hinweis, "settings_dialog.sidebar_background_hint",
+                                  breite=_soll_leiste, hoehe=_soll_hoehe)
 
         sidebar_status_var = tk.StringVar()
 
@@ -75530,6 +76435,7 @@ class PS5ConverterGUI:
         )
         sidebar_status_label.pack(anchor="w", fill="x", pady=(0, 14))
         _refresh_sidebar_status()
+        _nachzieher.append(_refresh_sidebar_status)
 
         # --- Mitgelieferte Sidebar-Bilder, wie oben beim Hauptbereich ---
         sidebar_bundled = self._bundled_background_images("sidebar")
@@ -75827,6 +76733,7 @@ class PS5ConverterGUI:
             values=[_lz4_namen[stufe] for stufe in _lz4_wahl],
             font=(UI_SCHRIFT, pt(9)))
         lz4_combo.pack(anchor="w", fill="x", pady=(0, 10))
+        _wahl_merken(lz4_combo, lz4_var, _lz4_zurueck, lambda: dict(self._ampr_stufen_tabelle("lz4")), _lz4_wahl)
 
         def _lz4_gewaehlt(_ereignis=None) -> None:
             neu = _lz4_zurueck.get(lz4_var.get())
@@ -75858,6 +76765,9 @@ class PS5ConverterGUI:
             body, textvariable=verfahren_var, state="readonly",
             values=list(_verfahren_namen.values()), font=(UI_SCHRIFT, pt(9)))
         verfahren_combo.pack(anchor="w", fill="x", pady=(0, 6))
+        _wahl_merken(verfahren_combo, verfahren_var, _verfahren_zurueck,
+                     lambda: {"lz4": self._t("settings_dialog.verfahren_lz4"),
+                              "zstd": self._t("settings_dialog.verfahren_zstd")})
 
         _zstd_namen = dict(self._ampr_stufen_tabelle("zstd"))
         _zstd_wahl = tuple(_zstd_namen)
@@ -75871,6 +76781,7 @@ class PS5ConverterGUI:
             body, textvariable=zstd_var, state="readonly",
             values=[_zstd_namen[stufe] for stufe in _zstd_wahl], font=(UI_SCHRIFT, pt(9)))
         zstd_combo.pack(anchor="w", fill="x", pady=(0, 10))
+        _wahl_merken(zstd_combo, zstd_var, _zstd_zurueck, lambda: dict(self._ampr_stufen_tabelle("zstd")), _zstd_wahl)
 
         # Packregeln fuer zstd: eine TOML-Datei, die festlegt, welche Dateien lose bleiben.
         tk.Label(body, text=self._t("settings_dialog.regeldatei_label"),
@@ -75901,7 +76812,8 @@ class PS5ConverterGUI:
             try:
                 ampr_zstdpack.regeln_laden(pfad)       # eine Datei, die sich nicht lesen laesst, nimmt niemand an
             except ampr_zstdpack.ZstdPackFehler as exc:
-                messagebox.showerror(self._t("dialog.title.invalid_source"), str(exc), parent=dlg)
+                # uebersetzt statt roh "ampr_zstd.regeln_ungueltig: ..." (08.12.2026)
+                messagebox.showerror(self._t("dialog.title.invalid_source"), self._zstd_fehler_text(exc), parent=dlg)
                 return
             self._save_setting(self._AMPR_ZSTD_REGELDATEI_SETTING, pfad)
             logger.info("Packregeln fuer zstd: %s", pfad)
@@ -75912,13 +76824,32 @@ class PS5ConverterGUI:
             _regel_anzeige()
 
         _regel_anzeige()
-        tk.Label(regel_zeile, textvariable=regel_var, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"],
-                 fg=c["fg_primary"], anchor="w", justify="left", wraplength=300).pack(
-                     side="left", fill="x", expand=True)
-        self._pw.Button(regel_zeile, text=self._t("settings_dialog.regeldatei_entfernen"),
-                        command=_regel_entfernen).pack(side="right", padx=(6, 0))
-        self._pw.Button(regel_zeile, text=self._t("settings_dialog.regeldatei_waehlen"),
-                        command=_regel_waehlen).pack(side="right")
+        # Die Knoepfe zuerst packen, der Text nimmt den Rest und bricht an dessen Breite um. Stand der Text vorn,
+        # setzte ihn ``_umbruch_an_breite_binden`` auf die volle Fensterbreite und er quetschte "Waehlen ..."
+        # (gemessen 08.12.2026 bei Mindestbreite: 88 statt 91 px, vorher 23 px).
+        _regel_entf = self._pw.Button(regel_zeile, text=self._t("settings_dialog.regeldatei_entfernen"),
+                                      command=_regel_entfernen)
+        _regel_entf.pack(side="right", padx=(6, 0))
+        _regel_waehl = self._pw.Button(regel_zeile, text=self._t("settings_dialog.regeldatei_waehlen"),
+                                       command=_regel_waehlen)
+        _regel_waehl.pack(side="right")
+        _regel_text = tk.Label(regel_zeile, textvariable=regel_var, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"],
+                               fg=c["fg_primary"], anchor="w", justify="left", wraplength=300)
+        _regel_text.pack(side="left", fill="x", expand=True)
+        _regel_text._eigener_umbruch = True  # type: ignore[attr-defined]  # nicht ueber _umbruch_an_breite_binden
+
+        def _regel_umbruch(ereignis) -> None:
+            if ereignis.widget is not regel_zeile:
+                return
+            breite = max(120, int(ereignis.width) - _regel_entf.winfo_reqwidth()
+                         - _regel_waehl.winfo_reqwidth() - 6 - 8)
+            try:
+                if int(float(str(_regel_text.cget("wraplength")))) != breite:
+                    _regel_text.configure(wraplength=breite)
+            except (tk.TclError, ValueError):
+                pass
+
+        regel_zeile.bind("<Configure>", _regel_umbruch, add="+")
 
         def _verfahren_gewaehlt(_ereignis=None) -> None:
             neu = _verfahren_zurueck.get(verfahren_var.get())
@@ -75965,6 +76896,10 @@ class PS5ConverterGUI:
             body, textvariable=smcfg_var, state="readonly",
             values=list(_smcfg_namen.values()), font=(UI_SCHRIFT, pt(9)))
         smcfg_combo.pack(anchor="w", fill="x", pady=(0, 10))
+        _wahl_merken(smcfg_combo, smcfg_var, _smcfg_zurueck,
+                     lambda: {"": self._t("settings_dialog.smcfg_ungefragt"),
+                              sm_cfg.FORMAT_V1: self._t("settings_dialog.smcfg_v1"),
+                              sm_cfg.FORMAT_V2: self._t("settings_dialog.smcfg_v2")})
 
         def _smcfg_gewaehlt(_ereignis=None) -> None:
             neu = _smcfg_zurueck.get(smcfg_var.get())
@@ -76019,10 +76954,14 @@ class PS5ConverterGUI:
                  bg=c["bg_card"], fg=c["fg_secondary"],
                  wraplength=460, justify="left", anchor="w").pack(
                      anchor="w", fill="x", pady=(2, 6))
-        _fw_namen = {"": self._t("settings_dialog.konsole_fw_ungefragt"), "keine": self._t("konsole_fw.keine")}
-        for _haupt in range(1, 13):
-            _fw_namen[str(_haupt)] = "%d.xx" % _haupt
-        _fw_namen["13"] = self._t("konsole_fw.neuer")
+        def _fw_tabelle() -> dict:
+            namen = {"": self._t("settings_dialog.konsole_fw_ungefragt"), "keine": self._t("konsole_fw.keine")}
+            for haupt in range(1, 13):
+                namen[str(haupt)] = "%d.xx" % haupt
+            namen["13"] = self._t("konsole_fw.neuer")
+            return namen
+
+        _fw_namen = _fw_tabelle()
         _fw_zurueck = {text: kennung for kennung, text in _fw_namen.items()}
         _fw_gespeichert = str(self._load_setting(self._KONSOLE_FW_SETTING, "") or "")
         fw_var = tk.StringVar(value=_fw_namen.get(_fw_gespeichert, _fw_namen[""]))
@@ -76030,6 +76969,7 @@ class PS5ConverterGUI:
             body, textvariable=fw_var, state="readonly",
             values=list(_fw_namen.values()), font=(UI_SCHRIFT, pt(9)))
         fw_combo.pack(anchor="w", fill="x", pady=(0, 10))
+        _wahl_merken(fw_combo, fw_var, _fw_zurueck, _fw_tabelle)
 
         def _fw_gewaehlt(_ereignis=None) -> None:
             neu = _fw_zurueck.get(fw_var.get())
@@ -76048,13 +76988,13 @@ class PS5ConverterGUI:
         tk.Label(body, text=self._t("settings_dialog.ausgabe_section"),
                  font=(UI_SCHRIFT, pt(11), "bold"),
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
-        tk.Label(body, text=self._t("settings_dialog.ausgabe_hint",
-                                    teile=" ".join("{%s}" % teil for teil in ausgabename.TEILE),
-                                    vorgabe=ausgabename.STANDARD),
-                 font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"],
-                 wraplength=460, justify="left", anchor="w").pack(
-                     anchor="w", fill="x", pady=(2, 6))
+        namens_teile = {"teile": " ".join("{%s}" % teil for teil in ausgabename.TEILE), "vorgabe": ausgabename.STANDARD}
+        namens_hinweis = tk.Label(body, text=self._t("settings_dialog.ausgabe_hint", **namens_teile),
+                                  font=(UI_SCHRIFT, pt(8)),
+                                  bg=c["bg_card"], fg=c["fg_secondary"],
+                                  wraplength=460, justify="left", anchor="w")
+        namens_hinweis.pack(anchor="w", fill="x", pady=(2, 6))
+        self._beschriftung_merken(namens_hinweis, "settings_dialog.ausgabe_hint", **namens_teile)
         _vorlage_gespeichert = str(self._load_setting(self._AUSGABE_VORLAGE_SETTING, ausgabename.STANDARD)
                                    or ausgabename.STANDARD)
         ausgabe_var = tk.StringVar(value=_vorlage_gespeichert)
@@ -76066,6 +77006,12 @@ class PS5ConverterGUI:
             ausgabe_zeile, state="readonly", values=list(ausgabename.BEISPIELE), font=(UI_SCHRIFT, pt(9)), width=30)
         ausgabe_beispiele.set(self._t("settings_dialog.ausgabe_beispiele"))
         ausgabe_beispiele.pack(side="left")
+
+        def _beispiele_nachziehen() -> None:
+            if ausgabe_beispiele.get() in set(i18n_STRINGS["settings_dialog.ausgabe_beispiele"].values()):
+                ausgabe_beispiele.set(self._t("settings_dialog.ausgabe_beispiele"))
+
+        _nachzieher.append(_beispiele_nachziehen)
         ausgabe_vorschau = tk.StringVar(value="")
         ausgabe_meldung = tk.StringVar(value="")
         tk.Label(body, textvariable=ausgabe_vorschau, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"], fg=c["fg_primary"],
@@ -76073,6 +77019,7 @@ class PS5ConverterGUI:
         ausgabe_fehler = tk.Label(body, textvariable=ausgabe_meldung, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"],
                                   fg=c["fg_secondary"], anchor="w", justify="left", wraplength=460)
         ausgabe_fehler.pack(anchor="w", fill="x", pady=(2, 10))
+        ausgabe_fehler._neu_beschriften = lambda: _ausgabe_auffrischen()      # Vorschau und Meldung neu (gp5 R16)
         _ausgabe_beispiel = {"title": "Astro Bot", "title_id": "PPSA01234", "version": "01.000.000",
                              "required_firmware": "09.00.00.00", "content_id": "UP9000-PPSA01234_00-ASTROBOT00000000"}
 
@@ -76131,17 +77078,21 @@ class PS5ConverterGUI:
         tk.Label(body, text=self._t("settings_dialog.archiv_section"),
                  font=(UI_SCHRIFT, pt(11), "bold"),
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
-        tk.Label(body, text=self._t("settings_dialog.archiv_hint", bekannt=", ".join(archiv_quelle.BEKANNTE_PASSWOERTER)),
-                 font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"],
-                 wraplength=460, justify="left", anchor="w").pack(
-                     anchor="w", fill="x", pady=(2, 6))
+        bekannte = ", ".join(archiv_quelle.BEKANNTE_PASSWOERTER)
+        archiv_hinweis = tk.Label(body, text=self._t("settings_dialog.archiv_hint", bekannt=bekannte),
+                                  font=(UI_SCHRIFT, pt(8)),
+                                  bg=c["bg_card"], fg=c["fg_secondary"],
+                                  wraplength=460, justify="left", anchor="w")
+        archiv_hinweis.pack(anchor="w", fill="x", pady=(2, 6))
+        self._beschriftung_merken(archiv_hinweis, "settings_dialog.archiv_hint", bekannt=bekannte)
         archiv_var = tk.StringVar(value=", ".join(self._archiv_weitere_passwoerter()))
         archiv_eingabe = self._pw.Entry(body, textvariable=archiv_var, font=(UI_SCHRIFT, pt(10)))
         archiv_eingabe.pack(anchor="w", fill="x", pady=(0, 4))
         archiv_meldung = tk.StringVar(value="")
-        tk.Label(body, textvariable=archiv_meldung, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"], fg=c["fg_secondary"],
-                 anchor="w", justify="left", wraplength=460).pack(anchor="w", fill="x", pady=(0, 10))
+        archiv_stand = tk.Label(body, textvariable=archiv_meldung, font=(UI_SCHRIFT, pt(9)), bg=c["bg_card"],
+                                fg=c["fg_secondary"], anchor="w", justify="left", wraplength=460)
+        archiv_stand.pack(anchor="w", fill="x", pady=(0, 10))
+        archiv_stand._neu_beschriften = lambda: _archiv_passwoerter_speichern()
 
         def _archiv_passwoerter_speichern(_ereignis=None) -> None:
             liste = list(dict.fromkeys(teil.strip() for teil in archiv_var.get().split(",") if teil.strip()))
@@ -76266,6 +77217,8 @@ class PS5ConverterGUI:
             values=[_schwaeche_namen[s] for s in FARBSCHWAECHEN],
             font=(UI_SCHRIFT, pt(9)))
         schwaeche_combo.pack(anchor="w", fill="x", pady=(0, 6))
+        _wahl_merken(schwaeche_combo, schwaeche_var, _schwaeche_zurueck,
+                     lambda: {s: self._t("settings_dialog.farbschwaeche_" + s) for s in FARBSCHWAECHEN}, FARBSCHWAECHEN)
 
         def _schwaeche_gewaehlt(_ereignis=None) -> None:
             neu = _schwaeche_zurueck.get(schwaeche_var.get(), "keine")
@@ -76394,12 +77347,13 @@ class PS5ConverterGUI:
                  font=(UI_SCHRIFT, pt(11), "bold"),
                  bg=c["bg_card"], fg=c["fg_primary"]).pack(anchor="w")
 
-        tk.Label(body, text=self._t("settings_dialog.downloads_hint",
-                                    update=ps5_downloads.ORDNER_UPDATE,
-                                    patch=ps5_downloads.ORDNER_PATCH),
-                 font=(UI_SCHRIFT, pt(8)),
-                 bg=c["bg_card"], fg=c["fg_secondary"],
-                 wraplength=460, justify="left", anchor="w").pack(anchor="w", fill="x", pady=(4, 12))
+        ablage = {"update": ps5_downloads.ORDNER_UPDATE, "patch": ps5_downloads.ORDNER_PATCH}
+        ablage_hinweis = tk.Label(body, text=self._t("settings_dialog.downloads_hint", **ablage),
+                                  font=(UI_SCHRIFT, pt(8)),
+                                  bg=c["bg_card"], fg=c["fg_secondary"],
+                                  wraplength=460, justify="left", anchor="w")
+        ablage_hinweis.pack(anchor="w", fill="x", pady=(4, 12))
+        self._beschriftung_merken(ablage_hinweis, "settings_dialog.downloads_hint", **ablage)
 
         downloads_status_var = tk.StringVar()
 
@@ -76550,6 +77504,9 @@ class PS5ConverterGUI:
         # gebaut. Das Fenster geht seit dem 27.09.2026 in Werkzeugfenster-
         # Breite auf, und feste Werte liessen dort die rechte Haelfte leer.
         self._umbruch_an_breite_binden(body)
+        # Das Minimum (``_EINSTELLUNGEN_MINDESTENS``) ist nur die Untergrenze: Knopfzeilen und Klapplisten brauchen
+        # in jeder Sprache mehr (gemessen 08.12.2026: 610-650 px), darunter wurden sie gequetscht.
+        self._mindestbreite_nach_inhalt(dlg, body)
 
     def _umbruch_an_breite_binden(self, flaeche: "tk.Frame") -> None:
         """Laesst die Hinweistexte in ``flaeche`` an deren Breite umbrechen.
@@ -76570,7 +77527,10 @@ class PS5ConverterGUI:
 
         def _sammeln(knoten, treffer: list) -> list:
             for kind in knoten.winfo_children():
-                if isinstance(kind, (tk.Label, tk.Checkbutton, tk.Radiobutton)):
+                # ``_eigener_umbruch``: Text neben Knoepfen, der an der Restbreite seiner Zeile umbricht - mit
+                # der vollen Flaechenbreite wuerde er die Knoepfe quetschen.
+                if isinstance(kind, (tk.Label, tk.Checkbutton, tk.Radiobutton)) \
+                        and not getattr(kind, "_eigener_umbruch", False):
                     try:
                         if int(float(str(kind.cget("wraplength")))) > 0:
                             treffer.append(kind)
@@ -76598,6 +77558,96 @@ class PS5ConverterGUI:
                     continue
 
         flaeche.bind("<Configure>", _umbrechen, add="+")
+
+    @staticmethod
+    def _umbruch_folgt_platz(label: "tk.Label", vorgabe: int = 0) -> None:
+        """Bricht ``label`` an der Breite um, die sein Elternrahmen ihm laesst - hoechstens bei ``vorgabe`` Pixeln.
+
+        Ein fester ``wraplength`` schnitt den Text ab, sobald das Fenster schmaler wurde als die Vorgabe plus Rand
+        (gemessen 08.12.2026 bei Mindestgroesse in allen fuenf Sprachen: "Credits", "Kurz nachgefragt", Hinweis im
+        Design-Dialog - bis zu 190 px fehlten). ``vorgabe`` 0 heisst: nur umbrechen, wenn der Platz nicht reicht
+        (z. B. die Titelzeile der Credits). Gemessen wird am Elternrahmen, nicht am Label selbst: Ein Label ohne
+        ``fill`` ist so breit wie sein Text und wuerde mit jedem neuen Umbruch nur schmaler, nie wieder breiter.
+        """
+        eltern = label.master
+
+        def _zahl(widget, option: str) -> int:
+            try:
+                return int(float(str(widget.cget(option))))
+            except (tk.TclError, ValueError):
+                return 0
+
+        def _polster(info: dict) -> int:
+            teile = str(info.get("padx", 0)).replace("{", " ").replace("}", " ").replace("(", " ") \
+                .replace(")", " ").replace(",", " ").split()
+            try:
+                werte = [int(float(t)) for t in teile]
+            except ValueError:
+                return 0
+            return 2 * werte[0] if len(werte) == 1 else sum(werte[:2])
+
+        def _nachziehen(ereignis=None) -> None:
+            if ereignis is not None and ereignis.widget is not eltern:
+                return
+            try:
+                if not label.winfo_exists():
+                    return
+                verwalter = label.winfo_manager()
+                info = (label.pack_info() if verwalter == "pack"
+                        else label.grid_info() if verwalter == "grid" else {})
+                rand_eltern = 2 * (_zahl(eltern, "bd") + _zahl(eltern, "highlightthickness") + _zahl(eltern, "padx"))
+                rand_label = 2 * (_zahl(label, "bd") + _zahl(label, "highlightthickness") + _zahl(label, "padx"))
+                frei = int(eltern.winfo_width()) - rand_eltern - _polster(info) - rand_label - 2
+                if int(eltern.winfo_width()) <= 1:
+                    return
+                ziel = max(60, min(vorgabe, frei) if vorgabe > 0 else frei)
+                if _zahl(label, "wraplength") != ziel:
+                    label.configure(wraplength=ziel)
+            except tk.TclError:
+                return
+
+        eltern.bind("<Configure>", _nachziehen, add="+")
+        _nachziehen()
+
+    def _mindestbreite_nach_inhalt(self, fenster: "tk.Toplevel", inhalt: "tk.Widget") -> None:
+        """Hebt die Mindestbreite von ``fenster`` auf das, was ``inhalt`` ohne Kuerzung braucht.
+
+        Fuer Fenster mit Rollflaeche (``_build_scrollable_body``): Deren Leinwand meldet nicht den Platzbedarf ihres
+        Inhalts, ``_fenster_auf_inhalt_wachsen`` sieht ihn also nicht. Von Hand eingetragene Mindestmasse (Einstellungen
+        520, Design 560) waren in jeder Sprache zu klein - Knoepfe und Klappliste gequetscht, "Waehlen ..." auf 23 statt
+        90 px (gemessen 08.12.2026). Gemessen wird mit kurz verengtem Umbruch aller umbrechenden Texte: Die brechen
+        ohnehin an der Breite um und duerfen das Minimum nicht auf die jetzige Breite festschreiben.
+        """
+        try:
+            fenster.update_idletasks()
+            umbrechend = []
+            rest = [inhalt]
+            while rest:
+                w = rest.pop()
+                rest.extend(w.winfo_children())
+                if isinstance(w, (tk.Label, tk.Checkbutton, tk.Radiobutton)):
+                    try:
+                        umbruch = int(float(str(w.cget("wraplength"))))
+                    except (tk.TclError, ValueError):
+                        continue
+                    if umbruch > 0:
+                        umbrechend.append((w, umbruch))
+            for w, _umbruch in umbrechend:
+                w.configure(wraplength=knopfmass(160, fenster))
+            fenster.update_idletasks()
+            noetig = int(inhalt.winfo_reqwidth())
+            for w, umbruch in umbrechend:
+                w.configure(wraplength=umbruch)
+            rand = int(fenster.winfo_width()) - int(inhalt.winfo_width())
+            if int(fenster.winfo_width()) <= 1 or rand < 0:
+                rand = 0
+            ober_b, _ober_h = self._bildschirm_fuer_fenster()
+            mindest_b, mindest_h = fenster.minsize()
+            neu_b = max(int(mindest_b), min(noetig + rand, ober_b - 40))
+            if neu_b != int(mindest_b):
+                fenster.minsize(neu_b, mindest_h)
+        except tk.TclError as exc:
+            logger.debug("Mindestbreite nicht nach Inhalt setzbar: %s", exc)
 
     def _apply_custom_background_image(self, path: str) -> bool:
         """Lädt, konvertiert und übernimmt ein vom Nutzer gewähltes Hintergrundbild.
@@ -76981,7 +78031,8 @@ class PS5ConverterGUI:
                 self.content_bg_label = tk.Label(content_area, bg=self._COLORS["bg_main"])
                 self.content_bg_label.place(x=-40, y=0, relwidth=1, relheight=1, width=80, height=0)
                 self.content_bg_label.lower()
-                content_area.bind("<Configure>", self._on_content_area_configure)
+                # add="+": sonst ersetzte das Bild, spaeter gewaehlt, die Bindungen von Rollflaeche und Statuszeile (gp5 R3T-2).
+                content_area.bind("<Configure>", self._on_content_area_configure, add="+")
 
             content_resized = self._bild_fuellen(self._bg_image_cache, c_width, c_height)
             self.content_bg_photo = ImageTk.PhotoImage(content_resized)
@@ -76997,7 +78048,8 @@ class PS5ConverterGUI:
                     self.action_bar_bg_label = tk.Label(action_bar, bg=self._COLORS["bg_main"])
                     self.action_bar_bg_label.place(x=0, y=0, relwidth=1, relheight=1)
                     self.action_bar_bg_label.lower()
-                    action_bar.bind("<Configure>", self._on_action_bar_configure)
+                    # add="+": ohne es loeschte diese Bindung die des Groessenfelds (_groessenfeld_einpassen, R2D-1).
+                    action_bar.bind("<Configure>", self._on_action_bar_configure, add="+")
 
                 action_bar_crop = self._compute_content_bg_crop(action_bar, a_width, a_height)
                 if action_bar_crop is not None:
@@ -77393,8 +78445,10 @@ class PS5ConverterGUI:
         """
         # Was on_closing vor dem Ende tut, gilt auch hier: Fenstergroesse merken,
         # eingehaengte Laufwerke loesen, eigene Temp-Reste abraeumen. Bis
-        # v1.9.24 ging der Neustart an allen dreien vorbei.
+        # v1.9.24 ging der Neustart an allen dreien vorbei. Ebenso einen laufenden
+        # Download der neuen Fassung abbrechen, sonst bliebe seine .part liegen (R2H-3).
         for _schritt in (self._fenstergeometrie_merken,
+                         self._programm_update_beim_beenden,
                          self._force_dismount_all,
                          self._cleanup_exit_temp_targets):
             try:

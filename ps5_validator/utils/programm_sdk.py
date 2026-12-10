@@ -13,7 +13,9 @@ Der Lesevorgang folgt Dump Forges ``sdk.rs`` (``ps5_sdk``, an den Programmen ech
 Kopf der Datei (64 KiB) lesen, den Programmkopf (``PT_SCE_PROCPARAM`` oder ``PT_SCE_MODULE_PARAM``) suchen, bei einer signierten
 Datei (fSELF) ueber deren Segmenttabelle auf die gespeicherte Stelle umrechnen und dort die 32 Bytes des Modulkopfs lesen. Mehr als
 einige KiB werden nie gelesen, auch bei einer ``eboot.bin`` von 300 MB. Verschluesselte oder komprimierte Segmente lassen sich so
-nicht lesen - das Ergebnis ist dann "nicht zu sagen", nie geraten.
+nicht lesen - das Ergebnis ist dann "nicht zu sagen", nie geraten. Eine Abweichung von ``sdk.rs`` seit 08.12.2026: Ein ELF-Kopf mit
+``e_phentsize`` ungleich 0x38 gilt als "nicht zu lesen" (``sdk.rs`` rechnet mit der Angabe weiter). Das trifft nur praeparierte Dateien
+- echte Programme haben 0x38 - und verhindert eine quadratische Suche (Gesamtpruefung gp5, F1-4).
 
 Abbilder erkennt es am Inhalt: exFAT, UFS2 und PFS (``.ffpfs``/``.ffpfsc``, flach oder um ein inneres Abbild gelegt, auch ein ``.ffpkg``
 in einer ``.ffpfsc``, wie Dump Forge es baut). Ein ``.pkg`` (Debug-Paket mit Kraken-Bloecken, auch AES-XTS) liest :mod:`pkg_eboot`; was sich
@@ -50,6 +52,8 @@ _SELF_VERSCHLUESSELT = 1 << 1
 _SELF_KOMPRIMIERT = 1 << 3
 #: Mehr Programmkoepfe hat keine echte Datei; schuetzt vor einem beschaedigten Kopf.
 _MAX_PROGRAMMKOEPFE = 4096
+#: Groesse eines ELF64-Programmkopfs (``e_phentsize``); eine andere Angabe gilt seit 08.12.2026 als "nicht zu lesen".
+_PROGRAMMKOPF = 0x38
 #: Ausnahmen, die ein gebautes Abbild in den fremden Lesern ausloest, obwohl es keine Ein-/Ausgabefehler sind - "Wirft nie" gilt auch dann.
 _UNERWARTET = (OverflowError, MemoryError, RecursionError)
 
@@ -88,6 +92,10 @@ def _sdk_wort(lesen: LeseFunktion) -> "int | None":
     phnum = _zahl(kopf, elf + 0x38, "<H")
     if phoff is None or phentsize is None or phnum is None or phnum > _MAX_PROGRAMMKOEPFE:
         return None
+    if phentsize != _PROGRAMMKOPF:
+        # 08.12.2026 (gp5 F1-4): Ein ELF64 hat Programmkoepfe zu 0x38 Bytes. Mit 0 lasen 4096 Koepfe dieselben Bytes, und jeder
+        # traf denselben Modulkopf - Grundlage der quadratischen Suche. Weicht nur bei praeparierten Dateien von ``sdk.rs`` ab.
+        return None
     koepfe: "list[tuple[int, int, int]]" = []
     for i in range(phnum):
         ph = elf + phoff + i * phentsize
@@ -113,23 +121,28 @@ def _sdk_wort(lesen: LeseFunktion) -> "int | None":
 def _gespeicherte_stelle(kopf: bytes, segmente: int, koepfe: "list[tuple[int, int, int]]", param: int) -> "int | None":
     """Wo der Modulkopf in einer signierten Datei (fSELF) liegt: Jedes ELF-Segment hat einen Eintrag in der Segmenttabelle
     (``{Eigenschaften, Offset, gespeicherte Groesse, Speichergroesse}``, Segment-Nummer in ``Eigenschaften >> 20``); gelesen wird
-    durch das erste Segment, das den Modulkopf traegt und unverschluesselt und unkomprimiert gespeichert ist."""
+    durch das erste Segment, das den Modulkopf traegt und unverschluesselt und unkomprimiert gespeichert ist.
+
+    Die Segmenttabelle wird einmal in ein Woerterbuch gelegt (erster Eintrag je Segment-Nummer und Groesse) - 08.12.2026 (gp5 F1-4):
+    vorher wurde sie fuer jeden passenden Programmkopf neu durchsucht, bei 4096 Koepfen und 2000 Eintraegen 6,8 s je Datei. Gleiches
+    Ergebnis: dieselbe Reihenfolge (Kopf zuerst, dann der erste passende Eintrag)."""
+    lesbar: "dict[tuple[int, int], int]" = {}
+    for k in range(segmente):
+        eintrag = 0x20 + k * 0x20
+        eigenschaften = _zahl(kopf, eintrag, "<Q")
+        gespeichert = _zahl(kopf, eintrag + 0x10, "<Q")
+        offset = _zahl(kopf, eintrag + 8, "<Q")
+        if eigenschaften is None or gespeichert is None or offset is None:
+            continue
+        if eigenschaften & (_SELF_VERSCHLUESSELT | _SELF_KOMPRIMIERT):
+            continue
+        lesbar.setdefault(((eigenschaften >> 20) & 0xFFFF, gespeichert), offset)
     for nummer, (_art, ab, groesse) in enumerate(koepfe):
         if not ab <= param < ab + groesse:
             continue
-        for k in range(segmente):
-            eintrag = 0x20 + k * 0x20
-            eigenschaften = _zahl(kopf, eintrag, "<Q")
-            gespeichert = _zahl(kopf, eintrag + 0x10, "<Q")
-            if eigenschaften is None or gespeichert is None:
-                continue
-            if eigenschaften & (_SELF_VERSCHLUESSELT | _SELF_KOMPRIMIERT):
-                continue
-            if (eigenschaften >> 20) & 0xFFFF != nummer or gespeichert != groesse:
-                continue
-            offset = _zahl(kopf, eintrag + 8, "<Q")
-            if offset is not None:
-                return offset + (param - ab)
+        offset = lesbar.get((nummer, groesse))
+        if offset is not None:
+            return offset + (param - ab)
     return None
 
 

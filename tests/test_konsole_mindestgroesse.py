@@ -120,6 +120,31 @@ class KonsoleSeitenBeiKleinemFensterTests(unittest.TestCase):
                 with self.subTest(breite=breite, hoehe=hoehe, seite=seite):
                     self.assertEqual([], self._maengel(breite, hoehe, seite))
 
+    def _sprache(self, kuerzel: str) -> None:
+        self.app._current_language = kuerzel
+        self.app._apply_language()
+        self._ruhen(1.0)
+
+    def test_spanisch_und_franzoesisch_zeigen_untertitel_und_fassung_ganz(self) -> None:
+        """gp5 R13D-2/3: Der Untertitel von "Konsole & Payloads" brach mitten im Satz ab, und in der Fassungsliste des
+        WebKit Autoloaders fehlte das Ende von "(la plus récente)"."""
+        self.addCleanup(self._sprache, "de")
+        for kuerzel in ("es", "fr"):
+            self._sprache(kuerzel)
+            with self.subTest(sprache=kuerzel, seite="uebersicht"):
+                self._einstellen(APP.WINDOW_MIN_WIDTH, 900, "uebersicht")
+                text = self.app._t("tafel.subtitle")
+                titel = [w for w in self.app._konsole_tafel.winfo_children()
+                         if w.winfo_class() == "Label" and str(w.cget("text")) == text]
+                self.assertEqual(1, len(titel))
+                self.assertTrue(titel[0].winfo_ismapped())
+                self.assertLessEqual(titel[0].winfo_reqwidth(), titel[0].winfo_width())
+            with self.subTest(sprache=kuerzel, seite="webkit"):
+                self._einstellen(APP.WINDOW_MIN_WIDTH, 900, "webkit")
+                box = self.app._webkit_fassung_box
+                self.assertTrue(box.get(), "eine Fassung ist gewaehlt")
+                self.assertEqual((0.0, 1.0), tuple(box.xview()), box.get())
+
     def test_die_knoepfe_unter_der_tabelle_liegen_ganz_in_ihrer_reihe(self) -> None:
         """Jeder der vier Knoepfe ist sichtbar und liegt ganz in der Reihe - bei jeder Groesse.
 

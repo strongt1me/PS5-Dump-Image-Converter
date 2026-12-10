@@ -121,7 +121,7 @@ def _vorbereiten(baum: Any, auswahl: "z.Auswahl", messung: "z.Messung", original
     lose = [(d.rel, d.groesse, d.lesen) for d in baum.dateien() if originale_behalten or d.rel not in entfallen]
     fehlend = [rel for rel in gepackt if rel not in vorhanden]
     if fehlend:
-        raise z.ZstdPackFehler("%s fehlt in der Quelle" % fehlend[0])
+        raise z.ZstdPackFehler("ampr_pack.quelle_fehlt: %s" % fehlend[0])     # Kennung statt Satz (08.12.2026)
     # Auch die leeren Verzeichnisse kommen ins Abbild, wie im Ordnerweg (eine Dateiliste zeigt sie nicht).
     ordner = abbild_ordner(baum, auswahl, originale_behalten)
 
@@ -473,12 +473,32 @@ def schatten_fuellen(baum: Any, ziel: str, *, programmdateien: bool = False, abb
             continue
         voll = _ziel_pfad(ziel, rel)
         os.makedirs(os.path.dirname(voll), exist_ok=True)
+        # Ein Schreibfehler (Platte voll, keine Rechte) bleibt ein ``OSError``: ``_mode_exfat_umpacken_strom`` zeigt ihn mit dem
+        # uebersetzten Rahmen ``log.exfat_strom_lesefehler``. Bis 08.12.2026 (gp5 R2U-3) wurde daraus eine ``ZstdPackFehler`` mit dem
+        # deutschen Satz "... nicht schreibbar", und das Protokoll zeigte "[AMPR-ZSTD] Failed: ..." - auch ohne AMPR und zstd.
+        # Ohne Dateinamen (``write`` bei voller Platte) kommt der Zielpfad dazu, damit die Meldung die Datei nennt - aber nur bei
+        # einem Schreibfehler: Ein Lesefehler der Quelle (EIO am USB-Laufwerk) nennt die Datei der Quelle (gp5 R3U-2; bis dahin
+        # stand dort die Zieldatei im Ueberlagerungsordner, also das falsche Laufwerk).
+        lesen = iter(datei.lesen())
         try:
             with open(voll, "wb") as fh:
-                for stueck in datei.lesen():
+                while True:
+                    try:
+                        stueck = next(lesen)
+                    except StopIteration:
+                        break
+                    except OSError as exc:
+                        if exc.filename is None and exc.errno is not None:
+                            exc.filename = rel
+                        raise
+                    # 08.12.2026 (gp5 F1-2): Abbruch auch mitten in einer grossen Datei, nicht erst vor der naechsten.
+                    if abbruch():
+                        raise z.ZstdPackFehler("ampr_pack.abgebrochen")
                     fh.write(stueck)
         except OSError as exc:
-            raise z.ZstdPackFehler("%s nicht schreibbar: %s" % (rel, exc)) from exc
+            if exc.filename is None and exc.errno is not None:
+                exc.filename = voll
+            raise
         abgelegt.append(rel)
         gesamt_bytes += datei.groesse
     if fortschritt is not None:

@@ -69,6 +69,8 @@ SICHTBARE_SCHREIBER = {
     # bauen" ausgebaut); der Name bleibt ein sichtbarer Schreiber.
     # _format_phase_status setzt seinen Text in die Statuszeile.
     "protokoll", "_format_phase_status",
+    # 08.12.2026: _set_progress(size_text=...) fuellt das Groessenfeld neben dem Balken.
+    "_set_progress",
 }
 
 #: Stellen, die bewusst so bleiben. Jede braucht eine Begruendung - eine
@@ -102,6 +104,9 @@ ERLAUBT: dict[str, str] = {
         "Grenze des AMPRIDX3-Formats (ueber 4 Mrd. Eintraege) - unerreichbar.",
     "index path blob is too large":
         "Grenze des AMPRIDX3-Formats (ueber 4 GB Pfade) - unerreichbar.",
+    "%s hat auf der Konsole %d statt %d Byte":
+        "Nur fuers Protokoll (str(exc)): Angezeigt wird library.groesse_falsch bzw. ftp.fehler.groesse_falsch aus "
+        "erwartet/ist/pfad - _ftp_fehler_text und konsole_ftp.fehler_text an jeder Anzeigestelle (08.12.2026, gp5 R2S-1).",
 }
 
 
@@ -172,8 +177,13 @@ def _feste_stellen(mit_ausnahmen: bool = True) -> list[tuple[int, str, str]]:
                 and getattr(knoten.func.value, "id", "") == "writer"):
             for arg in knoten.args:
                 _melde("writer.write", arg)
-        if name.endswith(("Error", "Exception")):
+        # "Fehler"/"Falsch" seit 08.12.2026 (S1-9): GroesseFalsch und FtpFehler gingen vorbei. Eine Kennung
+        # "ampr_zstd.x: %s" gilt, wenn "ampr_zstd.x_detail" existiert (_zstd_fehler_text uebersetzt sie).
+        if name.endswith(("Error", "Exception", "Fehler", "Falsch")):
             for arg in knoten.args:
+                kennung = (_fester_text(arg) or "").partition(":")[0]
+                if kennung + "_detail" in STRINGS:
+                    continue
                 _melde(name, arg)
         if name == "set" and isinstance(knoten.func, ast.Attribute) and knoten.args:
             ziel = (getattr(knoten.func.value, "id", "")
@@ -181,7 +191,8 @@ def _feste_stellen(mit_ausnahmen: bool = True) -> list[tuple[int, str, str]]:
             if ziel.endswith("_var") or ziel.endswith("_label"):
                 _melde(ziel + ".set", knoten.args[0])
         for schluesselwort in knoten.keywords:
-            if schluesselwort.arg in ("text", "title", "description") \
+            # size_text seit 08.12.2026: das Groessenfeld neben dem Balken (_set_progress).
+            if schluesselwort.arg in ("text", "title", "description", "size_text") \
                     and name not in ("_t", "translate", "ArgumentParser"):
                 _melde("%s(%s=)" % (name, schluesselwort.arg), schluesselwort.value)
     return sorted(gefunden)
@@ -650,6 +661,20 @@ class VorlagenHabenSchluesselTests(unittest.TestCase):
         ("ps5_validator.utils.pfs_bearbeiten", "MELDUNGEN", "direkt.pfs."),
         ("ps5_validator.utils.exfat_bearbeiten", "MELDUNGEN", "direkt.exfat."),
         ("ps5_validator.utils.ufs2_bearbeiten", "MELDUNGEN", "direkt.ufs2."),
+        # 08.12.2026: Import-Dialog der PKG-Optionen und die eigenen Saetze von forge_cli.
+        ("ps5_validator.utils.ps5_pkg_optionen", "MELDUNGEN", "ps5pkg.opt_imp_"),
+        ("ps5_validator.utils.forge_cli", "EIGENE_SAETZE", "ps5pkg.forge_"),
+        # 08.12.2026 (gp5 R2S-1): die Fehlersaetze von konsole_ftp (FtpFehler.art).
+        ("ps5_validator.utils.konsole_ftp", "SAETZE", "ftp.fehler."),
+        # 08.12.2026 (gp5 R2S-1, Nachtrag): die Fehlersaetze von pkg_direkt (PKG-Fenster, Direkt-Entpacken).
+        ("ps5_validator.utils.pkg_direkt", "SAETZE", "ftp.fehler."),
+        # 08.12.2026 (gp5 R3S-1/R3S-3): exFAT-Werkzeuge der PKG-Seite und die Saetze von ps5_pkg_werkzeug.
+        ("ps5_validator.utils.exfat_werkzeuge", "SAETZE", "exfat.fehler."),
+        ("ps5_validator.utils.ps5_pkg_werkzeug", "SAETZE", "ftp.fehler."),
+        # 08.12.2026 (gp5 Runde 4): Ablehnungen beim Laden/Ablegen und das DDS-Werkzeug.
+        ("ps5_validator.utils.werkzeug_updates", "SAETZE", "ftp.fehler."),
+        ("ps5_validator.utils.ampr_updates", "SAETZE", "ftp.fehler."),
+        ("ps5_validator.utils.sdk_werkzeuge", "SAETZE", "ftp.fehler."),
     )
 
     def test_jedes_modul_hat_seine_schluessel(self):

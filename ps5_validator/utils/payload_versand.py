@@ -294,8 +294,7 @@ def elfldr_ablegen(host: str, elfldr_daten: bytes, name: str = ELFLDR_NAME,
         except ftplib.error_perm:
             eintraege: "dict[str, konsole_ftp.Eintrag]" = {}
         except Exception as fehler:  # noqa: BLE001 - ftplib wirft breit
-            raise konsole_ftp.FtpFehler(
-                "%s nicht lesbar: %s" % (ordner, fehler)) from fehler
+            raise konsole_ftp.FtpFehler.aus("nicht_lesbar", pfad=ordner, grund=fehler) from fehler
         else:
             eintraege = {e.name: e for e in konsole_ftp.auflisten(verbindung, ordner)}
 

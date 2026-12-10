@@ -56,6 +56,9 @@ class FassungAusNamenTests(unittest.TestCase):
                 ("game-compressor_v1.0.4.elf", "1.0.4"),
                 ("shadowmountplus_v1.7alpha13fix1.elf", "1.7alpha13fix1"),
                 ("kstuff_lite_v1.2-dr_Beta2.elf", "1.2"),
+                ("OnionHEN_v1.0.0-beta3.elf", "1.0.0-beta3"),         # gp5: die Vorabkennung gehoert dazu
+                ("tool_v2.1_RC1.elf", "2.1-rc1"),
+                ("tool_v2.1-betatest.elf", "2.1"),                    # kein eigenes Wort - faellt weg
                 ("ProsperoMgr.elf", ""),
                 ("", "")):
             with self.subTest(name=name):
@@ -98,6 +101,30 @@ class VergleichTests(unittest.TestCase):
         self.assertEqual(ws.vergleiche("0.21", "0.21.1"), "aelter")
         self.assertEqual(ws.vergleiche("5.28.0", "5.28.0"), "gleich")
         self.assertEqual(ws.vergleiche("1.7alpha13fix1", "1.6beta16"), "neuer")
+
+    def test_vorabfassung_ist_aelter_als_die_fertige(self) -> None:
+        """gp5: 1.0.0-beta3 steht vor 1.0.0 - und gleich zu sich selbst."""
+        self.assertEqual(ws.vergleiche("1.0.0-beta3", "1.0.0-beta3"), "gleich")
+        self.assertEqual(ws.vergleiche("1.0.0-beta3", "1.0.0"), "aelter")
+        self.assertEqual(ws.vergleiche("1.0.0", "1.0.0-beta3"), "neuer")
+        self.assertEqual(ws.vergleiche("0.9.0", "1.0.0-beta3"), "aelter")
+        self.assertEqual(ws.vergleiche("1.0.0-beta2", "1.0.0-beta3"), "aelter")
+
+    def test_mitgelieferte_beta_gilt_nicht_als_rueckstand(self) -> None:
+        """gp5: Der Spiegel nennt ``1.0.0-beta3``; die gleichnamige Datei darf nicht als veraltet erscheinen."""
+        liste = [{"name": "OnionHEN", "filename": "OnionHEN_v1.0.0-beta3.elf", "version": "1.0.0-beta3",
+                  "source": "https://example.invalid/onionhen"}]
+        payloads = {n: ws.fassung_aus_name(n) for n in ("OnionHEN_v1.0.0-beta3.elf", "OnionHEN_v0.9.0.elf")}
+        self.assertEqual(["OnionHEN_v0.9.0.elf"], [b[0] for b in ws.rueckstaende(payloads, liste)])
+
+    def test_vorabkennung_gehoert_nicht_zur_kennung(self) -> None:
+        """gp5 R4T-3: ``-rc1``/``-alpha2`` machten aus der Datei ein anderes Werkzeug - kein Rueckstand mehr gefunden."""
+        for name in ("tool_v2.0-alpha2.elf", "tool_v2.0-rc1.elf", "tool_v2.0-pre.elf", "tool_v2.0-beta1.elf"):
+            with self.subTest(name=name):
+                self.assertEqual(ws.kennung_aus_name("tool_v2.0.elf"), ws.kennung_aus_name(name))
+        liste = [{"name": "tool", "filename": "tool_v2.0.elf", "version": "2.0", "source": "x"}]
+        befunde = ws.rueckstaende({"tool_v2.0-rc1.elf": ws.fassung_aus_name("tool_v2.0-rc1.elf")}, liste)
+        self.assertEqual(["tool_v2.0-rc1.elf"], [b[0] for b in befunde])
 
     def test_unvergleichbares_bleibt_unklar(self) -> None:
         self.assertEqual(ws.vergleiche("1.7alpha13", "1.7beta2"), "unklar")

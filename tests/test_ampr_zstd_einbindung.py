@@ -73,6 +73,7 @@ class _Stub:
     _stufe_start = APP.PS5ConverterGUI._stufe_start             # die Stufenzeile (207375e) ruft sie je Abschnitt
     _stufe_ende = APP.PS5ConverterGUI._stufe_ende
     _dauer_text = staticmethod(APP.PS5ConverterGUI._dauer_text)
+    _zstd_fehler_text = APP.PS5ConverterGUI._zstd_fehler_text   # seit 08.12.2026 an jeder Fehlerstelle (S1-6)
 
     def __init__(self, stufe: int = 3) -> None:
         self.protokoll: list[str] = []

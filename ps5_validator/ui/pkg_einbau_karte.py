@@ -37,14 +37,18 @@ logger = logging.getLogger(__name__)
 #: Rand und Pfeil eng - wie die Felder der Aufgaben 1 bis 6; ``None``: so breit wie der laengste Wert), Befehl dort nach der Wahl,
 #: Kurzinfo dort (oder ``""``), Schluessel der festen Kurzinfo hier (oder ``""``)).
 COMBOS = {
-    "kompression": ("compression_level_var", "compression_combo", 16, "_on_compression_level_changed",
+    # Breite ``None`` (seit 09.12.2026): so breit wie der laengste Wert der Sprache. Mit fest 16 Zeichen ragte die Pruefung in Italienisch
+    # bei 1260 px Fensterbreite 18 px ueber den Kartenrand (gp5 R10D-5).
+    "kompression": ("compression_level_var", "compression_combo", None, "_on_compression_level_changed",
                     "_kompression_tooltip", "main.kompression_hint"),
     "pruefung": ("verify_var", "verify_combo", 10, "_on_verify_stufe_changed", "", "verify.hint"),
+    # Die AMPR-Fassung bleibt bei 9 Zeichen: So breit wie "NG 0.5.2 debug" stuende die Gruppe beim 1920er Fenster nicht mehr neben der
+    # Zeile (1373 statt hoechstens 1295 px). Den ganzen Wert nennt die Kurzinfo (``_kurzinfo_wert``, gp5 R12D-3).
     "version": ("ampr_version_var", "ampr_version_combo", 9, "_ampr_version_gewaehlt", "", ""),
     "methode": ("ampr_methode_var", "ampr_methode_combo", 9, "_ampr_methode_gewaehlt", "", "ampr_pack.methode_hint"),
     "packverfahren": ("_ampr_pack_var", "ampr_pack_combo", 6, "_ampr_pack_gewaehlt", "_ampr_pack_tooltip",
                       "ampr_pack.verfahren_hint"),
-    "packstufe": ("_ampr_stufe_var", "ampr_stufe_combo", 14, "_ampr_stufe_gewaehlt", "_ampr_stufe_tooltip",
+    "packstufe": ("_ampr_stufe_var", "ampr_stufe_combo", None, "_ampr_stufe_gewaehlt", "_ampr_stufe_tooltip",
                   "ampr_pack.stufe_hint"),
     "backport_fw": ("backport_fw_var", "backport_fw_combo", 2, "_backport_fw_gewaehlt", "", ""),
 }
@@ -69,9 +73,12 @@ PFEILE = {"kompression": "kompression", "worker": "worker", "pruefung": "pruefun
           "pack": "packstufe"}
 
 #: Luft zwischen der Zeile links (ZIELFORMAT bis PRUEFUNG) und der Einbau-Gruppe rechts daneben (wie ``_ZEILE_ABSTAND_GRUPPE``).
-GRUPPE_LUFT = 20
+# 20 bis 09.12.2026: Mit dem vollen deutschen Zielformat ("Auf die PS5 entpacken") waere die Gruppe beim 1920er Fenster 1 px zu breit gewesen.
+GRUPPE_LUFT = 18
 #: Hoechstbreite, in der der Hinweis zum Zielformat umbricht (Pixel) - wie im Hauptfenster (``_hinweisbreite_setzen``: 560).
 HINWEIS_MAX = 560
+#: Auf einem sehr niedrigen Bildschirm bricht der Hinweis erst hier um (eine Zeile weniger).
+HINWEIS_WEIT = 960
 
 
 def _liste(widget: Any, wert: Any) -> tuple:
@@ -102,6 +109,7 @@ class EinbauKarte:
         self._eng = False                           # das Feld ZIELFORMAT ist schmaler gemacht (``_reihe_anpassen``)
         self._format_breit = 0                      # seine Breite davor (Pixel)
         self._format_zeichen: "int | None" = None   # und sein Breitenwert in Zeichen davor
+        self._format_titel: "tk.Misc | None" = None  # die Beschriftung ueber ZIELFORMAT (``kopf_bauen``)
         bg = c["bg_main"]
 
         self.rahmen = tk.Frame(eltern, bg=bg)
@@ -117,7 +125,11 @@ class EinbauKarte:
         self._anordnen(True)
 
         self.rahmen.bind("<Configure>", self._platz_pruefen, add="+")
-        self.reihe.bind("<Configure>", lambda e: self.format_hinweis.configure(wraplength=max(200, min(HINWEIS_MAX, e.width))),
+        # Auch bei einer neuen Breite der Zeile pruefen: Nach einem Sprachwechsel auf der verdeckten Seite lief die Pruefung
+        # noch mit der alten Beschriftung, und die Karte selbst aenderte ihre Groesse danach nicht mehr (gp5 R13D-1).
+        self.reihe.bind("<Configure>", self._platz_pruefen, add="+")
+        self._hinweis_max = HINWEIS_MAX
+        self.reihe.bind("<Configure>", lambda e:self.format_hinweis.configure(wraplength=max(200, min(self._hinweis_max, e.width))),
                         add="+")
         self.abgleichen(True, True)
 
@@ -129,6 +141,7 @@ class EinbauKarte:
         WORKER und PRUEFUNG in die Zeile - je mit einem Pfeil davor, wie im Hauptfenster."""
         g = self.g
         reihe = self.reihe
+        self._format_titel = format_titel
         format_titel.grid(row=0, column=0, sticky="w", pady=(0, 5))
         format_feld.grid(row=1, column=0, sticky="w")
         spalte = 1
@@ -190,7 +203,16 @@ class EinbauKarte:
         self.felder[name] = feld
         if tipp:
             self._kurzinfos[name] = self._tooltip(feld, tipp)
+        elif name == "version":
+            self._kurzinfos[name] = self._tooltip(feld, "")
+            self._kurzinfo_wert(name)
         return feld
+
+    def _kurzinfo_wert(self, name: str) -> None:
+        """Die Kurzinfo eines schmalen Feldes nennt den ganzen gewaehlten Wert."""
+        eigene = self._kurzinfos.get(name)
+        if eigene is not None:
+            eigene.text = str(getattr(self.g, COMBOS[name][0]).get())
 
     def _pfeil(self, eltern, name: str):
         """Ein Pfeil wie im Hauptfenster (``PackPfeil``); ohne ihn (Test ohne Hauptmodul) entfaellt er."""
@@ -256,6 +278,11 @@ class EinbauKarte:
         else:
             self.rechts.grid(row=2, column=0, columnspan=2, sticky="nw", padx=0, pady=(12, 0))
 
+    def hinweis_breite_setzen(self, breite: int) -> None:
+        """Wie breit der Hinweis zum Zielformat laufen darf (hoechstens so breit wie die Zeile darueber)."""
+        self._hinweis_max = breite
+        self.format_hinweis.configure(wraplength=max(200, min(breite, self.reihe.winfo_width())))
+
     def _gruppe_breiten(self) -> "tuple[int, int]":
         """Die Breite der Gruppe (Pixel), wenn PlayGo und BACKPORT in Zeile 1 stehen, und wenn sie in einer dritten Zeile stehen.
 
@@ -313,9 +340,19 @@ class EinbauKarte:
                 self._format_zeichen = int(box.cget("width") or 0) or None
                 box.configure(width=self.FORMAT_ENG)
                 self._eng = True
-        elif self.reihe.winfo_reqwidth() + (self._format_breit - box.winfo_reqwidth()) <= breite:
-            box.configure(width=self._format_zeichen)                 # die Breite, mit der das Fenster das Feld angelegt hat
-            self._eng = False
+        else:
+            # Probeweise zurueck auf die Breite, mit der das Fenster das Feld angelegt hat, und gegen die echte Spalte
+            # rechnen: Die Spalte ist so breit wie Beschriftung oder Feld - ist die Beschriftung breiter, wird die Zeile
+            # gar nicht breiter. Die Breite von vorher stammte zudem oft aus einer anderen Sprache (gp5 R12D-1: nach IT -> FR
+            # blieb "Extraire vers la..." gekuerzt, obwohl es passte).
+            eng = box.winfo_reqwidth()
+            box.configure(width=self._format_zeichen)
+            titel = self._format_titel.winfo_reqwidth() if self._format_titel is not None else 0
+            reihe = self.reihe.winfo_reqwidth() - max(titel, eng) + max(titel, box.winfo_reqwidth())
+            if reihe <= breite:
+                self._eng = False
+            else:
+                box.configure(width=self.FORMAT_ENG)
 
     #: Wo PlayGo, BACKPORT, die Firmware und die vollstaendige Pruefung stehen (Zeile, Spalte, Spalten, Luft links, Luft oben):
     #: breit wie im Hauptfenster (PlayGo, BACKPORT und Firmware in Zeile 1, die Pruefung hinter der Packstufe) - schmal, wenn
@@ -375,6 +412,8 @@ class EinbauKarte:
                 eigene = self._kurzinfos.get(name)
                 if quelle is not None and eigene is not None and getattr(quelle, "text", None) is not None:
                     eigene.text = quelle.text
+                if name == "version":
+                    self._kurzinfo_wert(name)
             except tk.TclError as exc:
                 logger.debug("Einbau-Feld %s nicht abgleichbar: %s", name, exc)
         self._pfeile_abgleichen()

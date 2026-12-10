@@ -146,6 +146,12 @@ class AmprSeite:
     # ------------------------------------------------------------------
     # Auswahl
     # ------------------------------------------------------------------
+    def sprache_nachziehen(self) -> None:
+        """Nach einem Sprachwechsel: die Ablagewege (mit Haken davor) und ihre Erklaerung neu."""
+        self._wege_zeichnen()
+        if self.generation and self.ablauf.winfo_manager():
+            self._ablauf_texte(self.generation)
+
     def _wege_zeichnen(self) -> None:
         """Hebt den gewaehlten Ablageweg hervor - farbig UND mit Haken (nicht nur ueber die Farbe)."""
         g, c, t = self.g, self.c, self.t
@@ -174,24 +180,17 @@ class AmprSeite:
     # ------------------------------------------------------------------
     def zeigen_ablauf(self, generation: str, *, starten: bool = True) -> None:
         """Zeigt den Ablauf einer Methode und startet ihn von selbst (wie das Fenster davor)."""
-        g, t = self.g, self.t
+        g = self.g
         if self.laeuft and generation != self.generation:
             # Ein Lauf ist noch nicht fertig: derselbe bleibt sichtbar, ein anderer startet nicht daneben.
             generation = self.generation
             starten = False
         neu = generation != self.generation
         self.generation = generation
-        p = sm_gen.profil(generation, texte=g._smgen_texte())
         self.auswahl.pack_forget()
         self.ablauf.pack(fill="both", expand=True)
         self.zurueck.pack(side="right", anchor="n")
-        self.untertitel.configure(text=t("amprgen.subtitle_%s" % generation))
-        self.gilt_label.configure(text=t("amprgen.applies", value=p["gilt_fuer"]))
-        self.nicht_label.configure(text=t("amprgen.not_for", value=p["nicht_fuer"]))
-        self.was_label.configure(text=t(
-            "amprgen.what_happens_text",
-            folder=sm_gen.ablageordner(generation, sm_gen.ORT_BACKPORT if generation == sm_gen.NEU
-                                       else sm_gen.ORT_SPIEL)))
+        self._ablauf_texte(generation)
         if neu:
             self.feld.configure(state="normal")
             self.feld.delete("1.0", "end")
@@ -200,6 +199,18 @@ class AmprSeite:
                 self.protokoll("* " + falle)
         if starten and not self.laeuft:
             g._spaeter_im_fenster(g.root, self._starten)
+
+    def _ablauf_texte(self, generation: str) -> None:
+        """Die festen Erklaerungen der Ablaufansicht (auch nach einem Sprachwechsel)."""
+        t = self.t
+        p = sm_gen.profil(generation, texte=self.g._smgen_texte())
+        self.untertitel.configure(text=t("amprgen.subtitle_%s" % generation))
+        self.gilt_label.configure(text=t("amprgen.applies", value=p["gilt_fuer"]))
+        self.nicht_label.configure(text=t("amprgen.not_for", value=p["nicht_fuer"]))
+        self.was_label.configure(text=t(
+            "amprgen.what_happens_text",
+            folder=sm_gen.ablageordner(generation, sm_gen.ORT_BACKPORT if generation == sm_gen.NEU
+                                       else sm_gen.ORT_SPIEL)))
 
     def protokoll(self, text: str) -> None:
         if not self.feld.winfo_exists():
