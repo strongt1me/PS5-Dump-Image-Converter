@@ -136,6 +136,7 @@ class FormatTests(unittest.TestCase):
         self.assertEqual({"data/B.bin", "data/b.bin", "data/tab\t.bin", "lang/" + "n" * 256}, set(auswahl.ungueltig))
         self.assertEqual({rel for rel, _g in dateien} - {"data/a.bin"}, {rel for rel, _g in auswahl.lose})
 
+    @unittest.skipUnless(sys.platform == "win32", "Linux und macOS koennen die Datei gar nicht anlegen (255 Bytes je Name)")
     def test_ordnerauswahl_laesst_zu_lange_namen_lose(self) -> None:
         with tempfile.TemporaryDirectory() as wurzel:
             for rel in ("a.bin", "ä" * 128):                                               # 128 Zeichen, 256 Bytes

@@ -106,6 +106,12 @@ class MindestmassTests(unittest.TestCase):
     def test_eine_neue_zeile_in_der_karte_laesst_das_fenster_wachsen(self) -> None:
         """Die Zeile BAUFORM (.ffpfsc) aendert die Seite nicht - nur die Karte; das Fenster blieb 50 px zu niedrig."""
         fenster = self.ps5()
+        # Fruehere Tests koennen .ffpfsc gespeichert und das Fenster schon hoch hinterlassen haben - dann gaebe es nichts zu
+        # wachsen: erst ein Format ohne die Zeile BAUFORM waehlen und das Fenster auf die Mindesthoehe zuruecksetzen.
+        self.formate(fenster, "ffpkg")
+        self.ruhen(1.2)
+        self.root.geometry("%dx%d" % (self.root.winfo_width(), self.root.minsize()[1]))
+        self.ruhen(0.8)
         vorher = self.root.winfo_height()
         self.formate(fenster, "ffpfsc")
         self.ruhen(1.5)

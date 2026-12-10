@@ -86,6 +86,10 @@ class _FtpStube:
     def schliessen(self) -> None:
         self.laeuft = False
         try:
+            try:
+                self.horcher.shutdown(socket.SHUT_RDWR)      # Linux: close() allein laesst das wartende accept() weiter annehmen
+            except OSError:
+                pass                                         # Windows: ein horchender Anschluss laesst sich nicht abschalten
             self.horcher.close()
         except OSError:
             pass

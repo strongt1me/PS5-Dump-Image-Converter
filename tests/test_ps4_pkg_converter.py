@@ -130,6 +130,8 @@ class InterneModiTests(unittest.TestCase):
         self.assertIn("mkpfs_1_0_0", zeile[0].replace("\\", "/"),
                       "Der Schalter startet nicht die Kopie des PS4-Werkzeugs.")
 
+    @unittest.skipUnless(sys.platform == "win32" or (sys.platform == "darwin" and platform.machine() == "arm64"),
+                         "Den Entpacker gibt es nur fuer Windows und Apple Silicon")
     def test_doctor_meldet_bereit(self) -> None:
         """Der erste behobene Fehler: doctor verlangte einen Compiler.
 
@@ -1089,6 +1091,7 @@ class AbsturzmeldungTests(unittest.TestCase):
                 self.assertEqual(self.beschreiben(code), "")
         self.assertEqual(self.beschreiben(None), "")
 
+    @unittest.skipUnless(sys.platform == "win32", "Absturzkennungen wie 0xC0000005 gibt es nur unter Windows")
     def test_der_pfad_wird_wirklich_durchlaufen(self) -> None:
         """Nicht nur der Quelltext - der Aufruf selbst.
 
@@ -1265,6 +1268,7 @@ class ZwischengespeicherterBestandTests(unittest.TestCase):
             self.assertFalse(self.passt(
                 bestand, self._einstellungen(ordner, [ordner / "b.pkg"])))
 
+    @unittest.skipUnless(sys.platform == "win32", "Unter Linux zaehlt die Gross- und Kleinschreibung")
     def test_schreibweise_des_pfades_ist_egal(self) -> None:
         """Sonst scannt das Werkzeug bei jedem Einlesen neu.
 

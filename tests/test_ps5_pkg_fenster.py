@@ -115,6 +115,11 @@ class FensterTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = APP.PS5ConverterGUI(_WURZEL)
         cls.app._current_language = "de"
+        # Unter Windows holt das Maximieren beim Start das versteckte Fenster hervor; Linux kennt den Zustand nicht, dort blieb
+        # es unsichtbar und die Pruefungen massen nichts.
+        if sys.platform != "win32":
+            _WURZEL.deiconify()
+            _WURZEL.update()
 
     def setUp(self) -> None:
         # Volllauf 01.11.2026: Das Programm maximiert die Wurzel; minimiert sie Windows waehrend des Laufs (Desktop
@@ -235,11 +240,15 @@ class FensterTests(unittest.TestCase):
         """
         f = self.f
         f._seite_zeigen("bibliothek")
-        _pumpen(0.05)
+        _pumpen(0.3)
         seite = f.seiten["bibliothek"]
         seite.update_idletasks()
         canvas = _rollbares_canvas(seite)
         self.assertIsNotNone(canvas, "Die Seite Bibliothek hat kein rollbares Canvas.")
+        # Feste, niedrige Hoehe der Rollflaeche: Auf einem hohen Schirm passte sonst alles hinein, und es gaebe nichts zu rollen.
+        canvas.configure(height=300)
+        canvas.pack_configure(expand=False, fill="x")
+        _pumpen(0.2)
         region = canvas.bbox("all")
         self.assertIsNotNone(region)
         self.assertGreater(region[3] - region[1], canvas.winfo_height(),

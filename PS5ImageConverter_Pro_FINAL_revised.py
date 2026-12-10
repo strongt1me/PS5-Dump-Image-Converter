@@ -79342,7 +79342,8 @@ def _fenstersymbol_sofort_setzen(fenster: "tk.Tk | tk.Toplevel") -> bool:
 
     # 3. Eingebettetes PNG
     try:
-        bild = ImageTk.PhotoImage(Image.open(io.BytesIO(base64.b64decode(_APP_ICON_PNG32_B64))))
+        # ``master``: Ohne ihn gehoert das Bild zur ersten Wurzel, und ein zweites Fenster mit eigenem Tk faende es nicht.
+        bild = ImageTk.PhotoImage(Image.open(io.BytesIO(base64.b64decode(_APP_ICON_PNG32_B64))), master=fenster)
         fenster.iconphoto(True, bild)
         # Die Referenz muss leben, sonst raeumt Python das Bild sofort weg und
         # Tk zeigt wieder sein eigenes.

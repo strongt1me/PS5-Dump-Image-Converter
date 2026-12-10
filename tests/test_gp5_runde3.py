@@ -144,8 +144,8 @@ class SchattenLesefehlerTests(unittest.TestCase):
 
     def test_lesefehler_nennt_nicht_das_ziel(self) -> None:
         def kaputt(_s: int):
+            yield from ()                          # macht daraus einen Erzeuger
             raise OSError(5, "Input/output error")
-            yield b""  # noqa: unreachable - macht daraus einen Erzeuger
 
         with tempfile.TemporaryDirectory() as basis:
             ziel = os.path.join(basis, "schatten")

@@ -28,7 +28,7 @@ from ps5_validator.utils import ps5_pkg_werkzeug as wz   # noqa: E402
 
 
 def _info(**kw) -> "wz.PaketInfo":
-    vorgabe = dict(pfad=r"E:\Spiele\Spiel.pkg", groesse=int(1.5 * 1024 ** 3), typ="FullDebug",
+    vorgabe = dict(pfad=os.path.join("Spiele", "Spiel.pkg"), groesse=int(1.5 * 1024 ** 3), typ="FullDebug",
                    content_id="EP6665-PPSA16709_00-AOH0000000000000", title_id="PPSA16709", titel="Asterix & Obelix: Heroes",
                    param={"contentVersion": "01.000.000", "conceptId": "10008371"})
     vorgabe.update(kw)

@@ -128,7 +128,7 @@ class ZielordnerNameTests(unittest.TestCase):
             {"title_id": "CUSA16627", "kind": "dlc", "entitlement_label": "OFFROAD0US"}, "x.pkg"))
 
     def test_ohne_title_id_der_dateiname(self):
-        self.assertEqual("Mein Paket", pe.zielordner_name({}, r"C:\a\Mein Paket.pkg"))
+        self.assertEqual("Mein Paket", pe.zielordner_name({}, os.path.join("a", "Mein Paket.pkg")))
 
     def test_verbotene_zeichen_fallen_weg(self):
         name = pe.zielordner_name({"title_id": "CUSA1:2*3", "kind": "base"}, "x.pkg")

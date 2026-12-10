@@ -76,6 +76,9 @@ def _mit_psutil(psutil, prozess, pid: int, frist: float) -> bool:
                 logger.warning("Prozess %s nicht beendbar: %s", p.pid, exc)
 
     beenden(list(reihenfolge))
+    # Den eigenen Prozess zuerst ueber ``Popen`` abholen: ``psutil.wait_procs`` unten holt unter Linux/macOS sonst den Endstatus
+    # ab, ``Popen`` findet das Kind nicht mehr und meldet 0 - ein abgebrochener Lauf galt als gelungen.
+    _abholen(prozess, frist=0.5)
     ende = time.monotonic() + max(0.5, float(frist))
     for _ in range(_NACHSUCHEN):
         psutil.wait_procs(list(reihenfolge), timeout=min(1.0, max(0.05, ende - time.monotonic())))

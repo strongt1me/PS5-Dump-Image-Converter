@@ -52,6 +52,14 @@ def _quellfeld_oben_in_der_karte(test, s) -> None:
     test.assertLess(s.quelle_feld.winfo_rooty() - karte.winfo_rooty(), 120, "Das Quellfeld steht oben in der Karte.")
 
 
+def _sichtbar_wie_unter_windows() -> None:
+    """Unter Windows holt das Maximieren beim Start das versteckte Fenster hervor; Linux kennt den Zustand nicht, dort blieb
+    es unsichtbar und die Pruefungen massen nichts."""
+    if sys.platform != "win32":
+        _WURZEL.deiconify()
+        _WURZEL.update()
+
+
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfuegbar")
 class SeitenTests(unittest.TestCase):
 
@@ -153,6 +161,7 @@ class PkgFpkgUnterseitenTests(unittest.TestCase):
         import PS5ImageConverter_Pro_FINAL_revised as haupt
         cls.haupt = haupt
         cls.app = haupt.PS5ConverterGUI(_WURZEL)
+        _sichtbar_wie_unter_windows()
         cls.app._current_language = "de"
 
     def setUp(self) -> None:
@@ -687,6 +696,7 @@ class AussehenTests(unittest.TestCase):
         import PS5ImageConverter_Pro_FINAL_revised as haupt
         cls.haupt = haupt
         cls.app = haupt.PS5ConverterGUI(_WURZEL)
+        _sichtbar_wie_unter_windows()
         cls.app._current_language = "de"
 
     def setUp(self) -> None:

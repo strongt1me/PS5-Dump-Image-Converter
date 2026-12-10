@@ -187,6 +187,12 @@ class FensterTests(_MitFenster):
 
 
 class BannerTests(_MitFenster):
+    def setUp(self) -> None:
+        # Das Banner gibt es nur unter Windows; seine Logik wird trotzdem auf jeder Plattform geprueft.
+        windows = mock.patch.object(APP, "IST_WINDOWS", True)
+        windows.start()
+        self.addCleanup(windows.stop)
+
     def test_in_der_testreihe_wird_nichts_geplant(self) -> None:
         with mock.patch.object(self.root, "after") as nach:
             self.app._banner_planen()

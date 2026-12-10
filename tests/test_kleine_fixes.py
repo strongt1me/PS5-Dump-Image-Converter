@@ -809,6 +809,7 @@ class DpiWechselTests(unittest.TestCase):
             APP.logger.removeHandler(faenger)
         return meldungen
 
+    @unittest.skipUnless(sys.platform == "win32", "Die Fenster-DPI fragt nur Windows ab (ctypes.windll)")
     def test_gleiche_dpi_meldet_nur_den_start(self):
         gui = self._gui([120, 120, 120])
         meldungen = self._laufen_lassen(gui, [120, 120, 120])
@@ -816,6 +817,7 @@ class DpiWechselTests(unittest.TestCase):
         self.assertEqual(warnungen, [], "Ohne Wechsel darf keine Warnung fallen")
         self.assertEqual(gui._letzte_fenster_dpi, 120)
 
+    @unittest.skipUnless(sys.platform == "win32", "Die Fenster-DPI fragt nur Windows ab (ctypes.windll)")
     def test_wechsel_wird_einmal_gemeldet(self):
         gui = self._gui([120, 120, 96, 96])
         meldungen = self._laufen_lassen(gui, [120, 120, 96, 96])
@@ -825,6 +827,7 @@ class DpiWechselTests(unittest.TestCase):
         self.assertIn("DPI 120 -> 96", warnungen[0])
         self.assertEqual(gui._letzte_fenster_dpi, 96)
 
+    @unittest.skipUnless(sys.platform == "win32", "Die Fenster-DPI fragt nur Windows ab (ctypes.windll)")
     def test_fehlende_windows_funktion_wird_nicht_nachgefragt(self):
         from unittest import mock
 

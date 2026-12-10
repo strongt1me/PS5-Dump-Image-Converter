@@ -136,6 +136,13 @@ class BaumBeendenTests(_BaumTest):
         self.leser.join(10)
         self.assertFalse(self.leser.is_alive(), "Die Ausgabeleitung ist noch offen - ein Nachkomme lebt")
 
+    def test_ein_abgebrochener_prozess_meldet_keinen_erfolg(self) -> None:
+        """Unter Linux/macOS holte ``psutil.wait_procs`` den Endstatus ab, und ``Popen`` meldete danach 0 - der abgebrochene
+        Lauf galt als gelungen."""
+        p = subprocess.Popen([_python(), "-c", "import time; time.sleep(60)"])
+        self.assertTrue(pb.baum_beenden(p, frist=10))
+        self.assertNotEqual(0, p.wait(timeout=10))
+
     def test_ohne_psutil_greift_der_rueckfall(self) -> None:
         extra = {} if os.name == "nt" else {"start_new_session": True}     # unter Linux/macOS: eigene Gruppe
         p, pids = self._baum_starten(**extra)

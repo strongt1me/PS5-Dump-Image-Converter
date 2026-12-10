@@ -120,6 +120,14 @@ def _leere_comboboxen(fenster):
     return leer
 
 
+def _sichtbar_wie_unter_windows() -> None:
+    """Unter Windows holt das Maximieren beim Start das versteckte Fenster hervor; Linux kennt den Zustand nicht, dort blieb
+    es unsichtbar und die Pruefungen massen nichts."""
+    if sys.platform != "win32":
+        _WURZEL.deiconify()
+        _WURZEL.update()
+
+
 @unittest.skipUnless(TK_DA, "Keine Anzeige verfügbar")
 class FensterLayoutTests(unittest.TestCase):
     """Öffnet die selbst gebauten Werkzeugfenster und misst sie aus."""
@@ -134,6 +142,7 @@ class FensterLayoutTests(unittest.TestCase):
         for name in ("showinfo", "showwarning", "showerror"):
             setattr(haupt.messagebox, name, lambda *a, **k: None)
         cls.app = haupt.PS5ConverterGUI(_WURZEL)
+        _sichtbar_wie_unter_windows()
 
     def _oeffne(self, aufruf):
         vorher = {str(w) for w in _WURZEL.winfo_children()}
@@ -646,6 +655,7 @@ class FenstergroesseTests(unittest.TestCase):
             setattr(haupt.messagebox, name, lambda *a, **k: None)
         haupt.messagebox.askyesno = lambda *a, **k: False
         cls.app = haupt.PS5ConverterGUI(_WURZEL)
+        _sichtbar_wie_unter_windows()
         _WURZEL.update_idletasks()
 
     def _messen(self, aufruf):
