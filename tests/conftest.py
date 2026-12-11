@@ -225,7 +225,7 @@ def _programmfenster_abbauen(request: pytest.FixtureRequest):
     fenster = [(name, wert) for name, wert in list(vars(klasse).items())
                if type(wert).__name__ == _FENSTERKLASSE]
     if not fenster:
-        return
+        return  # Fenster, die pro Test entstehen, raeumt ``_wurzel_nach_der_datei_zuruecksetzen`` ab
     try:
         _wurzel_zuruecksetzen(wurzel, vorher)
         for _name, app in fenster:
@@ -235,6 +235,46 @@ def _programmfenster_abbauen(request: pytest.FixtureRequest):
                        klasse.__name__, exc)
     for name, _app in fenster:
         delattr(klasse, name)
+    gc.collect()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _wurzel_nach_der_datei_zuruecksetzen():
+    """Nach der letzten Pruefung einer Datei: alles abbauen, was seitdem an der Wurzel dazukam.
+
+    Viele Tests bauen ihr Programmfenster pro Test (``setUp`` oder im Test selbst) oder teilen eines auf Modulebene ueber
+    mehrere Klassen (``_INSTANZ`` in ``test_debuglauf_befunde``). ``_programmfenster_abbauen`` erfasst nur ``cls.app``;
+    alles andere blieb samt Bildern an der gemeinsamen Wurzel haengen - im Volllauf in einem Prozess zuletzt 152 Fenster
+    und 1470 Bilder, bis die GDI-Grenze von 10.000 Handles je Prozess erreicht war und Tk mit 0x80000003 abbrach (Volllauf
+    11.12.2026 in ``test_umbeschriften``, nachgemessen mit GetGuiResources). Nach jeder Klasse zurueckzusetzen geht nicht:
+    das zerstoert das Fenster, das sich die Klassen einer Datei teilen. Kein Hilfsmodul teilt ein Tk-Fenster ueber
+    Dateigrenzen.
+    """
+    wurzel = getattr(tk, "_default_root", None) if tk is not None else None
+    vorher = None
+    if wurzel is not None:
+        try:
+            vorher = _tk_stand(wurzel)
+        except tk.TclError as exc:
+            logger.debug("Tk-Stand nicht lesbar: %s", exc)
+    yield
+    jetzt = getattr(tk, "_default_root", None) if tk is not None else None
+    if jetzt is None:
+        return
+    if jetzt is not wurzel or vorher is None:
+        # Die Datei hat die Wurzel erst in einem Test gebaut: nur ihre Fenster und Zeitgeber abbauen. Bilder und Bindungen
+        # bleiben - darunter waeren auch die, die Tk und ttk beim Anlegen der Wurzel selbst setzen.
+        wurzel = jetzt
+        try:
+            vorher = _tk_stand(wurzel)
+        except tk.TclError:
+            return
+        vorher["kinder"] = set()
+        vorher["after"] = set()
+    try:
+        _wurzel_zuruecksetzen(wurzel, vorher)
+    except Exception as exc:  # noqa: BLE001 - Aufraeumen darf keinen Test kippen
+        logger.warning("Wurzel nach der Datei nicht vollstaendig zurueckgesetzt: %s", exc)
     gc.collect()
 
 
@@ -355,3 +395,41 @@ def _keine_startfaeden_im_test():
         yield
     finally:
         klasse._run_startup_maintenance = alt
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _wurzelsymbol_nur_einmal():
+    """Dasselbe Fenstersymbol setzt Tk an derselben Wurzel nur einmal.
+
+    Jede ``PS5ConverterGUI`` setzt in ``__init__`` das Symbol der Wurzel (``iconbitmap(datei)`` und ``iconbitmap(default=
+    datei)``). Jeder Aufruf kostet 19 GDI- und 6 USER-Objekte, die Tk nie freigibt (am 05.10.2026 gemessen, siehe
+    ``_apply_icon_to_window``). Im Programm geschieht das einmal je Start. Die Tests bauen aber Hunderte Programmfenster auf
+    derselben Wurzel: Je Aufbau blieben 38 GDI- und 12 USER-Handles liegen, auch nach vollstaendigem Abbau (Sonde
+    11.12.2026), bis die GDI-Grenze von 10.000 je Prozess erreicht war und Tk mit 0x80000003 abbrach. Ersetzt wird
+    ``tkinter.Wm`` selbst, weil manche Dateien das Hauptprogramm als eigene Modulkopie laden. Ein anderes Symbol, ein
+    Toplevel oder eine Abfrage ohne Argumente gehen unveraendert durch; ein ``mock.patch`` eines Tests geht vor.
+    """
+    if tk is None:
+        yield
+        return
+    alt = tk.Wm.wm_iconbitmap
+    gesetzt: dict = {}
+
+    def wm_iconbitmap(self, bitmap=None, default=None):
+        if not isinstance(self, tk.Tk) or (bitmap is None and default is None):
+            return alt(self, bitmap, default)
+        schluessel = (id(self.tk), str(self), "default" if default is not None else "bitmap")
+        wert = default if default is not None else bitmap
+        if gesetzt.get(schluessel) == wert:
+            return ""
+        ergebnis = alt(self, bitmap, default)
+        gesetzt[schluessel] = wert
+        return ergebnis
+
+    tk.Wm.wm_iconbitmap = wm_iconbitmap
+    tk.Wm.iconbitmap = wm_iconbitmap
+    try:
+        yield
+    finally:
+        tk.Wm.wm_iconbitmap = alt
+        tk.Wm.iconbitmap = alt

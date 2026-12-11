@@ -2,7 +2,18 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.6):** Eine tägliche Suche nach einer neueren Fassung des Programms, die neueste AMPR EMU NG in Abbildern von Dump Forge, ein verlässlicherer Start von Titeln auf der PS5 und neue Fassungen von Dump Forge und mehreren mitgelieferten Payloads.
+> **Kurz zum aktuellen Stand (v2.0.7):** Fehlerbehebungen aus einer Gesamtprüfung, eine Mindestgröße für die Seite PKG / FPKG und neue Fassungen von Dump Forge, AMPR EMU NG und vielen mitgelieferten Payloads.
+
+---
+
+## v2.0.7 – 10.12.2026
+
+- **Geändert:** Die Seite PKG / FPKG stellt das Fenster auf eine Mindestgröße, sodass dort in der Regel nichts mehr gerollt werden muss.
+- **Behoben:** Abgeschnittene Elemente, deutsch gebliebene Texte in den anderen Sprachen und mehrere Abbruch- und Fehlerwege.
+- **Behoben:** Die Updatesuche in der Spiel-Info zeigt ihre Schlussmeldung auch ohne Treffer, und unter Linux und macOS gilt ein abgebrochener Lauf nicht mehr als gelungen.
+- **Aktualisiert:** Dump Forge 0.6.2 → 0.6.3, AMPR EMU NG 0.5.2 → 0.5.3, PS5Upload 13.1.6 → 13.1.29, PS5 Cooling & System Center – Pro 2.5.4 → 2.11.0, Kraken Mount 0.4.4 → 0.4.5, PS5 Cleanup 1.5 → 1.7, garlic-worker 1.7.5 → 1.7.9 und PatchDL 0.3.13 → 0.3.15.
+- **Aktualisiert:** WebKit Autoloader 0.9.0, Web File Manager 1.16, Garlic SaveMgr 2.0.4, Garlic Worker, NeoEnabler 0.8.0, ps5-exporter 0.3.2, Unified Autoloader 0.1.8, PS Patch System und Systemsprache Deutsch 0.4.
+- **Entfernt:** OnionHEN 1.0.0-beta2; mitgeliefert ist nur noch OnionHEN 0.9.0, und „Updates“ bietet dafür nichts Neueres an.
 
 ---
 

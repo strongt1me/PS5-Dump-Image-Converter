@@ -350,7 +350,8 @@ class AblaufTests(unittest.TestCase):
         gui = self._gui(antworten, {au.AUTO_EINSTELLUNG: True})
         gui._ng_automatisch_pruefen()
         self.assertFalse(os.path.exists(au.zielpfad(self.ordner, "0.5.0", "ng")))
-        self.assertTrue(any("Pruefsumme" in z for z in self.protokoll), self.protokoll)
+        # gp5: Der Grund wird in der Sprache des Anwenders gezeigt (Schluessel ftp.fehler.ampr_pruefsumme), nicht mehr als deutscher Text.
+        self.assertTrue(any("ftp.fehler.ampr_pruefsumme" in z for z in self.protokoll), self.protokoll)
         self.assertNotIn(au.AUTO_ZULETZT, self.einstellungen)
 
     def test_der_knopf_ohne_automatik_vermerkt_keine_zeit_und_meldet_keine_vorgabe(self) -> None:

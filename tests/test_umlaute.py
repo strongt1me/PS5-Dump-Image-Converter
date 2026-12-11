@@ -79,6 +79,7 @@ class UmlautTests(unittest.TestCase):
             text = sprachen.get("de")
             if not isinstance(text, str):
                 continue
+            text = re.sub(r"\{[^{}]*\}", "", text)      # Platzhalternamen wie {zurueck} sieht der Anwender nie
             for wort in self.UMSCHRIFT:
                 if re.search(r"\b%s\b" % re.escape(wort), text):
                     schlecht.append((schluessel, wort))

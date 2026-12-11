@@ -234,11 +234,13 @@ class BauenTests(unittest.TestCase):
         self.assertNotIn("ampr_ng.indexspeicher_neuere_fassung", s.text())
 
     def test_gleiches_modell_wie_die_neueste_empfiehlt_nichts(self) -> None:
-        """Eine Fassung mit demselben Modell wie die neueste (z. B. 0.5.3 neben 0.5.0) bekommt die Empfehlung nie - auch nicht,
+        """Eine Fassung mit demselben Modell wie die neueste (z. B. 0.5.0 neben 0.5.3) bekommt die Empfehlung nie - auch nicht,
         wenn die Rechnung der neuesten (hier gestellt) durchgehen wuerde; sie wuerde nichts aendern."""
         from ps5_validator.utils import ng_indexspeicher as ngi
         neueste = ngi.NEUESTE_FASSUNG
-        gleiche = "%s.3" % ".".join(neueste.split(".")[:2])     # 0.5.3 bei neuester 0.5.0
+        stamm = ".".join(neueste.split(".")[:2])
+        gleiche = stamm + (".3" if neueste == stamm + ".0" else ".0")     # 0.5.0 bei neuester 0.5.3
+        self.assertNotEqual(gleiche, neueste, "Voraussetzung: eine andere Fassung")
         self.assertEqual(ngi.modell_fuer(gleiche), ngi.modell_fuer(neueste), "Voraussetzung: gleiches Modell")
 
         def pruefen(fassung, idx, art="", pack=None, ordner=None):

@@ -66,6 +66,11 @@ class MindesthoeheTests(unittest.TestCase):
             patch = mock.patch.object(self.app, name, return_value=wert)
             patch.start()
             self.addCleanup(patch.stop)
+        # Auch die Hoechstgroesse: ``_mindesthoehe_setzen`` begrenzt mit ``root.maxsize()``, und die kommt vom echten Bildschirm.
+        # Auf 1920 x 1080 griff sonst die Stufe "eng" trotz des grossen Bildschirms oben (Mindestbreite 1924 statt 1600, 11.12.2026).
+        alt_max = tuple(self.root.maxsize())
+        self.root.maxsize(3840, 2400)
+        self.addCleanup(self.root.maxsize, *alt_max)
         self.root.deiconify()
         self.addCleanup(self.root.withdraw)
         self.root.state("normal")
@@ -132,6 +137,8 @@ class MindesthoeheTests(unittest.TestCase):
         bedarf = self.seite.bereich.winfo_reqheight()
         # Der Bereich meldet dauerhaft 50 px weniger Bedarf (so wie nach dem Fertiglegen des Layouts).
         with mock.patch.object(self.seite.bereich, "winfo_reqheight", return_value=bedarf - 50):
+            # Unter Last sieht schon die erste Messung ein unfertiges Layout und verbraucht das einmalige Schrumpfen.
+            self.seite._geschrumpft = False
             self.seite._mindesthoehe_setzen()
             self.ruhen(0.8)
             self.assertEqual(hoehe - 50, self.root.winfo_height())
@@ -156,6 +163,7 @@ class MindesthoeheTests(unittest.TestCase):
         self.assertEqual(voll, self.root.winfo_height(), "die Seite hebt das Fenster wieder")
         bedarf = self.seite.bereich.winfo_reqheight()
         with mock.patch.object(self.seite.bereich, "winfo_reqheight", return_value=bedarf - 150):
+            self.seite._geschrumpft = False              # wie oben: unabhaengig davon, wie das Layout sich vorher legte
             self.seite._mindesthoehe_setzen()
             self.ruhen(0.8)
             self.assertEqual(vorher, self.root.winfo_height(), "zurueck auf die Hoehe von vorher, nicht darunter")

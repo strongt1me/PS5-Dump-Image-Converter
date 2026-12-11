@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – User Manual v2.0.6</title>
+<title>PS5 Dump &amp; Image Converter – User Manual v2.0.7</title>
 <style>
 :root{
   --bg:#070b14;
@@ -312,8 +312,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">User Manual</span></h1>
     <p class="unter">An easy-to-follow step-by-step guide for your first safe conversions and checks – plus a complete overview of all eight tasks and every additional tool in the toolbar.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.6</span>
-      <span class="marke">As of December 5, 2026</span>
+      <span class="marke">Version v2.0.7</span>
+      <span class="marke">As of December 10, 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Deutsch / English / Español / Italiano / Français</span>
     </div>
@@ -569,10 +569,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   no login, so not on a network you do not control). It is a plugin for OnionHEN,
   sits on the console in the folder <code>/data/OnionHEN/plugins</code> and is started by
   OnionHEN &ndash; <em>Start selected</em> therefore does not send
-  it. OnionHEN 0.9.0 and 1.0.0-beta3 are both bundled. According to the notes of the 1.0.0 series, plugins built with the older
-  plugin SDK (v0.0.1/v0.0.2) no longer start under it &ndash; DPI&nbsp;v2 is built that way and so only runs under OnionHEN
-  0.9.0 (not measured on the console). 1.0.0-beta3 also no longer brings kstuff: load one of your own first (kstuff-lite
-  and kstuff-ng are bundled).
+  it. OnionHEN 0.9.0 is bundled. According to the notes of the newer 1.0.0 series, plugins built with the older
+  plugin SDK (v0.0.1/v0.0.2) no longer start there &ndash; DPI&nbsp;v2 is built that way and so only runs under OnionHEN
+  0.9.0 (not measured on the console).
   PS4Mount (gasb07, bundled: 0.8.0) plays PS4 fake PKGs directly from a USB drive, without installing them on the
   console: The PKG files (game, update, add-ons) belong in the main folder of an
   exFAT drive; PS4Mount does not move them but searches for them in the main folder and in the folders listed in the settings of
@@ -1593,7 +1592,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     two games with zstd packs from this program ran without errors, one with NG 0.3.5, one with NG 0.4.0-beta.
     Whether a particular game runs is only shown by a test there &ndash; the packed originals are missing from the result; keep the source dump (it stays unchanged).</p>
     <p><strong>New NG versions.</strong> The button <em>Look for new NG versions now</em> under <strong>SETTINGS</strong> fetches the latest ampr-emu-ng release from GitHub, checks the file against GitHub's checksum and places it in the <em>AMPR EMU updates</em> folder next to the program; the program never fetches pre-releases (“beta”). Under <strong>SETTINGS</strong>, section <em>AMPR EMU NG: NEW VERSIONS</em>, you find the <strong>automatic search</strong>, <strong>on by default</strong>: at startup the program asks at most once a day and writes to the log once GitHub has answered (without an internet connection it stays silent: no message, no download); if you do not want that, clear the check mark. <strong>Note:</strong> A newly fetched version immediately becomes the default for zstd asset packs, without having been tested on the console.</p>
-    <p><strong>Kraken Mount instead of ShadowMount+.</strong> According to its documentation and source code (version 0.4.4), the payload Kraken Mount (not to be confused with the compression method of the same name) reads game folders &ndash; plain or with zstd or LZ4 packs &ndash; and debug FPKG <code>.pkg</code> files in the plaintext profile as built by ps5-dump-forge: uncompressed or Kraken-compressed at any level, also with holes (sparse). It rejects retail packages, encrypted packages, update packages (LIH), packages with a byte shuffle and PS4 packages. The packages of Task&nbsp;7 are built by Dump Forge itself, i.e. in the format Kraken Mount reads; measured on the console: a package built this way could be mounted and started with Kraken Mount 0.3.1. It mounts the packages without installing them &ndash; reportedly also on firmware 13.60, which has no public FPKG installation yet. It only starts once ShadowMount+ has stopped; since version 0.4.0 it no longer needs kstuff to start, but a fake-signed game still does. Since version 0.3.2 it checks GitHub at start for a newer version and offers an <em>Update</em> button in its web interface that sends the new file to the ELF loader (not while a game is running); the file in the <code>helloworld</code> folder is not changed by this. Since version 0.4.0 it can also install debug FPKG games, patches and DLC packages through the console's installer (<em>Install</em> tab; according to the instructions this needs fpkg-enable and ppr-patch besides kstuff) and also shows games installed on the console; it never mounts or deletes those. Since version 0.4.2 it also mounts this program's images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>), read-only like ShadowMount+ by default. Kraken Mount also ships its own ampr-emu-ng (<code>/data/krakenmount/ampr/</code>) and places it over the game's fakelib: the NG version selected here only applies there if its <code>libSceAmpr.sprx</code> is in that folder. By default this also applies to an image (setting <code>inject_ampr</code>). Since version 0.4.2 it can be switched off for a game without packs on its page in the web interface (switch <em>ampr-emu-ng</em>, key <code>ampr_off</code>); then the AMPR EMU in the game's fakelib applies. A game with zstd or LZ4 packs always gets Kraken Mount's ampr-emu-ng. Since version 0.4.3, according to the release notes, this also applies to a game installed on the console whose package brings its own AMPR emulator. Kraken Mount 0.4.3 also controls the fan on request (<em>Fan</em> tab, setting <code>fan_on</code>, off by default). Since version 0.4.4 there is a <em>Files</em> tab (browse the console's folders; make folders, rename, copy, move, unpack and delete; system and mounted paths are refused), scan rules in the settings with a switch for each folder and file (<code>include</code>), the setting <code>scan_depth</code> (1 to 5, 2 by default) and <code>web_ui</code> set to <code>loopback</code>, which shows the web interface only to the console's own browser (it is then not reachable from the PC). How to load and use Kraken Mount and Dump Forge is described in section&nbsp;11.5.</p>
+    <p><strong>Kraken Mount instead of ShadowMount+.</strong> According to its documentation and source code (version 0.4.5), the payload Kraken Mount (not to be confused with the compression method of the same name) reads game folders &ndash; plain or with zstd or LZ4 packs &ndash; and debug FPKG <code>.pkg</code> files in the plaintext profile as built by ps5-dump-forge: uncompressed or Kraken-compressed at any level, also with holes (sparse). It rejects retail packages, encrypted packages, update packages (LIH), packages with a byte shuffle and PS4 packages. The packages of Task&nbsp;7 are built by Dump Forge itself, i.e. in the format Kraken Mount reads; measured on the console: a package built this way could be mounted and started with Kraken Mount 0.3.1. It mounts the packages without installing them &ndash; reportedly also on firmware 13.60, which has no public FPKG installation yet. It only starts once ShadowMount+ has stopped; since version 0.4.0 it no longer needs kstuff to start, but a fake-signed game still does. Since version 0.3.2 it checks GitHub at start for a newer version and offers an <em>Update</em> button in its web interface that sends the new file to the ELF loader (not while a game is running); the file in the <code>helloworld</code> folder is not changed by this. Since version 0.4.0 it can also install debug FPKG games, patches and DLC packages through the console's installer (<em>Install</em> tab; according to the instructions this needs fpkg-enable and ppr-patch besides kstuff) and also shows games installed on the console; it never mounts or deletes those. Since version 0.4.2 it also mounts this program's images (<code>.exfat</code>, <code>.ffpkg</code>, <code>.ffpfs</code>, <code>.ffpfsc</code>), read-only like ShadowMount+ by default. Kraken Mount also ships its own ampr-emu-ng (<code>/data/krakenmount/ampr/</code>) and places it over the game's fakelib: the NG version selected here only applies there if its <code>libSceAmpr.sprx</code> is in that folder. By default this also applies to an image (setting <code>inject_ampr</code>). Since version 0.4.2 it can be switched off for a game without packs on its page in the web interface (switch <em>ampr-emu-ng</em>, key <code>ampr_off</code>); then the AMPR EMU in the game's fakelib applies. A game with zstd or LZ4 packs always gets Kraken Mount's ampr-emu-ng. Since version 0.4.3, according to the release notes, this also applies to a game installed on the console whose package brings its own AMPR emulator. Kraken Mount 0.4.3 also controls the fan on request (<em>Fan</em> tab, setting <code>fan_on</code>, off by default). Since version 0.4.4 there is a <em>Files</em> tab (browse the console's folders; make folders, rename, copy, move, unpack and delete; system and mounted paths are refused), scan rules in the settings with a switch for each folder and file (<code>include</code>), the setting <code>scan_depth</code> (1 to 5, 2 by default) and <code>web_ui</code> set to <code>loopback</code>, which shows the web interface only to the console's own browser (it is then not reachable from the PC). How to load and use Kraken Mount and Dump Forge is described in section&nbsp;11.5.</p>
 <p><strong>Unsigned programs are fake-signed (since v1.9.92).</strong> If a game's <code>eboot.bin</code> and modules are plain ELF files, it never starts on the PS5 – the loader rejects them. When a task starts and the program finds such programs in a folder, it asks whether to write them as fake-signed SELF files when creating (as ps5-dump-forge does). Under <strong>SETTINGS</strong> in the section <em>Unsigned programs</em> this can be switched on permanently without asking; the program then also checks images, which it unpacks for that. It writes in the working copy or the unpacked folder; in the original folder a <code>.orig</code> of every file stays next to it. Already signed programs stay untouched, and the log names every changed file.</p>
     <p><strong>Already compressed files stay loose (since v1.9.80).</strong>
     The general profile does not pack images and textures (<code>png</code>,
@@ -1904,7 +1903,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the program then cleans up; when unpacking into the game folder, the
   whole set remains in place, and the run can be repeated.</p>
   <h3>11.5 Using Kraken Mount and Dump Forge</h3>
-    <p><strong>Using Kraken Mount.</strong> The file <code>kraken-mount_v0.4.4.elf</code> is in the <code>helloworld</code> folder and appears under <em>CONSOLE</em> in the table of <em>Console &amp; payloads</em> (row <em>Kraken Mount</em>, port&nbsp;8097, web interface). The steps come from the authors' instructions (version 0.4.4). Measured on the console: a .pkg built with Task&nbsp;7 could be mounted and started with Kraken Mount 0.3.1; other cases are untested.</p>
+    <p><strong>Using Kraken Mount.</strong> The file <code>kraken-mount_v0.4.5.elf</code> is in the <code>helloworld</code> folder and appears under <em>CONSOLE</em> in the table of <em>Console &amp; payloads</em> (row <em>Kraken Mount</em>, port&nbsp;8097, web interface). The steps come from the authors' instructions (version 0.4.5). Measured on the console: a .pkg built with Task&nbsp;7 could be mounted and started with Kraken Mount 0.3.1; other cases are untested.</p>
 <ol>
 <li>Stop ShadowMount+: Kraken Mount waits until ShadowMount+ is no longer running. Since version 0.4.0 Kraken Mount no longer needs kstuff to start &ndash; only a fake-signed game still needs kstuff loaded to start.</li>
 <li>Select the <em>Kraken Mount</em> row and press <em>Start selected</em> &ndash; the program sends the file to the ELF loader (port&nbsp;9021). By hand: <code>nc -w 3 &lt;PS5 address&gt; 9021 &lt; kraken-mount.elf</code>.</li>
@@ -3323,7 +3322,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>16.1 What belongs in a helpful error report?</h3>
-  <p>If you need support, note the program version (v2.0.6), the selected task, the source type, and the last visible log message – the easiest way is the <strong>DIAGNOSTICS</strong> button. Do not pass on private paths or personal data if they are not needed for troubleshooting.</p>
+  <p>If you need support, note the program version (v2.0.7), the selected task, the source type, and the last visible log message – the easiest way is the <strong>DIAGNOSTICS</strong> button. Do not pass on private paths or personal data if they are not needed for troubleshooting.</p>
   <div class="kasten tipp">
     <span class="titel">Please do not delete right away</span>
     <p>Keep the log and the unchanged source until you have understood the cause. This makes an error easier to trace.</p>
@@ -3528,8 +3527,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
 <footer>
   <div class="zeile">
-    <span>PS5 Dump &amp; Image Converter – User Manual <strong>v2.0.6</strong></span>
-    <span>As of December 5, 2026</span>
+    <span>PS5 Dump &amp; Image Converter – User Manual <strong>v2.0.7</strong></span>
+    <span>As of December 10, 2026</span>
   </div>
   <p>This manual describes the visible operation of the program. Additional version and feature information is in the <a href="README.md">README.md</a> and <a href="CHANGELOG.md">CHANGELOG.md</a> shipped together with it.</p>
 </footer>

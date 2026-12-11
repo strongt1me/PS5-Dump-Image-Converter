@@ -992,7 +992,8 @@ class UrteilTests(unittest.TestCase):
 
     def test_ein_nightly_ohne_zahl_macht_nichts_unklar(self) -> None:
         """Gegenprobe: Ein rollender ``nightly`` (OnionHEN) ist kein Fassungsstand - die Pruefung bleibt bei "aktuell"."""
-        w = wu.werkzeug("onionhen")
+        w = wu._p("onionhen", "OnionHEN", "aydencharles/onionHEN", "OnionHEN_v*.elf", wu._d("OnionHEN.elf", "OnionHEN_v{f}.elf"),
+                  vorab=True)
         freigaben = wu.freigaben_lesen(github_roh("aydencharles/onionHEN", [
             ('nightly', True, '2026-11-12', ['OnionHEN.elf']), ('v0.9.0', False, '2026-10-15', ['OnionHEN.elf'])]))
         befund = wu.beurteilen(w, wu.Lokal("0.9.0"), freigaben)
@@ -1073,6 +1074,13 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual(wu.STATUS_OHNE_QUELLE, self.nach["ps5-ultrapack"].status)
         self.assertNotIn("knutwurst/ps5-ultrapack", wu.quellen(wu.WERKZEUGE), "es wird nicht einmal danach gefragt")
 
+    def test_onionhen_bleibt_auf_der_mitgelieferten_fassung(self) -> None:
+        """Nutzer 10.12.2026: keine Beta anbieten - OnionHEN wird nicht einmal mehr abgefragt."""
+        w = wu.werkzeug("onionhen")
+        self.assertEqual((wu.ART_KEINE, "", "updates.hinweis_bleibt"), (w.art, w.quelle, w.hinweis))
+        self.assertEqual(wu.STATUS_OHNE_QUELLE, self.nach["onionhen"].status)
+        self.assertNotIn("aydencharles/onionHEN", wu.quellen(wu.WERKZEUGE))
+
     def test_zusammenfassung_zaehlt_je_status(self) -> None:
         zaehler = wu.zusammenfassung(self.befunde)
         self.assertEqual(len(self.befunde), sum(zaehler.values()))
@@ -1080,8 +1088,8 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual(4, zaehler.get(wu.STATUS_NEUER))
         self.assertNotIn(wu.STATUS_UNKLAR, zaehler)                        # DPI v2 (keine Freigabe) wird seit 23.11.2026 nicht gefragt
         # davon YT-Blocker (Sammlung, kein Einzel-ELF), Byepervisor Reborn (kein Release), ps5-ultrapack (bleibt bewusst auf 2.5.1) und
-        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags)
-        self.assertEqual(14, zaehler.get(wu.STATUS_OHNE_QUELLE))
+        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0)
+        self.assertEqual(15, zaehler.get(wu.STATUS_OHNE_QUELLE))
         self.assertGreaterEqual(zaehler.get(wu.STATUS_NEU_HINWEIS, 0), 1)  # 7-Zip 26.04
         self.assertNotIn(wu.STATUS_FEHLER, zaehler)
         self.assertNotIn(wu.STATUS_NEU, zaehler)

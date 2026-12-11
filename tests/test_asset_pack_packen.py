@@ -76,6 +76,7 @@ class _Stub:
     _ampr_ist_ng_datei = classmethod(APP.PS5ConverterGUI._ampr_ist_ng_datei.__func__)
     _asset_pack_zstd_in_ordner = APP.PS5ConverterGUI._asset_pack_zstd_in_ordner
     _dauer_text = staticmethod(APP.PS5ConverterGUI._dauer_text)
+    _zstd_fehler_text = APP.PS5ConverterGUI._zstd_fehler_text
     _EIGENES_PROFIL_ENDUNG = APP.PS5ConverterGUI._EIGENES_PROFIL_ENDUNG
     _AMPR_ZSTD_REGELDATEI_SETTING = APP.PS5ConverterGUI._AMPR_ZSTD_REGELDATEI_SETTING
     _ampr_zstd_arbeiter = APP.PS5ConverterGUI._ampr_zstd_arbeiter

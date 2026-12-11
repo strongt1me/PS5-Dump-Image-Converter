@@ -623,8 +623,8 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _p("ps5cleanup", "PS5 Cleanup", "xXBneutzerNameXx/PS5-Cleanup", "ps5cleanup_v*.elf", _d("ps5cleanup_v{f}.elf")),
     _p("anypad", "AnyPad PS5", "codeberg:elmonomalva0/Any-Pad-ps5", "AnyPad-PS5-*.elf", _d("AnyPad-PS5-{f}.elf"),
        vorab=True, hinweis="updates.hinweis_vorab"),
-    _p("onionhen", "OnionHEN", "aydencharles/onionHEN", "OnionHEN_v*.elf", _d("OnionHEN.elf", "OnionHEN_v{f}.elf"),
-       vorab=True, hinweis="updates.hinweis_vorab"),
+    # Bleibt auf 0.9.0 (Nutzer 10.12.2026): Die neueren Freigaben 1.0.0-beta* sind nicht quelloffen und nennen keine Lizenz.
+    _ohne("onionhen", "OnionHEN", "OnionHEN_v*.elf", "updates.hinweis_bleibt", seite=_SEITEN["github"] % "aydencharles/onionHEN"),
     # --- Seit 03.12.2026 aus dem itsPLK-Spiegel (``spiegel:<Name>@<Repo des Autors>``): Die Fassung steht in dessen Liste, geladen wird
     # die Datei des Autors. Keine Anfrage an die GitHub-Schnittstelle - die Tabelle bliebe sonst nicht unter 60 je Stunde. Die Zielnamen
     # folgen den Dateinamen des Spiegels (``werkzeugstaende`` gleicht so ohne Sonderfall ab); nur etaHEN liegt als ``.elf`` statt ``.bin``
