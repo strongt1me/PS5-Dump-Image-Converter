@@ -325,9 +325,9 @@ KATALOG: tuple[Dienst, ...] = (
     Dienst("ps5cleanup", 9100, "ps5cleanup_v*.elf", web="/", anlaufzeit=4.0, fremde_seite=r"ps5-exporter\s+v?\d"),
     # --- Aus dem itsPLK-Spiegel (seit 03.12.2026, Nutzerwunsch) ---------------------------------------------------------------
     # Ports und Seiten aus den READMEs und Quelltexten der Autoren und aus den ELFs; an der Konsole NICHT nachgemessen, Anlaufzeiten
-    # geschaetzt. Bewusst nicht im Katalog (``AUSNAHMEN`` in test_weboberflaechen_im_katalog.py): der PS5-Helfer von Orbit Play
-    # (Steuerkanal 34179 fuer die Desktop-App, die ihn selbst sendet) und WelcomeHubActivator (einmaliger Aktivator, oeffnet seine
-    # Seite selbst im Browser der Konsole; Port 7777 wie SMPlusGui). Ohne Seite: kstuff-ng, PS5Save, ps5-smbd (SMB auf 445),
+    # geschaetzt. Bewusst nicht im Katalog (``AUSNAHMEN`` in test_weboberflaechen_im_katalog.py): WelcomeHubActivator
+    # (einmaliger Aktivator, oeffnet seine Seite selbst im Browser der Konsole; Port 7777 wie SMPlusGui). Der PS5-Helfer von Orbit
+    # Play steht seit dem 12.12.2026 als eigene Zeile ganz unten (Knopf 13). Ohne Seite: kstuff-ng, PS5Save, ps5-smbd (SMB auf 445),
     # ps5-homeassistant (nur 127.0.0.1:9160), ps5-exporter (9100, siehe oben), PS5 Web Browser Fullscreen und etaHEN.
     # PS5 Disk Space Analyzer (igorwojda, GPL-3.0-or-later): Port 8833 laut README und Quelltext (``src/main.cpp``; belegt: der
     # naechste freie bis +1000, geprueft wird hier nur 8833), lauscht auf allen Schnittstellen; vom PC aus zeigt er seine Seite erst
@@ -344,6 +344,12 @@ KATALOG: tuple[Dienst, ...] = (
     # Konsole). Mitgeliefert ist nur der PS5-Lader; er entpackt das Buendel erst und startet es dann - deshalb laengere Anlaufzeit.
     # Die Seite steckt gepackt im Lader, ``weboberflaechen_pruefen.py`` findet sie darum nicht.
     Dienst("pspatch", 23900, "ps-patch-system_*.elf", web="/", anlaufzeit=4.0),
+    # Orbit Play (saawant12; Helfer GPL-3.0-or-later, Desktop-App AGPL-3.0) - seit dem 12.12.2026 eine Zeile (Nutzerwunsch: "den
+    # Payload ... bei Konsole & Payloads hinzufuegen") und Knopf 13 (utils/orbit_play.py). Steuerkanal der Desktop-App auf 34179
+    # ("local HTTP on TCP port 34179", guides/ps5-helper.md); ohne ``web``: Die Seite des Helfers ist die Medien-Kachel fuer den
+    # Browser der Konsole (127.0.0.1:34179 im ELF) - vom PC aus spielt man ueber die App, nicht ueber eine Seite. An der Konsole
+    # NICHT nachgemessen; die Anlaufzeit ist geschaetzt (der Helfer zeigt beim Start erst seinen Bildschirm mit dem Code).
+    Dienst("orbitplay", 34179, "orbit-play-ps5_v*.elf", anlaufzeit=4.0),
 )
 
 #: Die Grundausstattung, in dieser Reihenfolge: Ohne Loader geht nichts,

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit Play – Guide</title>
+<style>
+:root{--bg:#04070f;--blue:#0a1a35;--surface:rgba(255,255,255,.05);--line:rgba(255,255,255,.11);--text:#eef3fb;
+--muted:#93a4c0;--accent:#3aa0ff;--accent-soft:rgba(58,160,255,.14);--warn:#ffb32b;--warn-soft:rgba(255,179,43,.12);
+--mono:"JetBrains Mono","SFMono-Regular",Menlo,Consolas,monospace;--sans:"Inter","Segoe UI",system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,var(--blue) 0%,var(--bg) 40%);color:var(--text);font-family:var(--sans);
+font-size:16px;line-height:1.6;min-height:100vh}
+.wrap{max-width:920px;margin:0 auto;padding:48px 24px 64px}
+.eyebrow{display:inline-block;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);
+border:1px solid rgba(58,160,255,.3);background:var(--accent-soft);padding:6px 14px;border-radius:999px}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:20px 0 8px;letter-spacing:-.02em}
+h1 small{display:block;font-size:18px;font-weight:500;color:var(--muted);margin-top:10px}
+h2{font-size:22px;margin:40px 0 12px}
+h2 .nr{display:inline-block;min-width:34px;height:34px;line-height:34px;text-align:center;border-radius:50%;
+background:var(--accent-soft);color:var(--accent);margin-right:10px;font-size:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 22px;margin:14px 0}
+.warn{background:var(--warn-soft);border-color:rgba(255,179,43,.35)}
+.warn b{color:var(--warn)}
+table{width:100%;border-collapse:collapse;margin:8px 0}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+code{font-family:var(--mono);font-size:.9em;background:rgba(255,255,255,.08);padding:1px 6px;border-radius:6px}
+a{color:var(--accent)}
+ol,ul{padding-left:22px}
+li{margin:4px 0}
+.fuss{margin-top:48px;color:var(--muted);font-size:13px}
+@media print{body{background:#fff;color:#000}.card{border-color:#ccc}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<span class="eyebrow">Button 13 · Orbit-Play-PS5</span>
+<h1>Orbit Play<small>Remote Play for a jailbroken PS5 – without PSN sign-in</small></h1>
+<p>Orbit Play by saawant12 has two parts: the <b>PS5 helper</b>, which the program includes and sends to the console, and the <b>desktop app</b> you play with on a PC, Mac or Linux. This page walks you through the three steps on the page <b>13. Orbit-Play-PS5</b>.</p>
+<div class="card warn"><p><b>Beta.</b> The author has only tested Orbit Play on firmware 13.60; other firmware is untested. Use a separate PS5 profile without saves for account setup: a locally created account ID may make existing saves inaccessible.</p></div>
+<h2 id="vorbereitung">Preparation</h2>
+<ul>
+  <li>Load your jailbreak and sign in to the PS5 profile you want to play with.</li>
+  <li>PS5 and computer on the same network; enter the PS5 address at the top of the page.</li>
+  <li>In <b>CONSOLE ›</b>, click <b>13. Orbit-Play-PS5</b>.</li>
+</ul>
+<h2 id="helfer"><span class="nr">1</span>Send the helper</h2>
+<div class="card"><ol>
+  <li><b>Send helper</b> sends the helper to the PS5 – together with the ELF loader if port <code>9021</code> is still closed. If the helper is already running, nothing is sent.</li>
+  <li>A notice then appears: on the PS5, open the <b>Orbit Play</b> app in the Media row. It shows the console address and the six-digit <b>trust code</b> (device code).</li>
+  <li>The program also reads the code over FTP from <code>/data/orbit-play/trust-code.txt</code> and shows it in large type in the left card; <b>Copy</b> puts it on the clipboard.</li>
+  <li>The helper answers on port <code>34179</code>. It must keep running while you play; send it again after the PS5 restarts.</li>
+</ol></div>
+<h2 id="app"><span class="nr">2</span>Get the desktop app</h2>
+<p>The app is not included (170–250 MB). In the right card, <b>Download and set up</b> lists only the files for your system. One click is enough: the program downloads the app in <b>the same version as the helper</b>, checks size and SHA-256 against the release's <code>release.json</code>, sets it up and starts it. <b>Cancel</b> stops the download without leaving anything behind.</p>
+<div class="card"><table>
+<tr><th>Entry</th><th>What the program does</th></tr>
+<tr><td><b>Windows – portable (ZIP)</b></td><td>extracts the app to <code>%LOCALAPPDATA%\Programs\Orbit Play Portable\&lt;version&gt;</code>, remembers the location and starts <code>OrbitPlay.exe</code>.</td></tr>
+<tr><td><b>Windows – setup (installer)</b></td><td>starts the author's setup. It installs for your user account only and adds a Start menu entry; follow its steps. Orbit Play starts afterwards (if it is already running, not a second time).</td></tr>
+<tr><td><b>Linux x64 / arm64 (AppImage)</b></td><td>puts the AppImage in <code>~/Applications</code>, makes it executable and starts it. If your system needs FUSE, install the <code>libfuse2</code> package.</td></tr>
+<tr><td><b>macOS – Apple Silicon (DMG)</b></td><td>mounts the DMG, copies <code>Orbit Play.app</code> to <code>~/Applications</code> (an older copy there is replaced) and starts it. macOS 15 or later, Apple silicon only (M1 and later): on an Intel Mac there is no entry, the page says so instead.</td></tr>
+</table></div>
+<p><b>Start Orbit Play</b> later opens an app that was found or set up directly. From then on the app updates itself.</p>
+<h2 id="verbinden"><span class="nr">3</span>Connect and play</h2>
+<div class="card"><ol>
+  <li>In Orbit Play, choose <code>Console setup</code> and enter the PS5 address.</li>
+  <li>Enter the six-digit trust code – the PS5 remembers this computer, so the code is needed only once.</li>
+  <li>Pair locally (<code>Pair</code>) and play. Pairings are kept per PS5 profile.</li>
+  <li>The app can also send its helper itself (<code>Start helper on PS5</code>). If an older helper is still running, restart the PS5.</li>
+</ol></div>
+<h2 id="unterwegs">Play away from home</h2>
+<p>At home, in the app choose <code>Console setup</code> → <code>Play away from home</code> → <code>Turn on</code>. The PS5 must stay on (not in rest mode), online and running the helper.</p>
+<h2 id="probleme">If something goes wrong</h2>
+<ul>
+  <li><b>Windows Firewall asks:</b> allow Orbit Play on private networks; for playing away from home, allow <code>orbit-link-node</code> as well.</li>
+  <li><b>SmartScreen or macOS warns</b> about an unknown app: Orbit Play is not signed by a publisher. On Windows choose <i>More info → Run anyway</i>, on macOS <i>System Settings → Privacy &amp; Security → Open Anyway</i> – only if you trust the source.</li>
+  <li><b>The helper does not answer:</b> usually an older helper is still running – restart the PS5 and send it again.</li>
+  <li><b>The code cannot be read:</b> ftpsrv is not running. The <b>Orbit Play</b> app on the PS5 shows the code too.</li>
+  <li><b>Problem report for the author:</b> in the app, <code>Console setup</code> → <code>Profile &amp; connection options</code> → <code>Export diagnostics</code>; review it before sharing.</li>
+</ul>
+<p class="fuss">Orbit Play is the work of saawant12 (PS5 helper GPL-3.0-or-later, desktop app AGPL-3.0): <a href="https://github.com/saawant12/orbit-play-ps5">github.com/saawant12/orbit-play-ps5</a>. This guide belongs to PS5 Dump &amp; Image Converter and summarises the author's guides.</p>
+</main>
+</body>
+</html>

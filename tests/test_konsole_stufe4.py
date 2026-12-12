@@ -162,7 +162,7 @@ class EntferntTests(unittest.TestCase):
         klasse = APP.PS5ConverterGUI
         self.assertEqual(["dienste", "webkit", "bibliothek", "prosperomgr",
                           "coolsyscent", "shadowmount", "smplusgui", "bfpilot",
-                          "amprmgr", "amprmitschnitt", "assetpack", "y2jbupdater"],
+                          "amprmgr", "amprmitschnitt", "assetpack", "y2jbupdater", "orbitplay"],
                          [k for _s, k in klasse._KONSOLE_KNOEPFE])
         for _schluessel, kennung in klasse._KONSOLE_KNOEPFE:
             with self.subTest(kennung=kennung):

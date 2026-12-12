@@ -210,6 +210,7 @@ from ps5_validator.utils import combobox_liste
 from ps5_validator.utils import ausgabename
 from ps5_validator.utils import reste_karte
 from ps5_validator.utils import y2jb_updater
+from ps5_validator.utils import orbit_play
 from ps5_validator.utils import titelstart
 from ps5_validator.utils import shadowmount_api
 from ps5_validator.utils import remoteplay
@@ -5214,6 +5215,9 @@ class PS5ConverterGUI:
         # Seit dem 18.10.2026 (Nutzerwunsch): der Y2JB Updater - download0.dat waehlen/holen und auf die
         # PS5 legen (siehe _KONSOLE_SEITEN/_KONSOLE_SEITENBAU unten).
         ("konsole.btn_y2jbupdater", "y2jbupdater"),
+        # Seit dem 12.12.2026 (Nutzerwunsch): Orbit Play - Remote Play ohne PSN-Anmeldung (Helfer senden, Vertrauenscode
+        # lesen, Desktop-App starten); eine Seite rechts wie Knopf 12 (siehe _KONSOLE_SEITEN/_KONSOLE_SEITENBAU unten).
+        ("konsole.btn_orbitplay", "orbitplay"),
     )
 
     _FORMAT_LABELS: dict[str, str] = {
@@ -7124,6 +7128,8 @@ class PS5ConverterGUI:
                 pass
         # Die Seite "Y2JB Updater": der Ruhetext der beiden Statuszeilen (gp5 R3D-4).
         self._konsole_y2jb_beschriften()
+        # Die Seite "Orbit Play" (seit 12.12.2026): alle Statuszeilen, auch Meldungen eines Laufs.
+        self._konsole_orbit_beschriften()
         # Die Seite einer Weboberflaeche (seit 26.09.2026): Name und Status.
         try:
             self._webseite_beschriften()
@@ -11272,6 +11278,8 @@ class PS5ConverterGUI:
                 zeile=True, zeile_farben=self._zeilen_farben(),
             )
             self._konsole_knoepfe.append((knopf, schluessel))
+        # Seit Knopf 13 (12.12.2026): im kleinen Fenster werden die Knoepfe so viel niedriger, wie Platz fehlt.
+        sidebar.bind("<Configure>", self._konsole_knoepfe_einpassen, add="+")
         # Die Knoepfe, die ein Payload sicherstellen und eine Weboberflaeche
         # oeffnen (4, 6, 7): sie werden waehrend einer solchen Aktion gesperrt.
         _kennung_zu_text = {schluessel: kennung for schluessel, kennung in self._KONSOLE_KNOEPFE}
@@ -12668,6 +12676,49 @@ class PS5ConverterGUI:
         self._ansicht_setzen("umwandeln" if self._ansicht_ist_konsole()
                              else "konsole")
 
+    #: Niedriger als so (Pixel bei 100 %) werden die Knoepfe der Ansicht KONSOLE nie - darunter stiesse die Schrift an.
+    _KONSOLE_KNOPF_MINDESTHOEHE = 30
+
+    def _konsole_knoepfe_einpassen(self, _ereignis=None) -> None:
+        """Macht die Knoepfe der Ansicht KONSOLE niedriger, solange sonst nicht alle in die Seitenleiste passen.
+
+        Seit Knopf 13 (Orbit-Play-PS5, 12.12.2026) reicht die Hoehe im kleinsten Fenster (1260x700) nicht mehr fuer alle
+        Knoepfe in voller Hoehe: Der letzte wurde auf 1 px zusammengedrueckt (test_konsole_mindestgroesse). Statt die
+        Knoepfe fuer alle niedriger zu machen, gibt jeder nur so viel her, wie fehlt - nie unter
+        :data:`_KONSOLE_KNOPF_MINDESTHOEHE`; ist wieder Platz, kommen sie auf ihre volle Hoehe (38) zurueck.
+        """
+        knoepfe = [knopf for knopf, _s in getattr(self, "_konsole_knoepfe", [])]
+        if not knoepfe or not self._ansicht_ist_konsole():
+            return
+        try:
+            leiste = knoepfe[0].master
+            verfuegbar = int(leiste.winfo_height())
+            if verfuegbar <= 1:
+                return
+            # Der Rand der Leiste selbst zaehlt mit (gemessen bei 1260x700: 10 px ueber dem ersten Knopf, die die Summe der
+            # gepackten Elemente nicht kennt - der letzte Knopf blieb sonst 4 px zu niedrig fuer seine Schrift).
+            belegt = 0
+            for option in ("pady", "borderwidth", "highlightthickness"):
+                try:
+                    belegt += 2 * int(float(str(leiste.cget(option) or 0)))
+                except (tk.TclError, ValueError):
+                    pass
+            for widget in leiste.pack_slaves():
+                if widget in knoepfe:
+                    continue
+                info = widget.pack_info()
+                abstand = info.get("pady", 0)
+                abstand = sum(int(a) for a in abstand) if isinstance(abstand, (tuple, list)) else 2 * int(abstand or 0)
+                belegt += int(widget.winfo_reqheight()) + abstand
+            voll = knopfmass(38, self.root)
+            mindest = knopfmass(self._KONSOLE_KNOPF_MINDESTHOEHE, self.root)
+            hoehe = max(mindest, min(voll, (verfuegbar - belegt) // len(knoepfe)))
+            for knopf in knoepfe:
+                if cget_pixel(knopf, "height") != hoehe:
+                    tk.Canvas.configure(knopf, height=hoehe)
+        except (tk.TclError, ValueError) as exc:
+            logger.debug("Konsolenknoepfe nicht einpassbar: %s", exc)
+
     def _ansicht_erste_widgets(self) -> list:
         """Was in der ersten Ansicht in der Sidebar steht - in Packfolge."""
         widgets = [knopf for knopf, _modus in getattr(self, "mode_buttons", [])]
@@ -12702,6 +12753,7 @@ class PS5ConverterGUI:
                         widget.pack_forget()
                 for knopf, _schluessel in self._konsole_knoepfe:
                     knopf.pack(pady=0)
+                self._konsole_knoepfe_einpassen()
                 self._pkg_fpkg_seite_verbergen()
                 self.content_scroll.grid_remove()
                 self.content_scrollbar.grid_remove()
@@ -14275,6 +14327,8 @@ class PS5ConverterGUI:
         "amprmitschnitt": "_show_ampr_mitschnitt_assistent",
         # Seit dem 18.10.2026: der Y2JB Updater (Knopf 12).
         "y2jbupdater": "_konsole_y2jb_zeigen",
+        # Seit dem 12.12.2026: Orbit Play (Knopf 13).
+        "orbitplay": "_konsole_orbit_zeigen",
     }
 
     #: Die Seiten rechts in der Ansicht KONSOLE: je Seite das Attribut, unter
@@ -14293,6 +14347,8 @@ class PS5ConverterGUI:
         "amprmitschnitt": ("_konsole_mitschnitt", "_konsole_mitschnitt_bauen", "konsole.btn_amprmitschnitt"),
         # Seit dem 18.10.2026: der Y2JB Updater - download0.dat waehlen/holen und auf die PS5 legen.
         "y2jbupdater": ("_konsole_y2jb", "_konsole_y2jb_bauen", "konsole.btn_y2jbupdater"),
+        # Seit dem 12.12.2026: Orbit Play - Helfer senden, Vertrauenscode lesen, Desktop-App starten.
+        "orbitplay": ("_konsole_orbit", "_konsole_orbit_bauen", "konsole.btn_orbitplay"),
         # Eine Weboberflaeche der Konsole (seit 26.09.2026) - ohne eigenen
         # Knopf: Sie kommt von einer der drei Seiten und fuehrt dorthin
         # zurueck; hervorgehoben bleibt deren Knopf (_webseite_herkunft).
@@ -15638,6 +15694,568 @@ class PS5ConverterGUI:
         neu_einpassen = getattr(self, "_konsole_y2jb_neu_einpassen", None)
         if neu_einpassen is not None:
             neu_einpassen()
+
+    # --- Die Seite "Orbit Play" (Knopf 13 der Ansicht KONSOLE) ----------------------
+    #
+    # Wunsch des Nutzers vom 12.12.2026: "13. Orbit-Play-PS5" in KONSOLE, das Menue rechts und bei Bedarf so gross wie bei
+    # Prospero Manager oder ShadowMount+ - also eine Seite in derselben Zelle wie die Weboberflaechen, die mit dem Fenster
+    # waechst. Orbit Play (saawant12) ist Remote Play ohne PSN-Anmeldung: der Helfer auf der PS5 (liegt in helloworld/ bei)
+    # und eine Desktop-App (liegt NICHT bei, 170-250 MB). Die Seite sendet den Helfer, liest seinen Vertrauenscode, findet und
+    # startet die App, laedt sie auf Klick (Liste je System) und richtet sie ein - Koppeln und Spielen macht die App selbst.
+    # Die Anleitung ist eine eigene HTML-Seite je Sprache (Anleitungen/Orbit_Play*.html). Logik in ``utils/orbit_play.py``.
+
+    def _konsole_orbit_zeigen(self) -> None:
+        """Knopf "13. Orbit-Play-PS5": rechts die Seite zeigen - ohne Netz, ohne Start; gearbeitet wird erst auf Knopfdruck."""
+        self._konsole_seite_setzen("orbitplay")
+
+    def _konsole_orbit_bauen(self) -> None:
+        """Baut die Seite "Orbit Play": zwei Karten nebeneinander (PS5-Helfer, Desktop-App mit Download-Liste).
+
+        Die Seite liegt wie jede Seite der Ansicht in Zelle (1, 1) (``_konsole_tafel_zeigen``, ``sticky="nsew"``) und
+        nimmt damit die ganze rechte Flaeche ein - so viel wie die Weboberflaeche von Prospero Manager oder ShadowMount+.
+        Die Karten wachsen mit (Spalten mit Gewicht, Zeile der Karten dehnbar). Ohne Rollbalken wie der Y2JB Updater:
+        Wird es eng, gehen zuerst die erklaerenden Absaetze (``hinweise_bei_platzmangel_ausblenden``).
+
+        Die Statuszeilen merken Schluessel und Werte (``zustand``) statt fertiger Texte - so folgt auch eine Meldung
+        dem Sprachwechsel (:meth:`_konsole_orbit_beschriften`).
+        """
+        c = self._COLORS
+        karte_bg = c["bg_card"]
+        seite = tk.Frame(self.root, bg=c["bg_main"], padx=24, pady=18)
+        self._konsole_orbit = seite
+
+        zustand: dict = {}
+        variablen: dict = {}
+
+        def _setzen(name: str, schluessel: str, **werte) -> None:
+            """Eine Statuszeile setzen - nur im Hauptfaden."""
+            zustand[name] = (schluessel, werte)
+            variable = variablen.get(name)
+            if variable is not None:
+                try:
+                    variable.set(self._t(schluessel, **werte) if schluessel else "")
+                except tk.TclError:
+                    pass
+
+        def _spaeter(rueckruf, *args) -> bool:
+            """Aus dem Arbeitsfaden zurueck auf die Seite - verfaellt, wenn sie inzwischen weg ist."""
+            return self._spaeter_im_fenster(seite, rueckruf, *args)
+
+        # ---- Kopf: Titel, Dank, zurueck ---------------------------------------------
+        kopf = tk.Frame(seite, bg=c["bg_main"])
+        kopf.pack(fill="x")
+        zurueck = self._seitenpille(kopf, "konsole.btn_uebersicht",
+                                    lambda: self._konsole_seite_setzen("uebersicht"), klein=True)
+        zurueck.pack(side="right", anchor="n")
+        titelblock = tk.Frame(kopf, bg=c["bg_main"])
+        titelblock.pack(side="left", fill="x", expand=True)
+        titel = tk.Label(titelblock, text=self._t("orbitplay.title"), font=(UI_SCHRIFT, pt(15), "bold"),
+                         bg=c["bg_main"], fg=c["fg_primary"], anchor="w")
+        titel.pack(fill="x")
+        self._register_translatable(titel, "orbitplay.title")
+        dank = tk.Label(titelblock, text=self._t("orbitplay.credit"), font=(UI_SCHRIFT, pt(9), "italic"),
+                        bg=c["bg_main"], fg=c["fg_secondary"], anchor="w", justify="left", wraplength=700)
+        dank.pack(fill="x", pady=(2, 0))
+        dank.bind("<Configure>", lambda e: dank.configure(wraplength=max(100, e.width - 8)))
+        self._register_translatable(dank, "orbitplay.credit")
+
+        warnung = self._konsole_hinweiszeile(seite, "orbitplay.hint", warnung=True)
+
+        # ---- Leiste: Adresse der PS5 (dieselbe Variable wie auf den anderen Seiten) ----
+        leiste = tk.Frame(seite, bg=c["bg_main"])
+        leiste.pack(fill="x", pady=(8, 0))
+        ip_rahmen = tk.Frame(leiste, bg=c["bg_main"])
+        ip_rahmen.pack(side="right")
+        ip_etikett = tk.Label(ip_rahmen, text=self._t("dienste.ip_label"), font=(UI_SCHRIFT, pt(9)),
+                              bg=c["bg_main"], fg=c["fg_secondary"])
+        ip_etikett.pack(side="left", padx=(0, 8))
+        self._register_translatable(ip_etikett, "dienste.ip_label")
+        ip_feld = ttk.Entry(ip_rahmen, textvariable=self._konsole_ip_var(), font=(UI_SCHRIFT, pt(10)), width=16)
+        ip_feld.pack(side="left")
+        try:
+            self._pillenfeld(ip_feld, mit_pfeil=False)
+        except tk.TclError as exc:
+            logger.debug("Adressfeld der Orbit-Play-Seite nicht als Pille einrichtbar: %s", exc)
+
+        spalten = tk.Frame(seite, bg=c["bg_main"])
+        spalten.pack(fill="both", expand=True, pady=(10, 0))
+        spalten.columnconfigure(0, weight=1, uniform="orbit")
+        spalten.columnconfigure(1, weight=1, uniform="orbit")
+        spalten.rowconfigure(0, weight=1)
+
+        def _karte(spalte: int, schluessel: str) -> "tuple[tk.Misc, tk.Frame]":
+            karte = self._pw.Karte(spalten, bg=karte_bg, padx=14, pady=12)
+            karte.grid(row=0, column=spalte, sticky="nsew", padx=(0, 6) if spalte == 0 else (6, 0))
+            kopfzeile = tk.Label(karte, text=self._t(schluessel).upper(), font=(UI_SCHRIFT, pt(10), "bold"),
+                                 bg=karte_bg, fg=c["fg_primary"], anchor="w")
+            kopfzeile.pack(fill="x", pady=(0, 8))
+            fuss = tk.Frame(karte, bg=karte_bg)
+            fuss.pack(side="bottom", fill="x", pady=(10, 0))
+            return karte, fuss
+
+        def _textzeile(eltern, name: str, **optionen) -> "tk.Label":
+            variable = variablen[name] = tk.StringVar(master=eltern, value="")
+            zeile = tk.Label(eltern, textvariable=variable, bg=karte_bg, fg=optionen.pop("fg", c["fg_secondary"]),
+                             font=optionen.pop("font", (UI_SCHRIFT, pt(9))), anchor="w", justify="left",
+                             wraplength=400, **optionen)
+            zeile.bind("<Configure>", lambda e: zeile.configure(wraplength=max(100, e.width - 8)))
+            return zeile
+
+        # ---- Karte links: der PS5-Helfer ---------------------------------------------
+        # Vereinfacht am 12.12.2026 (Nutzer: "Es braucht gar nicht alle knoepfe"): ein einziger Knopf. "Helfer senden" sendet
+        # nur, wenn der Helfer noch nicht laeuft, und liest danach den Vertrauenscode - "Pruefen" und "Vertrauenscode lesen"
+        # als eigene Knoepfe sind weg.
+        karte_helfer, fuss_helfer = _karte(0, "orbitplay.card_helfer")
+        _textzeile(karte_helfer, "fassung").pack(fill="x")
+        _textzeile(karte_helfer, "helfer").pack(fill="x", pady=(6, 0))
+        code_zeile = tk.Frame(karte_helfer, bg=karte_bg)
+        code_zeile.pack(fill="x", pady=(12, 0))
+        _textzeile(code_zeile, "code_titel").pack(side="left")
+        code_var = variablen["code"] = tk.StringVar(master=code_zeile, value="")
+        code_etikett = tk.Label(code_zeile, textvariable=code_var, font=(UI_SCHRIFT, pt(20), "bold"),
+                                bg=karte_bg, fg=c["fg_accent"], anchor="w")
+        code_etikett.pack(side="left", padx=(10, 0))
+
+        def _code_kopieren() -> None:
+            code = code_var.get().strip()
+            if not code:
+                return
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(code)
+                _setzen("helfer_status", "orbitplay.status_code_kopiert", code=code)
+            except tk.TclError as exc:
+                logger.debug("Vertrauenscode nicht in die Zwischenablage: %s", exc)
+
+        kopieren_knopf = self._seitenpille(code_zeile, "orbitplay.btn_kopieren", _code_kopieren, klein=True)
+        hinweis_helfer = self._konsole_hinweiszeile(karte_helfer, "orbitplay.hint_helfer", bg=karte_bg)
+
+        knopfreihe_helfer = tk.Frame(karte_helfer, bg=karte_bg)
+        knopfreihe_helfer.pack(fill="x", pady=(12, 0))
+
+        fuss_helfer.columnconfigure(0, weight=1)
+        _textzeile(fuss_helfer, "helfer_status").grid(row=0, column=0, sticky="ew")
+
+        # ---- Karte rechts: die Desktop-App -------------------------------------------
+        # Nutzerwunsch 12.12.2026: statt der Freigabeseite eine Liste der Dateien fuer dieses System; ein Klick laedt die App
+        # in der Fassung des Helfers, prueft sie gegen release.json, richtet sie ein und startet sie.
+        karte_app, fuss_app = _karte(1, "orbitplay.card_app")
+        app_zeile = _textzeile(karte_app, "app")
+        app_zeile.pack(fill="x")
+        knopfreihe_app = tk.Frame(karte_app, bg=karte_bg)
+        knopfreihe_app.pack(fill="x", pady=(10, 0))
+        hinweis_app = self._konsole_hinweiszeile(karte_app, "orbitplay.hint_app", bg=karte_bg)
+        laden_titel = tk.Label(karte_app, text=self._t("orbitplay.lbl_laden"), font=(UI_SCHRIFT, pt(9), "bold"),
+                               bg=karte_bg, fg=c["fg_primary"], anchor="w")
+        laden_titel.pack(fill="x", pady=(12, 6))
+        self._register_translatable(laden_titel, "orbitplay.lbl_laden")
+        angebotsliste = tk.Frame(karte_app, bg=karte_bg)
+        angebotsliste.pack(fill="x")
+        fuss_app.columnconfigure(0, weight=1)
+        _textzeile(fuss_app, "app_status").grid(row=0, column=0, sticky="ew")
+
+        # ---- Fortschrittsbalken -------------------------------------------------------
+        # Nutzerwunsch 12.12.2026: Wird etwas heruntergeladen oder im Hintergrund erledigt, zeigt ein Balken, dass etwas
+        # geschieht - beim Herunterladen mit Prozent, beim Senden, Lesen der Freigabe und Einrichten als Lauflicht
+        # (die Dauer ist dort unbekannt). Er steht nur, solange etwas laeuft.
+        balken_helfer = self._pw.Progressbar(karte_helfer, mode="determinate", maximum=100.0)
+        balken_app = self._pw.Progressbar(karte_app, mode="determinate", maximum=100.0)
+        balken_platz = {balken_helfer: knopfreihe_helfer, balken_app: angebotsliste}
+
+        def _balken_setzen(balken, prozent: "float | None" = None) -> None:
+            """``prozent`` None = Lauflicht, sonst 0-100 - nur im Hauptfaden."""
+            try:
+                if prozent is None:
+                    if str(balken.cget("mode")) != "indeterminate":
+                        balken.configure(mode="indeterminate", value=0)
+                    balken.start(12)
+                else:
+                    if str(balken.cget("mode")) != "determinate":
+                        balken.stop()
+                        balken.configure(mode="determinate")
+                    balken.configure(value=max(0.0, min(100.0, float(prozent))))
+                if not balken.winfo_manager():
+                    balken.pack(fill="x", pady=(10, 0), after=balken_platz[balken])
+            except tk.TclError:
+                pass
+
+        def _balken_weg(balken) -> None:
+            try:
+                balken.stop()
+                balken.configure(mode="determinate", value=0)
+                balken.pack_forget()
+            except tk.TclError:
+                pass
+
+        # ---- Helfer: senden und Code lesen ---------------------------------------------
+        arbeit = {"aktiv": False}
+
+        def _helfer_datei() -> str:
+            return self._konsole_payload_datei(orbit_play.MUSTER)
+
+        def _fassung_zeigen() -> None:
+            datei = _helfer_datei()
+            if datei:
+                _setzen("fassung", "orbitplay.lbl_fassung", fassung=orbit_play.fassung_aus_datei(datei) or "?",
+                        datei=os.path.basename(datei))
+            else:
+                _setzen("fassung", "orbitplay.lbl_fassung_fehlt", muster=orbit_play.MUSTER)
+
+        def _adresse() -> str:
+            host = self._konsole_ip_var().get().strip()
+            if not self._ist_plausible_ps5_adresse(host):
+                _setzen("helfer_status", "orbitplay.err_no_host")
+                return ""
+            self._save_setting("ps5_ip", host)
+            return host
+
+        def _knoepfe_helfer(frei: bool) -> None:
+            try:
+                senden_knopf.configure(state="normal" if frei else "disabled")
+            except tk.TclError:
+                pass
+
+        def _code_zeigen(code: "str | None") -> None:
+            if code:
+                code_var.set(code)
+                _setzen("code_titel", "orbitplay.lbl_code")
+                kopieren_knopf.pack(side="left", padx=(12, 0))
+            else:
+                code_var.set("")
+                _setzen("code_titel", "")
+                kopieren_knopf.pack_forget()
+
+        def _fertig(ergebnis: dict) -> None:
+            arbeit["aktiv"] = False
+            _balken_weg(balken_helfer)
+            if getattr(self, "_konsole_webdienst_aktiv", "") == "orbitplay":
+                self._konsole_webdienst_aktiv = ""
+                self._konsole_webdienst_knoepfe_sperren(False)
+            _knoepfe_helfer(True)
+            if "laeuft" in ergebnis:
+                _setzen("helfer", "orbitplay.status_laeuft" if ergebnis["laeuft"] else "orbitplay.status_aus",
+                        port=orbit_play.PORT)
+            if "code" in ergebnis:
+                _code_zeigen(ergebnis["code"])
+            schluessel, werte = ergebnis.get("meldung", ("", {}))
+            if schluessel:
+                _setzen("helfer_status", schluessel, **werte)
+            if ergebnis.get("gesendet"):
+                # Nutzerwunsch 12.12.2026: Nach dem Senden muss sichtbar werden, dass man auf der PS5 die Kachel "Orbit
+                # Play" oeffnet - dort stehen Adresse und Vertrauenscode fuer die Verbindung (guides/ps5-helper.md:
+                # "Open the Orbit Play icon in the Media row"). Gelesener Code steht zusaetzlich im Fenster.
+                code = ergebnis.get("code") or ""
+                text = self._t("orbitplay.gesendet_text")
+                if code:
+                    text += "\n\n" + self._t("orbitplay.gesendet_code", code=code)
+                messagebox.showinfo(self._t("orbitplay.gesendet_titel"), text, parent=self.root)
+
+        def _vertrauenscode(host: str) -> dict:
+            """Im Arbeitsfaden: ``trust-code.txt`` ueber ftpsrv lesen. Gibt Code und Meldung zurueck."""
+            meldungen: list = []
+            if not self._konsole_ftp_bereit(host, meldungen.append):
+                return {"meldung": ("orbitplay.status_code_ohne_ftp", {"grund": " ".join(meldungen)})}
+            ftp = self._ampr_ftp_connect(host)
+            try:
+                code = orbit_play.vertrauenscode_lesen(ftp)
+            finally:
+                try:
+                    ftp.quit()
+                except Exception:  # noqa: BLE001
+                    pass
+            if code is None:
+                return {"code": "", "meldung": ("orbitplay.status_code_fehlt", {})}
+            if not code:
+                return {"code": "", "meldung": ("orbitplay.status_code_leer", {"pfad": orbit_play.VERTRAUENSCODE_PFAD})}
+            return {"code": code, "meldung": ("orbitplay.status_code", {"code": code})}
+
+        def _senden() -> None:
+            # Wie die Knoepfe 4-8 (_konsole_webdienst_oeffnen): nie zugleich mit einer anderen Sendung ueber den ELF-Loader.
+            if arbeit["aktiv"]:
+                return
+            if getattr(self, "_konsole_webdienst_aktiv", "") or self._konsole_tafel_beschaeftigt():
+                _setzen("helfer_status", "orbitplay.err_beschaeftigt")
+                return
+            if not _helfer_datei():
+                _setzen("helfer_status", "orbitplay.lbl_fassung_fehlt", muster=orbit_play.MUSTER)
+                return
+            if getattr(self, "_konsole_tafel", None) is None:
+                self._konsole_tafel_bauen()
+            host = _adresse()
+            if not host:
+                return
+            arbeit["aktiv"] = True
+            _knoepfe_helfer(False)
+            _setzen("helfer_status", "orbitplay.status_sende")
+            _balken_setzen(balken_helfer)
+            self._konsole_webdienst_aktiv = "orbitplay"
+            self._konsole_webdienst_knoepfe_sperren(True)
+            texte = self._modul_texte(payload_versand.MELDUNGEN, "payloadmod.")
+
+            def _melden(schluessel: str, **werte) -> None:
+                # Ins Hauptprotokoll, uebersetzt erst im Hauptfaden - wie bei den Knoepfen 4-8.
+                self._hauptfaden_planen(self._konsole_webdienst_protokoll, schluessel, werte)
+
+            def _lauf() -> None:
+                ergebnis: dict = {}
+                try:
+                    uebersicht = konsole_dienste.pruefen(host)
+                    if uebersicht.laeuft(orbit_play.DIENST):
+                        ergebnis = {"laeuft": True, "meldung": ("orbitplay.status_lief_schon", {})}
+                    else:
+                        uebersicht = self._konsole_elfldr_sicherstellen(host, uebersicht, texte, melden=_melden)
+                        laeuft = self._konsole_dienst_starten(orbit_play.DIENST, host, melden=_melden)
+                        ergebnis = {"laeuft": laeuft, "gesendet": laeuft,
+                                    "meldung": ("orbitplay.status_gesendet", {}) if laeuft
+                                    else ("orbitplay.status_nicht_gestartet", {"port": orbit_play.PORT})}
+                    if ergebnis.get("laeuft"):
+                        # Sichtbar, nicht still: Der Code steht danach gross in der Karte und in der Statuszeile. Liest
+                        # er sich nicht (ftpsrv aus), bleibt die Meldung vom Senden stehen.
+                        try:
+                            code = _vertrauenscode(host)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("Vertrauenscode nach dem Senden nicht lesbar: %s", exc)
+                            code = {}
+                        if code.get("code"):
+                            ergebnis.update(code)
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Orbit-Play-Helfer senden gescheitert")
+                    ergebnis = {"meldung": ("orbitplay.status_fehler", {"fehler": self._ftp_fehler_text(exc)})}
+                finally:
+                    if not _spaeter(_fertig, ergebnis):
+                        # Seite weg: die Sperre trotzdem loesen, sonst bleiben die Knoepfe 4-8 gesperrt.
+                        self._konsole_webdienst_aktiv = ""
+                        self._hauptfaden_planen(self._konsole_webdienst_knoepfe_sperren, False)
+
+            threading.Thread(target=_lauf, daemon=True, name="orbit-senden").start()
+
+        senden_knopf = self._seitenpille(knopfreihe_helfer, "orbitplay.btn_senden", _senden, akzent=True)
+        senden_knopf.pack(side="left")
+
+        # ---- Desktop-App: finden, starten, laden und einrichten ---------------------------
+        laden_zustand = {"aktiv": False, "abbruch": False, "prozent": -1}
+        angebots_knoepfe: list = []
+
+        def _app_pfad() -> str:
+            gemerkt = str(self._load_setting(orbit_play.EINSTELLUNG_APP, "") or "")
+            return orbit_play.app_finden(gemerkt)
+
+        def _app_zeigen() -> None:
+            pfad = _app_pfad()
+            if pfad:
+                _setzen("app", "orbitplay.lbl_app_gefunden", pfad=pfad)
+            else:
+                _setzen("app", "orbitplay.lbl_app_fehlt")
+            try:
+                starten_knopf.configure(state="normal" if pfad and not laden_zustand["aktiv"] else "disabled")
+            except tk.TclError:
+                pass
+
+        def _app_starten(pfad: str = "", meldung: str = "orbitplay.status_gestartet") -> bool:
+            pfad = pfad or _app_pfad()
+            if not pfad:
+                _app_zeigen()
+                return False
+            art, befehl = orbit_play.startbefehl(pfad)
+            try:
+                if art == "datei":
+                    os.startfile(befehl[0])  # noqa: S606 - gefundene bzw. selbst eingerichtete App, kein Shell-Aufruf
+                else:
+                    subprocess.Popen(befehl, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True,
+                                     env=orbit_play.kindumgebung(os.environ))
+            except OSError as exc:
+                _setzen("app_status", "orbitplay.status_start_fehler", fehler=str(exc))
+                return False
+            ip = self._konsole_ip_var().get().strip() or "?"
+            _setzen("app_status", meldung, ip=ip, pfad=pfad)
+            return True
+
+        def _anleitung() -> None:
+            """Die eigene Anleitung als HTML in der Sprache der Oberflaeche (Nutzerwunsch 12.12.2026)."""
+            name = "Orbit_Play.html"
+            pfad = _sprachdatei(str(getattr(self, "_current_language", "de") or "de"), "Anleitungen", name)
+            if not pfad:
+                logger.warning("Orbit-Play-Anleitung nicht gefunden")
+                _setzen("app_status", "orbitplay.err_anleitung_fehlt", name=name)
+                return
+            self._oeffnen_oder_melden(pfad)
+
+        def _laden_sperren(gesperrt: bool) -> None:
+            for knopf in angebots_knoepfe:
+                try:
+                    knopf.configure(state="disabled" if gesperrt else "normal")
+                except tk.TclError:
+                    pass
+            try:
+                if gesperrt:
+                    abbrechen_knopf.grid(row=0, column=1, sticky="e", padx=(10, 0))
+                else:
+                    abbrechen_knopf.grid_remove()
+            except tk.TclError:
+                pass
+            _app_zeigen()
+
+        def _oeffnen(adresse: str):
+            """Oeffnet eine Datei der Orbit-Play-Freigaben zum Lesen in Bloecken - nur dorthin geht das Laden ins Netz."""
+            anfrage = urllib.request.Request(orbit_play.adresse_pruefen(adresse),
+                                             headers={"User-Agent": "PS5DumpImageConverter",
+                                                      "Accept": "application/octet-stream"})
+            return urllib.request.urlopen(anfrage, timeout=self._AMPR_UPDATE_FRIST)
+
+        def _mb(anzahl: int) -> str:
+            return "%.0f" % (anzahl / 1048576.0)
+
+        def _laden_fertig(ergebnis: dict) -> None:
+            laden_zustand["aktiv"] = False
+            _balken_weg(balken_app)
+            _laden_sperren(False)
+            fehler = ergebnis.get("ladefehler")
+            if fehler is not None:
+                text = (self._t("orbitplay.fehler_adresse", adresse=str(fehler.werte.get("adresse", "")))
+                        if getattr(fehler, "art", "") == "adresse" else self._programm_update_fehlertext(fehler))
+                _setzen("app_status", "orbitplay.status_laden_fehler", fehler=text)
+                return
+            pfad = ergebnis.get("pfad", "")
+            if pfad and orbit_play.app_tauglich(pfad):
+                self._save_setting(orbit_play.EINSTELLUNG_APP, pfad)
+                _app_zeigen()
+                if ergebnis.get("laeuft_schon"):
+                    _setzen("app_status", "orbitplay.status_eingerichtet_laeuft", pfad=pfad)
+                else:
+                    _app_starten(pfad, "orbitplay.status_eingerichtet")
+                return
+            schluessel, werte = ergebnis.get("meldung", ("orbitplay.status_laden_fehler", {"fehler": pfad or "?"}))
+            _setzen("app_status", schluessel, **werte)
+
+        def _laden(angebot) -> None:
+            if laden_zustand["aktiv"]:
+                return
+            datei_helfer = _helfer_datei()
+            fassung = orbit_play.fassung_aus_datei(datei_helfer) if datei_helfer else ""
+            if not fassung:
+                _setzen("app_status", "orbitplay.lbl_fassung_fehlt", muster=orbit_play.MUSTER)
+                return
+            name = angebot.datei(fassung)
+            laden_zustand.update(aktiv=True, abbruch=False, prozent=-1)
+            _laden_sperren(True)
+            _setzen("app_status", "orbitplay.status_freigabe_lese", fassung=fassung)
+            _balken_setzen(balken_app)
+
+            def _lade_stand(prozent: int, geladen: int, gesamt: int) -> None:
+                _setzen("app_status", "orbitplay.status_lade", datei=name, prozent=prozent,
+                        geladen=_mb(geladen), gesamt=_mb(gesamt))
+                _balken_setzen(balken_app, prozent)
+
+            def _einrichten_zeigen(schluessel: str) -> None:
+                _setzen("app_status", schluessel)
+                _balken_setzen(balken_app)
+
+            def _fortschritt(geladen: int, gesamt: int) -> None:
+                # Im Arbeitsfaden: nur bei einem neuen ganzen Prozent zurueck auf die Seite.
+                prozent = int(geladen * 100 / gesamt) if gesamt else 0
+                if prozent == laden_zustand["prozent"]:
+                    return
+                laden_zustand["prozent"] = prozent
+                _spaeter(_lade_stand, prozent, geladen, gesamt)
+
+            def _lauf() -> None:
+                ergebnis: dict = {}
+                ablage = ""
+                try:
+                    with _oeffnen(orbit_play.anhang_adresse(fassung, orbit_play.RELEASE_JSON)) as antwort:
+                        roh = antwort.read(orbit_play.RELEASE_JSON_HOECHSTENS)
+                    anhang = orbit_play.anhaenge_lesen(roh, fassung).get(name)
+                    if anhang is None:
+                        ergebnis = {"meldung": ("orbitplay.status_datei_fehlt", {"datei": name, "fassung": fassung})}
+                        return
+                    # Die AppImage laedt gleich an ihren Platz; ZIP, Setup und DMG in einen Ablageordner, der danach leer wird.
+                    ordner = orbit_play.zielordner() if angebot.art == "appimage" else orbit_play.download_ordner()
+                    os.makedirs(ordner, exist_ok=True)
+                    ziel = os.path.join(ordner, name)
+                    if angebot.art != "appimage":
+                        ablage = ziel
+                    programm_update.laden(anhang, ziel, _oeffnen, fortschritt=_fortschritt,
+                                          abbruch=lambda: laden_zustand["abbruch"])
+                    if angebot.art == "zip":
+                        _spaeter(_einrichten_zeigen, "orbitplay.status_einrichten")
+                        pfad = orbit_play.zip_entpacken(ziel, os.path.join(orbit_play.zielordner(), fassung))
+                    elif angebot.art == "setup":
+                        # Der Installer des Autors fuehrt selbst durch die Schritte; gewartet wird, bis er fertig ist.
+                        _spaeter(_einrichten_zeigen, "orbitplay.status_setup_laeuft")
+                        subprocess.run([ziel], check=False)  # noqa: S603 - geprueft gegen release.json
+                        pfad = orbit_play.app_finden("")
+                        if not pfad:
+                            ergebnis = {"meldung": ("orbitplay.status_setup_ohne_fund", {})}
+                            return
+                        ergebnis["laeuft_schon"] = orbit_play.app_laeuft()
+                    elif angebot.art == "dmg":
+                        _spaeter(_einrichten_zeigen, "orbitplay.status_einrichten")
+                        pfad = orbit_play.dmg_einrichten(ziel, orbit_play.zielordner())
+                    else:
+                        pfad = orbit_play.appimage_einrichten(ziel)
+                    ergebnis["pfad"] = pfad
+                except programm_update.Abgebrochen:
+                    ergebnis = {"meldung": ("orbitplay.status_abgebrochen", {})}
+                except programm_update.LadeFehler as exc:
+                    ergebnis = {"ladefehler": exc}
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Orbit Play laden/einrichten gescheitert")
+                    ergebnis = {"meldung": ("orbitplay.status_laden_fehler", {"fehler": str(exc)})}
+                finally:
+                    if ablage:
+                        try:
+                            os.remove(ablage)
+                        except OSError:
+                            pass
+                    _spaeter(_laden_fertig, ergebnis)
+
+            threading.Thread(target=_lauf, daemon=True, name="orbit-laden").start()
+
+        def _abbrechen() -> None:
+            laden_zustand["abbruch"] = True
+
+        starten_knopf = self._seitenpille(knopfreihe_app, "orbitplay.btn_starten", _app_starten, akzent=True)
+        anleitung_knopf = self._seitenpille(knopfreihe_app, "orbitplay.btn_anleitung", _anleitung, klein=True)
+        starten_knopf.pack(side="left")
+        anleitung_knopf.pack(side="left", padx=(10, 0))
+        for angebot in orbit_play.angebote():
+            knopf = self._seitenpille(angebotsliste, "orbitplay.angebot_" + angebot.schluessel,
+                                      lambda a=angebot: _laden(a), klein=True)
+            knopf.pack(anchor="w", pady=(0, 6))
+            angebots_knoepfe.append(knopf)
+        if not angebots_knoepfe:
+            # Intel-Mac (Nutzerwunsch 12.12.2026): Der Autor liefert nur eine DMG fuer Apple Silicon - statt eines
+            # Eintrags, der nicht laufen wuerde, steht hier warum es keinen gibt.
+            self._konsole_hinweiszeile(angebotsliste, "orbitplay.hint_nur_apple_silicon", warnung=True, bg=karte_bg)
+        abbrechen_knopf = self._seitenpille(fuss_app, "orbitplay.btn_abbrechen", _abbrechen, klein=True)
+
+        # Wird es eng, gehen die erklaerenden Absaetze (Kartenhinweise, Warnung) - die Knoepfe bleiben im Bild.
+        platz_pruefen = hinweise_bei_platzmangel_ausblenden(
+            seite, ((warnung, kopf), (hinweis_helfer, code_zeile), (hinweis_app, app_zeile)))
+
+        _setzen("helfer", "orbitplay.status_unbekannt", port=orbit_play.PORT)
+        _setzen("helfer_status", "")
+        _setzen("app_status", "")
+        _code_zeigen("")
+        _fassung_zeigen()
+        _app_zeigen()
+
+        def _beschriften() -> None:
+            for name, (schluessel, werte) in list(zustand.items()):
+                _setzen(name, schluessel, **werte)
+            platz_pruefen.zuruecksetzen()       # der gemerkte Platzbedarf stammt von den Texten der alten Sprache
+
+        self._konsole_orbit_neu_beschriften = _beschriften
+
+    def _konsole_orbit_beschriften(self) -> None:
+        """Alle Statuszeilen der Seite "Orbit Play" in der aktuellen Sprache - auch Meldungen eines Laufs."""
+        beschriften = getattr(self, "_konsole_orbit_neu_beschriften", None)
+        if beschriften is not None:
+            try:
+                beschriften()
+            except tk.TclError as exc:
+                logger.debug("Orbit-Play-Seite nicht neu beschriftbar: %s", exc)
 
     # --- Die Seite "WebKit Autoloader" (Knopf 2 der Ansicht KONSOLE) ---------------
     #

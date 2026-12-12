@@ -115,7 +115,7 @@ Game library of the computer and the PS5 with covers; Game Info with updates & p
 
 🛠 **Tools**<br>
 ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (check and unpack)
-and the Y2JB Updater are reachable from the
+the Y2JB Updater and Orbit Play (Remote Play without PSN) are reachable from the
 sidebar. Under MORE TOOLS, EDIT IMAGE changes individual files of an image
 (unpack, replace, rename, delete, repack); “Edit in place” writes into `.exfat`, `.ffpkg` and `.ffpfs`
 without unpacking, and a journal undoes an aborted run. “Devices on the network” finds NAS and computers
@@ -225,6 +225,7 @@ The sidebar has two areas, which the **SWITCH AREA** button toggles between.
 | 10 | AMPR trace |
 | 11 | Asset Pack |
 | 12 | Y2JB Updater |
+| 13 | Orbit-Play-PS5 |
 
 </td>
 </tr>

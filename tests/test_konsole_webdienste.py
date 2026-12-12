@@ -82,7 +82,7 @@ class KnoepfeTests(unittest.TestCase):
     def test_zwoelf_knoepfe_in_dieser_reihenfolge(self) -> None:
         self.assertEqual(["dienste", "webkit", "bibliothek", "prosperomgr",
                           "coolsyscent", "shadowmount", "smplusgui", "bfpilot", "amprmgr",
-                          "amprmitschnitt", "assetpack", "y2jbupdater"],
+                          "amprmitschnitt", "assetpack", "y2jbupdater", "orbitplay"],
                          [k for _s, k in KLASSE._KONSOLE_KNOEPFE])
         for nummer, (schluessel, _kennung) in enumerate(KLASSE._KONSOLE_KNOEPFE, start=1):
             for sprache in SUPPORTED_LANGUAGES:

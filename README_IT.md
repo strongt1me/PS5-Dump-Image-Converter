@@ -115,7 +115,7 @@ Libreria giochi del computer e della PS5 con copertina; Info gioco con aggiornam
 
 🛠 **Strumenti**<br>
 ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (verificare ed estrarre)
-e lo Y2JB Updater sono raggiungibili dalla
+lo Y2JB Updater e Orbit Play (Remote Play senza PSN) sono raggiungibili dalla
 barra laterale. Sotto ALTRI STRUMENTI, MODIFICA IMMAGINE modifica singoli file di un'immagine
 (estrarre, sostituire, rinominare, eliminare, ricreare il pacchetto); “Modifica diretta” scrive in `.exfat`,
 `.ffpkg` e `.ffpfs` senza estrarre, e un journal annulla un'interruzione. “Dispositivi in rete” trova NAS e
@@ -225,6 +225,7 @@ La barra laterale ha due aree, tra le quali si passa con il pulsante **CAMBIA AR
 | 10 | Registrazione AMPR |
 | 11 | Asset Pack |
 | 12 | Y2JB Updater |
+| 13 | Orbit-Play-PS5 |
 
 </td>
 </tr>

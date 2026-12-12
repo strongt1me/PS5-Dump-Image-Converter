@@ -115,7 +115,7 @@ Biblioteca de juegos del equipo y de la PS5 con carátula; info del juego con ac
 
 🛠 **Herramientas**<br>
 ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (comprobar y extraer)
-y el Y2JB Updater son accesibles desde la
+el Y2JB Updater y Orbit Play (Remote Play sin PSN) son accesibles desde la
 barra lateral. En MÁS HERRAMIENTAS, EDITAR IMAGEN modifica archivos individuales de una imagen
 (extraer, sustituir, renombrar, eliminar, volver a empaquetar); «Editar directamente» escribe en `.exfat`,
 `.ffpkg` y `.ffpfs` sin extraer, y un diario deshace una interrupción. «Dispositivos en la red» encuentra NAS
@@ -225,6 +225,7 @@ La barra lateral tiene dos áreas, entre las que alterna el botón **CAMBIAR DE 
 | 10 | Captura AMPR |
 | 11 | Asset Pack |
 | 12 | Y2JB Updater |
+| 13 | Orbit-Play-PS5 |
 
 </td>
 </tr>

@@ -397,7 +397,7 @@ class KnoepfeUndTitelleisteTests(unittest.TestCase):
         self.assertEqual(["dienste", "webkit", "bibliothek", "prosperomgr",
                           "coolsyscent", "shadowmount", "smplusgui",
                           "bfpilot", "amprmgr", "amprmitschnitt",
-                          "assetpack", "y2jbupdater"], kennungen)
+                          "assetpack", "y2jbupdater", "orbitplay"], kennungen)
         for weg in ("konsole.btn_actremotelink", "konsole.btn_remoteplay",
                     "konsole.btn_prosperolight"):
             self.assertNotIn(weg, STRINGS)
@@ -428,7 +428,7 @@ class KnoepfeUndTitelleisteTests(unittest.TestCase):
         # Seit dem 18.10.2026 "y2jbupdater" (Knopf 12); "assetpack" (Knopf 11)
         # ist dagegen ein Fenster (_KONSOLE_FENSTER), keine Seite.
         self.assertEqual({"uebersicht", "webkit", "bibliothek", "amprmgr",
-                          "amprmitschnitt", "y2jbupdater", "web"},
+                          "amprmitschnitt", "y2jbupdater", "orbitplay", "web"},
                          set(klasse._KONSOLE_SEITENBAU))
         self.assertEqual("", klasse._KONSOLE_SEITENBAU["web"][2])
         for seite, (_attr, bauen, _knopf) in klasse._KONSOLE_SEITENBAU.items():
@@ -439,7 +439,8 @@ class KnoepfeUndTitelleisteTests(unittest.TestCase):
                           "bibliothek": "_konsole_bibliothek_umschalten",
                           "amprmgr": "_konsole_amprmgr_zeigen",
                           "amprmitschnitt": "_show_ampr_mitschnitt_assistent",
-                          "y2jbupdater": "_konsole_y2jb_zeigen"},
+                          "y2jbupdater": "_konsole_y2jb_zeigen",
+                          "orbitplay": "_konsole_orbit_zeigen"},
                          klasse._KONSOLE_SEITEN)
         self.assertEqual({"assetpack": "_show_asset_pack_werkzeug"}, klasse._KONSOLE_FENSTER)
         self.assertFalse(hasattr(klasse, "_show_konsole_remoteplay"))

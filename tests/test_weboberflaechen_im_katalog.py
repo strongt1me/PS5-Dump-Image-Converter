@@ -56,12 +56,7 @@ AUSNAHMEN: dict[str, str] = {
     # den ELF-Sender (Schnellauswahl listet jede ELF aus helloworld/); ihre Seite steht im Handbuch.
     "ps5-dump-forge_v*.elf": (
         "teilt Port 8095 mit AnyPad PS5 (Zeile \"anypad\"); der Katalog fuehrt je Port einen Dienst"),
-    # Seit 03.12.2026 (itsPLK-Spiegel): Der PS5-Helfer von Orbit Play ist das Gegenstueck einer Desktop-App - die App sendet ihn
-    # selbst (Payload Manager 8084, sonst 9021) und verlangt dieselbe Fassung; 34179 ist ihr Steuerkanal, die Seite oeffnet die
-    # Medien-Kachel auf der Konsole (README, guides/ps5-helper.md).
-    "orbit-play-ps5_v*.elf": (
-        "Helfer der Desktop-App Orbit Play, die ihn selbst sendet; 34179 ist ihr Steuerkanal, die Seite oeffnet die Kachel "
-        "auf der Konsole"),
+    # Der PS5-Helfer von Orbit Play stand hier vom 03.12. bis 12.12.2026; seitdem hat er eine Zeile (``orbitplay``, Knopf 13).
     # WelcomeHubActivator schaltet einmal den Welcome Hub frei (aendert app.db) und oeffnet dazu seine Seite selbst im Browser der
     # Konsole (127.0.0.1:7777) - kein Dienst, der weiterlaeuft; 7777 ist im Katalog SMPlusGui (dort ``fremde_seite``).
     "WelcomeHubActivator_v*.elf": (

@@ -439,14 +439,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>En haut à droite se trouve la barre d'outils avec d'autres fonctions (FILEZILLA, JS LOADER, CRÉDITS, THÈME et plus encore). Pour une conversion normale, ces boutons ne sont pas nécessaires – ils sont expliqués au <a href="#k14">chapitre 14</a>.</p>
   <h3>2.1 La deuxième vue : CONSOLE</h3>
   <p>Sous le logo de la barre latérale, <strong>CONSOLE&nbsp;›</strong>
-  bascule vers une deuxième vue. Elle présente à gauche douze outils pour le travail
+  bascule vers une deuxième vue. Elle présente à gauche treize outils pour le travail
   avec la console : <em>1.&nbsp;Console et payloads</em>,
   <em>2.&nbsp;WebKit Autoloader</em>, <em>3.&nbsp;Bibliothèque</em>,
   <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;Cooling &amp; System Center - Pro</em>,
   <em>6.&nbsp;ShadowMount+</em>, <em>7.&nbsp;SMPlusGui</em>,
   <em>8.&nbsp;BFpilot</em>, <em>9.&nbsp;AMPR EMU Manager</em>,
-  <em>10.&nbsp;Enregistrement AMPR</em>, <em>11.&nbsp;Asset Pack</em> et
-  <em>12.&nbsp;Y2JB Updater</em>. La jaquette,
+  <em>10.&nbsp;Enregistrement AMPR</em>, <em>11.&nbsp;Asset Pack</em>,
+  <em>12.&nbsp;Y2JB Updater</em> et <em>13.&nbsp;Orbit-Play-PS5</em>. La jaquette,
   « Infos sur le jeu » et « Ce qu'il pourrait falloir d'autre » n'y figurent pas. À droite
   s'affiche la page <strong>Console et payloads</strong> (voir ci-dessous) ;
   <em>2.&nbsp;WebKit Autoloader</em> et <em>3.&nbsp;Bibliothèque</em> affichent à
@@ -457,6 +457,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   la source choisie, les réglages et une tâche en cours sont conservés.
   Le programme démarre toujours dans la vue CONVERTIR – même
   si CONSOLE était ouverte à la dernière fermeture.</p>
+  <p><strong>13.&nbsp;Orbit-Play-PS5</strong> affiche à droite une page propre pour <em>Orbit Play</em> de saawant12 &ndash; Remote Play pour une PS5 jailbreakée sans connexion au PSN. La carte de gauche concerne l'<strong>assistant PS5</strong> (fourni dans <code>helloworld/</code>) : <em>Envoyer l'assistant</em> l'envoie à la console &ndash; avec le chargeur ELF si le port&nbsp;9021 est encore fermé &ndash; puis lit par FTP le code de confiance à six chiffres dans <code>/data/orbit-play/trust-code.txt</code> ; si l'assistant tourne déjà (port&nbsp;34179), seul le code est lu. Après l'envoi, un avis apparaît : sur la PS5, ouvrez l'application <em>Orbit Play</em> dans la rangée Multimédia &ndash; elle affiche l'adresse et le code de confiance, que vous saisissez dans l'application de bureau pour établir la connexion à distance. La carte de droite lance l'<strong>application de bureau</strong> ; si elle manque, cliquez sous <em>Télécharger et installer</em> sur le fichier pour votre système (Windows portable ou installation, AppImage Linux, DMG macOS). Le programme la télécharge dans la même version que l'assistant, vérifie la taille et le SHA-256 avec le <code>release.json</code> de la version, l'installe et la lance. <em>Guide</em> ouvre un guide propre dans la langue de l'interface. Orbit Play est une bêta que l'auteur n'a testée qu'avec le firmware&nbsp;13.60 ; pour la configuration du compte, le guide recommande un profil PS5 distinct sans sauvegardes. La page n'a pas encore été mesurée sur une console.</p>
   <p><strong>Code QR.</strong> Sous le tableau de <em>1.&nbsp;Console et payloads</em>, le bouton <em>Code QR</em> affiche, pour le service sélectionné doté d'une interface web, un code QR pour le téléphone portable contenant son adresse (<code>http://&lt;adresse de la PS5&gt;:&lt;port&gt;/</code>) ; l'application appareil photo du téléphone ouvre la page. Le même bouton existe dans l'en-tête des pages dotées de leur propre interface web. Le téléphone et la console doivent se trouver sur le même réseau ; le code ne contient que l'adresse, aucun code d'accès. Il est généré dans le programme, rien ne passe par le réseau.</p>
   <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;Cooling &amp; System Center - Pro</strong>,
   <strong>6.&nbsp;ShadowMount+</strong>
@@ -536,12 +537,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   saisir soi-même et appuyer sur <em>Vérifier la console</em>.</p>
   <p>En haut, la page indique le nom, l'état et le firmware de la console – le
   firmware tel que la console l'écrit elle-même (12.00, 12.02, 12.70 …).
-  En dessous, elle interroge simultanément les trente-sept ports connus – chargeur ELF (9021
+  En dessous, elle interroge simultanément les trente-huit ports connus – chargeur ELF (9021
   et 9020), gestionnaire de payloads, serveur FTP, journal du noyau, gestionnaire de PKG,
   gestionnaire de fichiers web, Garlic Save Manager, BFpilot, serveur web, ShadowMount+,
   Prospero Manager, ps5upload, CheatRunner, App Dumper, Game Compressor,
   SMPlusGui, aria2, zftpd, gdbsrv, ps5debug-NG, AnyPad PS5, DPI&nbsp;v2 et le
-  PS5 Cooling &amp; System Center (port&nbsp;8086), PS4Mount (port&nbsp;8770), NeoEnabler (port&nbsp;8765), exFAT2AMPR (port&nbsp;6972), PatchDL (port&nbsp;12880), Home Hider (port&nbsp;8090), Kraken Mount (port&nbsp;8097), NTFS Browser (port&nbsp;8085), Linux Flasher (port&nbsp;9077), PS5 Cleanup (port&nbsp;9100), Disk Space Analyzer (port&nbsp;8833), LiveShell (port&nbsp;9050), PrefBar (port&nbsp;8998) et ps-patch-system (port&nbsp;23900) – et indique pour chaque port la version et l'usage ; pour le serveur FTP, le message
+  PS5 Cooling &amp; System Center (port&nbsp;8086), PS4Mount (port&nbsp;8770), NeoEnabler (port&nbsp;8765), exFAT2AMPR (port&nbsp;6972), PatchDL (port&nbsp;12880), Home Hider (port&nbsp;8090), Kraken Mount (port&nbsp;8097), NTFS Browser (port&nbsp;8085), Linux Flasher (port&nbsp;9077), PS5 Cleanup (port&nbsp;9100), Disk Space Analyzer (port&nbsp;8833), LiveShell (port&nbsp;9050), PrefBar (port&nbsp;8998), ps-patch-system (port&nbsp;23900) et Orbit Play (port&nbsp;34179) – et indique pour chaque port la version et l'usage ; pour le serveur FTP, le message
   d'accueil est lu également afin qu'un service bloqué ne passe pas pour « en cours ». La
   version est celle du fichier fourni que le programme démarre.
   Le serveur FTP, le gestionnaire de payloads, le Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App Dumper et ShadowMount+ indiquent eux-mêmes leur version en cours d'exécution (ShadowMount+ seulement si son interface est accessible depuis ce PC) ; si

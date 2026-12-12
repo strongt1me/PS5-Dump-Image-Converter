@@ -439,14 +439,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>At the top right is the toolbar with additional functions (FILEZILLA, JS LOADER, CREDITS, THEME, and more). For a normal conversion you do not need these buttons – they are explained in <a href="#k14">Chapter 14</a>.</p>
   <h3>2.1 The second view: CONSOLE</h3>
   <p>Below the logo in the sidebar, <strong>CONSOLE&nbsp;›</strong>
-  switches to a second view. On the left it lists twelve tools for working
+  switches to a second view. On the left it lists thirteen tools for working
   with the console: <em>1.&nbsp;Console &amp; payloads</em>,
   <em>2.&nbsp;WebKit Autoloader</em>, <em>3.&nbsp;Library</em>,
   <em>4.&nbsp;Prospero Manager</em>, <em>5.&nbsp;Cooling &amp; System Center - Pro</em>,
   <em>6.&nbsp;ShadowMount+</em>, <em>7.&nbsp;SMPlusGui</em>,
   <em>8.&nbsp;BFpilot</em>, <em>9.&nbsp;AMPR EMU Manager</em>,
-  <em>10.&nbsp;AMPR trace</em>, <em>11.&nbsp;Asset Pack</em> and
-  <em>12.&nbsp;Y2JB Updater</em>. The cover image,
+  <em>10.&nbsp;AMPR trace</em>, <em>11.&nbsp;Asset Pack</em>,
+  <em>12.&nbsp;Y2JB Updater</em> and <em>13.&nbsp;Orbit-Play-PS5</em>. The cover image,
   “Game info” and “What else you might need” are not there. On the right
   is the page <strong>Console &amp; payloads</strong> (see below);
   <em>2.&nbsp;WebKit Autoloader</em> and <em>3.&nbsp;Library</em> show
@@ -456,6 +456,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the title bar. <strong>‹&nbsp;CONVERT</strong> leads back &ndash;
   the selected source, the settings and a running job are kept. The program always starts in the CONVERT view &ndash; even
   if CONSOLE was open when it was last closed.</p>
+  <p><strong>13.&nbsp;Orbit-Play-PS5</strong> shows its own page on the right for <em>Orbit Play</em> by saawant12 &ndash; Remote Play for a jailbroken PS5 without PSN sign-in. The left card is for the <strong>PS5 helper</strong> (included in <code>helloworld/</code>): <em>Send helper</em> sends it to the console &ndash; together with the ELF loader if port&nbsp;9021 is still closed &ndash; and then reads the six-digit trust code over FTP from <code>/data/orbit-play/trust-code.txt</code>; if the helper is already running (port&nbsp;34179), only the code is read. After sending, a notice appears: on the PS5, open the <em>Orbit Play</em> app in the Media row &ndash; it shows the address and the trust code, which you enter in the desktop app so the remote connection can be made. The right card starts the <strong>desktop app</strong>; if it is missing, click the file for your system under <em>Download and set up</em> (Windows portable or setup, Linux AppImage, macOS DMG). The program downloads it in the same version as the helper, checks size and SHA-256 against the release's <code>release.json</code>, sets it up and starts it. <em>Guide</em> opens a guide of its own in the interface language. Orbit Play is a beta that the author has only tested on firmware&nbsp;13.60; for account setup the guide recommends a separate PS5 profile without saves. The page has not yet been measured on a console.</p>
   <p><strong>QR code.</strong> Below the table of <em>1.&nbsp;Console &amp; payloads</em>, the <em>QR code</em> button shows, for the selected service with a web interface, a QR code for your phone containing its address (<code>http://&lt;PS5 address&gt;:&lt;port&gt;/</code>); the phone's camera app opens the page. The same button is in the header of the pages with their own web interface. Phone and console must be on the same network; the code contains only the address, no access codes. It is generated in the program; nothing goes onto the network.</p>
   <p><strong>4.&nbsp;Prospero Manager</strong>, <strong>5.&nbsp;Cooling &amp; System Center - Pro</strong>,
   <strong>6.&nbsp;ShadowMount+</strong>
@@ -535,12 +536,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   yourself and press <em>Check console</em>.</p>
   <p>At the top, the page shows the name, state and firmware of the console &ndash; the
   firmware as the console itself writes it (12.00, 12.02, 12.70 &hellip;).
-  Below that, it queries all thirty-seven known ports at the same time &ndash; ELF loader (9021
+  Below that, it queries all thirty-eight known ports at the same time &ndash; ELF loader (9021
   and 9020), Payload manager, FTP server, Kernel log, PKG manager,
   Web file manager, Garlic save manager, BFpilot, Web server, ShadowMount+,
   Prospero Manager, ps5upload, CheatRunner, App dumper, Game compressor,
   SMPlusGui, aria2, zftpd, gdbsrv, ps5debug-NG, AnyPad PS5, DPI&nbsp;v2 and the
-  PS5 Cooling &amp; System Center (port&nbsp;8086), PS4Mount (port&nbsp;8770), NeoEnabler (port&nbsp;8765), exFAT2AMPR (port&nbsp;6972), PatchDL (port&nbsp;12880), Home Hider (port&nbsp;8090), Kraken Mount (port&nbsp;8097), NTFS Browser (port&nbsp;8085), Linux Flasher (port&nbsp;9077), PS5 Cleanup (port&nbsp;9100), Disk Space Analyzer (port&nbsp;8833), LiveShell (port&nbsp;9050), PrefBar (port&nbsp;8998) and ps-patch-system (port&nbsp;23900) &ndash; and shows the port, version and purpose for each; for the FTP server, the greeting
+  PS5 Cooling &amp; System Center (port&nbsp;8086), PS4Mount (port&nbsp;8770), NeoEnabler (port&nbsp;8765), exFAT2AMPR (port&nbsp;6972), PatchDL (port&nbsp;12880), Home Hider (port&nbsp;8090), Kraken Mount (port&nbsp;8097), NTFS Browser (port&nbsp;8085), Linux Flasher (port&nbsp;9077), PS5 Cleanup (port&nbsp;9100), Disk Space Analyzer (port&nbsp;8833), LiveShell (port&nbsp;9050), PrefBar (port&nbsp;8998), ps-patch-system (port&nbsp;23900) and Orbit Play (port&nbsp;34179) &ndash; and shows the port, version and purpose for each; for the FTP server, the greeting
   is read along so that a hung service does not pass as “running”. The
   version is that of the bundled file the program starts.
   FTP server, Payload manager, the Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App dumper and ShadowMount+ report their running version themselves (ShadowMount+ only if its interface is reachable from this PC); if

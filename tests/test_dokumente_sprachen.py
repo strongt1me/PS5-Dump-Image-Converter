@@ -33,6 +33,7 @@ HTML_DOKUMENTE = (
     ("Anleitungen/AMPR_Asset_Packs_Mitschnitt_Assistent.html", True),
     ("Anleitungen/ShadowMountPlus_fakelib_neue_Methode.html", False),
     ("Anleitungen/ShadowMountPlus_fakelib_alte_Methode.html", False),
+    ("Anleitungen/Orbit_Play.html", False),
 )
 
 
