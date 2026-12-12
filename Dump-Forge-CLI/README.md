@@ -17,26 +17,35 @@ Der Fortschritt kommt als eine JSON-Zeile je Ereignis auf stdout (`stages`, `pro
 
 ## Fassung und Herkunft
 
-**Dump Forge v0.6.3**, Freigabe vom 09.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.3>).
+**Dump Forge v0.6.4**, Freigabe vom 12.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.4>).
 Seit 0.6.0 liefert der Autor keine Archive mehr, sondern je Betriebssystem und Architektur eine blanke Datei
 (`ps5-dump-forge-cli-<Fassung>-…`). Die Dateien hier sind diese Anhänge, unverändert und nur umbenannt. Bei allen sechs stimmt
-die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (09.12.2026).
+die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (12.12.2026).
 
 | Ordner | Datei | SHA-256 der Datei | Anhang der Freigabe |
 |---|---|---|---|
-| `win-x64/` | `ps5-dump-forge.exe` | `bf0cb4b28ae511c939d431e61d5c1729b5947ea737be562b7d0eb41708b2fb0b` | `ps5-dump-forge-cli-0.6.3-windows-x86-64.exe` |
-| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `0a80d64ce47d4ad717720e2e9eec91bf8e240f0cf29c4da353a28ada5d5d9fa8` | `ps5-dump-forge-cli-0.6.3-macos-arm64` |
-| `macos-x64/` | `ps5-dump-forge` (Intel) | `7f4ea9da738fed895def5dece91e9e0643976e6af31bb320e9a4dcb6e4df6837` | `ps5-dump-forge-cli-0.6.3-macos-x86-64` |
-| `linux-x64/` | `ps5-dump-forge` (statisch) | `a68cb2cec8bd094f2b3b88b98bbc48433ddc94e0522f561dbb5e8904bb5c7e2d` | `ps5-dump-forge-cli-0.6.3-linux-x86-64` |
-| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `86098f0c53630825fbe3e4e63ce0a8128e14a8bb96742e9bc81acaa02cb9e690` | `ps5-dump-forge-cli-0.6.3-windows-arm64.exe` |
-| `linux-arm64/` | `ps5-dump-forge` (statisch) | `4811be1ebee4c9264213c7b69cf38ad6e3bdae780a591799afe90704e407c663` | `ps5-dump-forge-cli-0.6.3-linux-arm64` |
+| `win-x64/` | `ps5-dump-forge.exe` | `416c0168347130b8684b206452658de930842718db1d8a8fe3e680ac916fce31` | `ps5-dump-forge-cli-0.6.4-windows-x86-64.exe` |
+| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `f7afbb1f51bc5cf4106549ddf000978217c4172a56fe3eef7c880378eede85fb` | `ps5-dump-forge-cli-0.6.4-macos-arm64` |
+| `macos-x64/` | `ps5-dump-forge` (Intel) | `036208f4e07f09567c62c21d8666e196c274f6a3f94a312fc7259b51bfdb4eac` | `ps5-dump-forge-cli-0.6.4-macos-x86-64` |
+| `linux-x64/` | `ps5-dump-forge` (statisch) | `cc3cd6d3e42ed4b78306100ba5ceeff9ef9f9149b8ba1d56ddb539570c603b1f` | `ps5-dump-forge-cli-0.6.4-linux-x86-64` |
+| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `c8aaec1925b768c53bf37bedd6abe2e750c96bfe4b03838ae174494b0279e063` | `ps5-dump-forge-cli-0.6.4-windows-arm64.exe` |
+| `linux-arm64/` | `ps5-dump-forge` (statisch) | `83c233dc4ba82d0e28513b567e39130d0bfef78e3244282690e25a8c3221b1f2` | `ps5-dump-forge-cli-0.6.4-linux-arm64` |
 
 `LICENSE` (GPL-3.0) und `THIRD-PARTY-NOTICES.md` (die Hinweise zu den in Forge enthaltenen Fremdteilen: ps5upload-Engine,
-ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.3`
-und sind byte-gleich mit denen der Marken `v0.6.2`, `v0.6.1` und `v0.6.0`. Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
+ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.4`
+und sind seit `v0.6.0` unverändert (zwischen `v0.6.3` und `v0.6.4` nicht unter den geänderten Dateien). Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
 ampr-emu-ng v0.5.1 (das früher beiliegende ampr_emu 0.4.2.1 ist entfallen). Mit 0.6.2 gemessen (05.12.2026): Beim Umwandeln in
-einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3 bringt
-laut Quelltext dieselbe mit (`crates/ps5-dump-forge-lz4/src/runtime.rs` ist zwischen den Marken unverändert).
+einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3 und
+0.6.4 bringen laut Quelltext dieselbe mit (`crates/ps5-dump-forge-lz4/src/runtime.rs` ist zwischen den Marken unverändert).
+
+**Was 0.6.4 ändert** (12.12.2026): Die Hilfetexte unterscheiden sich nur bei `edit … --metadata-url`, das jetzt auch eine Datei
+auf dem Rechner annimmt; `inspect --json` liefert an zwei echten Paketen (243 und 669 Felder) dieselben Werte wie 0.6.3. Ein Paket
+behält den PlayGo-Stub weiter (gemessen am kleinen Spiel mit `--kraken fast`: „fpkg: keeping fakelib/libScePlayGo.sprx (pgo_stub)“,
+gleiche Größe wie mit 0.6.3). Bereitschaftswarnungen lauten jetzt „readiness [warning] not met: …“; das Programm wertet sie nicht
+aus, sondern zeigt sie nur im Protokoll. Laut Release-Notizen baut ein Spiel mit vielen leeren Dateien jetzt ein Paket, ein Paket
+behält `versionFileUri` in der `param.json`, Metadaten-Stücke dürfen bis 256 MiB groß sein, `.bin`-Programme im Hauptordner des
+Spiels werden nie in zstd- oder LZ4-Packs gepackt, und das PS5-Payload heißt als Prozess `ps5-dump-forge.elf` statt `payload.elf`
+(das Programm sucht nicht nach dem Prozessnamen). Das Programm ruft `--restore-metadata` und `--metadata-url` nicht auf.
 
 **Die neueste NG-Fassung statt der mitgebrachten** (seit 05.12.2026): Schreibt Forge ein Abbild (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`), sieht das Programm danach mit `inspect` nach, welche ampr-emu-ng darin liegt. Ist sie älter als die neueste normale
