@@ -45548,7 +45548,7 @@ class PS5ConverterGUI:
 
         **Ab Werk an** (Einstellung ``ng_auto_pruefen``, Vorgabe :data:`ampr_updates.AUTO_VORGABE`; erst als "aus" gebaut, dann auf
         Wunsch des Nutzers gedreht): Neben :meth:`_programm_update_automatisch_pruefen` (seit 05.12.2026) die einzige Abfrage, die
-        das Programm ungefragt macht - sonst gilt seit v1.8.74 "Netz nur auf Knopfdruck". Sie fragt hoechstens einmal am Tag (:func:`ampr_updates.auto_faellig`), nur bei
+        das Programm ungefragt macht - sonst gilt seit v1.8.74 "Netz nur auf Knopfdruck". Sie fragt hoechstens einmal je Kalendertag (:func:`ampr_updates.auto_faellig`), nur bei
         ``quer3q/ampr-emu-ng``, und schreibt ins Protokoll, sobald GitHub geantwortet hat. **Ohne Netz bleibt sie still**: keine
         Zeile im Protokoll, keine Fehlermeldung, nichts wird geholt (nur ein Eintrag in der Protokolldatei); der naechste Start
         versucht es erneut. Gerufen wird die Methode aus ``main()`` nach dem Start, nie aus dem Konstruktor: Tests, Diagnose und
@@ -45562,8 +45562,7 @@ class PS5ConverterGUI:
                 return
             if not ampr_updates.auto_faellig(str(self._load_setting(ampr_updates.AUTO_ZULETZT, "") or ""),
                                              datetime.datetime.now()):
-                logger.info("NG-Fassungen: die letzte automatische Suche liegt keine %d Stunden zurueck",
-                            ampr_updates.AUTO_ABSTAND_STUNDEN)
+                logger.info("NG-Fassungen: heute wurde beim Start schon gesucht")
                 return
         except Exception as exc:  # noqa: BLE001 - eine kaputte Einstellung darf den Start nie stoeren
             logger.debug("Automatische NG-Suche nicht entscheidbar: %s", exc)
@@ -45614,8 +45613,7 @@ class PS5ConverterGUI:
                 return
             if not programm_update.faellig(str(self._load_setting(programm_update.ZULETZT, "") or ""),
                                            datetime.datetime.now()):
-                logger.info("Programm-Update: die letzte Suche beim Start liegt keine %d Stunden zurueck",
-                            programm_update.ABSTAND_STUNDEN)
+                logger.info("Programm-Update: heute wurde beim Start schon gesucht")
                 return
         except Exception as exc:  # noqa: BLE001 - eine kaputte Einstellung darf den Start nie stoeren
             logger.debug("Suche nach einer neueren Programmfassung nicht entscheidbar: %s", exc)

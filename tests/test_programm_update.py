@@ -127,11 +127,14 @@ class FassungTests(unittest.TestCase):
         self.assertTrue(pu.fassung_teile(APP.APP_VERSION), "sonst gaebe es nie einen Hinweis")
         self.assertTrue(pu.ist_neuer(NEU, APP.APP_VERSION))
 
-    def test_einmal_am_tag(self) -> None:
+    def test_einmal_je_kalendertag(self) -> None:
         jetzt = datetime.datetime(2026, 12, 5, 20, 0, 0)
         self.assertTrue(pu.faellig("", jetzt))
-        self.assertFalse(pu.faellig((jetzt - datetime.timedelta(hours=23)).isoformat(), jetzt))
-        self.assertTrue(pu.faellig((jetzt - datetime.timedelta(hours=24)).isoformat(), jetzt))
+        self.assertFalse(pu.faellig(jetzt.replace(hour=0, minute=5).isoformat(), jetzt))
+        # Anwendermeldung 12.12.2026: v2.0.7 kam am 11.12. um 23:32; wer am 11.12. abends gesucht hatte, sah sie beim Start am
+        # 12.12. erst nach 21 Uhr - der Knopf sofort. Jetzt fragt der erste Start des neuen Tages.
+        self.assertTrue(pu.faellig("2026-12-11T21:00:00", datetime.datetime(2026, 12, 12, 8, 0, 0)))
+        self.assertTrue(pu.faellig((jetzt - datetime.timedelta(hours=21)).isoformat(), jetzt))
 
 
 class FreigabeLesenTests(unittest.TestCase):

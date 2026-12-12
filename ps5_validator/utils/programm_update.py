@@ -3,7 +3,7 @@
 
 Nutzerwunsch 05.12.2026: "eine Info anzeigen lassen, wenn es eine neuere Version auf github bei den releases gegeben hat und diese
 Version, nach einer Bestaetigung, zum Downloaden anbieten". Mit dem Nutzer entschieden: gemeint sind die Freigaben dieses Programms
-(:data:`PROJEKT`), gefragt wird beim Start hoechstens einmal am Tag (in den Einstellungen abschaltbar), geladen erst nach "Ja".
+(:data:`PROJEKT`), gefragt wird beim Start hoechstens einmal je Kalendertag (in den Einstellungen abschaltbar), geladen erst nach "Ja".
 
 Rein: keine Oberflaeche, keine Sprachtexte und nie von selbst ins Netz - die Antwort von GitHub kommt als Text herein, das Laden bekommt
 seine Netzfunktion uebergeben (wie :mod:`ampr_updates`). Das laufende Programm wird nie ersetzt: Die Datei kommt unter ihrem eigenen
@@ -40,7 +40,6 @@ ABGELEHNT = "programm_update_abgelehnt"
 #: Die Fassung, zu der beim Start schon einmal gefragt wurde, ob der Ordner mit der bereits geladenen Datei aufgehen soll -
 #: danach fragt nur noch der Knopf in den Einstellungen (Gesamtpruefung 08.12.2026: sonst jeden Tag dieselbe Frage).
 SCHON_DA_GEFRAGT = "programm_update_schon_da_gefragt"
-ABSTAND_STUNDEN = 24
 
 #: Die Endung des Anhangs je System (so heissen die Anhaenge seit v2.0.0: ``PS5_Dump_Image_Converter_v2.0.5.exe``,
 #: ``..._v2.0.5_linux_x86_64``, ``..._v2.0.5_macos_arm64.dmg``, ``..._v2.0.5_macos_x86_64.dmg``).
@@ -117,8 +116,8 @@ def ist_neuer(fassung: str, eigene: str) -> bool:
 
 
 def faellig(zuletzt: str, jetzt: datetime) -> bool:
-    """Ist die Suche beim Start wieder dran (:func:`ampr_updates.auto_faellig`, hier mit :data:`ABSTAND_STUNDEN`)?"""
-    return auto_faellig(zuletzt, jetzt, ABSTAND_STUNDEN)
+    """Ist die Suche beim Start wieder dran - erster Start eines neuen Kalendertags (:func:`ampr_updates.auto_faellig`)?"""
+    return auto_faellig(zuletzt, jetzt)
 
 
 def _anhang(roh) -> "Anhang | None":

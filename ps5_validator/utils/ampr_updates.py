@@ -50,7 +50,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from ps5_validator.utils import konsole_ftp
 
@@ -104,7 +104,7 @@ NG_ANHAENGE = {"libsceampr.sprx": NG, "libsceampr-debug.sprx": NG_DEBUG}
 
 #: Automatische Suche nach neuen NG-Fassungen beim Programmstart (Nutzerwunsch 15.11.2026). Ab Werk **an** (der Nutzer hat die
 #: Vorgabe "aus" am selben Tag auf "an" gedreht): Das ist die **einzige** Abfrage, die das Programm ungefragt macht - sonst gilt seit
-#: v1.8.74 "Netz nur auf Knopfdruck". Sie fragt hoechstens einmal am Tag (:data:`AUTO_ABSTAND_STUNDEN`) und nur bei
+#: v1.8.74 "Netz nur auf Knopfdruck". Sie fragt hoechstens einmal je Kalendertag (:func:`auto_faellig`) und nur bei
 #: :data:`NG_PROJEKT`, jeder Schritt steht im Protokoll, und in den Einstellungen laesst sie sich abschalten.
 AUTO_EINSTELLUNG = "ng_auto_pruefen"
 #: Vorgabe der Einstellung (ohne gespeicherten Wert) - an einer Stelle, damit Dialog und Start nie auseinanderlaufen.
@@ -112,7 +112,6 @@ AUTO_VORGABE = True
 #: Wann die letzte Abfrage geantwortet hat (ISO-Zeit, Ortszeit); eine Abfrage ohne Antwort zaehlt nicht und wird beim naechsten
 #: Start wiederholt.
 AUTO_ZULETZT = "ng_auto_zuletzt"
-AUTO_ABSTAND_STUNDEN = 24
 
 #: Hoechstens 18 ASCII-Ziffern je Zahl: ``int`` wirft ab 4300 Ziffern ``ValueError`` (Pruefrunde 03.12.2026, Runde 6, B3 - eine Marke aus dem Netz).
 #: Davor und dahinter keine weitere Ziffer und keine weitere Stelle: sonst wurde aus einer laengeren Folge ein Stueck davon gelesen, etwa
@@ -121,11 +120,16 @@ _FASSUNG = re.compile(r"(?<![0-9])(?<![0-9]\.)([0-9]{1,18}(?:\.[0-9]{1,18})+)(?!
 _DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
 
 
-def auto_faellig(zuletzt: str, jetzt: "datetime", abstand_stunden: int = AUTO_ABSTAND_STUNDEN) -> bool:
+def auto_faellig(zuletzt: str, jetzt: "datetime") -> bool:
     """Ist die automatische Suche wieder dran?
 
     Ja, wenn noch nie gefragt wurde, die gespeicherte Zeit unbrauchbar ist, **in der Zukunft** liegt (verstellte Uhr: sonst
-    bliebe die Suche auf Tage stehen) oder der Abstand erreicht ist.
+    bliebe die Suche auf Tage stehen) oder an einem **frueheren Kalendertag** liegt.
+
+    Bis zum 12.12.2026 hiess "einmal am Tag" hier "24 Stunden seit der letzten Antwort". Eine Freigabe, die nach einer Suche am
+    Abend erschien, fand der Start dann erst nach dem gleichen Uhrzeitpunkt des naechsten Tages; wer morgens startete, sah sie
+    oft erst zwei Tage spaeter, der Knopf dagegen sofort (Anwendermeldung; gemessen: letzte Suche vor 21 Stunden -> keine
+    Abfrage). Jetzt fragt der erste Start jedes neuen Tages.
     """
     try:
         damals = datetime.fromisoformat(str(zuletzt or "").strip())
@@ -135,7 +139,7 @@ def auto_faellig(zuletzt: str, jetzt: "datetime", abstand_stunden: int = AUTO_AB
         damals = damals.replace(tzinfo=None)
     if damals > jetzt:
         return True
-    return (jetzt - damals) >= timedelta(hours=abstand_stunden)
+    return damals.date() < jetzt.date()
 
 
 @dataclass(frozen=True)

@@ -74,9 +74,15 @@ class FaelligTests(unittest.TestCase):
             with self.subTest(zuletzt=zuletzt):
                 self.assertTrue(au.auto_faellig(zuletzt, JETZT))
 
-    def test_ein_tag_abstand(self) -> None:
-        self.assertFalse(au.auto_faellig((JETZT - datetime.timedelta(hours=23, minutes=59)).isoformat(), JETZT))
-        self.assertTrue(au.auto_faellig((JETZT - datetime.timedelta(hours=24)).isoformat(), JETZT))
+    def test_einmal_je_kalendertag(self) -> None:
+        """Am selben Tag nicht noch einmal, am naechsten Tag gleich beim ersten Start (bis 12.12.2026: erst nach 24 Stunden)."""
+        heute_frueh = JETZT.replace(hour=0, minute=0, second=1)
+        self.assertFalse(au.auto_faellig(heute_frueh.isoformat(), JETZT))
+        self.assertFalse(au.auto_faellig(JETZT.isoformat(), JETZT))
+        # Anwendermeldung 12.12.2026: am Vorabend gesucht, am naechsten Morgen gestartet - vorher keine Abfrage.
+        vorabend = datetime.datetime(2026, 12, 11, 21, 0, 0)
+        self.assertTrue(au.auto_faellig(vorabend.isoformat(), datetime.datetime(2026, 12, 12, 8, 0, 0)))
+        self.assertTrue(au.auto_faellig((heute_frueh - datetime.timedelta(seconds=2)).isoformat(), JETZT))
         self.assertTrue(au.auto_faellig((JETZT - datetime.timedelta(days=9)).isoformat(), JETZT))
 
     def test_eine_zeit_in_der_zukunft_haelt_die_suche_nicht_auf(self) -> None:
