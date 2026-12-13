@@ -38,12 +38,14 @@ import types
 from tkinter import filedialog, messagebox
 from typing import Callable
 
+from ps5_validator.utils import ausgabename
 from ps5_validator.utils import bibliothek_raster as raster
 from ps5_validator.utils import forge_cli as forge
 from ps5_validator.utils import i18n
 from ps5_validator.utils import konsole_ftp as ftp
 from ps5_validator.utils import pfadvergleich
 from ps5_validator.utils import pkg_direkt
+from ps5_validator.utils import pkg_quelle
 from ps5_validator.utils import plattform
 from ps5_validator.utils import ps5_pkg_optionen as opt
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
@@ -123,6 +125,17 @@ def anzeigename(info: "wz.PaketInfo") -> str:
     # Nie leer: ``os.path.join(ziel, "")`` ist der Zielordner selbst, und "Ueberschreiben" leerte dann ihn ganz
     # (Gesamtpruefung 28.11.2026; Titel ungueltig, keine Title-ID, Dateistamm nur aus Punkten wie ". .pkg").
     return titel or "PKG"
+
+
+def quellname(info: "wz.PaketInfo") -> str:
+    """``{name}`` eines Ergebnisses von "Umwandeln": bei einem Paket der Spieltitel ohne Title-ID (Nutzerwahl 13.12.2026, wie
+    ``pkg_quelle.titelname`` in den Aufgaben), bei einem Spielordner oder Abbild sein eigener Name ohne Endung (wie Aufgabe 1 bis 6).
+    Nie leer - ``os.path.join(ziel, "")`` waere der Zielordner selbst."""
+    name = os.path.basename(os.path.normpath(info.pfad))
+    stamm = sauberer_name(name if info.ist_ordner else os.path.splitext(name)[0])
+    if info.ist_quelle:
+        return stamm or sauberer_name(info.titel) or "PKG"
+    return sauberer_name(info.titel) or stamm or "PKG"
 
 
 _GROESSE = re.compile(r"^(?:gr(?:ö|oe)(?:ß|ss)e|size):(<=|>=|<|>)?(\d+(?:[.,]\d+)?)\s*(kb|mb|gb|tb)?$", re.IGNORECASE)
@@ -2063,13 +2076,52 @@ class Ps5PkgFenster:
                 pass
         self.win.after(400, _lauf)
 
-    @staticmethod
-    def _forge_dateiname(info: "wz.PaketInfo") -> str:
-        """``Titel [PPSA00000].pkg`` - der Name des Pakets, das Dump Forge aus dieser Quelle baut (63 Bytes ohne Endung)."""
-        name = os.path.basename(os.path.normpath(info.pfad))
-        titel = sauberer_name(info.titel) or sauberer_name(name if info.ist_ordner else os.path.splitext(name)[0])
-        kennung = info.title_id if info.title_id and info.title_id not in titel else ""
-        return forge.dateiname_fuer(titel, kennung)
+    def _ergebnis_stamm(self, info: "wz.PaketInfo", zielformat: str) -> str:
+        """Der Name eines Ergebnisses von "Umwandeln" ohne Endung und ungekuerzt: ``{name}`` (:func:`quellname`) oder die Vorlage
+        aus EINSTELLUNGEN -> AUSGABENAME.
+
+        Bis zum 13.12.2026 uebging die Seite die Vorlage und hiess jedes Ergebnis ``Titel [PPSA00000]`` - ein Anwender meldete, die
+        Kennung haenge trotz ``{name}`` immer am Namen. Die Angaben zum Spiel kommen aus dem, was die Seite schon gelesen hat (die
+        ``param.json`` der Quelle, der Kopf des Pakets); ``{pack}`` bleibt leer: Auf dieser Seite packt Dump Forge nicht.
+        """
+        name = quellname(info)
+        try:
+            vorlage = self.g._ausgabe_vorlage()
+        except Exception:  # noqa: BLE001 - ohne Hauptfenster (oder ohne Einstellung) gilt die Vorgabe
+            vorlage = ausgabename.STANDARD
+        if not isinstance(vorlage, str) or vorlage.strip() in ("", ausgabename.STANDARD):
+            return name
+        gemerkt = getattr(self, "_ergebnis_namen", None)
+        if gemerkt is None:
+            gemerkt = self._ergebnis_namen = {}
+        schluessel = (os.path.normcase(os.path.abspath(info.pfad)), zielformat, vorlage)
+        if schluessel not in gemerkt:
+            try:
+                if info.ist_quelle:
+                    angaben = (self.g._meta_from_param_json_payload(info.param) if info.param
+                               else self.g._read_game_meta(info.pfad))
+                else:
+                    angaben, _bild = pkg_quelle.vorschau(info.pfad)
+                angaben = dict(angaben or {})
+                # Was die Karte schon weiss (Titel, Kennung, Content-ID), fuellt Luecken der gelesenen Angaben - sonst fiele
+                # {title}/{title_id} bei einer knappen param.json still weg (Gegenprobe im Test, 13.12.2026). Leer heisst, was die
+                # Vorlage als leer liest: Der Leser setzt fuer ein fehlendes Feld "–" ein.
+                vorhanden = ausgabename.werte_aus_angaben(angaben)
+                for feld, teil, wert in (("title", "title", info.titel), ("title_id", "title_id", info.title_id),
+                                         ("content_id", "region", getattr(info, "content_id", ""))):
+                    if wert and not vorhanden.get(teil):
+                        angaben[feld] = wert
+                ergebnis = ausgabename.ausgabename(vorlage, angaben, name=name, pack="", zielformat=zielformat)
+                gemerkt[schluessel] = ergebnis.name or name
+            except Exception as exc:  # noqa: BLE001 - es bleibt der Name der Quelle
+                logger.debug("Ausgabename nach Vorlage nicht bestimmbar: %s", exc)
+                gemerkt[schluessel] = name
+        return gemerkt[schluessel]
+
+    def _forge_dateiname(self, info: "wz.PaketInfo") -> str:
+        """Der Name des Pakets, das Dump Forge aus diesem Spielordner oder Abbild baut: wie in Aufgabe 6 (``_paket_ziel_stamm``) der
+        Name der Quelle oder die Vorlage, auf 63 Bytes ohne Endung gekuerzt - laenger nimmt Dump Forge ihn nicht an."""
+        return pkg_quelle.stamm_kuerzen(self._ergebnis_stamm(info, pkg_quelle.ZIEL_PAKET), pkg_quelle.ZIEL_PAKET) + ".pkg"
 
     def _ziel_name(self) -> str:
         """Name des Ergebnisses: Ordner oder Datei mit Endung."""
@@ -2082,9 +2134,12 @@ class Ps5PkgFenster:
             name = os.path.basename(os.path.normpath(self.aktuell.pfad)) or name
         if self.aktion_var.get() == AKTION_UMWANDELN:
             if self.format_schluessel == FORMAT_PAKET:
-                return self._forge_dateiname(self.aktuell)                 # den Namen legt das Programm fest
+                return self._forge_dateiname(self.aktuell)
+            if not self.aktuell.ist_quelle:
+                # Ein Paket: Dump Forge schreibt das Abbild, oder Aufgabe 1 baut es aus dem entpackten Ordner, der genauso heisst.
+                return self._forge_abbild_name(self.aktuell, self.format_schluessel)
             endung = next((e for s, _n, e in FORMATE if s == self.format_schluessel), "")
-            return name + endung
+            return self._ergebnis_stamm(self.aktuell, self.format_schluessel) + endung
         return name
 
     def _ergebnis_fuellen(self) -> None:
@@ -2478,7 +2533,8 @@ class Ps5PkgFenster:
         arbeit = self._arbeitsordner()
         if not self._platz_reicht(arbeit, int(info.groesse * ENTPACKT_FAKTOR)):
             return
-        staging = os.path.join(plattform.temp_ordner_anlegen("ps5conv_ps5pkg_", arbeit), anzeigename(info))
+        # Der Ordner heisst wie das Ergebnis nach {name} (Spieltitel ohne Kennung): Aufgabe 1 nennt das Abbild nach ihm.
+        staging = os.path.join(plattform.temp_ordner_anlegen("ps5conv_ps5pkg_", arbeit), quellname(info))
         self._staging.append(os.path.dirname(staging))
         self._job_starten("umwandeln", self._lauf_extrahieren, info, staging)
 
@@ -2581,9 +2637,10 @@ class Ps5PkgFenster:
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
 
     def _forge_abbild_name(self, info: "wz.PaketInfo", abbild: str) -> str:
-        """Der Name des Abbilds, das Dump Forge aus diesem Paket schreibt: wie bei den Aufgaben 1 bis 6, auf Forges Grenze gekuerzt."""
+        """Der Name des Abbilds, das Dump Forge aus diesem Paket schreibt: wie bei den Aufgaben 1 bis 6 (``{name}`` = Spieltitel ohne
+        Title-ID, oder die Vorlage), auf Forges Grenze gekuerzt."""
         endung = next((e for s, _n, e in FORMATE if s == abbild), "." + abbild)
-        name = (anzeigename(info) + endung)
+        name = (self._ergebnis_stamm(info, abbild) + endung)
         grenze = forge.STAMM_GRENZE_FFPFSC if abbild == "ffpfsc" else forge.STAMM_GRENZE
         return forge.stamm_kuerzen(name, grenze)
 

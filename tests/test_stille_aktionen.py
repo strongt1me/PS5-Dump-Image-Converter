@@ -156,6 +156,9 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     # quelle_loeschen.loeschen: shutil.rmtree ist nur der Rueckfall ohne Rueckruf - das Programm reicht immer _rmtree_force herein
     # und schreibt vorher "Quelle wird geloescht" ins Protokoll und die Statuszeile (_quelle_nach_erfolg_loeschen).
     ("quelle_loeschen.py", "loeschen", "shutil.rmtree"),
+    # Gemessen am 13.12.2026 an Orbit Play 0.8.1 (2.210 Dateien, 626 MB, warm): 0,05-0,07 s (drei Laeufe). orbit_play._exe_suchen
+    # laeuft nur nach dem Entpacken, das seinen Fortschritt meldet (zip_entpacken, "Geprueft - richte Orbit Play ein ... %").
+    ("orbit_play.py", "_exe_suchen", "os.walk"),
     # Die beiden shutil.rmtree-Stellen des WebKit-Hosts (_fertig, _webkit_host_geschuetzt_bereitstellen) sind seit dem
     # 01.12.2026 weg: Sie loeschen ohne Rekursion ueber _webkit_kopie_entfernen (Gesamtpruefung 01.12.2026, R2).
 }

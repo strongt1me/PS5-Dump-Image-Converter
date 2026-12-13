@@ -5949,6 +5949,8 @@ class PS5ConverterGUI:
         # Die Quelldatei des laufenden Weges und was daneben gebaut wird
         # (Selbst-Ziel, siehe _bauziel_neben_quelle).
         self._lauf_quelle = ""
+        # Sammelkonvertierung: Pakete, deren Name ohne Title-ID mit dem einer anderen Quelle zusammenfiele (_pkg_namensgleiche).
+        self._pkg_namen_mit_kennung: frozenset = frozenset()
         # Quelle nach Erfolg loeschen: gilt fuer EINEN Lauf (beim Start bestaetigt) und wie die Quelle beim Start aussah.
         self._lauf_quelle_loeschen = False
         self._lauf_quelle_stempel: "tuple | None" = None
@@ -16096,7 +16098,7 @@ class PS5ConverterGUI:
                 pass
             _app_zeigen()
 
-        def _oeffnen(adresse: str):
+        def _orbit_oeffnen(adresse: str):
             """Oeffnet eine Datei der Orbit-Play-Freigaben zum Lesen in Bloecken - nur dorthin geht das Laden ins Netz."""
             anfrage = urllib.request.Request(orbit_play.adresse_pruefen(adresse),
                                              headers={"User-Agent": "PS5DumpImageConverter",
@@ -16159,11 +16161,23 @@ class PS5ConverterGUI:
                 laden_zustand["prozent"] = prozent
                 _spaeter(_lade_stand, prozent, geladen, gesamt)
 
+            def _einrichten_stand(prozent: int) -> None:
+                _setzen("app_status", "orbitplay.status_einrichten_stand", prozent=prozent)
+                _balken_setzen(balken_app, prozent)
+
+            def _einrichten_fortschritt(erledigt: int, gesamt: int) -> None:
+                # Entpacken der ZIP (gemessen 23-28 s) bzw. die drei Schritte der DMG: wie _fortschritt nur je neuem Prozent.
+                prozent = int(erledigt * 100 / gesamt) if gesamt else 0
+                if prozent == laden_zustand["prozent"]:
+                    return
+                laden_zustand["prozent"] = prozent
+                _spaeter(_einrichten_stand, prozent)
+
             def _lauf() -> None:
                 ergebnis: dict = {}
                 ablage = ""
                 try:
-                    with _oeffnen(orbit_play.anhang_adresse(fassung, orbit_play.RELEASE_JSON)) as antwort:
+                    with _orbit_oeffnen(orbit_play.anhang_adresse(fassung, orbit_play.RELEASE_JSON)) as antwort:
                         roh = antwort.read(orbit_play.RELEASE_JSON_HOECHSTENS)
                     anhang = orbit_play.anhaenge_lesen(roh, fassung).get(name)
                     if anhang is None:
@@ -16175,11 +16189,13 @@ class PS5ConverterGUI:
                     ziel = os.path.join(ordner, name)
                     if angebot.art != "appimage":
                         ablage = ziel
-                    programm_update.laden(anhang, ziel, _oeffnen, fortschritt=_fortschritt,
+                    programm_update.laden(anhang, ziel, _orbit_oeffnen, fortschritt=_fortschritt,
                                           abbruch=lambda: laden_zustand["abbruch"])
                     if angebot.art == "zip":
                         _spaeter(_einrichten_zeigen, "orbitplay.status_einrichten")
-                        pfad = orbit_play.zip_entpacken(ziel, os.path.join(orbit_play.zielordner(), fassung))
+                        laden_zustand["prozent"] = -1
+                        pfad = orbit_play.zip_entpacken(ziel, os.path.join(orbit_play.zielordner(), fassung),
+                                                        fortschritt=_einrichten_fortschritt)
                     elif angebot.art == "setup":
                         # Der Installer des Autors fuehrt selbst durch die Schritte; gewartet wird, bis er fertig ist.
                         _spaeter(_einrichten_zeigen, "orbitplay.status_setup_laeuft")
@@ -16191,7 +16207,8 @@ class PS5ConverterGUI:
                         ergebnis["laeuft_schon"] = orbit_play.app_laeuft()
                     elif angebot.art == "dmg":
                         _spaeter(_einrichten_zeigen, "orbitplay.status_einrichten")
-                        pfad = orbit_play.dmg_einrichten(ziel, orbit_play.zielordner())
+                        laden_zustand["prozent"] = -1
+                        pfad = orbit_play.dmg_einrichten(ziel, orbit_play.zielordner(), fortschritt=_einrichten_fortschritt)
                     else:
                         pfad = orbit_play.appimage_einrichten(ziel)
                     ergebnis["pfad"] = pfad
@@ -35737,6 +35754,9 @@ class PS5ConverterGUI:
         self._selbstziel_baustellen = set()
         # Die Antwort auf "Content-ID eintragen?" gilt fuer diesen Lauf.
         self._content_id_antwort = None
+        # Die Kennung bei gleichen Namen gilt nur in der Sammelkonvertierung, die sie setzt - vor _get_expected_output_path zurueck,
+        # sonst rechnete ein Einzellauf nach einer Sammelkonvertierung mit einem anderen Namen als sein Bau.
+        self._pkg_namen_mit_kennung = frozenset()
 
         # ------------------------------------------------------------------
         # Überschreib-Prüfung: existiert die Ausgabedatei bereits?
@@ -36362,6 +36382,8 @@ class PS5ConverterGUI:
             # PS4-Pakete (seit 28.11.2026): Basis und Updates desselben Titels werden EIN Spiel - die Updates kommen in der Reihenfolge
             # ihrer Fassung darueber, wie auf der Seite "PKG / FPKG" (``pkg_quelle.buendeln``).
             sources = self._pkg_buendeln_und_melden(sources)
+            # Vor jeder Namensrechnung des Laufs (Vorpruefung, Ueberschreibfrage, Bau): gleiche Namen behalten die Kennung.
+            self._pkg_namen_mit_kennung = self._pkg_namensgleiche(sources, target_type)
             self.task_final_output_path = dst
             self.task_batch_results = []
             self.task_total_source_bytes = sum(
@@ -36835,13 +36857,18 @@ class PS5ConverterGUI:
         return self._pkg_quelle_lesen(pfad).grund in pkg_quelle.GRUENDE_UEBERSPRINGEN
 
     def _paket_quelle_stamm(self, src: str, zielformat: str) -> str:
-        """Der Name des Ergebnisses aus einem Paket, ohne Endung: ``Titel [Kennung]`` wie auf der Seite "PKG / FPKG".
+        """Der Name des Ergebnisses aus einem Paket, ohne Endung: mit der Vorgabe ``{name}`` der Spieltitel ohne Title-ID.
+
+        Bis zum 13.12.2026 hiess es immer ``Titel [Kennung]``, auch mit ``{name}`` - ein Anwender meldete, die Kennung haenge trotz der
+        Einstellung immer am Namen; der Nutzer waehlte den Spieltitel ohne Kennung (``pkg_quelle.titelname``). Wer sie will, nimmt die
+        Vorlage ``{title} [{title_id}]``. Ergaebe der Name in einer Sammelkonvertierung denselben wie eine andere Quelle
+        (``_pkg_namensgleiche``), behaelt er die Kennung - sonst uebersprang der Lauf das zweite Spiel als namensgleich.
 
         Mit einer eigenen Vorlage fuer den Ausgabenamen gilt sie, mit den Angaben aus dem Paketkopf (``pkg_quelle.vorschau``):
         ``_ausgabe_stamm`` liest eine ``param.json`` aus einem Ordner. Gekuerzt auf die Grenze des Zielformats (63 Bytes, ``.ffpfsc`` 58).
         """
         paket = self._pkg_quelle_lesen(src)
-        name = paket.anzeigename
+        name = paket.titelname
         vorlage = self._ausgabe_vorlage()
         if vorlage != ausgabename.STANDARD:
             try:
@@ -36855,6 +36882,10 @@ class PS5ConverterGUI:
                 name = ergebnis.name or name
             except Exception as exc:  # noqa: BLE001 - es bleibt der Name aus dem Kopf
                 logger.debug("Ausgabename eines Pakets nach Vorlage nicht bestimmbar: %s", exc)
+        kennung = pkg_quelle.sauberer_name(paket.title_id)
+        if (kennung and kennung not in name
+                and os.path.normcase(os.path.abspath(src)) in (getattr(self, "_pkg_namen_mit_kennung", None) or ())):
+            name = "%s [%s]" % (name, kennung)
         return pkg_quelle.stamm_kuerzen(name, zielformat)
 
     def _paket_ziel_stamm(self, src: str) -> str:
@@ -36889,6 +36920,28 @@ class PS5ConverterGUI:
                 self._append_to_log(self._t("pkgquelle.log_weitere_basis_retail" if retail else "pkgquelle.log_weitere_basis",
                                             datei=os.path.basename(weitere), basis=os.path.basename(basis)))
         return list(buendel.quellen)
+
+    def _pkg_namensgleiche(self, quellen: "list[str]", zielformat: str) -> frozenset:
+        """Sammelkonvertierung: die Pakete (normalisierte Pfade), deren Ergebnis ohne Title-ID so hiesse wie das einer anderen Quelle.
+
+        Seit 13.12.2026 heisst ein Paket mit ``{name}`` nach seinem Titel ohne Kennung. Zwei verschiedene Spiele gleichen Titels (etwa
+        EU und US) oder ein Paket und ein Spielordner gleichen Namens ergaeben denselben Namen, und der Lauf uebersprange das zweite als
+        namensgleich (``batch.namensgleich_uebersprungen``). Diese Pakete behalten die Kennung (``Titel [PPSA01234]``). Verglichen wird
+        ohne Gross- und Kleinschreibung (exFAT und Windows falten sie).
+        """
+        self._pkg_namen_mit_kennung = frozenset()       # die Rechnung selbst ohne Kennung
+        if not any(str(q).lower().endswith(pkg_quelle.ENDUNG) for q in quellen) or len(quellen) < 2:
+            return frozenset()
+        gruppen: "dict[str, list[str]]" = {}
+        for quelle in quellen:
+            try:
+                name = self._batch_zielname(quelle, zielformat)
+            except Exception as exc:  # noqa: BLE001 - eine unlesbare Quelle scheitert spaeter mit eigenem Grund
+                logger.debug("Name fuer den Vergleich nicht bestimmbar (%s): %s", quelle, exc)
+                continue
+            gruppen.setdefault(name.casefold(), []).append(str(quelle))
+        return frozenset(os.path.normcase(os.path.abspath(q)) for gruppe in gruppen.values() if len(gruppe) > 1
+                         for q in gruppe if q.lower().endswith(pkg_quelle.ENDUNG))
 
     def _paket_updates_zu(self, basis: str) -> "list[str]":
         """Die PS4-Updates, die die Sammelkonvertierung diesem Basispaket zugeordnet hat (``pkg_quelle.buendeln``)."""
@@ -37318,7 +37371,7 @@ class PS5ConverterGUI:
 
         Dump-Ordner: OrbisPkgTool entpackt Basis und Updates (``arbeit_dump``, nur Windows). Abbild: PS4 FFPFSC baut aus dem
         entpackten Spiel (``arbeit_abbild``; ohne OrbisPkgTool ueber ``--pkg-file``) in einen Arbeitsordner im Ziel, danach bekommt
-        das Abbild den Namen ``Titel [Kennung]``. AMPR EMU, PlayGo und BACKPORT sind PS5-Sachen und werden nicht eingebaut.
+        das Abbild den Namen aus :meth:`_paket_quelle_stamm`. AMPR EMU, PlayGo und BACKPORT sind PS5-Sachen und werden nicht eingebaut.
         """
         if self._integration_gewaehlt():
             self._append_to_log(self._t("pkgquelle.log_ps4_ohne_einbau"))
@@ -39307,7 +39360,8 @@ class PS5ConverterGUI:
         weg. Bis zum 14.11.2026 rechneten die Pruefungen der Sammelkonvertierung auch fuer Ordner mit ``splitext`` ("Astro.Bot"): Die
         Ueberschreib-Frage sah das vorhandene Ergebnis nicht, und der Bau ersetzte es ungefragt (Gesamtpruefung, S-B).
         """
-        # Ein Paket als Quelle heisst nach Titel und Kennung, ein Paket als Ziel nach der Quelle, gekuerzt auf Forges Grenze (28.11.2026).
+        # Ein Paket als Quelle heisst nach seinem Titel (seit 13.12.2026 ohne Kennung), ein Paket als Ziel nach der Quelle, gekuerzt
+        # auf Forges Grenze (28.11.2026).
         if str(quelle).lower().endswith(pkg_quelle.ENDUNG) and os.path.isfile(quelle):
             return self._paket_quelle_stamm(quelle, zielformat)
         if zielformat == pkg_quelle.ZIEL_PAKET:

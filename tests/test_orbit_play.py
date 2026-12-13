@@ -255,6 +255,32 @@ class DownloadModulTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(ziel, "alt")))
             self.assertFalse(os.path.exists(ziel + ".neu"))
 
+    def test_entpacken_und_dmg_melden_ihren_fortschritt(self) -> None:
+        """Volllauf 13.12.2026: Das Einrichten (gemessen 23-28 s fuer die ZIP 0.8.1) lief ohne jede Anzeige."""
+        stand: list = []
+        with tempfile.TemporaryDirectory() as ordner:
+            zip_pfad = os.path.join(ordner, "a.zip")
+            Path(zip_pfad).write_bytes(_zip({"Orbit Play/OrbitPlay.exe": b"MZ" * 10, "Orbit Play/res/x.dat": b"1" * 30}))
+            op.zip_entpacken(zip_pfad, os.path.join(ordner, "0.8.1"), fortschritt=lambda e, g: stand.append((e, g)))
+        self.assertEqual(50, stand[-1][0])
+        self.assertTrue(all(g == 50 for _e, g in stand))
+        self.assertEqual(sorted(stand), stand, "der Stand waechst nur")
+
+        schritte: list = []
+
+        def _ausfuehren(befehl, **_kw):
+            if befehl[:2] == ["hdiutil", "attach"]:
+                os.makedirs(os.path.join(befehl[befehl.index("-mountpoint") + 1], "Orbit Play.app"))
+            elif befehl[0] == "ditto":
+                shutil.copytree(befehl[1], befehl[2])
+            elif befehl[:2] == ["hdiutil", "detach"]:
+                shutil.rmtree(os.path.join(befehl[2], "Orbit Play.app"))
+
+        with tempfile.TemporaryDirectory() as ordner:
+            op.dmg_einrichten(os.path.join(ordner, "x.dmg"), os.path.join(ordner, "Applications"), ausfuehren=_ausfuehren,
+                              fortschritt=lambda s, g: schritte.append((s, g)))
+        self.assertEqual([(1, 3), (2, 3), (3, 3)], schritte)
+
     def test_zip_mit_ausbruch_oder_ohne_exe_hinterlaesst_nichts(self) -> None:
         with tempfile.TemporaryDirectory() as ordner:
             ziel = os.path.join(ordner, "0.8.1")

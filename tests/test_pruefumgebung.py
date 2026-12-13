@@ -211,5 +211,46 @@ class UmlenkungHaeltImGesamtlaufTests(unittest.TestCase):
                     % name)
 
 
+@unittest.skipUnless(os.name == "nt", "Fehlermodus gibt es nur unter Windows")
+class KeineUnsichtbarenFehlerfensterTests(unittest.TestCase):
+    """12.12.2026: Ein Test startete eine Datei, die kein Programm ist; Windows fragte mit Fehlermodus 0 in einem
+    Meldungsfenster nach, das im unsichtbaren, erhoehten Volllauf niemand sah - neun Stunden Stillstand."""
+
+    #: SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX - wie ``conftest.WINDOWS_FEHLERMODUS`` (hier nicht importiert: conftest
+    #: ist ein Plugin von pytest, ein zweiter Import liefe seinen Kopf ein weiteres Mal ab).
+    FEHLERMODUS = 0x0001 | 0x0002
+
+    def test_fehlermodus_im_testprozess(self) -> None:
+        import ctypes
+
+        if "pytest" not in sys.modules:
+            self.skipTest("den Fehlermodus setzt conftest.py - nur unter pytest geladen")
+        modus = ctypes.windll.kernel32.GetErrorMode()
+        self.assertEqual(self.FEHLERMODUS, modus & self.FEHLERMODUS)
+
+    def test_kaputtes_werkzeug_kehrt_sofort_zurueck(self) -> None:
+        # In einem Kindprozess (er erbt den Fehlermodus): Fehlte der Schutz, haengt dieser Test nicht selbst, sondern
+        # scheitert nach der Zeitgrenze - subprocess.run beendet den haengenden Kindprozess dabei.
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as ordner:
+            kaputt = os.path.join(ordner, "werkzeug.exe")
+            Path(kaputt).write_bytes(b"kein programm")
+            befehl = ("import subprocess, sys\n"
+                      "try:\n"
+                      "    subprocess.Popen([sys.argv[1]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+                      "                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)\n"
+                      "except OSError as e:\n"
+                      "    print('OSError', getattr(e, 'winerror', None))\n")
+            beginn = time.monotonic()
+            try:
+                erg = subprocess.run([sys.executable, "-c", befehl, kaputt], capture_output=True, text=True, timeout=60,
+                                     creationflags=subprocess.CREATE_NO_WINDOW)
+            except subprocess.TimeoutExpired:
+                self.fail("Start einer kaputten EXE haengt (unsichtbares Fehlerfenster) - Fehlermodus fehlt")
+            self.assertIn("OSError", erg.stdout)
+            self.assertLess(time.monotonic() - beginn, 30.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

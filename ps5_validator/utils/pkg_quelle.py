@@ -133,6 +133,10 @@ class Paket:
     def anzeigename(self) -> str:
         return anzeigename(self.titel, self.title_id, self.pfad)
 
+    @property
+    def titelname(self) -> str:
+        return titelname(self.titel, self.pfad)
+
 
 def ist_paket(pfad: str) -> bool:
     """Ein ``.pkg`` nach der Endung (die Datei muss existieren)."""
@@ -146,12 +150,21 @@ def sauberer_name(text: str) -> str:
     return re.sub(r"\s+", " ", name)
 
 
+def titelname(titel: str, pfad: str = "") -> str:
+    """``{name}`` eines Pakets in der Namensvorlage: der Spieltitel ohne Title-ID (Nutzerwahl 13.12.2026).
+
+    Ohne Titel der Dateiname des Pakets ohne Endung, ohne beides ``Paket``. Bis zum 13.12.2026 galt hier ``Titel [PPSA00000]``
+    (:func:`anzeigename`), auch mit der Vorgabe ``{name}`` - ein Anwender meldete, die Kennung haenge trotzdem immer am Namen.
+    """
+    return sauberer_name(titel) or sauberer_name(os.path.splitext(os.path.basename(str(pfad or "")))[0]) or "Paket"
+
+
 def anzeigename(titel: str, title_id: str, pfad: str = "") -> str:
-    """``Titel [PPSA00000]`` - so heissen Entpackordner und Abbilder (wie auf der Seite "PKG / FPKG").
+    """``Titel [PPSA00000]`` - so heissen Entpackordner (wie "Extrahieren" auf der Seite "PKG / FPKG").
 
     Ohne Titel der Dateiname des Pakets ohne Endung, ohne beides ``Paket``.
     """
-    name = sauberer_name(titel) or sauberer_name(os.path.splitext(os.path.basename(str(pfad or "")))[0]) or "Paket"
+    name = titelname(titel, pfad)
     kennung = sauberer_name(title_id)
     return "%s [%s]" % (name, kennung) if kennung and kennung not in name else name
 

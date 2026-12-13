@@ -252,7 +252,7 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(1, len(self.aufrufe))
         aufruf = self.aufrufe[0]
         self.assertEqual(("forge-exe", pfad), (aufruf["exe"], aufruf["quelle"]))
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         self.assertEqual(name, os.path.basename(aufruf["ziel"]))
         self.assertEqual(self.ziel, os.path.dirname(os.path.dirname(aufruf["ziel"])), "Arbeitsordner im Zielordner")
         self.assertTrue(aufruf["temp_da"])
@@ -292,7 +292,7 @@ class ForgeFensterTests(_ForgeBasis):
         with self._attrappe():
             self._starten_und_warten()
         self.assertEqual(ordner, self.aufrufe[0]["quelle"])
-        self.assertEqual(["Gamma Spiel [PPSA00003].pkg"], os.listdir(self.ziel))
+        self.assertEqual(["Spielordner.pkg"], os.listdir(self.ziel))
 
     def test_ein_beschaedigtes_bild_im_spielordner_steht_als_hinweis_im_protokoll_und_der_bau_laeuft_weiter(self) -> None:
         """Dump Forge packt ein kaputtes ``pic2.png`` still ein (22.11.2026): Das Protokoll nennt es vorher, gebaut wird trotzdem."""
@@ -309,7 +309,7 @@ class ForgeFensterTests(_ForgeBasis):
                           grund=_de("ps5pkg.bild_grund_kopf")), log)
         self.assertNotIn("sce_sys/icon0.png", log, "ein ganzes Bild wird nicht gemeldet")
         self.assertEqual(1, len(self.aufrufe), "der Bau laeuft trotzdem")
-        self.assertEqual(["Gamma Spiel [PPSA00003].pkg"], os.listdir(self.ziel))
+        self.assertEqual(["Spielordner.pkg"], os.listdir(self.ziel))
         self.assertEqual(b"\x89PNG"[:1], Path(ordner, "sce_sys", "icon0.png").read_bytes()[:1])
         self.assertEqual(532, Path(ordner, "sce_sys", "pic2.png").stat().st_size, "der Spielordner bleibt unveraendert")
 
@@ -356,7 +356,7 @@ class ForgeFensterTests(_ForgeBasis):
 
     # ---------------- vorhandenes Paket ----------------
     def test_ein_vorhandenes_paket_gleichen_namens_wird_nur_mit_haken_ersetzt(self) -> None:
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         Path(self.ziel, name).write_bytes(b"alt")
         self._laden(self._abbild())
         with self._attrappe(schreibt=b"neu"):
@@ -371,7 +371,7 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual([name], os.listdir(self.ziel))
 
     def test_scheitert_ein_ersetzender_bau_bleibt_das_alte_paket_unversehrt(self) -> None:
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         Path(self.ziel, name).write_bytes(b"alt")
         self._laden(self._abbild())
         self.f.ueberschreiben_var.set(True)
@@ -382,7 +382,7 @@ class ForgeFensterTests(_ForgeBasis):
 
     def test_scheitert_das_ersetzen_selbst_bleibt_die_alte_datei(self) -> None:
         """Die alte Datei wird nicht vor dem Umbenennen geloescht: Ist sie gesperrt (Virenscanner), bleibt sie, wie sie war (18.11.2026)."""
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         Path(self.ziel, name).write_bytes(b"alt")
         self._laden(self._abbild())
         self.f.ueberschreiben_var.set(True)
@@ -404,7 +404,7 @@ class ForgeFensterTests(_ForgeBasis):
 
     def _ersetzen_ueber_kopie(self, kopie_scheitert: bool) -> str:
         """``os.replace`` von der Arbeitsdatei geht nicht (anderes Laufwerk); ersetzt wird ueber eine Kopie neben dem Ziel."""
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         Path(self.ziel, name).write_bytes(b"alt")
         self._laden(self._abbild())
         self.f.ueberschreiben_var.set(True)
@@ -455,7 +455,7 @@ class ForgeFensterTests(_ForgeBasis):
 
     def test_eine_waehrend_des_baus_entstandene_datei_wird_ohne_haken_nicht_ueberschrieben(self) -> None:
         """Die Pruefung \"Datei da, Haken aus\" lief nur beim Start; der Bau dauert Stunden, ein anderer Lauf kann dieselbe Datei anlegen."""
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         self._laden(self._abbild())
         self.assertFalse(self.f.ueberschreiben_var.get())
         with self._attrappe(schreibt=b"neu", warten=lambda _abbruch: Path(self.ziel, name).write_bytes(b"fremd")):
@@ -470,7 +470,7 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertIn(_de("ps5pkg.paket_behalten", pfad=behalten), self.f.protokoll.get("1.0", "end"))
 
     def test_mit_dem_haken_wird_eine_waehrend_des_baus_entstandene_datei_ersetzt(self) -> None:
-        name = "Neun Spiel [PPSA00009].pkg"
+        name = "Testspiel.pkg"
         self._laden(self._abbild())
         self.f.ueberschreiben_var.set(True)
         with self._attrappe(schreibt=b"neu", warten=lambda _abbruch: Path(self.ziel, name).write_bytes(b"fremd")):
@@ -515,7 +515,7 @@ class ForgeFensterTests(_ForgeBasis):
             with self.subTest(kennung=boese):
                 info = wz.PaketInfo(pfad=os.path.join(self.ordner, "Spiel.pkg"), titel="Spiel", title_id=boese)
                 self.assertEqual("", info.title_id)
-                for name in (fz.anzeigename(info), fz.Ps5PkgFenster._forge_dateiname(info)):
+                for name in (fz.anzeigename(info), self.f._forge_dateiname(info), fz.quellname(info)):
                     pfad = os.path.normpath(os.path.join(self.ziel, name))
                     self.assertEqual(self.ziel, os.path.dirname(pfad), name)
 
@@ -589,7 +589,7 @@ class ForgeFensterTests(_ForgeBasis):
         # STARTEN ist gesperrt, solange die Pruefung der Karte (echtes ``inspect``) liest (``_pruefung_laeuft``, 19.11.2026).
         self.assertTrue(basis._warten(lambda: not f._pruefung_laeuft(f.aktuell), 60), "die Pruefung der Karte wurde nicht fertig")
         self._starten_und_warten(60)
-        name = "Echtes Spiel [PPSA99999].pkg"
+        name = "Echtes Spiel.pkg"
         self.assertEqual([name], os.listdir(self.ziel))
         with open(os.path.join(self.ziel, name), "rb") as datei:
             self.assertEqual(b"FIH", datei.read(4))
@@ -739,20 +739,31 @@ class ForgeFensterTests(_ForgeBasis):
                 self.assertEqual(hinweis if erwartet else "vorher", self.f.status_var.get())
 
     # ---------------- Namen ----------------
-    def test_der_name_kommt_aus_titel_und_kennung_und_bleibt_in_63_bytes(self) -> None:
-        info = wz.PaketInfo(pfad=os.path.join(self.ordner, "x.exfat"), typ=wz.TYP_ABBILD, title_id="PPSA12345",
-                            titel="Ein sehr langer Spieltitel " * 6)
-        name = fz.Ps5PkgFenster._forge_dateiname(info)
-        self.assertTrue(name.endswith(" [PPSA12345].pkg"))
-        self.assertLessEqual(len(name[:-4].encode("utf-8")), 63)
+    def test_der_name_ist_der_der_quelle_und_bleibt_in_63_bytes(self) -> None:
+        """Wie Aufgabe 6 (``_paket_ziel_stamm``): mit der Vorgabe ``{name}`` der Name der Quelle ohne Endung, ohne Title-ID.
 
-    def test_ohne_titel_gilt_der_name_der_quelle_ohne_endung(self) -> None:
-        info = wz.PaketInfo(pfad=os.path.join(self.ordner, "Mein Abbild.exfat"), typ=wz.TYP_ABBILD, title_id="PPSA12345")
-        self.assertEqual("Mein Abbild [PPSA12345].pkg", fz.Ps5PkgFenster._forge_dateiname(info))
+        Bis zum 13.12.2026 hiess das Paket immer ``Titel [PPSA…]`` - ein Anwender meldete, die Kennung haenge trotz ``{name}`` daran.
+        """
+        info = wz.PaketInfo(pfad=os.path.join(self.ordner, ("Ein sehr langer Abbildname " * 6) + ".exfat"), typ=wz.TYP_ABBILD,
+                            title_id="PPSA12345", titel="Spiel")
+        name = self.f._forge_dateiname(info)
+        self.assertTrue(name.startswith("Ein sehr langer Abbildname") and name.endswith(".pkg"), name)
+        self.assertNotIn("PPSA12345", name)
+        self.assertLessEqual(len(name[:-4].encode("utf-8")), 63)
+        kurz = wz.PaketInfo(pfad=os.path.join(self.ordner, "Mein Abbild.exfat"), typ=wz.TYP_ABBILD, title_id="PPSA12345")
+        self.assertEqual("Mein Abbild.pkg", self.f._forge_dateiname(kurz))
+
+    def test_die_vorlage_fuer_den_ausgabenamen_gilt_auch_hier(self) -> None:
+        """Gegenprobe: Mit ``{title} [{title_id}]`` steht die Kennung im Namen - aus der param.json der Quelle."""
+        self._laden(self._abbild())
+        with mock.patch.object(self.app, "_ausgabe_vorlage", return_value="{title} [{title_id}]"):
+            self.assertEqual("Neun Spiel [PPSA00009].pkg", self.f._forge_dateiname(self.f.aktuell))
+        with mock.patch.object(self.app, "_ausgabe_vorlage", return_value="{name}"):
+            self.assertEqual("Testspiel.pkg", self.f._forge_dateiname(self.f.aktuell))
 
     def test_das_ergebnisfeld_zeigt_den_namen_den_das_programm_vergibt(self) -> None:
         self._laden(self._abbild())
-        self.assertEqual("Neun Spiel [PPSA00009].pkg", self.f.ergebnis_var["output"].get())
+        self.assertEqual("Testspiel.pkg", self.f.ergebnis_var["output"].get())
 
 
 @unittest.skipUnless(basis._TK_DA, "ohne Anzeige kein Fenster")
@@ -1664,7 +1675,7 @@ class EinbauSeiteTests(_ForgeBasis):
                 self.assertEqual(verfahren, self.aufrufe[0]["entpacken"], "Forge bekommt das Verfahren der Packs")
                 self.assertTrue(self.aufrufe[0]["temp_da"])
                 self.assertIn(_de("ps5pkg.packs_entpacken_log", verfahren=name), self.f.protokoll.get("1.0", "end"))
-                self.assertIn("Neun Spiel [%s].pkg" % kennung, [p for p in os.listdir(self.ziel) if p.endswith(".pkg")])
+                self.assertIn("Gepackt_%s.pkg" % verfahren, [p for p in os.listdir(self.ziel) if p.endswith(".pkg")])
                 self._nichts_gemeldet()
 
     def test_ein_spielordner_mit_pack_index_wird_auch_ohne_befund_von_forge_entpackt(self) -> None:
@@ -1964,7 +1975,7 @@ class EinbauSeiteTests(_ForgeBasis):
         aufruf = self.aufrufe[0]
         self.assertEqual("ffpkg", aufruf["format"])
         self.assertEqual(info.pfad, aufruf["quelle"])
-        name = "Sieben [PPSA00007].ffpkg"
+        name = "Sieben.ffpkg"
         self.assertEqual([name], os.listdir(self.ziel))
         self.assertTrue(aufruf["temp_da"])
         self.assertEqual(["ps5conv_forge_"], [c.args[0] for c in ordner_anlegen.call_args_list],
@@ -1988,7 +1999,7 @@ class EinbauSeiteTests(_ForgeBasis):
         self.assertTrue(aufruf["da"], "das fertige Abbild liegt dort")
         self.assertEqual(("forge-exe",) + self.app._ampr_neueste_ng(), (aufruf["exe"], aufruf["laufzeit"], aufruf["neueste"]))
         self.assertIn(_de("ps5pkg.forge_ng_eingesetzt", alt="0.5.1", neu="0.5.2"), self.f.protokoll.get("1.0", "end"))
-        self.assertEqual(["Sieben [PPSA00007].ffpfsc"], os.listdir(self.ziel))
+        self.assertEqual(["Sieben.ffpfsc"], os.listdir(self.ziel))
         self.assertEqual(_de("ps5pkg.job_done_convert"), self.f.auftrag_var.get())
 
     def test_ein_paket_bekommt_keine_ng_nachgesetzt(self) -> None:
@@ -2008,7 +2019,7 @@ class EinbauSeiteTests(_ForgeBasis):
         neueste = self.app._ampr_neueste_ng()[1]
         self.assertIn(_de("ps5pkg.forge_ng_nicht_eingesetzt", neu=neueste, alt="0.5.1", grund="kein Platz"),
                       self.f.protokoll.get("1.0", "end"))
-        self.assertEqual(["Sieben [PPSA00007].exfat"], os.listdir(self.ziel), "das Abbild von Forge wird abgelegt")
+        self.assertEqual(["Sieben.exfat"], os.listdir(self.ziel), "das Abbild von Forge wird abgelegt")
         self.assertEqual(_de("ps5pkg.job_done_convert"), self.f.auftrag_var.get())
 
     def test_ist_das_abbild_nach_dem_tausch_unlesbar_wird_nichts_abgelegt(self) -> None:
@@ -2036,7 +2047,7 @@ class EinbauSeiteTests(_ForgeBasis):
                 self.assertEqual(format, aufruf["format"])
                 self.assertEqual((3, 2, True), (aufruf["stufe"], aufruf["kerne"], aufruf["voll_pruefen"]),
                                  "KOMPRESSION, WORKER und PRUEFUNG der Karte")
-                self.assertEqual(["Sieben [PPSA00007]" + endung], os.listdir(self.ziel))
+                self.assertEqual(["Sieben" + endung], os.listdir(self.ziel))
 
     def test_mit_angehaktem_einbau_bleibt_es_beim_entpacken_und_das_protokoll_sagt_warum(self) -> None:
         info = self._umwandeln_vorbereiten("ffpkg")
@@ -2124,7 +2135,7 @@ class EinbauSeiteTests(_ForgeBasis):
 
     def test_ein_vorhandenes_abbild_wird_nur_mit_dem_haken_ersetzt(self) -> None:
         self._umwandeln_vorbereiten("ffpkg")
-        vorhanden = os.path.join(self.ziel, "Sieben [PPSA00007].ffpkg")
+        vorhanden = os.path.join(self.ziel, "Sieben.ffpkg")
         Path(vorhanden).write_bytes(b"alt")
         self.f.ueberschreiben_var.set(False)
         with self._attrappe():

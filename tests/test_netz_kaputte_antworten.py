@@ -203,6 +203,10 @@ AUFRUFER_FAENGT_ALLES = {
     # Aufrufer: programm_update.laden im Faden des Ladefensters (_programm_update_ladefenster: except Exception, die Teildatei
     # nimmt laden selbst weg - auch bei einer HTTPException, except BaseException)
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_programm_update_oeffnen"),
+    # Aufrufer: der Faden ``_lauf`` des Orbit-Play-Ladens (try/except Exception -> Meldung im Fenster, die Ablage geht im finally
+    # weg); programm_update.laden nimmt die Teildatei selbst weg (except BaseException). Seit 12.12.2026, erst im Volllauf
+    # vom 13.12.2026 gesehen.
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_orbit_oeffnen"),
     # Aufrufer: aktualisierungen.pruefe im Faden des Fensters (try/except Exception)
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_aktualisierungen_holen"),
     # Aufrufer: die Installationswege (try/except Exception, Rueckgabe False)

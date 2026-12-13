@@ -577,7 +577,7 @@ class FensterTests(unittest.TestCase):
         f._format_waehlen("exfat")
         self.assertEqual("exfat", self.app._load_setting(fz.EINST_FORMAT, ""))
         self.assertEqual(".exFAT", f.format_var.get(), "Das Auswahlfeld zeigt die Wahl.")
-        self.assertEqual("Alpha Spiel [PPSA00001].exfat", f.ergebnis_var["output"].get())
+        self.assertEqual("Alpha Spiel.exfat", f.ergebnis_var["output"].get())
 
     def test_die_aktionen_stehen_im_auswahlfeld_und_wirken_wie_die_alte_zeile(self) -> None:
         self._laden("alpha.pkg")
@@ -669,7 +669,7 @@ class FensterTests(unittest.TestCase):
         self._laden("alpha.pkg")
         f = self.f
         f.format_schluessel = "ffpfsc"
-        for aktion, soll in (("umwandeln", "Alpha Spiel [PPSA00001].ffpfsc"), ("extrahieren", "Alpha Spiel [PPSA00001]"),
+        for aktion, soll in (("umwandeln", "Alpha Spiel.ffpfsc"), ("extrahieren", "Alpha Spiel [PPSA00001]"),
                              ("pruefen", "-")):
             with self.subTest(aktion=aktion):
                 f.aktion_var.set(aktion)
@@ -973,9 +973,10 @@ class FensterTests(unittest.TestCase):
                                  titel="Arcade Game Zone", title_id="PPSA19015")
         self.assertTrue(f.aktuell.ist_ordner)
         self.assertEqual("PPSA19015 Arcade Game Zone.exfat", f._ziel_name())
-        # Gegenprobe: ein Paket behaelt den Anzeigenamen.
+        # Gegenprobe: ein Paket heisst nach seinem Titel, ohne Title-ID (Vorgabe {name}, 13.12.2026).
         f.aktuell = alt
-        self.assertEqual(fz.anzeigename(alt) + ".exfat", f._ziel_name())
+        self.assertEqual(fz.quellname(alt) + ".exfat", f._ziel_name())
+        self.assertNotIn(alt.title_id, f._ziel_name())
 
     def test_die_dateizeile_zerschneidet_keine_meldung(self) -> None:
         self.assertTrue(fz._PFADARTIG.match("Media/StreamingAssets/a.bundle"))
@@ -1032,7 +1033,7 @@ class FensterTests(unittest.TestCase):
             f._starten()
             self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
         self.assertEqual("pack_folder", gesehen["modus"])
-        self.assertTrue(gesehen["quelle"].endswith("Alpha Spiel [PPSA00001]"))
+        self.assertTrue(gesehen["quelle"].endswith("Alpha Spiel"), "Aufgabe 1 benennt das Ergebnis nach diesem Ordner")
         self.assertTrue(gesehen["quelle_da"], "beim Start von Aufgabe 1 liegt der entpackte Ordner da")
         self.assertEqual(ziel, gesehen["ziel"])
         self.assertEqual(self.app._zielformat_label("ffpfsc", "pack_folder", gesehen["quelle"]), gesehen["format"])
@@ -1646,7 +1647,8 @@ class FensterTests(unittest.TestCase):
         self.assertEqual("pkg", f.format_schluessel)
         self.assertEqual(".pkg", f.format_var.get())
         ausgabe = f.ergebnis_var["output"].get()
-        self.assertTrue(ausgabe.endswith("[PPSA00003].pkg"), "Dump Forge nennt das Paket <Titel> [<Title-ID>].pkg: " + ausgabe)
+        self.assertEqual(os.path.basename(os.path.normpath(ordner)) + ".pkg", ausgabe,
+                         "wie Aufgabe 6: der Name des Spielordners (Vorgabe {name}), Dump Forge bekommt ihn mit --output")
         self.assertFalse(ausgabe.startswith("UP0000-"), "nicht die Content-ID von LibProsperoPkg")
         self.assertTrue(ordner)
         self.f._pakete_hinzufuegen([os.path.join(self.ordner, "alpha.pkg")], waehlen=True)

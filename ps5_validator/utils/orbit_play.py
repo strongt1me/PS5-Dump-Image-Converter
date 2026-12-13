@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from . import programm_update
+from .plattform import temp_ordner_anlegen
 
 #: Das Repo des Autors (Quelle fuer "Updates" und die Freigabeseite).
 QUELLE = "saawant12/orbit-play-ps5"
@@ -369,12 +370,15 @@ def _exe_suchen(ordner: str) -> str:
     return min(funde)[1] if funde else ""
 
 
-def zip_entpacken(zip_pfad: str, ziel: str) -> str:
+def zip_entpacken(zip_pfad: str, ziel: str, fortschritt: "Callable[[int, int], None] | None" = None) -> str:
     """Packt die Windows-ZIP nach ``ziel`` aus und gibt den Pfad von ``OrbitPlay.exe`` zurueck.
 
     Erst nach ``ziel + ".neu"``, dann getauscht - ein halber Ordner bleibt nie stehen. Eintraege, die aus dem Ordner
     fuehren wuerden (``..``, absolute Pfade), brechen ab. Laeuft eine alte Kopie am selben Ort noch, scheitert das
     Loeschen mit ``PermissionError`` (dann zuerst Orbit Play beenden).
+
+    ``fortschritt(erledigt, gesamt)`` in entpackten Bytes, nach jedem Eintrag: Die ZIP der Fassung 0.8.1 (249 MB, 2.210 Dateien)
+    braucht gemessen 23-28 s (13.12.2026, drei Laeufe) - bis dahin stand der Balken dabei still.
     """
     neu = ziel + ".neu"
     shutil.rmtree(neu, ignore_errors=True)
@@ -382,11 +386,18 @@ def zip_entpacken(zip_pfad: str, ziel: str) -> str:
     wurzel = os.path.realpath(neu)
     try:
         with zipfile.ZipFile(zip_pfad) as archiv:
-            for info in archiv.infolist():
+            eintraege = archiv.infolist()
+            for info in eintraege:
                 pfad = os.path.realpath(os.path.join(wurzel, info.filename))
                 if pfad != wurzel and not pfad.startswith(wurzel + os.sep):
                     raise ValueError("Eintrag ausserhalb des Ordners: %s" % info.filename)
-            archiv.extractall(wurzel)
+            gesamt = sum(info.file_size for info in eintraege)
+            erledigt = 0
+            for info in eintraege:
+                archiv.extract(info, wurzel)
+                erledigt += info.file_size
+                if fortschritt is not None:
+                    fortschritt(erledigt, gesamt)
         exe = _exe_suchen(neu)
         if not exe:
             raise FileNotFoundError("OrbitPlay.exe fehlt in %s" % os.path.basename(zip_pfad))
@@ -405,17 +416,27 @@ def appimage_einrichten(pfad: str) -> str:
     return pfad
 
 
-def dmg_einrichten(dmg: str, ordner: str, ausfuehren: Callable = subprocess.run) -> str:
+def dmg_einrichten(dmg: str, ordner: str, ausfuehren: Callable = subprocess.run,
+                   fortschritt: "Callable[[int, int], None] | None" = None) -> str:
     """Haengt die DMG ein, kopiert ``Orbit Play.app`` nach ``ordner`` (eine alte Kopie dort wird ersetzt) und haengt aus.
 
     Wie INSTALL-macos.txt ("Drag Orbit Play.app to the Applications shortcut. Choose Replace if asked"), nur ohne Finder.
-    ``ditto`` erhaelt Signatur und Rechte des Buendels.
+    ``ditto`` erhaelt Signatur und Rechte des Buendels. ``fortschritt(schritt, 3)`` nach Einhaengen, Entfernen der alten
+    Kopie und Kopieren - jeder Schritt dauert bei einem Buendel von rund 600 MB Sekunden.
+
+    Der Einhaengeordner entsteht ueber ``temp_ordner_anlegen`` (erbt die Rechte), nicht mit ``tempfile.mkdtemp`` (Waechter
+    ``test_temp_rechte``, Volllauf 13.12.2026).
     """
-    einhaengen = tempfile.mkdtemp(prefix="orbitplay_dmg_")
+    def _schritt(nummer: int) -> None:
+        if fortschritt is not None:
+            fortschritt(nummer, 3)
+
+    einhaengen = temp_ordner_anlegen("orbitplay_dmg_")
     try:
         ausfuehren(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", einhaengen, dmg],
                    check=True, capture_output=True, timeout=300)
         try:
+            _schritt(1)
             buendel = sorted(n for n in os.listdir(einhaengen) if n.endswith(".app"))
             if not buendel:
                 raise FileNotFoundError("Kein .app in %s" % os.path.basename(dmg))
@@ -423,7 +444,9 @@ def dmg_einrichten(dmg: str, ordner: str, ausfuehren: Callable = subprocess.run)
             ziel = os.path.join(ordner, buendel[0])
             if os.path.exists(ziel):
                 shutil.rmtree(ziel)
+            _schritt(2)
             ausfuehren(["ditto", os.path.join(einhaengen, buendel[0]), ziel], check=True, capture_output=True, timeout=900)
+            _schritt(3)
         finally:
             ausfuehren(["hdiutil", "detach", einhaengen, "-force"], check=False, capture_output=True, timeout=120)
     finally:

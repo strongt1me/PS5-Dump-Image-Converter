@@ -76,6 +76,21 @@ if os.name == "nt":
         except Exception:  # noqa: BLE001
             pass
 
+#: SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX: Windows zeigt keine Fehlerfenster fuer diesen Prozess und seine Kinder.
+WINDOWS_FEHLERMODUS = 0x0001 | 0x0002
+
+# Startet ein Test eine Datei, die kein Programm ist (absichtlich kaputtes Werkzeug), fragt Windows mit Fehlermodus 0 in
+# einem Meldungsfenster nach ("16-Bit-Anwendung", NtVdm64RaiseInvalid16BitError) und CreateProcess kehrt erst nach dem
+# Wegklicken zurueck. Im unsichtbaren, erhoehten Volllauf (Start-Process -Verb RunAs erbt Modus 0) sieht das Fenster
+# niemand: Am 12.12.2026 hing test_gp5_runde4 ... test_entpacken neun Stunden darin. Mit SEM_FAILCRITICALERRORS kommt
+# derselbe Start nach 0,04 s mit WinError 216 zurueck (gemessen in beide Richtungen). Den bestehenden Modus behalten.
+if os.name == "nt":
+    try:
+        _k32 = ctypes.windll.kernel32
+        _k32.SetErrorMode(_k32.GetErrorMode() | WINDOWS_FEHLERMODUS)
+    except Exception:  # noqa: BLE001 - ohne kernel32-Zugriff bleibt es beim geerbten Modus
+        pass
+
 try:
     import tkinter as tk
 except ImportError:  # pragma: no cover - ohne Tk gibt es keine Fenster

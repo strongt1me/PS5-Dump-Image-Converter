@@ -293,6 +293,18 @@ class BuendelnTests(_Tmp):
 class TexteTests(unittest.TestCase):
     """Jeder Grund und jede Zeile in allen fuenf Sprachen, mit denselben Platzhaltern."""
 
+    def test_titelname_ohne_kennung(self) -> None:
+        self.assertEqual("Crazy Chicken", pkg_quelle.titelname("Crazy  Chicken", "x.pkg"))
+        self.assertEqual("datei", pkg_quelle.titelname("", "C:/a/datei.pkg"))
+        self.assertEqual("Paket", pkg_quelle.titelname("", ""))
+        self.assertEqual("Crazy Chicken [PPSA01234]", pkg_quelle.anzeigename("Crazy Chicken", "PPSA01234"),
+                         "der Ordner von Extrahieren heisst weiter mit Kennung")
+
+    def test_einstellung_nennt_den_paketnamen(self) -> None:
+        for sprache in SUPPORTED_LANGUAGES:
+            with self.subTest(sprache=sprache):
+                self.assertIn(".pkg", STRINGS["settings_dialog.ausgabe_hint"][sprache])
+
     def test_jeder_grund_hat_seinen_text(self) -> None:
         for grund in pkg_quelle.GRUNDE:
             schluessel = "pkgquelle.grund_" + grund
@@ -418,13 +430,59 @@ class EinbindungTests(_Tmp):
 
     def test_namen(self) -> None:
         ps5 = str(ps5_paket(self.t / "irgendwas.pkg", titel="Crazy Chicken"))
-        self.assertEqual("Crazy Chicken [PPSA01234]", self.app._batch_zielname(ps5, "ffpfsc"))
+        self.assertEqual("Crazy Chicken", self.app._batch_zielname(ps5, "ffpfsc"))
         lang = self.t / ("Ein sehr langer Name eines Spielordners mit viel Text dahinter und davor" * 2)
         lang.mkdir()
         self.assertLessEqual(len(self.app._batch_zielname(str(lang), "pkg").encode("utf-8")), 63)
         with mock.patch.object(self.app, "_get_selected_target_type", return_value="ffpkg"):
             erwartet = self.app._get_expected_output_path("universal_convert", ps5, str(self.t))
-        self.assertEqual(os.path.join(str(self.t), "Crazy Chicken [PPSA01234].ffpkg"), erwartet)
+        self.assertEqual(os.path.join(str(self.t), "Crazy Chicken.ffpkg"), erwartet)
+
+    def test_name_folgt_der_vorlage_ohne_kennung(self) -> None:
+        """Forum 13.12.2026: Mit der Vorlage ``{name}`` hing die Title-ID trotzdem immer am Paketnamen.
+
+        Gegenprobe: Mit ``{title} [{title_id}]`` steht sie darin - genau einmal.
+        """
+        ps5 = str(ps5_paket(self.t / "irgendwas.pkg", titel="Crazy Chicken"))
+        ps4 = str(ps4_paket(self.t / "ps4.pkg", titel="Mini Spiel", title_id="CUSA00001"))
+        for vorlage, erwartet5, erwartet4 in (("{name}", "Crazy Chicken", "Mini Spiel"),
+                                              ("{title} [{title_id}]", "Crazy Chicken [PPSA01234]", "Mini Spiel [CUSA00001]")):
+            with self.subTest(vorlage=vorlage), mock.patch.object(self.app, "_ausgabe_vorlage", return_value=vorlage):
+                self.assertEqual(erwartet5, self.app._paket_quelle_stamm(ps5, "exfat"))
+                self.assertEqual(erwartet4, self.app._paket_quelle_stamm(ps4, "ffpfsc"))
+
+    def test_namensgleiche_pakete_behalten_die_kennung(self) -> None:
+        """Zwei Spiele gleichen Titels (EU/US) in einer Sammelkonvertierung: ohne Kennung uebersprang der Lauf das zweite."""
+        app = self.app
+        self.addCleanup(setattr, app, "_pkg_namen_mit_kennung", frozenset())
+        eu = str(ps5_paket(self.t / "eu.pkg", titel="Crazy Chicken", title_id="PPSA01234"))
+        us = str(ps5_paket(self.t / "us.pkg", titel="Crazy Chicken", title_id="PPSA05678"))
+        anders = str(ps5_paket(self.t / "anders.pkg", titel="Anderes Spiel", title_id="PPSA09999"))
+        ordner = self.t / "anderes spiel"                       # gleicher Name wie ``anders`` bis auf die Schreibung
+        ordner.mkdir()
+        app._pkg_namen_mit_kennung = app._pkg_namensgleiche([eu, us, anders, str(ordner)], "exfat")
+        self.assertEqual("Crazy Chicken [PPSA01234]", app._batch_zielname(eu, "exfat"))
+        self.assertEqual("Crazy Chicken [PPSA05678]", app._batch_zielname(us, "exfat"))
+        self.assertEqual("Anderes Spiel [PPSA09999]", app._batch_zielname(anders, "exfat"), "exFAT und Windows falten die Schreibung")
+        self.assertEqual("anderes spiel", app._batch_zielname(str(ordner), "exfat"), "ein Ordner behaelt seinen Namen")
+        # Gegenprobe: ohne Namensgleichheit keine Kennung, und ein neuer Lauf rechnet von vorn
+        app._pkg_namen_mit_kennung = app._pkg_namensgleiche([eu, str(ordner)], "exfat")
+        self.assertEqual(frozenset(), app._pkg_namen_mit_kennung)
+        self.assertEqual("Crazy Chicken", app._batch_zielname(eu, "exfat"))
+        self.assertEqual(frozenset(), app._pkg_namensgleiche([eu], "exfat"), "eine Quelle allein kollidiert nie")
+        app._pkg_namen_mit_kennung = app._pkg_namensgleiche([eu, us], "exfat")
+        with mock.patch.object(app, "_ausgabe_vorlage", return_value="{title} [{title_id}]"):
+            self.assertEqual("Crazy Chicken [PPSA05678]", app._paket_quelle_stamm(us, "exfat"),
+                             "steht die Kennung schon im Namen, kommt sie nicht ein zweites Mal dazu")
+
+    def test_der_lauf_setzt_die_namensgleichen_zurueck(self) -> None:
+        """Ein Einzellauf nach einer Sammelkonvertierung darf deren Kennungen nicht erben (Ueberschreibfrage und Bau)."""
+        quelle = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        start = quelle.index("def _run_engine_thread(")
+        ende = quelle.index("_get_expected_output_path(", start)
+        self.assertIn("self._pkg_namen_mit_kennung = frozenset()", quelle[start:ende])
+        sammel = quelle.index("sources = self._pkg_buendeln_und_melden(sources)")
+        self.assertIn("self._pkg_namen_mit_kennung = self._pkg_namensgleiche(sources, target_type)", quelle[sammel:sammel + 400])
 
     def test_einbau_wirkt_beim_paket_ziel_und_bei_ps4_nicht(self) -> None:
         ps4 = str(ps4_paket(self.t / "ps4.pkg"))
