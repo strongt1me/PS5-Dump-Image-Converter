@@ -6,6 +6,16 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.8 – in preparation
+
+- **New:** Button 13 “Orbit-Play-PS5” under CONSOLE: sends the Orbit Play helper to the PS5, shows the trust code and downloads the desktop app for your system, verified and with a progress bar while setting it up as well; plus its own guide in five languages.
+- **Fixed:** A PS5 package (.pkg) as source always appended the Title ID to the name, even with the template `{name}`. Now `{name}` stands for the game title without ID there; if you want the ID, use `{title} [{title_id}]`. If two games in a batch conversion would end up with the same name, those keep the ID.
+- **Changed:** The PKG / FPKG page now follows the output name template as well; only the folder when extracting is still named “Title [PPSA…]”.
+- **Changed:** The search for a new version of the program runs once per calendar day instead of at the earliest 24 hours after the last search.
+- **Updated:** Dump Forge 0.6.3 → 0.6.4, the console ELF with AMPR EMU NG 0.5.3.
+
+---
+
 ## v2.0.7 – 2026-12-10
 
 - **Changed:** The PKG / FPKG page sets a minimum window size, so you normally no longer need to scroll there.
