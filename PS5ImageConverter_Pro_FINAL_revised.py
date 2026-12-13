@@ -16069,8 +16069,12 @@ class PS5ConverterGUI:
             except OSError as exc:
                 _setzen("app_status", "orbitplay.status_start_fehler", fehler=str(exc))
                 return False
-            ip = self._konsole_ip_var().get().strip() or "?"
-            _setzen("app_status", meldung, ip=ip, pfad=pfad)
+            ip = self._konsole_ip_var().get().strip()
+            if ip:
+                _setzen("app_status", meldung, ip=ip, pfad=pfad)
+            else:
+                # Ohne bekannte Adresse stand hier "die Adresse ?" (gemessen 13.12.2026) - eigener Text je Sprache.
+                _setzen("app_status", meldung + "_ohne_ip", pfad=pfad)
             return True
 
         def _anleitung() -> None:

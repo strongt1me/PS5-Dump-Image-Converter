@@ -142,7 +142,11 @@ def app_kandidaten(system: str = "", umgebung: "Mapping[str, str] | None" = None
                 start = os.path.join(basis, "Microsoft", "Windows", "Start Menu", "Programs")
                 muster += [os.path.join(start, "Orbit Play*.lnk"), os.path.join(start, "*", "Orbit Play*.lnk")]
         if lokal:
-            muster += [os.path.join(lokal, "Programs", "*", "OrbitPlay.exe"), os.path.join(lokal, "*", "OrbitPlay.exe")]
+            muster += [os.path.join(lokal, "Programs", "*", "OrbitPlay.exe"), os.path.join(lokal, "*", "OrbitPlay.exe"),
+                       # Das Setup 0.8.1 (Inno Setup) legt zwei Ebenen tief ab - gemessen 13.12.2026:
+                       # %LOCALAPPDATA%\Programs\Orbit Play\Orbit Play\OrbitPlay.exe. Ohne Startmenue-Eintrag (im
+                       # Assistenten abwaehlbar) fand die Suche die App sonst nicht.
+                       os.path.join(lokal, "Programs", "*", "*", "OrbitPlay.exe")]
             # Die portable Fassung, wie sie das Programm selbst einrichtet (zielordner: je Fassung ein Ordner).
             portabel = os.path.join(lokal, "Programs", "Orbit Play Portable")
             muster += [os.path.join(portabel, "*", "OrbitPlay.exe"), os.path.join(portabel, "*", "*", "OrbitPlay.exe")]

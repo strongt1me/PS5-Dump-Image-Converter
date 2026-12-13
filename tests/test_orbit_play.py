@@ -331,6 +331,23 @@ class DownloadModulTests(unittest.TestCase):
                              op.zielordner("win32", {"LOCALAPPDATA": lokal}))
             self.assertEqual(exe, op.app_finden("", "win32", {"LOCALAPPDATA": lokal}, heim=lokal))
 
+    def test_der_ort_des_setups_wird_auch_ohne_startmenue_gefunden(self) -> None:
+        """Gemessen 13.12.2026: Das Setup 0.8.1 legt nach Programs\\Orbit Play\\Orbit Play\\OrbitPlay.exe ab - zwei
+        Ebenen tief. Ohne Startmenue-Eintrag (im Assistenten abwaehlbar) fand die Suche die App vorher nicht."""
+        with tempfile.TemporaryDirectory() as wurzel:
+            lokal = os.path.join(wurzel, "Local")
+            appdata = os.path.join(wurzel, "Roaming")
+            umgebung = {"LOCALAPPDATA": lokal, "APPDATA": appdata}
+            exe = os.path.join(lokal, "Programs", "Orbit Play", "Orbit Play", "OrbitPlay.exe")
+            os.makedirs(os.path.dirname(exe))
+            Path(exe).write_bytes(b"MZ")
+            self.assertEqual(exe, op.app_finden(system="win32", umgebung=umgebung, heim=wurzel))
+            # Die Verknuepfung des Setups bleibt vorn.
+            lnk = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Orbit Play.lnk")
+            os.makedirs(os.path.dirname(lnk))
+            Path(lnk).write_bytes(b"L")
+            self.assertEqual(lnk, op.app_finden(system="win32", umgebung=umgebung, heim=wurzel))
+
 
 class KatalogTests(unittest.TestCase):
 
@@ -493,6 +510,37 @@ class SeiteTests(unittest.TestCase):
                 self._knopf("orbitplay.btn_starten")._command()
             startfile.assert_called_once_with(exe)
         self.assertTrue(any(t.startswith("Orbit Play ist gestartet") and "192.0.2.7" in t for t in self._texte()))
+
+    def test_ohne_adresse_nennt_der_start_keine_fragezeichen_adresse(self) -> None:
+        """Gemessen 13.12.2026: ohne bekannte Adresse stand "die Adresse ? und den Vertrauenscode" in der Meldung."""
+        self.app._konsole_ip_var().set("")
+        with tempfile.TemporaryDirectory() as ordner:
+            exe = os.path.join(ordner, "OrbitPlay.exe")
+            Path(exe).write_bytes(b"MZ")
+            with mock.patch.object(self.app, "_load_setting",
+                                   side_effect=lambda k, d=None: exe if k == op.EINSTELLUNG_APP else d), \
+                    mock.patch.object(op, "startbefehl", return_value=("datei", [exe])), \
+                    mock.patch.object(APP.os, "startfile", create=True):
+                self._knopf("orbitplay.btn_starten")._command()
+        _WURZEL.update()
+        self.assertIn(STRINGS["orbitplay.status_gestartet_ohne_ip"]["de"], self._texte())
+        self.assertFalse([t for t in self._texte() if "Adresse ?" in t], self._texte())
+        try:
+            self.app._current_language = "en"
+            self.app._konsole_orbit_beschriften()
+            _WURZEL.update()
+            self.assertIn(STRINGS["orbitplay.status_gestartet_ohne_ip"]["en"], self._texte())
+        finally:
+            self.app._current_language = "de"
+            self.app._konsole_orbit_beschriften()
+
+    def test_jede_startmeldung_hat_eine_fassung_ohne_adresse(self) -> None:
+        for schluessel in ("orbitplay.status_gestartet", "orbitplay.status_eingerichtet"):
+            for sprache in SUPPORTED_LANGUAGES:
+                mit, ohne = STRINGS[schluessel][sprache], STRINGS[schluessel + "_ohne_ip"][sprache]
+                self.assertIn("{ip}", mit)
+                self.assertNotIn("{ip}", ohne)
+                self.assertEqual("{pfad}" in mit, "{pfad}" in ohne, (schluessel, sprache))
 
     def test_meldungen_folgen_dem_sprachwechsel(self) -> None:
         self.app._konsole_ip_var().set("")
