@@ -9,7 +9,13 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 ## v2.0.8 – in Vorbereitung
 
 - **Neu:** Knopf 13 „Orbit-Play-PS5“ unter KONSOLE: schickt den Orbit-Play-Helfer an die PS5, zeigt den Vertrauenscode und lädt die Desktop-App für dein System herunter, geprüft und mit Fortschrittsanzeige auch beim Einrichten; dazu eine eigene Anleitung in fünf Sprachen.
-- **Behoben:** Ein PS5-Paket (.pkg) als Quelle hängte die Title-ID immer an den Namen an, auch mit der Vorlage `{name}`. Jetzt steht `{name}` dort für den Spieltitel ohne ID; wer die ID möchte, nimmt `{title} [{title_id}]`. Ergäben in einer Sammelkonvertierung zwei Spiele denselben Namen, behalten diese die ID.
+- **Behoben:** Ein PS5-Paket (.pkg) als Quelle hängte die Title-ID immer an den Namen an, auch mit der Vorlage `{name}`. Jetzt steht `{name}` dort für den Spieltitel ohne ID; wer die ID möchte, nimmt `{title} [{title_id}]`.
+- **Geändert:** Ergäben in einer Sammelkonvertierung zwei Spiele mit `{name}` denselben Namen, behalten diese die Title-ID.
+- **Behoben:** Orbit Play findet die per Setup eingerichtete Desktop-App jetzt auch ohne Eintrag im Startmenü; ist die Adresse deiner PS5 noch unbekannt, steht in der Startmeldung kein „?“ mehr.
+- **Behoben:** Der AMPR-Mitschnitt-Assistent sagt jetzt vor dem ersten Durchlauf, wenn dein Titel nichts aufzeichnen kann (Unity oder ohne libSceAmpr), statt dich bis zu fünf Durchläufe spielen zu lassen.
+- **Behoben:** Fehlt nach dem Spielen nur die Aufnahme, meldet der Mitschnitt-Assistent, dass der Emulator lief, statt „wahrscheinlich läuft das Spiel noch“.
+- **Geändert:** Beim Packen ohne Originale verweist das Programm bei Unity-Titeln nicht mehr auf ein Profil aus Konsolen-Mitschnitten – bei ihnen entsteht keines.
+- **Behoben:** Im LZ4-Asset-Pack trug die Meldung „nichts zu packen“ die Marke des zstd-Wegs; jetzt steht dort [AMPR-PACK].
 - **Geändert:** Die Seite PKG / FPKG folgt jetzt ebenfalls der Vorlage für den Ausgabenamen; nur der Ordner beim Extrahieren heißt weiter „Titel [PPSA…]“.
 - **Geändert:** Die Suche nach einer neuen Fassung des Programms läuft einmal je Kalendertag statt frühestens 24 Stunden nach der letzten Suche.
 - **Aktualisiert:** Dump Forge 0.6.3 → 0.6.4, die Konsolen-ELF mit AMPR EMU NG 0.5.3.
