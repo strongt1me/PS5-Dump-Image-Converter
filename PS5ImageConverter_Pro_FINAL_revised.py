@@ -43940,7 +43940,8 @@ class PS5ConverterGUI:
             if gewaehlt.auto_loose_uebergangen:
                 self._append_to_log(self._t("ampr_pack.strom_auto_loose", count=gewaehlt.auto_loose_uebergangen))
             if not gewaehlt.gepackt:
-                self._append_to_log(self._t("ampr_zstd.nichts_zu_packen"))
+                # Eigener LZ4-Text: bis 13.12.2026 stand hier die zstd-Zeile mit "[AMPR-ZSTD]" mitten im LZ4-Lauf.
+                self._append_to_log(self._t("ampr_pack.nichts_zu_packen"))
                 return False
             # Dieselben Riegel wie nach dem Packen im Ordner - nur frueher, vor dem ersten Byte Arbeit.
             systemdateien = ampr_assetpakete.systemdateien_aus_dateien([rel for rel, _g in gewaehlt.gepackt])
@@ -44751,10 +44752,14 @@ class PS5ConverterGUI:
             for pfad in merkmale[:8]:
                 self._append_to_log(self._t("ampr_pack.direktleser_merkmal", path=pfad))
             self._append_to_log(self._t("ampr_pack.direktleser_riegel"))
-        else:
-            # Nicht erkannt heisst nicht "liest ueber APR" - Arkanoid war der
-            # Gegenbeweis. Deshalb hier derselbe Riegel mit eigener Begruendung.
-            self._append_to_log(self._t("ampr_pack.riegel_ohne_erkennung"))
+            # Kein Ausweg ueber Mitschnitte: Bis zum 13.12.2026 stand hier auch bei Unity "nur mit einem eigenen
+            # Packprofil aus Konsolen-Mitschnitten" - an der Konsole zeichnete der Mitschnitt-Assistent bei zwei
+            # Unity-Titeln nichts auf (siehe _ampr_mitschnitt_aufnahme_moeglich).
+            self._append_to_log(self._t("ampr_pack.direktleser_ohne_ausweg", engine=engine))
+            return False
+        # Nicht erkannt heisst nicht "liest ueber APR" - Arkanoid war der
+        # Gegenbeweis. Deshalb hier derselbe Riegel mit eigener Begruendung.
+        self._append_to_log(self._t("ampr_pack.riegel_ohne_erkennung"))
         self._append_to_log(self._t("ampr_pack.direktleser_ausweg"))
         return False
 
@@ -66777,6 +66782,9 @@ class PS5ConverterGUI:
             title_id = self._ampr_mitschnitt_titel_aus_ordner(dump)
             melde(self._t("amprmitschnitt.dump_chosen",
                           name=os.path.basename(dump), title_id=title_id or "?"))
+            # Vor jeder Aenderung an der Konsole: Kann dieser Titel ueberhaupt etwas aufzeichnen?
+            if not self._ampr_mitschnitt_aufnahme_moeglich(win, dump, melde):
+                return
             if abgebrochen():
                 melde(self._t("amprmitschnitt.cancelled"))
                 return
@@ -66911,6 +66919,51 @@ class PS5ConverterGUI:
         if not fertig.wait(self._AMPR_GEN_ANTWORT_GRENZE):
             return ""
         return ergebnis.get("pfad", "")
+
+    def _ampr_mitschnitt_aufnahme_moeglich(self, win, dump: str, melde) -> bool:
+        """Kann dieser Titel ueberhaupt etwas aufzeichnen? Fragt nach, bevor an der Konsole etwas geschieht.
+
+        Die Aufnahme (``ampr_commands.bin``) entsteht nur aus Lesevorgaengen ueber APR. Gemessen an der Konsole (13.12.2026,
+        FW 12.00, ShadowMount+ 1.7beta12, AMPR EMU 0.4.2.1 test-debug-pack, Spielordner in /data/homebrew): Arcade Game
+        Zone und Asterix & Obelix Heroes - beide Unity - bekamen die Aufnahme-Bibliothek eingehaengt, der Emulator schrieb
+        seine neun Startzeilen ins ``ampr_emu.log`` samt ``ampr.commandLog.writer.start``; Asterix lief vier Minuten und
+        wurde normal beendet - eine ``ampr_commands.bin`` entstand trotzdem nie. Ein Titel ganz ohne libSceAmpr-Importe
+        ruft den Emulator gar nicht erst auf (Arkanoid, 21.09.2026: nicht einmal ein ``ampr_emu.log``). Bis dahin liess
+        der Assistent fuenf Durchlaeufe spielen und meldete erst am Ende "kein Profil moeglich".
+
+        Die Pruefung ist eine Auskunft, kein Riegel: Wer weiss, dass sein Titel doch ueber APR liest, macht weiter.
+
+        Returns:
+            True = weitermachen (keine Bedenken, oder der Anwender will es trotzdem versuchen).
+        """
+        try:
+            engine, _merkmale = ampr_assetpakete.direktleser_merkmale(dump)
+        except Exception as exc:                              # noqa: BLE001 - Auskunft, kein Riegel
+            logger.debug("Direktleser nicht pruefbar (%s): %s", dump, exc)
+            engine = ""
+        ohne_ampr = False
+        try:
+            importe = ps5_backport.symbole_aus_datei(os.path.join(dump, "eboot.bin")).get("importe") or {}
+            # Nur wenn ueberhaupt Importe lesbar waren: ein unlesbares eboot.bin heisst "unbekannt", nicht "ohne AMPR".
+            ohne_ampr = bool(importe) and not any("Ampr" in str(bibliothek) for bibliothek in importe)
+        except Exception as exc:                              # noqa: BLE001 - verschluesselt, beschaedigt, kein ELF
+            logger.debug("Importe des eboot.bin nicht lesbar (%s): %s", dump, exc)
+        if ohne_ampr:
+            grund = self._t("amprmitschnitt.kein_ampr_import")
+        elif engine:
+            grund = self._t("amprmitschnitt.direktleser", engine=engine)
+        else:
+            return True
+        melde("!! " + grund)
+        optionen = [("stop", self._t("amprmitschnitt.q_ohne_apr_stop"),
+                     self._t("amprmitschnitt.q_ohne_apr_stop_why")),
+                    ("go", self._t("amprmitschnitt.q_ohne_apr_go"),
+                     self._t("amprmitschnitt.q_ohne_apr_go_why"))]
+        wahl = self._ampr_gen_frage(win, self._t("amprmitschnitt.q_ohne_apr"), grund, optionen)
+        if wahl != "go":
+            melde(self._t("amprmitschnitt.cancelled"))
+            return False
+        return True
 
     def _ampr_mitschnitt_titel_aus_ordner(self, dump: str) -> str:
         """Liest die Title-ID aus der param.json des lokalen Dumps.
@@ -67695,6 +67748,7 @@ class PS5ConverterGUI:
             os.makedirs(lauf_ordner, exist_ok=True)
             fehler = ""
             unvollstaendig = False
+            protokoll_da = False
             ftp = None
             try:
                 ftp = verbinden()
@@ -67703,6 +67757,13 @@ class PS5ConverterGUI:
                     ziel = os.path.join(lauf_ordner, name)
                     if not konsole_ftp.datei_holen(ftp, fern, ziel):
                         unvollstaendig = True
+                        if name == "ampr_commands.bin":
+                            # Liegt das Protokoll des Emulators da, lief er - dann fehlt nur die Aufnahme. Bis zum
+                            # 13.12.2026 hiess es hier immer "wahrscheinlich laeuft das Spiel noch", auch nach normalem
+                            # Beenden (gemessen an zwei Unity-Titeln, siehe _ampr_mitschnitt_aufnahme_moeglich).
+                            protokoll_da = konsole_ftp.datei_holen(
+                                ftp, "%s/ampr_emu.log" % spielpfad.rstrip("/"),
+                                os.path.join(lauf_ordner, "ampr_emu.log"))
                         break
             except Exception as exc:                      # noqa: BLE001 - Verbindung, ftplib
                 fehler = self._ftp_fehler_text(exc)
@@ -67734,7 +67795,8 @@ class PS5ConverterGUI:
             wahl = self._ampr_gen_frage(
                 win, self._t("amprmitschnitt.q_segment_retry", title=titel),
                 self._t("amprmitschnitt.q_segment_retry_why",
-                        error=fehler or self._t("amprmitschnitt.segment_not_ready")),
+                        error=fehler or self._t("amprmitschnitt.segment_no_commands" if protokoll_da
+                                                else "amprmitschnitt.segment_not_ready")),
                 optionen, grenze=self._AMPR_MITSCHNITT_SPIELZEIT_GRENZE)
             if wahl == "retry":
                 continue

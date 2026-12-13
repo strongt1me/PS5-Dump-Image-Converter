@@ -617,7 +617,7 @@ class Messung:
 
 def _pruefen_vorab(auswahl: Lz4Auswahl) -> None:
     if not auswahl.gepackt:
-        raise Lz4PackFehler("ampr_zstd.nichts_zu_packen")
+        raise Lz4PackFehler("ampr_pack.nichts_zu_packen")
     if auswahl.config is None:
         raise Lz4PackFehler("kein Profil")
 

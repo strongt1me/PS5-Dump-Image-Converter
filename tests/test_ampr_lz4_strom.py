@@ -38,6 +38,7 @@ from ps5_validator.utils import ampr_assetpakete as ap       # noqa: E402
 from ps5_validator.utils import ampr_lz4pack as l4           # noqa: E402
 from ps5_validator.utils import spielbaum as sb              # noqa: E402
 from ps5_validator.utils.param_manifest import create_default_param   # noqa: E402
+from ps5_validator.utils.i18n import STRINGS as I18N_STRINGS     # noqa: E402
 
 GUI = APP.PS5ConverterGUI
 NG_LIB = b"MZ-ampr-emu-ng-" + bytes(range(256)) * 8
@@ -264,7 +265,7 @@ class AuswahlTests(_Grundlage):
         auswahl = l4.auswaehlen(baum, index, self.profil)
         with self.assertRaises(l4.Lz4PackFehler) as ctx:
             l4.messen(baum, auswahl)
-        self.assertEqual("ampr_zstd.nichts_zu_packen", str(ctx.exception))
+        self.assertEqual("ampr_pack.nichts_zu_packen", str(ctx.exception))
 
     def test_datei_fehlt_in_der_quelle(self) -> None:
         os.remove(os.path.join(self.spiel, "data", "a.pak"))
@@ -706,6 +707,27 @@ class StromWegTests(_HauptGrundlage):
             self.assertNotIn("eboot.bin", packen)
             self.assertNotIn("sce_sys/param.json", packen)
         self.assertEqual([], [z for z in ap.systemdateien_im_pack(zeilen)])
+
+    def test_nichts_zu_packen_meldet_der_lz4_lauf_als_lz4(self) -> None:
+        """Gemessen 13.12.2026 (Crazy Chicken Shooter, LZ4): Mitten im LZ4-Lauf stand "[AMPR-ZSTD] Es gibt nichts zu
+        packen". Jetzt traegt die Zeile die Marke des LZ4-Laufs."""
+        schlank = {rel: daten for rel, daten in self.inhalt.items()
+                   if rel.startswith(("eboot.bin", "sce_sys/", "fakelib/", "sce_module/"))}
+        ordner = os.path.join(self.tmp, "schlank")
+        _schreiben(ordner, schlank)
+        quelle = os.path.join(self.tmp, "schlank.exfat")
+        with open(quelle, "wb") as fh:
+            for stueck in iter_exfat_image(Path(ordner)):
+                fh.write(stueck)
+        g, _ok = self.lauf(quelle, lib=b"drakmor-ampr-emu-lib" * 30)
+        self.assertIn(I18N_STRINGS["ampr_pack.nichts_zu_packen"]["de"], g._log_lines)
+        self.assertFalse([z for z in g._log_lines if "[AMPR-ZSTD]" in z], g._log_lines)
+
+    def test_jede_sprache_traegt_die_marke_des_lz4_laufs(self) -> None:
+        for sprache, text in I18N_STRINGS["ampr_pack.nichts_zu_packen"].items():
+            self.assertTrue(text.startswith("[AMPR-PACK] "), sprache)
+        for sprache, text in I18N_STRINGS["ampr_zstd.nichts_zu_packen"].items():
+            self.assertTrue(text.startswith("[AMPR-ZSTD] "), sprache)
 
     def test_ng_packt_alles_ausser_den_systemdateien_wie_forge(self) -> None:
         """Mit ampr-emu-ng: Texte, Filme und Konfigs kommen mit in die Baender; Systemwege, ``.ini`` und leere Dateien bleiben."""

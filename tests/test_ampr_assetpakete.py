@@ -790,9 +790,24 @@ class DirektleserRiegelTests(unittest.TestCase):
             self.assertIn("ampr_pack.direktleser_erkannt", text)
             self.assertIn("Unity", text)
             self.assertIn("ampr_pack.direktleser_riegel", text)
-            self.assertIn("ampr_pack.direktleser_ausweg", text)
             self.assertIn("Media/data.unity3d", text,
                           "Die gefundenen Dateien gehoeren in die Meldung.")
+
+    def test_bei_unity_kein_ausweg_ueber_mitschnitte(self):
+        """13.12.2026 an der Konsole: Der Mitschnitt-Assistent zeichnete bei zwei Unity-Titeln nichts auf.
+
+        Bis dahin empfahl der Riegel auch bei Unity "nur mit einem eigenen Packprofil aus Konsolen-Mitschnitten" - ein Weg,
+        der bei diesen Titeln nie ein Profil liefert. Bei einer nicht erkannten Engine bleibt der Ausweg stehen
+        (``test_ohne_erkannte_engine_bleiben_die_originale_trotzdem``).
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="ampr_riegel_") as basis:
+            gui = self._fenster()
+            self.assertFalse(gui._ampr_direktleser_riegel(self._unity_ordner(basis), True))
+            text = "\n".join(gui._protokoll)
+            self.assertIn("ampr_pack.direktleser_ohne_ausweg ['Unity']", text)
+            self.assertNotIn("ampr_pack.direktleser_ausweg", text)
 
     def test_ein_eigenes_profil_entscheidet_der_anwender(self):
         """Wer aus Mitschnitten packt, weiss, was der Titel ueber APR liest."""

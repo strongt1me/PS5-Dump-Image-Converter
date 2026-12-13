@@ -66,6 +66,7 @@ _METHODEN = (
     "_show_ampr_mitschnitt_assistent",
     "_ampr_mitschnitt_automatik",
     "_ampr_mitschnitt_ordner_fragen",
+    "_ampr_mitschnitt_aufnahme_moeglich",
     "_ampr_mitschnitt_titel_aus_ordner",
     "_ampr_mitschnitt_spiel_zuordnen",
     "_ampr_mitschnitt_shadowmount_pruefen",
@@ -309,6 +310,130 @@ class SicherungsPfadTests(unittest.TestCase):
         self.assertEqual(os.path.abspath(erwartet), ergebnis)
         holen.assert_called_once()
         self.assertEqual(ergebnis, holen.call_args.args[2])
+
+
+class AufnahmeMoeglichTests(unittest.TestCase):
+    """13.12.2026 an der Konsole (.94): Arcade Game Zone und Asterix & Obelix Heroes - beide Unity - liefen mit der
+    Aufnahme-Bibliothek, Asterix vier Minuten und normal beendet; eine ``ampr_commands.bin`` entstand nie. Der Assistent
+    liess trotzdem bis zu fuenf Durchlaeufe spielen und sagte am Ende "wahrscheinlich laeuft das Spiel noch"."""
+
+    def setUp(self) -> None:
+        import tempfile
+        self.modul = _lade_hauptprogramm()
+        self.gui = self.modul.PS5ConverterGUI.__new__(self.modul.PS5ConverterGUI)
+        self.gui._current_language = "de"
+        self.dump = tempfile.mkdtemp(prefix="mitschnitt_pruefung_")
+        self.addCleanup(__import__("shutil").rmtree, self.dump, True)
+        (Path(self.dump) / "sce_sys").mkdir()
+        (Path(self.dump) / "sce_sys" / "param.json").write_text('{"titleId": "PPSA12345"}', encoding="utf-8")
+        (Path(self.dump) / "eboot.bin").write_bytes(b"x")
+        self.meldungen: list = []
+
+    def _unity(self) -> None:
+        (Path(self.dump) / "Media").mkdir()
+        (Path(self.dump) / "Media" / "data.unity3d").write_bytes(b"x" * 32)
+
+    def _pruefen(self, importe, antwort: str = "stop"):
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei",
+                               return_value={"importe": importe}), \
+                mock.patch.object(self.gui, "_ampr_gen_frage", return_value=antwort) as frage:
+            ergebnis = self.gui._ampr_mitschnitt_aufnahme_moeglich(None, self.dump, self.meldungen.append)
+        return ergebnis, frage
+
+    def test_unity_wird_vor_dem_ersten_durchlauf_genannt(self) -> None:
+        self._unity()
+        ergebnis, frage = self._pruefen({"libSceAmpr": {"a"}, "libkernel": {"b"}})
+        self.assertFalse(ergebnis, "Empfohlen ist Abbrechen - ohne Ja geht es nicht weiter.")
+        frage.assert_called_once()
+        self.assertIn("Unity", frage.call_args.args[2])
+        self.assertEqual(["stop", "go"], [o[0] for o in frage.call_args.args[3]], "Abbrechen steht vorn (empfohlen).")
+        self.assertTrue(self.meldungen[0].startswith("!! "), self.meldungen)
+
+    def test_trotzdem_versuchen_geht_weiter(self) -> None:
+        self._unity()
+        ergebnis, _frage = self._pruefen({"libSceAmpr": {"a"}}, antwort="go")
+        self.assertTrue(ergebnis)
+
+    def test_ohne_ampr_import_wird_gefragt(self) -> None:
+        ergebnis, frage = self._pruefen({"libkernel": {"b"}, "libc": {"c"}})
+        self.assertFalse(ergebnis)
+        self.assertIn("libSceAmpr", frage.call_args.args[2])
+
+    def test_ein_apr_titel_laeuft_ohne_frage_durch(self) -> None:
+        ergebnis, frage = self._pruefen({"libSceAmpr": {"a"}, "libkernel": {"b"}})
+        self.assertTrue(ergebnis)
+        frage.assert_not_called()
+        self.assertEqual([], self.meldungen)
+
+    def test_ein_unlesbares_eboot_ist_kein_befund(self) -> None:
+        """Keine lesbaren Importe heisst "unbekannt", nicht "ohne AMPR" - dann wird nicht gefragt."""
+        ergebnis, frage = self._pruefen({})
+        self.assertTrue(ergebnis)
+        frage.assert_not_called()
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei", side_effect=ValueError("kaputt")), \
+                mock.patch.object(self.gui, "_ampr_gen_frage") as frage2:
+            self.assertTrue(self.gui._ampr_mitschnitt_aufnahme_moeglich(None, self.dump, self.meldungen.append))
+        frage2.assert_not_called()
+
+    def test_nach_abbruch_wird_die_konsole_nicht_angefasst(self) -> None:
+        """Die Pruefung steht vor Schritt 2: kein Verbinden, also auch nichts zurueckzustellen."""
+        with mock.patch.object(self.gui, "_ampr_mitschnitt_ordner_fragen", return_value=self.dump), \
+                mock.patch.object(self.gui, "_meta_from_param_json_payload", return_value={"title_id": "PPSA12345"}), \
+                mock.patch.object(self.gui, "_ampr_mitschnitt_aufnahme_moeglich", return_value=False) as pruefung, \
+                mock.patch.object(self.gui, "_ampr_gen_adresse_finden") as adresse, \
+                mock.patch.object(self.gui, "_ampr_mitschnitt_zurueckstellen") as zurueck:
+            self.gui._ampr_mitschnitt_automatik(None, self.meldungen.append, {}, lambda: False)
+        pruefung.assert_called_once()
+        adresse.assert_not_called()
+        zurueck.assert_not_called()
+
+
+class FehlendeAufnahmeTests(unittest.TestCase):
+    """Fehlt nur ``ampr_commands.bin``, das ``ampr_emu.log`` aber liegt da, lief der Emulator - dann sagt die Frage das,
+    statt "wahrscheinlich laeuft das Spiel noch" (13.12.2026, Asterix nach normalem Beenden)."""
+
+    def setUp(self) -> None:
+        import tempfile
+        self.modul = _lade_hauptprogramm()
+        self.gui = self.modul.PS5ConverterGUI.__new__(self.modul.PS5ConverterGUI)
+        self.gui._current_language = "de"
+        self.ordner = tempfile.mkdtemp(prefix="mitschnitt_holen_")
+        self.addCleanup(__import__("shutil").rmtree, self.ordner, True)
+
+    def _holen(self, vorhanden: set):
+        def _datei_holen(_ftp, fern, _ziel):
+            return fern.rsplit("/", 1)[-1] in vorhanden
+
+        class _Ftp:
+            def quit(self):
+                return None
+
+        with mock.patch.object(self.modul.konsole_ftp, "datei_holen", side_effect=_datei_holen), \
+                mock.patch.object(self.gui, "_ampr_gen_frage", return_value="stop") as frage:
+            ergebnis = self.gui._ampr_mitschnitt_lauf_herunterladen(
+                None, _Ftp, "/data/homebrew/SPIEL", os.path.join(self.ordner, "lauf"), "Lauf", lambda _t: None)
+        self.assertEqual("stop", ergebnis)
+        return frage.call_args.args[2]
+
+    def test_protokoll_ohne_aufnahme_sagt_dass_der_emulator_lief(self) -> None:
+        erklaerung = self._holen({"ampr_emu.log", "ampr_emu.index"})
+        self.assertEqual(self.gui._t("amprmitschnitt.segment_no_commands"), erklaerung)
+        self.assertNotIn("wahrscheinlich", erklaerung)
+
+    def test_ganz_ohne_daten_bleibt_es_beim_alten_satz(self) -> None:
+        erklaerung = self._holen(set())
+        self.assertEqual(self.gui._t("amprmitschnitt.segment_not_ready"), erklaerung)
+
+    def test_jede_sprache_hat_die_neuen_texte(self) -> None:
+        for schluessel in ("amprmitschnitt.segment_no_commands", "amprmitschnitt.direktleser",
+                           "amprmitschnitt.kein_ampr_import", "amprmitschnitt.q_ohne_apr",
+                           "amprmitschnitt.q_ohne_apr_stop_why", "amprmitschnitt.q_ohne_apr_go_why",
+                           "ampr_pack.direktleser_ohne_ausweg"):
+            for sprache in ("de", "en", "es", "it", "fr"):
+                with self.subTest(schluessel=schluessel, sprache=sprache):
+                    self.assertTrue(STRINGS[schluessel][sprache].strip())
+                    if "{engine}" in STRINGS[schluessel]["de"]:
+                        self.assertIn("{engine}", STRINGS[schluessel][sprache])
 
 
 @unittest.skipUnless(_TK_DA, "keine Anzeige verfuegbar")
