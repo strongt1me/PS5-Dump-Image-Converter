@@ -18,6 +18,7 @@ sys.path.insert(0, str(PROJEKT))
 
 import pruefumgebung                                        # noqa: E402,F401
 from PS5ImageConverter_Pro_FINAL_revised import PS5ConverterGUI as GUI   # noqa: E402
+from ps5_validator.utils import forge_cli                   # noqa: E402
 
 LEER = [" " * 19] * 7
 
@@ -101,6 +102,18 @@ class MerkmalAbbildTests(unittest.TestCase):
 
     def test_ein_ordnername_allein_ohne_datei_zaehlt_nicht(self) -> None:
         self.assertEqual("", GUI._dlc_merkmal_in(["addcont0"]))
+
+
+class HuelleTests(unittest.TestCase):
+    def test_eine_huelle_gilt_bei_playgo_und_dlc_als_nicht_einsehbar(self) -> None:
+        """Schlusspruefung 17.12.2026: Sieht Dump Forge nur das eingepackte Abbild, heisst "nichts gefunden" nicht "nichts noetig"."""
+        g = GUI.__new__(GUI)
+        g._abbild_eintraege = lambda src: None
+        for fakten, erwartet in ((forge_cli.QuellFakten(nur_huelle=True), None), (forge_cli.QuellFakten(), "")):
+            with self.subTest(huelle=fakten.nur_huelle):
+                g._quellfakten_der_quelle = lambda src, f=fakten: f
+                self.assertEqual(erwartet, g._playgo_merkmal_der_quelle(__file__))
+                self.assertEqual(erwartet, g._dlc_merkmal_der_quelle(__file__))
 
 
 class FrageTests(unittest.TestCase):

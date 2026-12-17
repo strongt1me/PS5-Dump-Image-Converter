@@ -983,6 +983,12 @@ class FensterTests(unittest.TestCase):
         self.assertFalse(fz._PFADARTIG.match("[finalize] NAPS plaintext integrity tables (SHA3/ihsh/rhsh): started"))
 
     # ---------------- Umwandeln = entpacken + Aufgabe 1 ----------------
+    def _neuer_faden(self) -> threading.Thread:
+        """Wie ``_launch_task``: Ein begonnener Lauf hat einen neuen Aufgabenfaden - daran erkennt Seite 7 ihren eigenen."""
+        faden = self.app._task_thread = threading.Thread(target=lambda: None, daemon=True)
+        faden.start()
+        return faden
+
     def _aufgabe_1_attrappe(self, ok: bool = True, laeuft: bool = True, dauer: float = 0.8):
         gesehen: dict = {}
 
@@ -996,6 +1002,7 @@ class FensterTests(unittest.TestCase):
             if laeuft:
                 app.is_running = True
                 app._last_task_ok = False
+                self._neuer_faden()
 
                 def fertig() -> None:
                     app.is_running = False
@@ -1085,6 +1092,7 @@ class FensterTests(unittest.TestCase):
         def starten() -> None:                               # laeuft bis zum Abbruch (kein spaeter Rueckruf)
             app.is_running = True
             app._last_task_ok = False
+            self._neuer_faden()
 
         def abbrechen() -> None:
             app.is_running = False
@@ -1135,6 +1143,142 @@ class FensterTests(unittest.TestCase):
             f._starten()
             self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
         self.assertIn("Fehlgeschlagen", f.auftrag_var.get())
+
+    def _entpacken_starten(self, loeschen: "dict | None" = None) -> threading.Event:
+        """Seite 7 entpackt fuer Aufgabe 1 und wartet dabei auf das gelieferte Ereignis."""
+        self._zustand_sichern()
+        self._laden("alpha.pkg")
+        f, frei, echt = self.f, threading.Event(), self._entpacken_attrappe()
+        ziel = os.path.join(self.ordner, "ziel")
+        os.makedirs(ziel)
+        f.ziel_var.set(ziel)
+        f.aktion_var.set("umwandeln")
+        f._format_waehlen("ffpfsc")
+        for m in (mock.patch.object(wz, "extrahieren", side_effect=lambda *a, **k: (frei.wait(20), echt(*a, **k))[1]),
+                  mock.patch.object(fz.Ps5PkgFenster, "_loeschen_vorbereiten", return_value=(True, loeschen))):
+            m.start()
+            self.addCleanup(m.stop)
+        self.addCleanup(frei.set)
+        f._starten()
+        self.assertIsNotNone(f._job)
+        return frei
+
+    def test_solange_seite_7_fuer_aufgabe_1_entpackt_startet_keine_andere_aufgabe(self) -> None:
+        """Gesamtpruefung 17.12.2026: Sonst hielt Seite 7 den Lauf der anderen Aufgabe fuer ihren eigenen."""
+        app, f = self.app, self.f
+        self.assertFalse(app._seite7_braucht_aufgabe_1())
+        frei = self._entpacken_starten()
+        self.assertTrue(app._seite7_braucht_aufgabe_1())
+        faden = getattr(app, "_task_thread", None)
+        app._set_mode_from_sidebar("unpack_to_exfat")
+        with mock.patch.object(app, "_validate_source_path", side_effect=AssertionError("kam an der Sperre vorbei")) as pruefung:
+            app._launch_task()
+        pruefung.assert_not_called()
+        self.assertIs(faden, getattr(app, "_task_thread", None))
+        self.assertEqual([app._t("dialog.msg.seite7_braucht_aufgabe")], [a[1] for a in self.dialoge["info"]])
+        starten, gesehen = self._aufgabe_1_attrappe()
+        with mock.patch.object(app, "_launch_task", side_effect=lambda: (gesehen.update(frei=app._seite7_uebergibt), starten())):
+            frei.set()
+            self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
+        self.assertTrue(gesehen["frei"], "die eigene Uebergabe ist nicht gesperrt")
+        self.assertFalse(app._seite7_uebergibt or app._seite7_braucht_aufgabe_1())
+        self.assertTrue(f.auftrag_var.get().startswith("Fertig"))
+
+    def test_archiv_und_seite_7_kommen_sich_nicht_in_die_quere(self) -> None:
+        """Schlusspruefung 17.12.2026: Wurde bei der Uebergabe noch ein Archiv entpackt, wies Aufgabe 1 sie ab - die Arbeit von Seite 7 war weg."""
+        app, f = self.app, self.f
+        frei = self._entpacken_starten()
+        meldungen = self.dialoge["info"]
+        with mock.patch.object(app, "_get_runtime_temp_dir", side_effect=AssertionError("kam an der Sperre vorbei")) as weiter:
+            app._archiv_als_quelle(os.path.join(self.ordner, "anderes.zip"))
+        weiter.assert_not_called()
+        self.assertFalse(getattr(app, "_archiv_laeuft", False))
+        self.assertEqual([app._t("dialog.msg.seite7_braucht_aufgabe")], [a[1] for a in meldungen])
+        # Umgekehrt: Solange ein Archiv entpackt wird, beginnt Seite 7 nichts, was danach Aufgabe 1 braucht.
+        starten, _gesehen = self._aufgabe_1_attrappe()
+        with mock.patch.object(app, "_launch_task", side_effect=starten):
+            frei.set()
+            self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
+        meldungen.clear()
+        self.addCleanup(setattr, app, "_archiv_laeuft", False)
+        app._archiv_laeuft = True
+        f._starten()
+        self.assertIsNone(f._job)
+        self.assertEqual([app._t("quelle.archiv_noch_aktiv")], [a[1] for a in meldungen])
+
+    def test_nur_ein_lauf_fuer_aufgabe_1_sperrt_die_anderen_aufgaben(self) -> None:
+        f = self.f
+        self.addCleanup(setattr, f, "_job", None)
+        for art, gesperrt in (("umwandeln", True), ("pruefen", False), ("extrahieren", False), ("bauen", False), ("abbild", False)):
+            with self.subTest(art=art):
+                f._job = {"art": art}
+                self.assertEqual(gesperrt, f.braucht_aufgabe_1())
+        f._job = {"art": "umwandeln"}
+        self.addCleanup(setattr, f, "_schliesst", False)
+        f._schliesst = True
+        self.assertFalse(f.braucht_aufgabe_1(), "eine geschlossene Seite sperrt nichts mehr")
+
+    def test_der_erfolg_einer_fremden_aufgabe_loescht_die_quelle_nicht(self) -> None:
+        """Gemessen am 17.12.2026 (echte Aufgabe 2): "Fertig. Die Umwandlung ist abgeschlossen." - und das nie umgewandelte Paket war weg."""
+        app, f = self.app, self.f
+        paket = os.path.join(self.ordner, "alpha.pkg")
+        frei = self._entpacken_starten({"quelle": paket, "stempel": None})
+
+        def abgewiesen() -> None:                            # dort arbeitet schon etwas anderes, und es wird gelingen
+            app.is_running = True
+            _WURZEL.after(600, lambda: (setattr(app, "is_running", False), setattr(app, "_last_task_ok", True)))
+
+        with mock.patch.object(app, "_launch_task", side_effect=abgewiesen), \
+                mock.patch.object(fz.Ps5PkgFenster, "_nach_erfolg") as nach_erfolg:
+            frei.set()
+            self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
+            _pumpen(1.0)
+        nach_erfolg.assert_not_called()
+        self.assertTrue(os.path.isfile(paket))
+        self.assertIn("Fehlgeschlagen", f.auftrag_var.get())
+        self.assertIn(STRINGS["ps5pkg.log_convert_not_done"]["de"], f.protokoll.get("1.0", "end"))
+        self.assertEqual([], [o for o in f._staging if os.path.isdir(o)])
+
+    def test_ein_anderer_aufgabenfaden_zaehlt_nicht_als_eigener_lauf(self) -> None:
+        self._zustand_sichern()
+        app, f = self.app, self.f
+        for eigener in (True, False):
+            with self.subTest(eigener=eigener), mock.patch.object(fz.Ps5PkgFenster, "_nach_erfolg") as nach_erfolg:
+                faden = self._neuer_faden()
+                if not eigener:
+                    self._neuer_faden()
+                f._uebergabe = {"staging": "", "gesehen": True, "faden": faden, "info": None, "ziel": self.ordner,
+                                "ziel_vorher": None, "name": "x", "loeschen": {"quelle": "q", "stempel": None}}
+                app.is_running, app._last_task_ok = False, True
+                faden.join()
+                app._task_thread.join()
+                f._uebergabe_beobachten()
+                self.assertIsNone(f._uebergabe)
+                self.assertEqual(eigener, nach_erfolg.called)
+
+    def test_waehrend_aufgabe_1_nachfragt_wartet_seite_7_und_abbrechen_trifft_nur_ihren_lauf(self) -> None:
+        """Bis zum 17.12.2026 galt eine Rueckfrage, die laenger als 4 Sekunden offen stand, als "nicht begonnen"."""
+        self._zustand_sichern()
+        self._laden("alpha.pkg")
+        app, f = self.app, self.f
+        f.ziel_var.set(self.ordner)
+        for begonnen in (True, False):
+            with self.subTest(begonnen=begonnen), mock.patch.object(app, "_kill_task") as abbruch:
+                f._uebergabe = f._uebergabe_neu("", f.aktuell, "")
+
+                def fragt(begonnen=begonnen) -> None:
+                    for _ in range(60):                      # ueber 4 s im Takt der Seite
+                        f._uebergabe_beobachten()
+                    self.assertIsNotNone(f._uebergabe, "die Rueckfrage steht noch offen")
+                    f._abbrechen()
+                    abbruch.assert_not_called()
+                    if begonnen:
+                        self._neuer_faden()
+
+                with mock.patch.object(app, "_launch_task", side_effect=fragt):
+                    self.assertEqual(begonnen, f._uebergeben(self.ordner))
+                self.assertEqual(begonnen, abbruch.called)
+                f._uebergabe = None
 
     def test_laeuft_im_hauptfenster_eine_aufgabe_wird_nicht_umgewandelt(self) -> None:
         self._zustand_sichern()
@@ -1693,6 +1837,7 @@ class FensterTests(unittest.TestCase):
             gesehen["format"] = self.app.target_format.get()
             self.app.is_running = True
             self.app._last_task_ok = False
+            self._neuer_faden()
 
             def fertig() -> None:
                 self.app.is_running = False

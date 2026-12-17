@@ -2285,6 +2285,17 @@ class Ps5PkgFenster:
         """Laeuft gerade ein Auftrag, die Umwandlung in Aufgabe 1 oder das Loeschen der Quelle danach?"""
         return self._job is not None or self._uebergabe is not None or self._nachlauf
 
+    def braucht_aufgabe_1(self) -> bool:
+        """Entpackt die Seite gerade fuer Aufgabe 1, oder arbeitet Aufgabe 1 schon fuer sie?
+
+        So lange startet im Hauptfenster keine andere Aufgabe (``_launch_task``) - wie umgekehrt Seite 7 nichts uebergibt, solange dort
+        eine laeuft (``ps5pkg.err_main_busy``). Bis zum 17.12.2026 ging es: Seite 7 hielt den Lauf der anderen Aufgabe fuer ihren, meldete
+        "Fertig" und loeschte mit "Quelle nach Erfolg loeschen" ein Paket, das nie umgewandelt worden war (Gesamtpruefung).
+        """
+        if self._schliesst:
+            return False
+        return self._uebergabe is not None or (self._job is not None and self._job.get("art") == "umwandeln")
+
     def programmende(self, warten: float = 30.0) -> None:
         """Beim Beenden des Programms (aus dem Abbau-Faden): abbrechen, Werkzeuge beenden, Arbeitsordner wegraeumen.
 
@@ -2527,13 +2538,16 @@ class Ps5PkgFenster:
         if getattr(self.g, "is_running", False):
             messagebox.showinfo(self.t("ps5pkg.window_title"), self.t("ps5pkg.err_main_busy"), parent=self.win)
             return
+        if getattr(self.g, "_archiv_laeuft", False):       # Aufgabe 1 wiese die Uebergabe ab, solange dort ein Archiv entpackt wird
+            messagebox.showinfo(self.t("ps5pkg.window_title"), self.t("quelle.archiv_noch_aktiv"), parent=self.win)
+            return
         if info.ist_ordner:
             self._protokoll(self.t("ps5pkg.log_start_uebergabe", name=os.path.basename(info.pfad)))
             self.auftrag_var.set(self.t("ps5pkg.job_handoff"))
             self._anzeige_setzen(0, 0)
             self._uebergabe = self._uebergabe_neu("", info, info.pfad)
             if not self._uebergeben(info.pfad):
-                self._uebergabe = None
+                self._uebergabe_nicht_begonnen()
             self._knoepfe_pruefen()
             return
         # Ein Paket schreibt Dump Forge im Strom in das Abbild: ohne Entpacken, ohne Arbeitsordner.
@@ -3307,6 +3321,10 @@ class Ps5PkgFenster:
         # "start" und "letzte" fuer das Lebenszeichen (``_lebenszeichen_zeigen``): seit wann der Lauf geht, wann zuletzt etwas kam.
         self._job = {"art": art, "info": info, "ziel": ziel, "start": jetzt, "letzte": jetzt, "zeichen": None,
                      "loeschen": loeschen}
+        if art == "umwandeln":
+            # Aufgabe 1 startet erst nach dem Entpacken. Waehlt der Anwender derweil dort ein anderes Spiel, hakt das Programm
+            # PlayGo und DLC EMU fuer jenes um - uebergeben wird, was beim Start dieses Laufs galt (``_uebergeben``).
+            self._job["haken"] = self.g._haken_stand()
         with self._sperre:
             # "prozent" erst mit der ersten Meldung des Laufs: Beim Pruefen kommt keine, der Balken wandert dann.
             self._z.update({"prozent": None, "fertig": None, "letztes_ende": None, "ausgabe": "", "gesamt": None,
@@ -3483,6 +3501,8 @@ class Ps5PkgFenster:
         elif self._uebergabe is not None:
             self._uebergabe["abgebrochen"] = True
             self._status(self.t("ps5pkg.status_cancelling"))
+            if self._uebergabe.get("startet"):
+                return                        # Aufgabe 1 fragt noch nach: ``_uebergeben`` bricht sie ab, falls sie doch anfaengt
             try:
                 self.g._kill_task()
             except Exception as exc:  # noqa: BLE001
@@ -3502,15 +3522,20 @@ class Ps5PkgFenster:
                 "name": os.path.basename(os.path.normpath(quelle)) if quelle else ""}
 
     def _uebergeben(self, staging: str, quelle_schon_gefragt: bool = False) -> bool:
-        """Traegt den entpackten Ordner in Aufgabe 1 ein und startet sie.
+        """Traegt den entpackten Ordner in Aufgabe 1 ein und startet sie. ``True`` nur, wenn dort wirklich ein neuer Lauf begonnen hat.
+
+        Erkannt wird er am Aufgabenfaden (wie in ``abbild_bearbeiten_fenster``): ``_launch_task`` kehrt auch dann wortlos zurueck, wenn es
+        den Start abgewiesen hat oder der Anwender eine Rueckfrage verneint. Der Faden steht danach in ``_uebergabe["faden"]``.
 
         ``quelle_schon_gefragt``: ``staging`` ist ein Arbeitsordner, nicht die Quelle des Anwenders - die Rueckfrage zu "Quelle nach
         Erfolg loeschen" hat Seite 7 beim Start gestellt (fuer das Paket), Aufgabe 1 soll nicht noch einmal nach dem Arbeitsordner
         fragen. Der Haken bleibt dabei, wie er war."""
         g = self.g
+        u = self._uebergabe if self._uebergabe is not None else {}
         ziel = self.ziel_var.get().strip()
         var = getattr(g, "quelle_loeschen_var", None)
         war = None
+        faden_vorher = getattr(g, "_task_thread", None)
         if quelle_schon_gefragt and var is not None:
             war = bool(var.get())
             var.set(False)
@@ -3526,9 +3551,15 @@ class Ps5PkgFenster:
             g._batch_sources = []
             g.source_path.set(staging)
             g._einbauten_pruefung = None               # eine eben angestossene Pruefung der alten Quelle hakt nichts mehr um
+            g._haken_stand_herstellen(u.get("haken"))  # und was sie waehrend des Entpackens fuer ein anderes Spiel umgehakt hat, geht zurueck
             g.dest_path.set(ziel)
             g.target_format.set(g._zielformat_label(self.format_schluessel, "pack_folder", staging))
-            g._launch_task()
+            g._last_task_ok = False                    # der Erfolg eines frueheren Laufs ist nicht der dieser Uebergabe
+            u["startet"] = g._seite7_uebergibt = True
+            try:
+                g._launch_task()
+            finally:
+                u["startet"] = g._seite7_uebergibt = False
         except Exception as exc:  # noqa: BLE001
             logger.exception("Uebergabe an Aufgabe 1")
             self._fehler(self.t("ps5pkg.err_handoff", grund=str(exc)))
@@ -3536,7 +3567,27 @@ class Ps5PkgFenster:
         finally:
             if war is not None and var is not None:
                 var.set(war)
+        faden = getattr(g, "_task_thread", None)
+        if faden is None or faden is faden_vorher:
+            return False
+        u["faden"] = faden
+        u["gesehen"] = True
+        if u.get("abgebrochen"):                       # ABBRECHEN, waehrend Aufgabe 1 noch nachfragte
+            g._kill_task()
         return True
+
+    def _uebergabe_nicht_begonnen(self) -> None:
+        """Aufgabe 1 hat gar nicht angefangen (Rueckfrage verneint, Pruefung gescheitert, Start abgewiesen): sagen und aufraeumen.
+
+        Die Quelle bleibt in jedem Fall liegen - "Quelle nach Erfolg loeschen" gilt nur nach einem eigenen, gelungenen Lauf."""
+        abgebrochen = bool((self._uebergabe or {}).get("abgebrochen"))
+        self._uebergabe = None
+        self.datei_var.set("")
+        self._status(self.t("ps5pkg.status_idle"))
+        self.auftrag_var.set(self.t("ps4pkg.status_cancelled" if abgebrochen else "ps5pkg.job_failed"))
+        self._protokoll(self.t("ps4pkg.status_cancelled" if abgebrochen else "ps5pkg.log_convert_not_done"))
+        self._anzeige_setzen(0, 0)
+        self._staging_raeumen()
 
     # ------------------------------------------------------------------
     # Takt
@@ -3760,10 +3811,10 @@ class Ps5PkgFenster:
         self.auftrag_var.set(self.t("ps5pkg.job_handoff"))
         self._uebergabe = self._uebergabe_neu(job["ziel"], job["info"], job["ziel"])
         self._uebergabe["loeschen"] = job.get("loeschen")      # die Quelle ist die des Pakets, nicht der Arbeitsordner
+        self._uebergabe["haken"] = job.get("haken")
         self._anzeige_setzen(0, 50)
         if not self._uebergeben(job["ziel"], quelle_schon_gefragt=True):
-            self._uebergabe = None
-            self._staging_raeumen()
+            self._uebergabe_nicht_begonnen()
         self._knoepfe_pruefen()
 
     def _lauf_reste_wegraeumen(self, job: dict) -> None:
@@ -3826,8 +3877,12 @@ class Ps5PkgFenster:
         self.datei_var.set(text)
 
     def _uebergabe_beobachten(self) -> None:
-        laeuft = bool(getattr(self.g, "is_running", False))
         u = self._uebergabe
+        if u.get("startet"):
+            return                            # ``_launch_task`` ist noch bei seinen Rueckfragen (die Schleife des Fensters laeuft dabei weiter)
+        # Nur der eigene Lauf zaehlt: Ein anderer Faden heisst, dass hier schon etwas anderes arbeitet (``braucht_aufgabe_1`` verhindert es).
+        eigener = u.get("faden") is None or u["faden"] is getattr(self.g, "_task_thread", None)
+        laeuft = eigener and bool(getattr(self.g, "is_running", False))
         if laeuft:
             u["gesehen"] = True
             if not u.get("abgebrochen"):
@@ -3838,7 +3893,7 @@ class Ps5PkgFenster:
             # noch im Arbeitsordner und schreibt ins Ziel: Erst nach seinem Ende wird geraeumt. Gemessen 03.11.2026:
             # ohne das Warten FileNotFoundError in mkpfs und eine halbe ".ffpfsc.tmp" im Ziel; mit dem Warten auf den
             # Aufgabenfaden allein eine fertige ".ffpfsc" trotz Abbruch.
-            if self._a1_arbeitet_noch():
+            if eigener and self._a1_arbeitet_noch():
                 return
             self._abbruch_ergebnis_wegraeumen(u)
             self._uebergabe = None
@@ -3850,14 +3905,9 @@ class Ps5PkgFenster:
             self._staging_raeumen()
             self._knoepfe_pruefen()
             return
-        if not u["gesehen"]:
-            # Aufgabe 1 hat gar nicht angefangen (Rueckfrage verneint, Pruefung gescheitert)
-            u["wartezeit"] = u.get("wartezeit", 0) + 1
-            if u["wartezeit"] * TAKT_MS < 4000:
-                return
-        if u["gesehen"] and self._a1_arbeitet_noch():
+        if eigener and self._a1_arbeitet_noch():
             return                        # Aufgabe 1 raeumt noch auf - erst danach den Arbeitsordner entfernen
-        ok = bool(getattr(self.g, "_last_task_ok", False)) and u["gesehen"]
+        ok = eigener and bool(u["gesehen"]) and bool(getattr(self.g, "_last_task_ok", False))
         self._uebergabe = None
         self.datei_var.set("")
         self._status(self.t("ps5pkg.status_idle"))
@@ -3874,6 +3924,8 @@ class Ps5PkgFenster:
             self._protokoll(self.t("ps5pkg.log_convert_not_done"))
         self._staging_raeumen()
         self._knoepfe_pruefen()
+        if ok and not u.get("loeschen"):
+            self._nach_erfolg_weiter("umwandeln", "")
 
     # ------------------------------------------------------------------
     # Nach einem Erfolg: Quelle loeschen, Ergebnis an die PS5 senden, Rechner herunterfahren (Nutzerwunsch 17.11.2026: die Haken
@@ -4024,6 +4076,8 @@ class Ps5PkgFenster:
         schon selbst erledigt."""
         g = self.g
         if art == "umwandeln":
+            if getattr(g, "_shutdown_nachholen", False):   # ihre Pruefung fiel in das Loeschen oder Raeumen hier
+                g._maybe_shutdown_after_task()
             return
         herunterfahren = bool(getattr(g, "_shutdown_after_success_enabled", lambda: False)())
         if not herunterfahren and art in self.MELDUNG_ARTEN:

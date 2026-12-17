@@ -3795,6 +3795,23 @@ class KommandozeileZielordnerTests(_TempTest):
         with self.assertRaisesRegex(AssertionError, "Fenster gebaut"):
             self._lauf(dest=ziel, temp=os.path.join(self.basis, "neu", "temp"))
 
+    def test_ein_zielformat_das_die_aufgabe_nicht_kennt_ist_ein_argumentfehler(self) -> None:
+        """Gesamtpruefung 17.12.2026: "--task 1 --format pkg" baute eine .ffpfsc und endete mit 0 und falschem Grund."""
+        ziel = os.path.join(self.basis, "ziel")
+        os.makedirs(ziel)
+        for aufgabe, formate in APP.PS5ConverterGUI._MODE_TARGET_OPTIONS.items():
+            for fmt in APP.PS5ConverterGUI._FORMAT_LABELS:
+                with self.subTest(aufgabe=aufgabe, format=fmt):
+                    fehler = io.StringIO()
+                    if fmt in formate:  # bekannt: der Lauf kommt bis zum Fenster
+                        with self.assertRaisesRegex(AssertionError, "Fenster gebaut"):
+                            self._lauf(mode=aufgabe, dest=ziel, format=fmt)
+                        continue
+                    with contextlib.redirect_stderr(fehler):
+                        self.assertEqual(self._lauf(mode=aufgabe, dest=ziel, format=fmt), 2)
+                    self.assertIn("--format %s" % fmt, fehler.getvalue())
+                    self.assertEqual(fmt == "pkg", "Aufgabe 5 und 6" in fehler.getvalue())
+
     def test_schalter_des_ampr_managers_ausserhalb_sind_ein_argumentfehler(self) -> None:
         """Gesamtpruefung 01.12.2026, G5: Nur --ampr-action wurde abgewiesen, die uebrigen --ampr-* still uebergangen."""
         ziel = os.path.join(self.basis, "ziel")

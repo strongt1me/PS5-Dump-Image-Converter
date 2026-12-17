@@ -57,6 +57,21 @@ class PruefungTests(unittest.TestCase):
         # Der Hinweis steht seit 18.11.2026 so im Protokoll, wie ihn Seite 7 unter der Quelle zeigte (orange, "⚠").
         self.assertIn("⚠ PlayGo-Dateien gefunden (sce_sys/playgo-scenario.json) – PlayGo beim Backup einbinden!", text)
 
+    def test_playgo_dateien_aus_dem_paketbau_heissen_nicht_nicht_noetig(self) -> None:
+        """Gegenpruefung 17.12.2026: Ein entpacktes Paket traegt immer PlayGo-Dateien. Sagen sie nichts ueber das Spiel, stand hier
+        "keine PlayGo-Dateien im Spiel" - sie lagen da, und ob das Spiel PlayGo nutzt, ist damit nicht gesagt. Kein Haken, keine Frage."""
+        befund = APP.playgo_paketbau.Befund(nur_paketbau=True, tabelle_zaehlt_nicht=True)
+        gui = _gui()
+        gui._haken_nach_quelle = mock.Mock()
+        (self.spiel / "sce_sys" / "playgo-scenario.json").write_text("{}", encoding="utf-8")
+        with mock.patch.object(APP.playgo_paketbau, "befund", return_value=befund):
+            gui._quelle_einbauten_pruefen(str(self.spiel), 7)
+        text = "".join(gui.zeilen)
+        self.assertIn("Die PlayGo-Dateien stammen vom Paketbau und sagen nichts über das Spiel", text)
+        self.assertNotIn("PlayGo nicht nötig", text)
+        self.assertNotIn("PlayGo-Dateien gefunden", text)
+        self.assertEqual("", gui._haken_nach_quelle.call_args.args[0], "kein Merkmal - der Haken bleibt aus")
+
     def test_ampr_und_backport_erkannt(self) -> None:
         fakelib = self.spiel / "fakelib"
         (fakelib / "fw11").mkdir(parents=True)
@@ -117,6 +132,8 @@ class MarkeDerPruefungTests(unittest.TestCase):
         self.gui = _gui()
         self.frei = threading.Event()
         self.addCleanup(self.frei.set)
+        # Ein Fenster aus einer anderen Testdatei kann noch so einen Faden haben (17.12.2026 in einem breiten Lauf) - er zaehlt hier nicht.
+        self.fremde = set(self._faden())
 
         def zeilen(src, aktuell=None, haken_gilt=None):
             self.frei.wait(10)
@@ -124,7 +141,7 @@ class MarkeDerPruefungTests(unittest.TestCase):
         self.gui._quelle_einbauten_zeilen = zeilen
 
     def _faden(self):
-        return [t for t in threading.enumerate() if t.name == "quelle-einbauten"]
+        return [t for t in threading.enumerate() if t.name == "quelle-einbauten" and t not in getattr(self, "fremde", ())]
 
     def _beenden(self) -> str:
         self.frei.set()

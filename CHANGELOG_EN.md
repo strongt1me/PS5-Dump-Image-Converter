@@ -29,8 +29,13 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Changed:** The trace assistant also looks for libSceAmpr in the modules next to the eboot.bin and recognises Unity only by two markers.
 - **Fixed:** On the command line (`--cli`), every question and its automatic answer appear in the output; without `--yes` a run used to end with return code 1 and no reason, for instance when the pre-check reported little free memory.
 - **Fixed:** On the command line the program no longer sends the result to the PS5 even if “Send result to PS5 after a successful run” is ticked in the window; with `--quiet` the reason for a refusal now appears on stderr.
+- **Fixed:** On the command line, a target format the task does not offer is now an input error (exit code 2); until now `--task 1 --format pkg` built a .ffpfsc, gave a wrong reason and reported success.
 - **Fixed:** If you change the game folder between two package builds, the new state now counts; until now the program kept asking for the PlayGo table although it was in the folder by then.
-- **Fixed:** With a .pkg as the source the program contradicted itself about PlayGo: task 7 said “not needed”, then task 1 asked about it anyway. What counts now is what the game itself declares, and a box ticked automatically in task 7 also applies in task 1.
+- **Fixed:** With a .pkg as the source the program contradicted itself about PlayGo: task 7 said “not needed”, task 1 asked anyway. What counts now is what the game declares, an automatic tick also applies in task 1, and the log names files that only stem from the package build.
+- **Fixed:** If another task started and succeeded while the PKG / FPKG page was still unpacking, the page took that for its own conversion and, if so chosen, deleted the package although no image existed; now nothing else starts meanwhile, and only its own run counts.
+- **Fixed:** “Shut down after success” was silently skipped after a conversion through the PKG / FPKG page if the program was still deleting the package or the working folder.
+- **Fixed:** For an `.ffpfs` that wraps another image, the report said “not needed” for AMPR EMU, PlayGo and DLC although nobody had looked inside the game; it now says that it cannot tell.
+- **Fixed:** “Rebuild index only” in the AMPR EMU Manager took every folder unpacked from a .pkg for an APR title and added AMPR EMU; if the game does not import libSceAmpr at all, the program now asks.
 - **Fixed:** At 100 % Windows scaling, the log on the PKG page stays readable on low screens (1280 × 1024, 1600 × 900), and the Spanish interface shows the highest compression level in full in its field.
 - **Fixed:** The Y2JB Updater uses the FTP port from the settings that the program has just checked, instead of trying several ports.
 - **Updated:** Dump Forge 0.6.3 → 0.6.4, the console ELF with AMPR EMU NG 0.5.3.

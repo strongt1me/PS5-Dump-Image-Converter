@@ -12,12 +12,17 @@ zwei Spielen, beide Werkzeuge mit demselben Ergebnis:
 * Spiel **ohne** eigene PlayGo-Datei: ein Chunk, ein Szenario namens "Scenario #0" und alle 31 Sprachen ("the game declares no PlayGo
   languages, so all of them"). Darin steht nichts ueber das Spiel.
 * Spiel **mit** eigener ``playgo-scenario.json``: Forge laesst die Datei weg ("a stale copy") und baut eine neue, uebernimmt aber die 16
-  Sprachen des Spiels; LibProsperoPkg uebernimmt die Datei, wie sie ist. Die Angabe des Spiels ist also noch zu erkennen - und der
-  Hinweis auf PlayGo richtig.
+  Sprachen des Spiels. LibProsperoPkg behaelt den PlayGo-Satz nur, wenn er noch zu den Dateien passt ("prepared set matches"). Kam seither
+  auch nur eine Datei dazu (ein Backport in ``fakelib``), verwirft es ihn und schreibt einen neuen mit allen 31 Sprachen; nur die Zahl der
+  Chunks bleibt. Bei einem Spiel mit einem Chunk ist seine Angabe danach verloren (Gegenpruefung 17.12.2026).
+
+Das Muster beweist also nicht, dass das Spiel ohne PlayGo auskommt. Das Programm setzt dort keinen Haken und fragt nicht, sagt aber, dass
+die Dateien vom Paketbau stammen (:attr:`Befund.nur_paketbau`) - "nicht noetig" heisst es nur, wo gar keine liegen.
 
 Hier entscheidet darum der Inhalt. Als "nur vom Paketbau" gilt allein das gemessene Muster; alles andere - mehr Chunks, mehr Szenarien,
 eine eigene Auswahl von Sprachen, eine unlesbare Datei - zaehlt weiter als Angabe des Spiels. Im Zweifel fragt das Programm einmal zu viel:
-Der PlayGo-Stub schadet nicht, sein Fehlen schon.
+Der PlayGo-Stub schadet nicht, sein Fehlen schon. Das gilt bewusst auch fuer ein Unreal-Spiel ohne eigene PlayGo-Datei, dem Forge nach
+seinen ``pakchunk<N>``-Dateien mehrere Chunks gibt: Dasselbe Bild hinterlaesst LibProsperoPkg bei einem Spiel mit wirklich mehreren Chunks.
 
 Grenze: Traegt ein Spiel selbst genau alle 31 Sprachen, ein Szenario "Scenario #0" und einen Chunk ein, ist das nicht zu unterscheiden.
 
@@ -28,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+from dataclasses import dataclass
 
 from . import pkg_reader, programm_sdk
 
@@ -54,6 +60,20 @@ def chunks_der_tabelle(daten: bytes) -> "int | None":
     if len(daten) < 0x0C or daten[:4] != _TABELLE_KENNUNG:
         return None
     return int(struct.unpack_from("<H", daten, 0x0A)[0])
+
+
+def tabelle_ohne_chunk_ids(daten: bytes) -> bool:
+    """Hat Dump Forge diese Tabelle geschrieben, weil es keine Chunk-IDs kannte?
+
+    Dann traegt ihr einziger Chunk keinen Namen (gemessen 17.12.2026, Forge 0.6.4). Sonys Tabelle nennt ihn "default" (ASTRO's PLAYROOM),
+    LibProsperoPkg "Chunk #0" - so heisst er auch in Sonys eigenen Werkzeugen, das beweist nichts. Die Namen stehen hintereinander, jeder
+    mit einer Null am Ende; Ort und Laenge des Blocks nennen zwei u32 bei 0xD0.
+    """
+    if chunks_der_tabelle(daten) != 1 or len(daten) < 0xD8:
+        return False
+    stelle, laenge = struct.unpack_from("<II", daten, 0xD0)
+    namen = daten[stelle:stelle + laenge]
+    return 0 < laenge == len(namen) and not namen.strip(b"\0")
 
 
 def nur_vom_paketbau(dateien: "dict[str, bytes]") -> bool:
@@ -120,8 +140,20 @@ def lesen(quelle: str) -> "dict[str, bytes]":
     return {}
 
 
-def merkmal_des_spiels(quelle: str, merkmal: str) -> str:
-    """Das PlayGo-Merkmal, das wirklich vom Spiel kommt, oder ``""``.
+@dataclass(frozen=True)
+class Befund:
+    """Was die PlayGo-Dateien einer Quelle ueber das Spiel sagen (:func:`befund`)."""
+
+    #: Das Merkmal, das wirklich vom Spiel kommt (``"sce_sys/playgo-scenario.json"``), oder ``""``.
+    merkmal: str = ""
+    #: PlayGo-Dateien liegen da, stammen aber nur vom Paketbau: Ob das Spiel PlayGo nutzt, sagen sie nicht. ``merkmal`` ist dann leer.
+    nur_paketbau: bool = False
+    #: Die Tabelle in der Quelle ist die eines Paketbaus, der keine Chunk-IDs kannte - fuer den naechsten ist das dasselbe wie gar keine.
+    tabelle_zaehlt_nicht: bool = False
+
+
+def befund(quelle: str, merkmal: str) -> Befund:
+    """Das Urteil ueber die PlayGo-Dateien einer Quelle.
 
     ``merkmal`` ist, was die Dateiliste der Quelle ergab. Bei einem Ordner oder Abbild faellt es weg, wenn die Dateien nur vom Paketbau
     stammen. Bei einem ``.pkg`` stehen sie nicht in der Dateiliste (``merkmal`` ist dann leer); dort kommt es dazu, wenn die Metadaten des
@@ -129,8 +161,15 @@ def merkmal_des_spiels(quelle: str, merkmal: str) -> str:
     """
     ist_paket = str(quelle or "").lower().endswith(".pkg") and not os.path.isdir(quelle)
     if bool(merkmal) == ist_paket:
-        return merkmal                       # Ordner/Abbild ohne Merkmal - oder ein Paket, das die Datei selbst im Spiel traegt
+        return Befund(merkmal)               # Ordner/Abbild ohne Merkmal - oder ein Paket, das die Datei selbst im Spiel traegt
     dateien = lesen(quelle)
+    if nur_vom_paketbau(dateien):
+        return Befund(nur_paketbau=True, tabelle_zaehlt_nicht=True)
     if ist_paket:
-        return "sce_sys/" + SZENARIO if SZENARIO in dateien and not nur_vom_paketbau(dateien) else ""
-    return "" if nur_vom_paketbau(dateien) else merkmal
+        merkmal = "sce_sys/" + SZENARIO if SZENARIO in dateien else ""
+    return Befund(merkmal, tabelle_zaehlt_nicht=tabelle_ohne_chunk_ids(dateien.get(TABELLE, b"")))
+
+
+def merkmal_des_spiels(quelle: str, merkmal: str) -> str:
+    """Nur das Merkmal aus :func:`befund`."""
+    return befund(quelle, merkmal).merkmal

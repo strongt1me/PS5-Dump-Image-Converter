@@ -274,11 +274,24 @@ class ZeilenTests(unittest.TestCase):
             (dict(playgo_merkmal=merkmal, emulatoren=("playgo",)), qb.STUFE_OK, "bericht.playgo_da"),
             (dict(emulatoren=("playgo",)), qb.STUFE_OK, "bericht.playgo_da"),
             (dict(), qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
+            # Nur Dateien aus dem Paketbau: Ob das Spiel PlayGo nutzt, sagen sie nicht (Gegenpruefung 17.12.2026).
+            (dict(playgo_nur_paketbau=True), qb.STUFE_HINWEIS, "bericht.playgo_nur_paketbau"),
+            (dict(playgo_nur_paketbau=True, emulatoren=("playgo",)), qb.STUFE_OK, "bericht.playgo_da"),
         )
         for fakten, stufe, text in faelle:
             with self.subTest(fakten=fakten):
                 z = qb.zeilen(fc.QuellFakten(**fakten), _t)[2]
                 self.assertEqual((stufe, text), (z.stufe, z.text))
+
+    def test_sieht_forge_nur_die_huelle_steht_eine_zeile_statt_viermal_nicht_noetig(self) -> None:
+        """Schlusspruefung 17.12.2026: "[OK] AMPR EMU: nicht noetig" stand da, obwohl niemand ins Spiel gesehen hatte. BACKPORT bleibt."""
+        for paket in (False, True):
+            with self.subTest(paket=paket):
+                liste = qb.zeilen(fc.QuellFakten(nur_huelle=True, eboot_sdk="10.00"), _t, "4.03", paket=paket)
+                self.assertEqual([("ampr", qb.STUFE_HINWEIS, "bericht.nur_huelle"), ("backport", qb.STUFE_FEHLT)],
+                                 [(liste[0].schluessel, liste[0].stufe, liste[0].text), (liste[1].schluessel, liste[1].stufe)])
+                self.assertEqual(2, len(liste))
+                self.assertEqual(["backport"], qb.fehlendes(liste))
 
     def test_ein_paket_ohne_playgo_tabelle_bekommt_einen_hinweis_statt_nichts_noetig(self) -> None:
         """Forum 14.12.2026 (Resident Evil Village mit 2.0.7): Der Bericht sagte "kein PlayGo-Inhalt in der Quelle - nichts noetig",
@@ -292,6 +305,8 @@ class ZeilenTests(unittest.TestCase):
             (dict(paket_ein_chunk=True), True, qb.STUFE_HINWEIS, "bericht.playgo_ein_chunk"),
             (dict(paket_ein_chunk=True), False, qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
             (dict(paket_ein_chunk=False), True, qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
+            (dict(paket_ein_chunk=True, playgo_nur_paketbau=True), True, qb.STUFE_HINWEIS, "bericht.playgo_ein_chunk"),
+            (dict(paket_ein_chunk=True, playgo_nur_paketbau=True), False, qb.STUFE_HINWEIS, "bericht.playgo_nur_paketbau"),
             (dict(paket_ein_chunk=True, emulatoren=("playgo",)), True, qb.STUFE_OK, "bericht.playgo_da"),
             (dict(paket_ein_chunk=True, playgo_merkmal=merkmal), True, qb.STUFE_FEHLT, "bericht.playgo_fehlt|merkmal=" + merkmal),
         )
@@ -301,6 +316,7 @@ class ZeilenTests(unittest.TestCase):
                 self.assertEqual((stufe, text), (liste[2].stufe, liste[2].text))
         self.assertNotIn("playgo", qb.fehlendes(qb.zeilen(fc.QuellFakten(paket_ein_chunk=True), _t, paket=True)),
                          "ein Hinweis, keine Rueckfrage")
+        self.assertNotIn("playgo", qb.fehlendes(qb.zeilen(fc.QuellFakten(playgo_nur_paketbau=True), _t)), "ein Hinweis, keine Rueckfrage")
 
     def test_ob_ein_paket_nur_einen_chunk_bekaeme_steht_in_der_dateiliste(self) -> None:
         """Forges Quellen fuer die Chunk-Zahl (``forge_cli.PLAYGO_TABELLEN``): eigene Tabelle, Chunk-IDs, Unreal-Paks.

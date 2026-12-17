@@ -23261,6 +23261,11 @@ class PS5ConverterGUI:
             # gerade liest (Gesamtpruefung 14.11.2026, A5).
             messagebox.showwarning(self._t("dialog.title.aufgabe_laeuft"), self._t("dialog.msg.aufgabe_laeuft"), parent=self.root)
             return
+        if self._seite7_braucht_aufgabe_1():
+            # Seite 7 uebergibt gleich an Aufgabe 1: Laeuft dann noch ein Archiv, wird die Uebergabe abgewiesen und das fertig entpackte
+            # Paket verworfen (Schlusspruefung 17.12.2026).
+            messagebox.showinfo(self._t("dialog.title.aufgabe_laeuft"), self._t("dialog.msg.seite7_braucht_aufgabe"), parent=self.root)
+            return
         name = os.path.basename(archiv)
         endung = os.path.splitext(archiv)[1].lower()
         wurzeln = self._archiv_wurzeln()
@@ -24874,12 +24879,13 @@ class PS5ConverterGUI:
                 zeilen.append(self._t("einbau_pruefung.nichts", name=name))
         # PlayGo pruefen, wenn es nicht schon drin ist
         playgo_merkmal: "str | None" = ""       # "" = nichts zu tun (auch: PlayGo ist schon eingebaut)
+        befund = None
         if not (ergebnis.get("zustand") == "ok" and ergebnis.get("playgo")):
             try:
-                merkmal = self._playgo_merkmal_der_quelle(src)
+                befund = self._playgo_befund_der_quelle(src)
             except Exception as exc:  # noqa: BLE001
                 logger.debug("PlayGo-Merkmal von %s nicht pruefbar: %s", src, exc)
-                merkmal = None
+            merkmal = None if befund is None else befund.merkmal
             if not _aktuell():
                 return None
             playgo_merkmal = merkmal
@@ -24887,6 +24893,8 @@ class PS5ConverterGUI:
                 zeilen.append(self._t("einbau_pruefung.playgo_unbekannt"))
             elif merkmal:
                 zeilen.append(self._t("einbau_pruefung.playgo_noetig", datei=merkmal))
+            elif befund is not None and befund.nur_paketbau:
+                zeilen.append(self._t("einbau_pruefung.playgo_nur_paketbau"))
             else:
                 zeilen.append(self._t("einbau_pruefung.playgo_nicht_noetig"))
         # Haken nach dem Spiel (Nutzerwunsch 18.11.2026): hat es PlayGo- oder DLC-Inhalte, setzt das Programm den Haken selbst.
@@ -24997,6 +25005,49 @@ class PS5ConverterGUI:
         if not auto or not any(auto.values()):
             return
         self._haken_nach_quelle_setzen({name: "" for name, _schluessel in self._HAKEN_NACH_QUELLE})
+
+    def _haken_stand(self) -> "dict[str, tuple[bool, bool]]":
+        """Was PlayGo und DLC EMU jetzt sagen: je Haken (an, vom Programm gesetzt) - fuer einen Lauf, der erst spaeter beginnt."""
+        auto = getattr(self, "_haken_auto", None) or {}
+        stand = {name: (bool(getattr(self, name).get()), bool(auto.get(name))) for name, _schluessel in self._HAKEN_NACH_QUELLE}
+        self._haken_merkstand = stand                      # ``_haken_wahl_merken`` traegt nach, was der Anwender bis dahin selbst umhakt
+        self._haken_bekannt = {name: an for name, (an, _auto) in stand.items()}
+        return stand
+
+    def _haken_wahl_merken(self, anwender: bool) -> None:
+        """Ein Klick auf PlayGo oder DLC EMU, waehrend Seite 7 entpackt, gilt auch fuer ihr Spiel: Er kommt in den Stand von ``_haken_stand``.
+
+        Ohne das sah ein von Hand entfernter Haken so aus, als haette ihn das Programm fuer ein anderes Spiel zurueckgenommen, und
+        ``_haken_stand_herstellen`` setzte ihn still wieder (Schlusspruefung 17.12.2026). ``anwender``: ``False`` = das Programm hat umgehakt.
+        """
+        stand = getattr(self, "_haken_merkstand", None)
+        if stand is None:
+            return
+        for name in stand:
+            jetzt = bool(getattr(self, name).get())
+            if anwender and jetzt != self._haken_bekannt[name]:
+                stand[name] = (jetzt, False)
+            self._haken_bekannt[name] = jetzt
+
+    def _haken_stand_herstellen(self, stand: "dict[str, tuple[bool, bool]] | None") -> None:
+        """Macht rueckgaengig, was das Programm seit ``_haken_stand`` fuer ein anderes Spiel umgehakt hat (Hauptfaden).
+
+        Seite 7 entpackt, und der Anwender waehlt derweil in einer Aufgabe ein anderes Spiel: Dessen Haken gingen sonst an ihres (gemessen
+        17.12.2026). Was der Anwender inzwischen selbst an- oder abgehakt hat, bleibt (``_haken_wahl_merken``).
+        """
+        self._haken_merkstand = None
+        auto = self._haken_auto = getattr(self, "_haken_auto", None) or {}
+        geaendert = False
+        for name, (an, vom_programm) in (stand or {}).items():
+            var = getattr(self, name)
+            jetzt = bool(var.get())
+            if jetzt == an or not (auto.get(name) if jetzt else vom_programm):
+                continue
+            var.set(an)
+            auto[name] = vom_programm
+            geaendert = True
+        if geaendert:
+            self._on_integration_changed(speichern=False)
 
     def _haken_wert_zum_speichern(self, name: str) -> bool:
         """Der Wert, der als Einstellung gespeichert wird: bei einem vom Programm gesetzten Haken die Wahl des Anwenders (aus).
@@ -31311,6 +31362,10 @@ class PS5ConverterGUI:
                 bereiche.append(_bereich)
         return bereiche
 
+    def _seite7_braucht_aufgabe_1(self) -> bool:
+        """Braucht die Seite "PKG / FPKG" Aufgabe 1 gerade selbst (``Ps5PkgFenster.braucht_aufgabe_1``)?"""
+        return any(_s.braucht_aufgabe_1() for _s in self._aufgabe7_bereiche() if hasattr(_s, "braucht_aufgabe_1"))
+
     def _mitschnitt_laeuft(self) -> bool:
         """Laeuft ein AMPR-Mitschnitt-Assistent - samt seiner Rueckstellung?
 
@@ -31376,9 +31431,17 @@ class PS5ConverterGUI:
         return True
 
     def _maybe_shutdown_after_task(self) -> None:
-        """Startet den Countdown, wenn alle Bedingungen erfuellt sind."""
+        """Startet den Countdown, wenn alle Bedingungen erfuellt sind.
+
+        Nach einer Aufgabe wird nur einmal geprueft. Arbeitet Seite 7 da noch (sie loescht nach der Umwandlung ihr Paket und raeumt den
+        Arbeitsordner), merkt ``_shutdown_nachholen`` das, und sie stoesst die Pruefung danach selbst an (``Ps5PkgFenster._nach_erfolg_weiter``).
+        Bis zum 17.12.2026 blieb der Rechner dann ohne ein Wort an.
+        """
+        self._shutdown_nachholen = False
         try:
             if not self._should_shutdown_after_task():
+                self._shutdown_nachholen = (self._shutdown_after_success_enabled() and bool(getattr(self, "_last_task_ok", False))
+                                            and any(_s.beschaeftigt() for _s in self._aufgabe7_bereiche()))
                 # Nicht still: Wer "Herunterfahren nach Erfolg" gewaehlt hat,
                 # soll wissen, warum der Rechner anbleibt.
                 if (self._mitschnitt_laeuft()
@@ -31620,6 +31683,10 @@ class PS5ConverterGUI:
         if self._vorgang_laeuft_noch():
             messagebox.showinfo(self._t("dialog.title.aufgabe_laeuft"),
                                 self._t("dialog.msg.aufgabe_laeuft"))
+            return
+        if not getattr(self, "_seite7_uebergibt", False) and self._seite7_braucht_aufgabe_1():
+            # Seite 7 entpackt gerade ein Paket fuer Aufgabe 1 (Gesamtpruefung 17.12.2026, siehe ``Ps5PkgFenster.braucht_aufgabe_1``).
+            messagebox.showinfo(self._t("dialog.title.aufgabe_laeuft"), self._t("dialog.msg.seite7_braucht_aufgabe"))
             return
         if not getattr(self, "_interner_start", False):
             # Eine gewoehnliche Aufgabe: Ein frueherer interner Lauf zaehlt nicht mehr - sonst fiele die Frage "Quelle nach Erfolg
@@ -41025,12 +41092,23 @@ class PS5ConverterGUI:
 
     @staticmethod
     def _detect_apr_title(source_root: str) -> bool:
-        """Erkennt APR-Titel anhand der bekannten PlayGo-Chunk-Marker."""
+        """Erkennt APR-Titel anhand der bekannten PlayGo-Chunk-Marker.
+
+        Ein aus einem ``.pkg`` entpackter Ordner traegt immer eine
+        ``playgo-chunk.dat``, denn der Paketbau legt sie an. Stammt sie nur
+        daher und bindet kein Programm des Spiels libSceAmpr ein, ist es kein
+        APR-Titel (Gegenpruefung 17.12.2026: AMPR EMU kam ungefragt hinein).
+        """
         sce_sys = Path(source_root) / "sce_sys"
-        return any(
-            (sce_sys / marker).is_file()
-            for marker in ("playgo-chunk.dat", "playgo_chunk.dat")
-        )
+        if not any((sce_sys / marker).is_file() for marker in ("playgo-chunk.dat", "playgo_chunk.dat")):
+            return False
+        if not playgo_paketbau.befund(str(source_root), "sce_sys/playgo-chunk.dat").nur_paketbau:
+            return True
+        try:
+            return not PS5ConverterGUI._ampr_mitschnitt_ohne_ampr_import(str(source_root))
+        except Exception as exc:  # noqa: BLE001 - keine lesbare eboot.bin: unbekannt, dann zaehlt die Datei wie bisher
+            logger.debug("Importe von %s nicht lesbar: %s", source_root, exc)
+            return True
 
     #: Dateien, mit denen ein Titel PlayGo-Inhalte erklaert (Sprach- und
     #: Szenario-Pakete). PS5-Titel bringen ``playgo-scenario.json`` mit; die
@@ -41043,7 +41121,12 @@ class PS5ConverterGUI:
 
     @classmethod
     def _titel_nutzt_playgo(cls, ordner: str) -> str:
-        """Erklaert der Titel PlayGo-Inhalte? Liefert das gefundene Merkmal.
+        """Erklaert der Titel PlayGo-Inhalte? Liefert das gefundene Merkmal (:meth:`_playgo_befund_im_ordner`)."""
+        return cls._playgo_befund_im_ordner(ordner).merkmal
+
+    @classmethod
+    def _playgo_befund_im_ordner(cls, ordner: str) -> "playgo_paketbau.Befund":
+        """Was sagen die PlayGo-Dateien eines Spielordners ueber das Spiel?
 
         Bewusst getrennt von ``_detect_apr_title``: Das entscheidet ueber eine
         automatische Versorgung, dieses hier nur ueber einen Hinweis. Der
@@ -41055,12 +41138,13 @@ class PS5ConverterGUI:
         zaehlen sie nicht (``playgo_paketbau``, 17.12.2026).
 
         Returns:
-            Der relative Pfad des ersten gefundenen Merkmals oder "".
+            Der Befund; ``merkmal`` ist der relative Pfad des ersten gefundenen
+            Merkmals oder "".
         """
         for merkmal in cls._PLAYGO_MERKMALE:
             if os.path.isfile(os.path.join(str(ordner or ""), *merkmal.split("/"))):
-                return playgo_paketbau.merkmal_des_spiels(str(ordner), merkmal)
-        return ""
+                return playgo_paketbau.befund(str(ordner), merkmal)
+        return playgo_paketbau.Befund()
 
     @classmethod
     def _playgo_merkmal_in(cls, pfade) -> str:
@@ -41193,15 +41277,21 @@ class PS5ConverterGUI:
             Das Merkmal, "" wenn nachgesehen und nichts gefunden, oder None,
             wenn nicht hineinzusehen war (etwa bei einem .ffpkg).
         """
+        befund = self._playgo_befund_der_quelle(src)
+        return None if befund is None else befund.merkmal
+
+    def _playgo_befund_der_quelle(self, src: str) -> "playgo_paketbau.Befund | None":
+        """Wie :meth:`_playgo_merkmal_der_quelle`, dazu: Stammen die PlayGo-Dateien nur vom Paketbau?"""
         if os.path.isdir(src):
-            return self._titel_nutzt_playgo(src)
+            return self._playgo_befund_im_ordner(src)
         if os.path.isfile(src):
             pfade = self._abbild_eintraege(src)
             if pfade is not None:
-                return playgo_paketbau.merkmal_des_spiels(src, self._playgo_merkmal_in(pfade))
+                return playgo_paketbau.befund(src, self._playgo_merkmal_in(pfade))
             # Ein .ffpkg (UFS2) liest die eigene Sicht nicht - Dump Forge schon (``inspect``, Dateiliste).
             fakten = self._quellfakten_der_quelle(src)
-            return None if fakten is None else fakten.playgo_merkmal
+            if fakten is not None and not fakten.nur_huelle:
+                return playgo_paketbau.Befund(fakten.playgo_merkmal, nur_paketbau=fakten.playgo_nur_paketbau)
         return None
 
     def _playgo_vor_dem_lauf_klaeren(self, mode: str, src: str) -> None:
@@ -41385,7 +41475,7 @@ class PS5ConverterGUI:
                 return self._dlc_merkmal_in(pfade)
             # Ein .ffpkg (UFS2) liest die eigene Sicht nicht - Dump Forge schon (``inspect``: seine Liste der DLC).
             fakten = self._quellfakten_der_quelle(src)
-            if fakten is None:
+            if fakten is None or fakten.nur_huelle:
                 return None
             return fakten.dlc_merkmal if fakten.dlc_fehlt else ""
         return None
@@ -42324,6 +42414,7 @@ class PS5ConverterGUI:
         except tk.TclError as exc:
             logger.debug("Integrationsfelder nicht schaltbar: %s", exc)
 
+        self._haken_wahl_merken(anwender=speichern)
         if speichern:
             self._save_setting("integrate_ampr", ampr_an)
             self._save_setting("integrate_playgo", self._haken_wert_zum_speichern("ampr_playgo_var"))
@@ -81022,6 +81113,16 @@ def _run_cli(args: argparse.Namespace) -> int:
         # abbilden lassen; eine eigene Kommandozeile dafuer gibt es (noch) nicht.
         print("[FEHLER] Aufgabe 7 (PKG / FPKG) hat keine eigene Kommandozeile - nur im Programm selbst nutzbar.",
               file=sys.stderr)
+        return 2
+
+    # Ein Zielformat, das diese Aufgabe gar nicht kennt, ist ein Eingabefehler. Bis zum 17.12.2026 baute "--task 1 --format pkg"
+    # eine .ffpfsc, nannte den falschen Grund "braucht AMPR EMU oder BACKPORT" und endete mit 0 (Gesamtpruefung). Massstab ist
+    # dieselbe Liste wie im Fenster. Ob ein bekanntes Format im Einzelfall geht ("folder" nur mit Einbau), entscheidet sich weiter unten.
+    moegliche_formate = PS5ConverterGUI._MODE_TARGET_OPTIONS.get(mode, ())
+    if getattr(args, "format", None) and moegliche_formate and args.format not in moegliche_formate:
+        print("[FEHLER] --format %s gibt es in dieser Aufgabe nicht. Möglich: %s.%s"
+              % (args.format, ", ".join(moegliche_formate),
+                 " Ein PS5-Paket (.pkg) bauen nur Aufgabe 5 und 6." if args.format == "pkg" else ""), file=sys.stderr)
         return 2
 
     # --temp wie --dest vor dem Start pruefen. Bis zum 01.12.2026 fiel ein Ordner auf einem fehlenden Laufwerk still auf den

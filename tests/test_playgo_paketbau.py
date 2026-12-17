@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJEKT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJEKT))
@@ -33,10 +34,15 @@ MERKMAL = "sce_sys/playgo-scenario.json"
 _EXE = fc.werkzeug_suchen([str(PROJEKT)])
 
 
-def _tabelle(chunks: int = 1) -> bytes:
+def _tabelle(chunks: int = 1, name: "str | None" = None) -> bytes:
+    """``name``: der Name des Chunks; Ort und Laenge des Namensblocks stehen bei 0xD0 (gemessen an Sonys und beiden gebauten Tabellen)."""
     daten = bytearray(400)
     daten[:4] = b"plgx"
     struct.pack_into("<H", daten, 0x0A, chunks)
+    if name is not None:
+        roh = name.encode("ascii") + b"\0"
+        struct.pack_into("<II", daten, 0xD0, 0x130, len(roh))
+        daten[0x130:0x130 + len(roh)] = roh
     return bytes(daten)
 
 
@@ -81,6 +87,19 @@ class MusterTests(unittest.TestCase):
                 self.assertFalse(pp.nur_vom_paketbau(dateien))
 
 
+class TabelleTests(unittest.TestCase):
+    def test_nur_der_namenlose_einzige_chunk_heisst_ohne_chunk_ids(self) -> None:
+        ragt_hinaus = bytearray(_tabelle(name=""))
+        struct.pack_into("<II", ragt_hinaus, 0xD0, 0x130, 0x10000)
+        faelle = {"Dump Forge ohne Chunk-IDs": (_tabelle(name=""), True), "Sony": (_tabelle(name="default"), False),
+                  "LibProsperoPkg": (_tabelle(name="Chunk #0"), False), "zwei Chunks": (_tabelle(2, name=""), False),
+                  "kein Namensblock": (_tabelle(), False), "Block ragt hinaus": (bytes(ragt_hinaus), False),
+                  "abgeschnitten": (_tabelle(name="")[:0xD4], False), "leer": (b"", False), "fremd": (b"x" * 400, False)}
+        for name, (daten, erwartet) in faelle.items():
+            with self.subTest(fall=name):
+                self.assertIs(erwartet, pp.tabelle_ohne_chunk_ids(daten))
+
+
 class _Ordner(unittest.TestCase):
     def setUp(self) -> None:
         self.basis = Path(tempfile.mkdtemp(prefix="playgo_paketbau_"))
@@ -110,6 +129,35 @@ class OrdnerTests(_Ordner):
                 self.assertEqual(erwartet, fakten.playgo_merkmal)
                 self.assertEqual(not erwartet or name == "nur_szenario", fakten.paket_ein_chunk,
                                  "die Tabelle des Paketbaus nennt nur einen Chunk - das ist keine Tabelle des Spiels")
+                self.assertEqual(name == "erzeugt", fakten.playgo_nur_paketbau, "nur dort liegen Dateien, die nichts sagen")
+                self.assertEqual(name == "erzeugt", GUI._playgo_befund_im_ordner(spiel).nur_paketbau)
+
+    def test_eigenes_szenario_mit_der_tabelle_eines_paketbaus_ohne_chunk_ids(self) -> None:
+        """Gegenpruefung 17.12.2026: Das Spiel nennt seine Sprachen, aber keine Chunks; Forge gibt dem Paket einen. Entpackt lag diese
+        Tabelle im Ordner, galt als die des Spiels - und vor dem naechsten Paketbau entfiel die Frage nach Sonys Tabelle."""
+        for name, erwartet in (("", True), ("default", False), ("Chunk #0", False)):
+            spiel = str(self._spiel("eigene_" + (name or "ohne").replace(" ", ""),
+                                    _dateien(_szenario(["en-US", "de-DE"]), _tabelle(name=name))))
+            with self.subTest(chunk=name):
+                fakten = fc.quellfakten({"files": [{"path": "sce_sys/" + pp.SZENARIO}, {"path": "sce_sys/" + pp.TABELLE}]}, spiel)
+                self.assertEqual((MERKMAL, False, erwartet), (fakten.playgo_merkmal, fakten.playgo_nur_paketbau, fakten.paket_ein_chunk))
+
+
+class AprErkennungTests(_Ordner):
+    """``_detect_apr_title``: Eine ``playgo-chunk.dat`` aus dem Paketbau macht aus einem Spiel ohne libSceAmpr keinen APR-Titel."""
+
+    def test_die_tabelle_des_paketbaus_zaehlt_nur_mit_libsceampr(self) -> None:
+        erzeugt, eigene = self._spiel("erzeugt", _dateien()), self._spiel("eigene", _dateien(_szenario(["en-US"])))
+        for spiel, ohne_import, erwartet in ((erzeugt, True, False), (erzeugt, False, True), (eigene, True, True)):
+            with self.subTest(spiel=spiel.name, ohne_import=ohne_import), \
+                    mock.patch.object(GUI, "_ampr_mitschnitt_ohne_ampr_import", staticmethod(lambda _d, o=ohne_import: o)):
+                self.assertIs(erwartet, GUI._detect_apr_title(str(spiel)))
+
+    def test_ohne_lesbare_eboot_bin_bleibt_es_bei_der_datei(self) -> None:
+        spiel = self._spiel("ohne_eboot", _dateien())
+        (spiel / "eboot.bin").unlink()
+        self.assertTrue(GUI._detect_apr_title(str(spiel)))
+        self.assertFalse(GUI._detect_apr_title(str(self._spiel("ohne_playgo", {}))))
 
 
 class PaketLesenTests(_Ordner):
@@ -136,8 +184,9 @@ class PaketLesenTests(_Ordner):
         paket = self._paket([(0x1001, 0, _tabelle()), (0x3000, 0, _szenario())])
         self.assertEqual({pp.SZENARIO, pp.TABELLE}, set(pp.lesen(paket)))
         self.assertEqual("", pp.merkmal_des_spiels(paket, ""))
+        self.assertTrue(pp.befund(paket, "").nur_paketbau)
         paket = self._paket([(0x1001, 0, _tabelle()), (0x3000, 0, _szenario(["en-US", "de-DE"]))])
-        self.assertEqual(MERKMAL, pp.merkmal_des_spiels(paket, ""))
+        self.assertEqual(pp.Befund(MERKMAL), pp.befund(paket, ""))
 
     def test_traegt_das_paket_die_datei_im_spiel_selbst_bleibt_es_dabei(self) -> None:
         paket = self._paket([(0x1001, 0, _tabelle()), (0x3000, 0, _szenario())])
@@ -173,7 +222,7 @@ class EchtePaketeTests(_Ordner):
         gui.is_running = False
         return gui
 
-    def _kette(self, name: str, eigenes: "bytes | None") -> "tuple[dict[str, str], dict[str, bool]]":
+    def _kette(self, name: str, eigenes: "bytes | None") -> "tuple[dict[str, str], dict[str, bool], dict[str, bool]]":
         spiel = self._spiel(name, {} if eigenes is None else {pp.SZENARIO: eigenes})
         (spiel / "sce_sys" / "param.json").write_text(json.dumps(_PARAM), encoding="utf-8")
         (spiel / "daten.bin").write_bytes(b"abc" * 4000)
@@ -191,23 +240,28 @@ class EchtePaketeTests(_Ordner):
             quellen[art] = str(self.basis / (name + "." + art))
             lauf = subprocess.run([_EXE, "convert", str(entpackt), "--to", art, "-o", quellen[art]], capture_output=True)
             self.assertEqual(0, lauf.returncode, lauf.stderr[-400:])
-        gui, merkmale, ein_chunk = self._gui(), {}, {}
+        gui, merkmale, ein_chunk, nur_paketbau = self._gui(), {}, {}, {}
         for art, pfad in quellen.items():
             fakten = fc.quellfakten_lesen(_EXE, pfad)
             self.assertIsNotNone(fakten, art)
             merkmale[art] = gui._playgo_merkmal_der_quelle(pfad)
             self.assertEqual(merkmale[art], fakten.playgo_merkmal, "%s: Aufgabe 1 und Aufgabe 7 urteilen gleich" % art)
             ein_chunk[art] = fakten.paket_ein_chunk
-        return merkmale, ein_chunk
+            nur_paketbau[art] = fakten.playgo_nur_paketbau
+            self.assertEqual(nur_paketbau[art], gui._playgo_befund_der_quelle(pfad).nur_paketbau, art)
+        return merkmale, ein_chunk, nur_paketbau
 
     def test_ein_spiel_ohne_playgo_bleibt_auf_jeder_stufe_ohne(self) -> None:
-        merkmale, ein_chunk = self._kette("ohne", None)
+        merkmale, ein_chunk, nur_paketbau = self._kette("ohne", None)
         self.assertEqual({art: "" for art in merkmale}, merkmale)
         self.assertEqual({art: True for art in ein_chunk}, ein_chunk)
+        self.assertEqual({art: True for art in nur_paketbau}, nur_paketbau, "das Programm sagt, woher die Dateien stammen")
 
     def test_ein_spiel_mit_eigenen_sprachen_behaelt_den_hinweis_auf_jeder_stufe(self) -> None:
-        merkmale, _ein_chunk = self._kette("mit", _szenario(["en-US", "de-DE", "fr-FR"]))
+        merkmale, ein_chunk, nur_paketbau = self._kette("mit", _szenario(["en-US", "de-DE", "fr-FR"]))
         self.assertEqual({art: MERKMAL for art in merkmale}, merkmale)
+        self.assertEqual({art: False for art in nur_paketbau}, nur_paketbau)
+        self.assertEqual({art: True for art in ein_chunk}, ein_chunk, "keine Chunk-IDs im Spiel: auch das naechste Paket bekommt nur einen")
 
     def test_das_echte_entpacken_schreibt_dieselben_dateien(self) -> None:
         werkzeug = wz.werkzeug_suchen([str(PROJEKT)])

@@ -512,7 +512,7 @@ class EchtesFensterTests(_Spiele):
         self.assertTrue(self._laufen(lambda: app.current_mode.set("batch_convert"),
                                      lambda: not app.ampr_playgo_var.get()), "".join(self.protokoll))
 
-    def _uebergeben(self, vorher: str = "") -> dict:
+    def _uebergeben(self, vorher: str = "", haken: "dict | None" = None) -> dict:
         """Seite 7 uebergibt ihr Spiel an Aufgabe 1; geliefert wird, was Aufgabe 1 beim Start vorfindet."""
         import types
         from ps5_validator.ui import ps5_pkg_fenster as fz
@@ -523,13 +523,16 @@ class EchtesFensterTests(_Spiele):
         self.addCleanup(app.current_mode.set, modus)
         app.source_path.set(vorher)
         app.current_mode.set("pkg_fpkg")
-        seite = types.SimpleNamespace(g=app, ziel_var=types.SimpleNamespace(get=lambda: ""), format_schluessel="ffpkg")
+        seite = types.SimpleNamespace(g=app, ziel_var=types.SimpleNamespace(get=lambda: ""), format_schluessel="ffpkg",
+                                      _uebergabe={"haken": haken})
         stand: dict = {}
         ordner = self.spiel("uebergeben%d" % len(list(self.wurzel.iterdir())), playgo=True)
 
         def start() -> None:
             stand.update(playgo=app.ampr_playgo_var.get(), dlc=app.dlc_integrate_var.get(), quelle=app.source_path.get(),
                          modus=app.current_mode.get())
+            app._task_thread = threading.Thread(target=lambda: None, daemon=True)         # daran erkennt Seite 7 den begonnenen Lauf
+            app._task_thread.start()
 
         with mock.patch.object(app, "_launch_task", side_effect=start):
             self.assertTrue(fz.Ps5PkgFenster._uebergeben(seite, ordner))
@@ -560,6 +563,55 @@ class EchtesFensterTests(_Spiele):
         self.assertEqual((False, False), (lambda s: (s["playgo"], s["dlc"]))(self._uebergeben()))
         app.ampr_playgo_var.set(True)
         self.assertTrue(self._uebergeben()["playgo"])
+
+    def test_haken_eines_anderen_spiels_wandern_nicht_in_die_uebergabe(self) -> None:
+        """Gesamtpruefung 17.12.2026: Seite 7 entpackt Spiel A, der Anwender waehlt derweil Spiel B - dessen Haken gingen an A."""
+        app = self.app
+        merkmal, beide = "sce_sys/playgo-scenario.json", ("ampr_playgo_var", "dlc_integrate_var")
+        for fuer_a, fuer_b in (("", merkmal), (merkmal, "")):
+            with self.subTest(a=bool(fuer_a), b=bool(fuer_b)):
+                app._haken_nach_quelle_setzen(dict.fromkeys(beide, fuer_a))
+                stand = app._haken_stand()                        # Seite 7 beginnt zu entpacken
+                app._haken_nach_quelle_setzen(dict.fromkeys(beide, fuer_b))
+                self.assertEqual(bool(fuer_b), app.ampr_playgo_var.get())
+                start = self._uebergeben(haken=stand)
+                self.assertEqual((bool(fuer_a), bool(fuer_a)), (start["playgo"], start["dlc"]))
+                self.assertEqual(stand, app._haken_stand(), "auch der Merker 'vom Programm gesetzt' stimmt wieder")
+                self._zuruecksetzen(erst=True)
+        # Was der Anwender waehrenddessen selbst anhakt, bleibt seine Wahl.
+        stand = app._haken_stand()
+        app.ampr_playgo_var.set(True)
+        self.assertTrue(self._uebergeben(haken=stand)["playgo"])
+
+    def test_was_der_anwender_waehrend_des_entpackens_abhakt_kommt_nicht_wieder(self) -> None:
+        """Schlusspruefung 17.12.2026: Das Abhaken von Hand sah aus wie ein Zuruecknehmen durch das Programm - der Stub kam trotzdem hinein."""
+        app, merkmal = self.app, "sce_sys/playgo-scenario.json"
+
+        def klick(an: bool) -> None:
+            app.ampr_playgo_var.set(an)
+            app._on_integration_changed()                         # der Befehl des Kaestchens
+
+        def anderes_spiel(playgo: str) -> None:
+            app._haken_nach_quelle_setzen({"ampr_playgo_var": playgo, "dlc_integrate_var": ""})
+
+        wege = {"abgehakt": ([lambda: klick(False)], False),
+                "abgehakt, dann ein anderes Spiel mit PlayGo": ([lambda: klick(False), lambda: anderes_spiel(merkmal)], False),
+                "erst ein anderes Spiel, dann an und wieder ab": ([lambda: anderes_spiel(""), lambda: klick(True), lambda: klick(False)], False),
+                "ab und wieder an": ([lambda: klick(False), lambda: klick(True)], True),
+                "nur ein anderes Spiel": ([lambda: anderes_spiel("")], True)}
+        for name, (schritte, erwartet) in wege.items():
+            with self.subTest(weg=name):
+                app._haken_nach_quelle_setzen({"ampr_playgo_var": merkmal, "dlc_integrate_var": merkmal})
+                stand = app._haken_stand()                        # Seite 7 beginnt zu entpacken
+                for schritt in schritte:
+                    schritt()
+                start = self._uebergeben(haken=stand)
+                self.assertEqual(erwartet, start["playgo"])
+                self.assertTrue(start["dlc"], "DLC EMU hat niemand abgehakt")
+                self.assertIsNone(app._haken_merkstand, "nach der Uebergabe merkt sich niemand mehr etwas")
+                app.ampr_playgo_var.set(False)
+                app.dlc_integrate_var.set(False)
+                self._zuruecksetzen(erst=True)
 
 
 class QuellwechselTests(unittest.TestCase):

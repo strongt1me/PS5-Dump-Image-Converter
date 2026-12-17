@@ -2600,6 +2600,28 @@ class NachErfolgTests(_ForgeBasis):
             self.assertTrue(basis._warten(lambda: bool(stand), 15))
         self.assertEqual([False], stand, "die Quelle war schon weg, als das Herunterfahren begann")
 
+    def test_herunterfahren_wird_nachgeholt_wenn_seite_7_nach_der_uebergabe_noch_raeumt(self) -> None:
+        """Schlusspruefung 17.12.2026: Aufgabe 1 prueft nur einmal. Loeschte Seite 7 da noch ihr Paket, blieb der Rechner ohne ein Wort an."""
+        app, f = self.app, self.f
+        app.shutdown_after_success.set(True)
+        self.addCleanup(setattr, app, "_last_task_ok", False)
+        self.addCleanup(setattr, f, "_nachlauf", False)
+        with mock.patch.object(APP.PS5ConverterGUI, "_start_shutdown_countdown") as countdown:
+            for ok, erwartet in ((False, 0), (True, 1)):
+                with self.subTest(erfolg=ok):
+                    app._last_task_ok = ok
+                    f._nachlauf = True                                      # die Quelle wird gerade geloescht
+                    app._maybe_shutdown_after_task()
+                    countdown.assert_not_called()
+                    f._nachlauf = False
+                    f._nach_erfolg_weiter("umwandeln", "x")
+                    f._nach_erfolg_weiter("umwandeln", "x")
+                    self.assertEqual(erwartet, countdown.call_count, "genau einmal, und nur nach einem Erfolg")
+            countdown.reset_mock()
+            app._maybe_shutdown_after_task()                                # Seite 7 ist schon fertig: wie bei jeder Aufgabe
+            f._nach_erfolg_weiter("umwandeln", "x")
+            self.assertEqual(1, countdown.call_count)
+
     # ---------------- die Erfolgsmeldung wie nach den Aufgaben 1 bis 6 ----------------
     def _erfolgsmeldungen(self) -> list:
         """Die Meldungen "Erfolg - Vorgang erfolgreich abgeschlossen!", die das Fenster bisher gezeigt hat."""
@@ -2670,7 +2692,12 @@ class NachErfolgTests(_ForgeBasis):
         """Seite 7 hat beim Start nach dem Paket gefragt; Aufgabe 1 bekommt nur den Arbeitsordner und soll nicht nach ihm fragen."""
         self.app.quelle_loeschen_var.set(True)
         gesehen: list = []
-        with mock.patch.object(self.app, "_launch_task", side_effect=lambda: gesehen.append(self.app.quelle_loeschen_var.get())):
+        def starten() -> None:
+            gesehen.append(self.app.quelle_loeschen_var.get())
+            self.app._task_thread = threading.Thread(target=lambda: None, daemon=True)     # ein begonnener Lauf hat einen neuen Faden
+            self.app._task_thread.start()
+
+        with mock.patch.object(self.app, "_launch_task", side_effect=starten):
             self.assertTrue(self.f._uebergeben(self.ordner, quelle_schon_gefragt=True))
             self.assertTrue(self.app.quelle_loeschen_var.get(), "der Haken bleibt, wie er war")
             self.assertTrue(self.f._uebergeben(self.ordner))

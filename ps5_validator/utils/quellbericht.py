@@ -155,6 +155,10 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         # Ob das Spiel nach weiteren fragt, steht nirgends im Dump - darum ein Hinweis, kein Mangel. Als Ordner oder Abbild gibt es
         # keine Paketangaben zu PlayGo; dort lief Resident Evil Village (Forum 14.12.2026).
         liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_ein_chunk")))
+    elif getattr(fakten, "playgo_nur_paketbau", False):
+        # Jedes Paket traegt solche Dateien, auch das eines Spiels, dessen eigene Angabe beim Neubau verloren ging (``playgo_paketbau``).
+        # "nichts noetig" waere dort eine Behauptung - also eine Auskunft, kein Mangel und keine Rueckfrage.
+        liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_nur_paketbau")))
     else:
         liste.append(Zeile("playgo", STUFE_OK, t("bericht.playgo_nicht_noetig")))
 
@@ -193,6 +197,9 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
     else:
         liste.append(Zeile("backport", STUFE_OK,
                            t("bericht.backport_nicht_noetig", spiel=verlangt, konsole=konsole_anzeige(konsole))))
+    if getattr(fakten, "nur_huelle", False):
+        # Niemand hat ins Spiel gesehen: eine Zeile statt viermal "nicht noetig". BACKPORT bleibt - das SDK liest das Programm selbst.
+        liste = [Zeile("ampr", STUFE_HINWEIS, t("bericht.nur_huelle"))] + [z for z in liste if z.schluessel == "backport"]
     return liste
 
 

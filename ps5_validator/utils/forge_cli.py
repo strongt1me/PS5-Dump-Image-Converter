@@ -304,6 +304,8 @@ class QuellFakten:
     #: Das erste PlayGo-Merkmal unter den Dateien (``sce_sys/playgo-scenario.json`` usw.), sonst ``""`` - auch dann, wenn die Dateien nur
     #: vom Paketbau stammen (:mod:`playgo_paketbau`). Bei einem ``.pkg`` zaehlt, was das Spiel in dessen Metadaten hinterlassen hat.
     playgo_merkmal: str = ""
+    #: Die PlayGo-Dateien der Quelle stammen nur vom Paketbau und sagen nichts ueber das Spiel (:attr:`playgo_paketbau.Befund.nur_paketbau`).
+    playgo_nur_paketbau: bool = False
     #: Ein Paket dieses Spiels bekaeme von Dump Forge nur einen PlayGo-Chunk: keine PlayGo-Tabelle, keine Chunk-IDs, kein Unreal-Pak
     #: ab ``pakchunk1`` (:data:`PLAYGO_TABELLEN`). ``False`` auch, wenn Forge keine Dateiliste liefert - dann ist es nicht zu sagen.
     paket_ein_chunk: bool = False
@@ -324,6 +326,9 @@ class QuellFakten:
     #: Das hoechste SDK der Module in ``sce_module`` (``programm_sdk.module_sdk_im_ordner``), nur bei einem Spielordner, sonst ``""``.
     #: Ohne es galt ein halb herabgesetztes Spiel (eboot.bin schon herabgesetzt, die Module noch nicht) als "schon eingebaut".
     module_sdk: str = ""
+    #: Forge sah nur ein eingepacktes Abbild (:func:`_nur_huelle`): Zu AMPR EMU, Packs, PlayGo und DLC ist nichts bekannt, die Felder stehen
+    #: auf "nichts gefunden". Nur ``eboot_sdk`` gilt - das liest das Programm durch die Huelle hindurch.
+    nur_huelle: bool = False
 
     @property
     def programme_sdk(self) -> str:
@@ -541,6 +546,8 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     """
     if not isinstance(daten, dict):
         return QuellFakten()
+    if _nur_huelle(daten):
+        return QuellFakten(nur_huelle=True, eboot_sdk=programm_sdk.eboot_sdk(str(pfad)) if pfad else "")
     lz4 = daten.get("lz4") if isinstance(daten.get("lz4"), dict) else {}
     gepackt = "lz4" if lz4.get("packed") is not None else ("zstd" if daten.get("zstd_packed") is True else "")
     emulatoren = tuple(sorted({str(e.get("name", "")).strip().lower()
@@ -548,14 +555,14 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     dlcs = [d for d in (daten.get("dlcs") or []) if isinstance(d, dict)]
     dateien = daten.get("files") if isinstance(daten.get("files"), list) else []
     pfade = [str(f.get("path", "")) for f in dateien if isinstance(f, dict)]
-    playgo_merkmal, chunk_pfade = _playgo_merkmal_in(pfade), pfade
+    playgo, chunk_pfade = playgo_paketbau.Befund(_playgo_merkmal_in(pfade)), pfade
     if pfad:
-        # PlayGo-Dateien, die erst ein Paketbau erzeugt hat, sagen nichts ueber das Spiel (17.12.2026). Ihre Tabelle nennt genau einen
-        # Chunk: Fuer den naechsten Paketbau ist das dasselbe wie gar keine.
-        vom_spiel = playgo_paketbau.merkmal_des_spiels(str(pfad), playgo_merkmal)
-        if playgo_merkmal and not vom_spiel:
+        # PlayGo-Dateien, die erst ein Paketbau erzeugt hat, sagen nichts ueber das Spiel (17.12.2026). Kannte er keine Chunk-IDs, nennt
+        # ihre Tabelle genau einen Chunk: Fuer den naechsten Paketbau ist das dasselbe wie gar keine - auch dann, wenn das Spiel eine
+        # eigene ``playgo-scenario.json`` hat, aber keine Tabelle (Gegenpruefung 17.12.2026: die Frage nach Sonys Tabelle entfiel).
+        playgo = playgo_paketbau.befund(str(pfad), playgo.merkmal)
+        if playgo.tabelle_zaehlt_nicht:
             chunk_pfade = [p for p in pfade if p.replace("\\", "/").rsplit("/", 1)[-1].lower() != playgo_paketbau.TABELLE]
-        playgo_merkmal = vom_spiel
     return QuellFakten(
         ampr_importiert=lz4.get("imports_ampr") is True,
         ampr_fehlt=braucht_ampr(daten),
@@ -569,7 +576,8 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
         dlc_vorhanden=bool(dlcs),
         dlc_emuliert="dlc" in emulatoren or any(d.get("emulated") for d in dlcs),
         dlc_merkmal=str((dlcs[0].get("folder") or dlcs[0].get("content_id") or "") if dlcs else ""),
-        playgo_merkmal=playgo_merkmal,
+        playgo_merkmal=playgo.merkmal,
+        playgo_nur_paketbau=playgo.nur_paketbau,
         paket_ein_chunk=_paket_nur_ein_chunk(chunk_pfade),
         sdk=str(daten.get("sdk") or ""),
         firmware=str(daten.get("firmware") or ""),
@@ -580,6 +588,19 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     )
 
 
+def _nur_huelle(daten: dict) -> bool:
+    """Sieht Forge nur ein eingepacktes Abbild statt des Spiels darin?
+
+    Ein ``.ffpfs``, das MkPFS ohne ``--raw`` um ein exFAT gelegt hat (dieses Programm baut seit v1.9.10 flach):
+    ``inspect`` nennt dort als einzige Datei ``PPSA99999.exfat`` (gemessen 17.12.2026 mit 0.6.4). Ein Spiel hat nie nur eine Datei.
+    """
+    dateien = daten.get("files") if isinstance(daten, dict) else None
+    if not isinstance(dateien, list) or len(dateien) != 1 or not isinstance(dateien[0], dict):
+        return False
+    pfad = str(dateien[0].get("path", "")).replace("\\", "/").lstrip("./").lower()
+    return "/" not in pfad and pfad.endswith((".exfat", ".ffpkg", ".ffpfs", ".dat"))      # an der Wurzel, nicht ``sce_sys/playgo-chunk.dat``
+
+
 def quellfakten_lesen(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None, popen_extra: "dict | None" = None,
                       vorspann: "tuple[str, ...]" = ()) -> "QuellFakten | None":
     """Liest die Quelle mit ``inspect`` und gibt ihre :class:`QuellFakten`; ``None``, wenn Forge sie nicht lesen konnte.
@@ -587,9 +608,10 @@ def quellfakten_lesen(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = 
     Kein Fehler dringt nach aussen: Es ist eine Hilfe vor dem Lauf, kein Hindernis (auch ein Abbruch ergibt ``None``).
     """
     try:
-        return quellfakten(inspect_daten(werkzeug, pfad, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann), pfad)
+        daten = inspect_daten(werkzeug, pfad, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann)
     except wz.Fehler:
         return None
+    return quellfakten(daten, pfad)
 
 
 #: Die Wurzeldateien, an denen ein Spielordner als gepackt zu erkennen ist: der Index der zstd-Packs (ampr-emu-ng) und das Manifest der

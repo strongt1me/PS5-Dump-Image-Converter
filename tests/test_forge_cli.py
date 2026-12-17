@@ -702,6 +702,23 @@ class EchteBefehlszeileTests(unittest.TestCase):
         self.assertTrue([z for z in zeilen if fc.PLAYGO_CHUNKS.match(z.strip())], "Forge nennt die Chunk-Zahl: %s" % zeilen)
         self.assertIsNone(erg.playgo_zu_wenig)
 
+    def test_sieht_forge_nur_die_huelle_gilt_nur_das_selbst_gelesene_sdk(self) -> None:
+        """Gegenpruefung 17.12.2026: Ein ``.ffpfs`` mit eingepacktem exFAT zeigt Forge nur als eine Datei. Der Bericht sagte dann zu AMPR
+        EMU, PlayGo und DLC "nichts noetig", obwohl niemand ins Spiel gesehen hatte. Das SDK liest das Programm selbst durch die Huelle:
+        Ginge es mit verloren, fiele die Frage nach BACKPORT aus (Schlusspruefung am selben Tag)."""
+        for pfade, huelle in ((["PPSA99999.exfat"], True), (["pfs_image.dat"], True), (["eboot.bin"], False), ([], False),
+                              (["sce_sys/playgo-chunk.dat"], False),
+                              (["eboot.bin", "daten/a.dat"], False)):
+            with self.subTest(dateien=pfade), \
+                    mock.patch.object(fc.programm_sdk, "eboot_sdk", return_value="10.00"), \
+                    mock.patch.object(fc, "temp_ordner_anlegen", side_effect=OSError("kein Cover-Ordner")), \
+                    mock.patch.object(fc, "inspect_daten", return_value={"lz4": None, "files": [{"path": p} for p in pfade]}):
+                fakten = fc.quellfakten_lesen("forge", "spiel.ffpfs")
+                self.assertIs(huelle, fakten.nur_huelle)
+                self.assertEqual((None if huelle else False, "10.00"), (fakten.ampr_fehlt, fakten.eboot_sdk))
+                self.assertTrue(fakten.backport_noetig("4.03"))
+                self.assertIs(huelle, fc.lesen("forge", "spiel.ffpfs").fakten.nur_huelle, "auch die Anzeige von Seite 7")
+
     def test_ohne_playgo_tabelle_bekommt_das_paket_einen_chunk_und_die_fakten_sagen_es(self) -> None:
         """Forum 14.12.2026 (Resident Evil Village mit 2.0.7): Ein Dump ohne jede PlayGo-Tabelle ergibt ein Paket mit genau einem
         Chunk - Forge schreibt dazu weder eine Zeile noch eine Warnung (gemessen 14.12.2026 mit 0.6.4). Die Fakten aus ``inspect``
