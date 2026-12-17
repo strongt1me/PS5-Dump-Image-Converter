@@ -466,6 +466,7 @@ class Metadatenleser:
                     errors="replace",
                     **prozess_flags(),
                 )
+                dokan_laufwerk.merken(drive, mount_proc)
                 mounted = dokan_laufwerk.bereit_warten(mount_proc, drive, versuche=40, pause=0.25)
                 if not mounted:
                     return empty_meta, None

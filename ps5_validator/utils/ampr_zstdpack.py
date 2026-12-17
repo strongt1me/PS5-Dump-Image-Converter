@@ -34,7 +34,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator, Sequence
 
-from ps5_validator.utils import pfadvergleich
+from ps5_validator.utils import file_io, pfadvergleich
 from ps5_validator.utils.spielbaum import BaumFehler
 
 try:  # pragma: no cover - die Bibliothek liegt dem Programm bei (requirements.txt)
@@ -1629,7 +1629,7 @@ def uebernehmen(ausgabe: str, app0: str, index: Index, *, melden: Melder = _stum
     # gilt (die Originale sind zu diesem Zeitpunkt noch da, sie fallen erst nach der Pruefung weg).
     alter_index = os.path.join(app0, INDEX_NAME)
     if os.path.exists(alter_index):
-        os.remove(alter_index)
+        file_io.datei_entfernen(alter_index)        # auch schreibgeschuetzt (Ordner aus einem .ffpkg, 17.12.2026)
     for name in namen:
         if abbruch():
             raise ZstdPackFehler("ampr_pack.abgebrochen")
@@ -1637,9 +1637,11 @@ def uebernehmen(ausgabe: str, app0: str, index: Index, *, melden: Melder = _stum
         ziel = os.path.join(app0, name)
         erwartet = os.path.getsize(quelle)
         try:
-            os.replace(quelle, ziel)
+            file_io.datei_ersetzen(quelle, ziel)
         except OSError:
             import shutil
+            if os.path.isfile(ziel):
+                file_io.datei_entfernen(ziel)       # ``copy2`` schreibt nicht in eine schreibgeschuetzte Datei
             shutil.copy2(quelle, ziel)
             os.remove(quelle)
         if os.path.getsize(ziel) != erwartet:
@@ -1650,7 +1652,7 @@ def uebernehmen(ausgabe: str, app0: str, index: Index, *, melden: Melder = _stum
     for name in os.listdir(app0):
         if ist_packname(name) and name not in namen:
             try:
-                os.remove(os.path.join(app0, name))
+                file_io.datei_entfernen(os.path.join(app0, name))
                 entfernt += 1
             except OSError:
                 pass
@@ -1670,7 +1672,7 @@ def originale_entfernen(app0: str, index: Index, *, melden: Melder = _stumm,
             raise ZstdPackFehler("ampr_zstd.system_im_pack: %s" % datei.pfad)
         voll = ziel_pfad(wurzel, datei.pfad)
         try:
-            os.remove(voll)
+            file_io.datei_entfernen(voll)
         except FileNotFoundError:
             continue
         entfernt += 1
@@ -1727,7 +1729,7 @@ def entpacken(ordner: str, ziel: str, *, melden: Melder = _stumm,
                         erledigt += erwartet
                         if fortschritt is not None:
                             fortschritt(min(1.0, erledigt / gesamt))
-                os.replace(teil, voll)
+                file_io.datei_ersetzen(teil, voll)
             except BaseException:
                 # Abbruch, beschaedigter Block, Platte voll: keine halbe Datei zuruecklassen.
                 try:
@@ -1751,7 +1753,7 @@ def packdateien_entfernen(ordner: str) -> int:
     for name in os.listdir(ordner):
         if ist_packname(name):
             try:
-                os.remove(os.path.join(ordner, name))
+                file_io.datei_entfernen(os.path.join(ordner, name))
                 anzahl += 1
             except OSError:
                 pass

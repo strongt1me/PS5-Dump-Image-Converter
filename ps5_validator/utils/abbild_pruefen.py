@@ -1179,6 +1179,7 @@ class Pruefstand:
                 errors="replace",
                 **prozess_flags(),
             )
+            dokan_laufwerk.merken(drive, mount_proc)
             mounted = dokan_laufwerk.bereit_warten(mount_proc, drive, versuche=30, pause=0.5)
 
             if not mounted:

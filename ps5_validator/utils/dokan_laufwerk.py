@@ -16,6 +16,7 @@ Dieses Modul bindet kein Fenster und kein ``i18n`` ein.
 """
 from __future__ import annotations
 
+import atexit
 import glob
 import os
 import subprocess
@@ -29,6 +30,44 @@ IST_WINDOWS = sys.platform == "win32"
 #: Gemeinsame Sperre fuer alle ``mount_udf``-Einhaengungen dieses Prozesses. Wer ein Laufwerk braucht, haelt sie vom
 #: Einhaengen bis zum Aushaengen - sonst wuerden zwei Einhaengungen denselben Buchstaben nehmen.
 SPERRE = threading.RLock()
+
+#: Was dieser Prozess gerade eingehaengt hat (Buchstabe -> Einhaengeprozess), fuer das Aushaengen am Programmende.
+_OFFEN: "dict[str, subprocess.Popen]" = {}
+_OFFEN_SCHLOSS = threading.Lock()
+_programmende = threading.Event()
+
+
+def merken(laufwerk: str, mount_proc: "subprocess.Popen") -> None:
+    """Vermerkt eine Einhaengung. Gleich nach dem Start von ``mount_udf`` aufrufen; :func:`aushaengen` streicht sie wieder.
+
+    Die Vorschau haengt in einem Hintergrundfaden ein. Endet das Programm in diesem Augenblick (Fenster zu, Befehlszeile mit
+    Eingabefehler), laeuft dessen ``finally`` nicht mehr: Am 17.12.2026 blieb so ein ``UFS2Tool.exe`` mit dem Laufwerk ``Z:``
+    stehen und hielt die ``.ffpkg`` bis zum Neustart fest.
+    """
+    with _OFFEN_SCHLOSS:
+        _OFFEN[str(laufwerk or "")[:1].upper()] = mount_proc
+
+
+def alle_aushaengen(warte_s: float = 5.0) -> int:
+    """Haengt alles aus, was noch vermerkt ist; Rueckgabe = Anzahl. Wartet nicht auf :data:`SPERRE` - die haelt der Faden, der gerade endet.
+
+    Nur, wo der eigene Einhaengeprozess noch lebt: Ist er schon von selbst beendet (Buchstabe abgelehnt, zweiter Versuch auf einem
+    anderen), kann unter dem alten Buchstaben inzwischen ein USB-Stick stecken - den fasst hier nichts an.
+    """
+    with _OFFEN_SCHLOSS:
+        offen = [(b, p) for b, p in _OFFEN.items() if p.poll() is None]
+        _OFFEN.clear()
+    for buchstabe, prozess in offen:
+        aushaengen(buchstabe, prozess, warte_s=warte_s)
+    return len(offen)
+
+
+def _am_programmende() -> None:
+    _programmende.set()                 # ab jetzt bekommt kein Faden mehr einen Buchstaben
+    alle_aushaengen()
+
+
+atexit.register(_am_programmende)
 
 
 def _kein_fenster() -> int:
@@ -59,6 +98,8 @@ def freier_buchstabe(ausser: "tuple[str, ...]" = ()) -> "str | None":
 
     Wie bisher von hinten, damit die Einhaengung nicht die Buchstaben der echten Laufwerke belegt.
     """
+    if _programmende.is_set():
+        return None
     gesperrt = {str(a)[:1].upper() for a in ausser}
     for index in range(25, 3, -1):
         buchstabe = chr(65 + index)
@@ -129,7 +170,9 @@ def aushaengen(laufwerk: str, mount_proc: "subprocess.Popen | None" = None, wart
     ctl = dokanctl_pfad()
     if ctl:
         try:
-            subprocess.run([ctl, "/u", buchstabe], timeout=15, capture_output=True, creationflags=_kein_fenster())
+            # Ohne Ausgabe einzusammeln: Dafuer startet ``subprocess`` Faeden, und am Programmende geht das nicht mehr.
+            subprocess.run([ctl, "/u", buchstabe], timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=_kein_fenster())
         except (OSError, subprocess.SubprocessError):
             pass
     if mount_proc is not None:
@@ -142,13 +185,16 @@ def aushaengen(laufwerk: str, mount_proc: "subprocess.Popen | None" = None, wart
                 mount_proc.kill()
             except Exception:  # noqa: BLE001
                 pass
+    with _OFFEN_SCHLOSS:
+        if mount_proc is None or _OFFEN.get(buchstabe) is mount_proc:
+            _OFFEN.pop(buchstabe, None)
     ende = time.monotonic() + max(0.5, warte_s)
     while time.monotonic() < ende:
         if not laufwerk_belegt(buchstabe):
             return True
         time.sleep(0.25)
     try:
-        subprocess.run(["mountvol", buchstabe + ":\\", "/D"], timeout=10, capture_output=True,
+        subprocess.run(["mountvol", buchstabe + ":\\", "/D"], timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=_kein_fenster())
     except (OSError, subprocess.SubprocessError):
         pass

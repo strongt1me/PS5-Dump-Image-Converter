@@ -65,12 +65,14 @@ class UebernahmeReihenfolgeTests(unittest.TestCase):
         self.assertEqual(b"NEU", (self.app0 / ap.MANIFEST_NAME).read_bytes())
 
     def _ersetzen_scheitert_bei(self, nummer: int):
+        """Die ``nummer``-te Zieldatei bleibt gesperrt - auch im zweiten Versuch von ``file_io.datei_ersetzen``."""
         echt = os.replace
-        zaehler = [0]
+        ziele: list[str] = []
 
         def fehler(quelle, ziel):
-            zaehler[0] += 1
-            if zaehler[0] == nummer:
+            if ziel not in ziele:
+                ziele.append(ziel)
+            if ziele.index(ziel) + 1 == nummer:
                 raise PermissionError(32, "Die Datei wird von einem anderen Prozess verwendet")
             return echt(quelle, ziel)
 

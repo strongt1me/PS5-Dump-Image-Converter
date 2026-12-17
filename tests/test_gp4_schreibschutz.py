@@ -12,6 +12,7 @@ import os
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -223,6 +224,117 @@ class HauptmodulTests(unittest.TestCase):
     def test_der_einbau_und_das_fenster_zaehlen_ihn_in_der_fehlerzahl(self) -> None:
         self.assertIn("errors=fehler + len(korr_fehler) + len(param_fehler)", self.quelle)
         self.assertIn("fehler += len(param_fehler)", self.quelle)
+
+
+class OrdnerAusEinemFfpkg(unittest.TestCase):
+    """17.12.2026, Lauf mit Administratorrechten: ``.ffpkg`` -> Ordner liess jede Datei schreibgeschuetzt zurueck (robocopy uebernahm es vom
+    nur lesbar eingehaengten Abbild). Danach scheiterten der Bau von ``ampr_emu.index`` und der Einbau der Asset-Packs an WinError 5."""
+
+    def setUp(self) -> None:
+        self.wurzel = tempfile.mkdtemp(prefix="ro_ffpkg_")
+        self.addCleanup(shutil.rmtree, self.wurzel, True)
+        self.addCleanup(file_io.schreibschutz_aufheben, self.wurzel)
+
+    def _spiel(self, *namen: str) -> Path:
+        spiel = Path(self.wurzel) / "spiel"
+        for name in ("eboot.bin", "Media/a.bin", "Media/b.bin", *namen):
+            (spiel / name).parent.mkdir(parents=True, exist_ok=True)
+            (spiel / name).write_bytes(b"alt")
+            os.chmod(spiel / name, stat.S_IREAD)
+        return spiel
+
+    @unittest.skipUnless(os.name == "nt", "nur unter Windows haengt das Loeschen am Attribut der Datei")
+    def test_eine_widerspenstige_datei_haelt_die_uebrigen_nicht_auf(self) -> None:
+        spiel = self._spiel("Media/unter/c.bin", "a_zuerst.bin")
+        echt = os.chmod
+
+        def chmod(pfad, modus, **kw):
+            if os.path.basename(pfad) in ("a_zuerst.bin", "a.bin"):
+                raise PermissionError(13, "gesperrt", pfad)
+            return echt(pfad, modus, **kw)
+
+        with mock.patch.object(file_io.os, "chmod", side_effect=chmod):
+            self.assertEqual(3, file_io.schreibschutz_aufheben(str(spiel)))
+        fest = sorted(p.name for p in spiel.rglob("*") if p.is_file() and not p.stat().st_mode & stat.S_IWRITE)
+        self.assertEqual(["a.bin", "a_zuerst.bin"], fest)
+
+    @unittest.skipUnless(os.name == "nt", "Junctions gibt es nur unter Windows")
+    def test_hinter_einer_junction_bleibt_alles_wie_es_ist(self) -> None:
+        spiel = self._spiel()
+        fremd = Path(self.wurzel) / "fremd"
+        fremd.mkdir()
+        (fremd / "x.bin").write_bytes(b"x")
+        os.chmod(fremd / "x.bin", stat.S_IREAD)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(spiel / "verweis"), str(fremd)], check=True, capture_output=True,
+                       creationflags=0x08000000)
+        self.addCleanup(os.rmdir, spiel / "verweis")
+        self.assertEqual(3, file_io.schreibschutz_aufheben(str(spiel)))
+        self.assertFalse((fremd / "x.bin").stat().st_mode & stat.S_IWRITE)
+
+    def test_jeder_kopierlauf_aus_einem_abbild_laesst_den_schreibschutz_weg(self) -> None:
+        quelle = HAUPTDATEI.read_text(encoding="utf-8")
+        aufrufe = [z for z in quelle.splitlines() if '"/COPY:DAT"' in z]
+        self.assertEqual(3, len(aufrufe))
+        self.assertEqual([], [z for z in aufrufe if '"/A-:R"' not in z])
+
+    @unittest.skipUnless(os.name == "nt", "robocopy gibt es nur unter Windows")
+    def test_robocopy_kopiert_mit_diesen_schaltern_ohne_schreibschutz(self) -> None:
+        import subprocess
+        spiel, ziel = self._spiel(), Path(self.wurzel) / "ziel"
+        rc = subprocess.run(["robocopy.exe", str(spiel), str(ziel), "/E", "/COPY:DAT", "/DCOPY:DAT", "/A-:R", "/NP", "/MT:4"],
+                            capture_output=True, timeout=60, creationflags=0x08000000).returncode
+        self.assertLess(rc, 8)
+        dateien = [p for p in ziel.rglob("*") if p.is_file()]
+        self.assertEqual(3, len(dateien))
+        self.assertEqual([], [p.name for p in dateien if not p.stat().st_mode & stat.S_IWRITE])
+
+    def test_der_index_wird_auch_schreibgeschuetzt_neu_gebaut(self) -> None:
+        import PS5ImageConverter_Pro_FINAL_revised as APP
+        spiel = self._spiel("ampr_emu.index", "fakelib/libSceAmpr.sprx")
+        gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
+        self.assertEqual((4, 0), gui._build_ampr_index_local(spiel, spiel / "ampr_emu.index"))
+        self.assertNotEqual(b"alt", (spiel / "ampr_emu.index").read_bytes())
+        self.assertFalse((spiel / "ampr_emu.index.tmp").exists())
+
+    def test_der_zstd_satz_wird_uebernommen_und_die_originale_fallen_weg(self) -> None:
+        from types import SimpleNamespace as N
+        from ps5_validator.utils import ampr_zstdpack as zp
+        namen = (zp.bandname(0), zp.INDEX_NAME)
+        spiel, aus = self._spiel(*namen, zp.bandname(1)), Path(self.wurzel) / "aus"
+        aus.mkdir()
+        for name in namen:
+            (aus / name).write_bytes(b"neu!")
+        index = N(baender=[1], dateien=[N(pfad="Media/a.bin", groesse=3), N(pfad="Media/b.bin", groesse=3)])
+        zp.uebernehmen(str(aus), str(spiel), index)
+        self.assertEqual([b"neu!"] * 2, [(spiel / n).read_bytes() for n in namen])
+        self.assertFalse((spiel / zp.bandname(1)).exists(), "Ein altes Band bleibt sonst als Ballast liegen.")
+        self.assertEqual(2, zp.originale_entfernen(str(spiel), index)["files"])
+        self.assertFalse((spiel / "Media").exists())
+        os.chmod(spiel / zp.INDEX_NAME, stat.S_IREAD)
+        self.assertEqual(2, zp.packdateien_entfernen(str(spiel)))
+
+    def test_vor_dem_entfernen_der_lz4_originale_faellt_der_schreibschutz(self) -> None:
+        from ps5_validator.utils import ampr_assetpakete as ap
+        spiel, gesehen = self._spiel(), []
+
+        def werkzeug(argumente, *_a, **_k):
+            gesehen.append([p.name for p in spiel.rglob("*") if p.is_file() and not p.stat().st_mode & stat.S_IWRITE])
+            return "{}"
+
+        with mock.patch.object(ap, "_lauf", side_effect=werkzeug):
+            ap.quellen_entfernen("manifest", str(spiel))
+        self.assertEqual([[]] if os.name == "nt" else [gesehen[0]], gesehen)
+
+    def test_datei_entfernen_stellt_den_schreibschutz_nach_einem_fehlschlag_wieder_her(self) -> None:
+        datei = self._spiel() / "eboot.bin"
+        with mock.patch.object(file_io.os, "remove", side_effect=PermissionError("gesperrt")):
+            with self.assertRaises(PermissionError):
+                file_io.datei_entfernen(str(datei))
+        self.assertEqual(0, datei.stat().st_mode & stat.S_IWRITE)
+        file_io.datei_entfernen(str(datei))                           # Gegenprobe
+        self.assertFalse(datei.exists())
+        with self.assertRaises(FileNotFoundError):
+            file_io.datei_entfernen(str(datei))
 
 
 if __name__ == "__main__":

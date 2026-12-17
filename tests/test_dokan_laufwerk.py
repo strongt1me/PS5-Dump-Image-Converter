@@ -313,6 +313,85 @@ class AbbruchTests(unittest.TestCase):
         self.assertEqual(rc, 130)
 
 
+#: Endet, waehrend ein Hintergrundfaden eingehaengt hat - wie die Vorschau, wenn das Fenster zugeht. ``mount_udf`` ist hier ein Schlaefer.
+_PROGRAMM = """
+import subprocess, sys, threading, time
+sys.path.insert(0, {projekt!r})
+from ps5_validator.utils import dokan_laufwerk as dl
+dl.dokanctl_pfad = lambda: ""
+if {vermerken}:
+    merken = dl.merken
+else:
+    merken = lambda *a: None
+def vorschau():
+    with dl.SPERRE:
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            merken("Q:", p)
+            print(p.pid, flush=True)
+            time.sleep(60)
+        finally:
+            dl.aushaengen("Q:", p)
+threading.Thread(target=vorschau, daemon=True).start()
+time.sleep(1.5)
+sys.exit(3)
+"""
+
+
+@unittest.skipUnless(os.name == "nt", "Dokan gibt es nur unter Windows")
+class ProgrammendeTests(unittest.TestCase):
+    """17.12.2026: Ein ``--task 6`` mit Eingabefehler endete, waehrend die Vorschau die .ffpkg eingehaengt hatte. UFS2Tool.exe und Z: blieben stehen."""
+
+    def _lauf(self, vermerken: bool) -> bool:
+        """Lebt der Einhaengeprozess nach dem Programmende noch?"""
+        import ctypes
+        r = subprocess.run([sys.executable, "-c", _PROGRAMM.format(projekt=str(PROJEKT), vermerken=vermerken)], capture_output=True, text=True,
+                           timeout=60, creationflags=0x08000000)
+        self.assertEqual((3, ""), (r.returncode, r.stderr))
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        griff = k.OpenProcess(0x00100001, False, int(r.stdout.split()[0]))       # SYNCHRONIZE | TERMINATE
+        if not griff:
+            return False
+        try:
+            lebt = k.WaitForSingleObject(ctypes.c_void_p(griff), 0) != 0
+            if lebt:
+                k.TerminateProcess(ctypes.c_void_p(griff), 1)
+            return lebt
+        finally:
+            k.CloseHandle(ctypes.c_void_p(griff))
+
+    def test_am_programmende_bleibt_kein_einhaengeprozess_zurueck(self):
+        self.assertFalse(self._lauf(True))
+
+    def test_gegenprobe_ohne_vermerk_bliebe_er_stehen(self):
+        self.assertTrue(self._lauf(False))
+
+    def test_ausgehaengtes_ist_nicht_mehr_vermerkt(self):
+        p = _Prozess()
+        with mock.patch.object(dl, "dokanctl_pfad", return_value=""), mock.patch.object(dl, "laufwerk_belegt", return_value=False):
+            dl.merken("q:", p)
+            self.assertEqual({"Q": p}, dl._OFFEN)
+            dl.aushaengen("Q:", _Prozess())                  # ein fremder Prozess auf demselben Buchstaben streicht den Vermerk nicht
+            self.assertEqual({"Q": p}, dl._OFFEN)
+            self.assertEqual(1, dl.alle_aushaengen())
+            self.assertEqual(({}, 0), (dl._OFFEN, dl.alle_aushaengen()))
+
+    def test_ein_schon_beendeter_prozess_laesst_den_buchstaben_in_ruhe(self):
+        p = _Prozess()
+        p.terminate()
+        dl.merken("Q:", p)
+        with mock.patch.object(dl, "aushaengen") as aus:
+            self.assertEqual(0, dl.alle_aushaengen())
+        aus.assert_not_called()
+        self.assertEqual({}, dl._OFFEN)
+
+    def test_nach_dem_programmende_gibt_es_keinen_buchstaben_mehr(self):
+        self.addCleanup(dl._programmende.clear)
+        dl._programmende.set()
+        self.assertIsNone(dl.freier_buchstabe())
+
+
 class VerdrahtungTests(unittest.TestCase):
 
     @classmethod
@@ -325,12 +404,12 @@ class VerdrahtungTests(unittest.TestCase):
     def test_alle_einhaengestellen_nutzen_das_gemeinsame_modul(self):
         extraktion = self.methoden["_extract_ffpkg_to_folder_via_ufs2tool"]
         for name in ("dokan_laufwerk.SPERRE", "dokan_laufwerk.freier_buchstabe(", "dokan_laufwerk.bereit_warten(",
-                     "dokan_laufwerk.aushaengen("):
+                     "dokan_laufwerk.merken(", "dokan_laufwerk.aushaengen("):
             self.assertIn(name, extraktion, name)
         for datei in ("abbild_metadaten.py", "abbild_pruefen.py"):
             text = (PROJEKT / "ps5_validator" / "utils" / datei).read_text(encoding="utf-8")
             for name in ("dokan_laufwerk.SPERRE", "dokan_laufwerk.freier_buchstabe(", "dokan_laufwerk.bereit_warten(",
-                         "dokan_laufwerk.aushaengen("):
+                         "dokan_laufwerk.merken(", "dokan_laufwerk.aushaengen("):
                 with self.subTest(datei=datei, name=name):
                     self.assertIn(name, text)
             self.assertNotIn("GetLogicalDrives", text, "Buchstabenwahl nur ueber dokan_laufwerk")

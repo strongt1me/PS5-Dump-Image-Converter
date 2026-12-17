@@ -48687,7 +48687,7 @@ class PS5ConverterGUI:
                     "robocopy.exe",
                     free_letter + "\\",
                     dest_folder,
-                    "/E", "/COPY:DAT", "/DCOPY:DAT",
+                    "/E", "/COPY:DAT", "/DCOPY:DAT", "/A-:R",      # /A-:R: ohne den Schreibschutz des Abbilds
                     "/R:1", "/W:1", "/NP", "/MT:8"
                 ]
                 self._append_to_log("[INFO] " + " ".join(robo_cmd) + "\n\n")
@@ -49223,6 +49223,8 @@ class PS5ConverterGUI:
                     startupinfo=_silent_startupinfo(),
                 )
 
+                dokan_laufwerk.merken(drive, mount_proc)
+
                 # "Bereit" heisst: unser Prozess lebt und das Laufwerk zeigt stabil Dateien - nicht mehr nur "unter
                 # dem Buchstaben steht etwas" (siehe dokan_laufwerk).
                 mounted = dokan_laufwerk.bereit_warten(
@@ -49367,11 +49369,13 @@ class PS5ConverterGUI:
             # nur einem Wiederholungsversuch gab robocopy dann ganze Verzeichnisse
             # auf. Weniger Parallelitaet, mehr Geduld - die Vollstaendigkeit sichert
             # anschliessend ohnehin der Abgleich gegen quell_dateien.
+            # "/A-:R" (17.12.2026): Das eingehaengte Abbild ist nur lesbar, und /COPY:DAT uebertrug das als Schreibschutz auf jede
+            # Datei im Zielordner. Danach scheiterte dort jeder Einbau (ampr_emu.index, Asset-Packs) mit "Zugriff verweigert".
             robo_cmd = [
                 "robocopy.exe",
                 drive + "\\",
                 dest_folder,
-                "/E", "/COPY:DAT", "/DCOPY:DAT",
+                "/E", "/COPY:DAT", "/DCOPY:DAT", "/A-:R",
                 "/R:3", "/W:2", "/NP", "/MT:4",
             ]
             self._append_to_log("[INFO] " + " ".join(robo_cmd) + "\n\n")
@@ -50056,7 +50060,7 @@ class PS5ConverterGUI:
             robo_cmd = [
                 "robocopy.exe",
                 drive_letter + "\\", out_dir,
-                "/E", "/COPY:DAT", "/DCOPY:DA",
+                "/E", "/COPY:DAT", "/DCOPY:DA", "/A-:R",
                 "/R:2", "/W:2", "/NP", "/MT:8",
             ]
             self._append_to_log(self._t('log.auto.0261', v0=' '.join(robo_cmd)))
@@ -75326,7 +75330,7 @@ class PS5ConverterGUI:
             f.write(padding)
             for h, index_plus_one, flags in hash_slots:
                 f.write(hash_slot_struct.pack(h, index_plus_one, flags))
-        tmp.replace(output)
+        _datei_ersetzen(str(tmp), str(output))      # auch auf einen schreibgeschuetzten Index (Ordner aus einem .ffpkg)
 
         return len(rows), dupe_count
 

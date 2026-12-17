@@ -39,6 +39,7 @@ import threading
 import sys
 from typing import Any, Callable, Iterable
 
+from ps5_validator.utils import file_io
 from ps5_validator.utils.nahtstellen import (Melder, Textquelle,
                                              schluessel_zeigen, stumm)
 from ps5_validator.utils.prozess_beenden import baum_beenden
@@ -1852,11 +1853,11 @@ def bestand_uebernehmen(ausgabe_ordner: str, app0: str,
         ersetzt = 0
         for zwischen, ziel in reihenfolge:
             try:
-                os.replace(zwischen, ziel)
+                file_io.datei_ersetzen(zwischen, ziel)      # auch auf einen schreibgeschuetzten frueheren Satz
             except OSError as exc:
                 if ersetzt:
                     try:
-                        os.remove(os.path.join(str(app0), MANIFEST_NAME))
+                        file_io.datei_entfernen(os.path.join(str(app0), MANIFEST_NAME))
                     except OSError:
                         pass
                 raise PackFehler("%s nicht uebernehmbar: %s"
@@ -1921,6 +1922,8 @@ def quellen_entfernen(manifest: str, app0: str, melden: Melder = stumm,
         Die Zusammenfassung des Werkzeugs: ``files``, ``bytes``,
         ``directories``, ``verified``.
     """
+    # Das Werkzeug loescht selbst und scheitert unter Windows an jeder schreibgeschuetzten Datei (Ordner aus einem .ffpkg, 17.12.2026).
+    file_io.schreibschutz_aufheben(app0)
     roh = _lauf([
         "remove-packed-sources",
         "--index", manifest,
@@ -2202,7 +2205,7 @@ def entpacken_in_ordner(ordner: str, melden: Melder = stumm,
     for name in _bestandsdateien(str(ordner), baender):
         pfad = os.path.join(str(ordner), *name.split("/"))
         try:
-            os.remove(pfad)
+            file_io.datei_entfernen(pfad)
             entfernt += 1
         except FileNotFoundError:
             continue
