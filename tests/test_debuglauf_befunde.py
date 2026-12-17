@@ -15,6 +15,7 @@ import ast
 import calendar
 import contextlib
 import ftplib
+import io
 import json
 import os
 import re
@@ -680,6 +681,25 @@ class FormatwegeTests(unittest.TestCase):
                     self.assertTrue(self.app._umhuellenden_weg_klaeren(
                         aufgabe, quelle, "ffpfsc"))
         self.assertEqual(gefragt, [])
+
+    def test_die_ablehnung_der_befehlszeile_hat_auch_mit_quiet_einen_grund(self) -> None:
+        """Pruefung 16.12.2026: ``--quiet`` nimmt das Protokoll von stdout - der Lauf endete mit Rueckgabe 1, ohne dass irgendwo stand,
+        dass der Einbau auf diesem Weg einen eigenen Schalter braucht. Ohne ``--quiet`` bleibt der Satz allein im Protokoll."""
+        ordner = tempfile.mkdtemp(prefix="dbg_befund_")
+        self.addCleanup(shutil.rmtree, ordner, True)
+        quelle = _schreiben(os.path.join(ordner, "Spiel.ffpkg"), bytes(70_000))
+        for quiet in (True, False):
+            protokoll: list = []
+            puffer = io.StringIO()
+            with self.subTest(quiet=quiet), \
+                    mock.patch.object(self.app, "_integration_gewaehlt", lambda: True), \
+                    mock.patch.object(self.app, "_append_to_log", protokoll.append), \
+                    mock.patch.object(self.app, "_cli_mode", True), \
+                    mock.patch.object(self.app, "_cli_quiet", quiet, create=True), \
+                    contextlib.redirect_stderr(puffer):
+                self.assertFalse(self.app._umhuellenden_weg_klaeren("ffpkg_to_ffpfsc", quelle, "ffpfsc"))
+                self.assertEqual(1, len(protokoll), protokoll)
+                self.assertEqual(f"[FEHLER] {protokoll[0].strip()}\n" if quiet else "", puffer.getvalue())
 
     def test_sprachwechsel_behaelt_das_zielformat(self) -> None:
         """Aus ".ffpfs (unkomprimiert)" wurde beim Umschalten still ".ffpfsc"."""

@@ -232,7 +232,7 @@ class HauptmodulTests(unittest.TestCase):
             self._nachsetzen(fehler=wz.Fehler("abgebrochen"))
 
     # ---------------- Aufgaben 1 bis 6: ein PS5-Paket als Quelle (_forge_umwandeln) ----------------
-    def _umwandeln(self, format_: str, nachsetzen=None) -> "tuple[bool, list, list]":
+    def _umwandeln(self, format_: str, nachsetzen=None, playgo_zu_wenig=None) -> "tuple[bool, list, list]":
         app = self.app
         ziel = self.t / "ziel"
         ziel.mkdir(exist_ok=True)
@@ -240,7 +240,7 @@ class HauptmodulTests(unittest.TestCase):
 
         def bauen(exe, quelle, ausgabe, **_kw):
             Path(ausgabe).write_bytes(b"abbild")
-            return fc.ForgeBau(pfad=ausgabe)
+            return fc.ForgeBau(pfad=ausgabe, playgo_zu_wenig=playgo_zu_wenig)
 
         def ng(exe, abbild, **kw):
             gesehen.append((abbild, os.path.isfile(abbild)))
@@ -271,6 +271,19 @@ class HauptmodulTests(unittest.TestCase):
         ok, gesehen, _ = self._umwandeln("pkg")
         self.assertTrue(ok)
         self.assertEqual([], gesehen)
+
+    def test_zu_wenige_playgo_chunks_stehen_nach_dem_paket_als_warnung(self) -> None:
+        """Forum 14.12.2026: Ein Paket mit weniger PlayGo-Chunks, als das Spiel nutzt, wartet an der Konsole auf einen "Download"."""
+        ok, _, zeilen = self._umwandeln("pkg", playgo_zu_wenig=(6, 1))
+        self.assertTrue(ok, "gebaut ist es trotzdem")
+        warnung = _de("ps5pkg.forge_playgo_zu_wenig", spiel=6, paket=1) + "\n"
+        self.assertEqual(warnung, zeilen[-1], "die letzte Zeile nach dem Ergebnis")
+        self.assertTrue(warnung.startswith("⚠"))
+
+    def test_ohne_playgo_warnung_keine_zeile(self) -> None:
+        ok, _, zeilen = self._umwandeln("pkg")
+        self.assertTrue(ok)
+        self.assertFalse([z for z in zeilen if "PlayGo" in z], zeilen)
 
     def test_ein_abbruch_beim_tausch_legt_nichts_ab(self) -> None:
         def abbrechen():

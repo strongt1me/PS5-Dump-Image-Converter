@@ -986,10 +986,60 @@ class NidTests(unittest.TestCase):
         self.assertEqual(bib, 4)   # 'E' ist der fuenfte Buchstabe -> 4
         self.assertEqual(mod, 0)   # 'A' -> 0, das Modul selbst
 
+    def test_symbol_mit_zweistelliger_kennung(self):
+        """Vor-Release-Pruefung 14.12.2026: Ab Bibliothek 64 hat die Kennung zwei Zeichen (hoeherwertiges zuerst).
+
+        Bis dahin fielen solche Symbole heraus - an SceShellCore 12.00 fehlten alle 13 Bibliotheken ab 64 in ``importe``.
+        """
+        self.assertEqual(bp.symbol_zerlegen("N+mr7GjTvr8#BA#A")[1:], (64, 0))
+        self.assertEqual(bp.symbol_zerlegen("N+mr7GjTvr8#BM#BA")[1:], (76, 64))
+        self.assertEqual(bp.symbol_zerlegen("N+mr7GjTvr8#--#A")[1], 4095)
+        for kaputt in ("N+mr7GjTvr8##A", "N+mr7GjTvr8#B*#A", "N+mr7GjTvr8#BAAA#A"):
+            self.assertEqual(bp.symbol_zerlegen(kaputt)[1:], (-1, -1), kaputt)
+
+    def test_bibliothek_ab_64_kommt_in_die_importe(self):
+        """Am ganzen Leser: Ein Import aus Bibliothek 64 steht unter ihrem Namen in ``importe``, nicht unter "?"."""
+        elf = _prx_mit_importen({0: "libkernel", 64: "libSceAmpr"},
+                                ["N+mr7GjTvr8#A#A", "AAAAAAAAAAA#BA#A"])
+        erg = bp.prx_symbole(elf)
+        self.assertIn("libSceAmpr", erg["importe"])
+        self.assertEqual({"AAAAAAAAAAA"}, erg["importe"]["libSceAmpr"])
+
     def test_symbol_ohne_kennungen_wird_erkannt(self):
         # Ein Klartextname ist kein PRX-Symbol und darf nicht mitgezaehlt werden.
         _nid, bib, mod = bp.symbol_zerlegen("memcpy")
         self.assertEqual((bib, mod), (-1, -1))
+
+
+def _prx_mit_importen(bibliotheken: dict, symbole: list) -> bytes:
+    """Kleinstes ELF, wie ``prx_symbole`` es liest: PT_LOAD ueber alles, PT_DYNAMIC mit DT_SCE_IMPORT_LIB, Symbole als Importe."""
+    namen = b"\0"
+    bib_offsets = {}
+    for kennzahl, name in bibliotheken.items():
+        bib_offsets[kennzahl] = len(namen)
+        namen += name.encode("latin1") + b"\0"
+    sym_offsets = []
+    for symbol in symbole:
+        sym_offsets.append(len(namen))
+        namen += symbol.encode("latin1") + b"\0"
+    symtab = 0x40 + 2 * 0x38
+    strtab = symtab + (1 + len(symbole)) * 24
+    dyn = (strtab + len(namen) + 7) & ~7
+    eintraege = [(bp.DT_STRTAB, strtab), (bp.DT_SYMTAB, symtab), (bp.DT_STRSZ, len(namen))]
+    eintraege += [(bp.DT_SCE_IMPORT_LIB, (k << 48) | o) for k, o in bib_offsets.items()]
+    eintraege.append((0, 0))
+    gesamt = dyn + len(eintraege) * 16
+    kopf = bytearray(0x40)
+    kopf[:4] = b"\x7fELF"
+    struct.pack_into("<Q", kopf, 0x20, 0x40)
+    struct.pack_into("<HH", kopf, 0x36, 0x38, 2)
+    koepfe = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, gesamt, gesamt, 0x1000)
+    koepfe += struct.pack("<IIQQQQQQ", 2, 6, dyn, dyn, dyn, len(eintraege) * 16, len(eintraege) * 16, 8)
+    tabelle = bytes(24) + b"".join(struct.pack("<IBBHQQ", o, 0x12, 0, 0, 0, 0) for o in sym_offsets)
+    roh = bytes(kopf) + koepfe + tabelle + namen
+    roh += bytes(dyn - len(roh))
+    roh += b"".join(struct.pack("<QQ", marke, wert) for marke, wert in eintraege)
+    return roh
 
 
 class DeckungTests(unittest.TestCase):

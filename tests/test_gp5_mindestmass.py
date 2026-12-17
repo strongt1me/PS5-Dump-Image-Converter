@@ -5,19 +5,25 @@ from __future__ import annotations
 
 import os
 import sys
+import tkinter as tk
 import unittest
 from unittest import mock
 
 import pytest  # noqa: F401  (Dialogsperre aus conftest)
 
 import test_gp5_runde11 as r11
-from ps5_validator.ui import pkg_fpkg_seite, ps4_dump_image, ps5_pkg_fenster
+from ps5_validator.ui import ps4_dump_image, ps5_pkg_fenster
 from test_pkg_plattform import cnt_paket, fih_paket
 
 
 #: Die Bildschirmhoehen unten sind auf die Windows-Schriften abgestimmt; unter Linux (96 dpi, schmaler) greifen die Stufen erst
 #: darunter - dort am 10.12.2026 nachgemessen: Beide Bereiche passen bei 1020, 940 und 800 px Hoehe.
 nur_windows = unittest.skipUnless(sys.platform == "win32", "Pixelhoehen mit den Windows-Schriften gemessen")
+
+
+def stufe(bei_125: int, bei_100: int) -> int:
+    """Wie weit die Seite zusammenrueckt: Bei 100 % braucht sie weniger Hoehe (gemessen 16.12.2026)."""
+    return bei_125 if float(tk._default_root.tk.call("tk", "scaling")) >= 1.5 else bei_100
 
 
 class MindestmassTests(unittest.TestCase):
@@ -73,8 +79,10 @@ class MindestmassTests(unittest.TestCase):
     def test_auf_1080p_passt_der_ps4_bereich_in_voller_breite(self) -> None:
         self.bildschirm(1920, 1020)
         fenster = self.ps4()
-        self.assertEqual(1, self.seite._eng)
-        self.assertEqual(1920 - self.seite.h.knopfmass(16, self.root), self.root.minsize()[0])
+        self.assertEqual(stufe(1, 0), self.seite._eng)
+        faktor = float(self.root.tk.call("tk", "scaling")) / self.seite._MASSE_BEI
+        volle_breite = 1920 - self.seite.h.knopfmass(16, self.root)
+        self.assertEqual(volle_breite if self.seite._eng else round(self.seite._MINDESTBREITE * faktor), self.root.minsize()[0])
         self.assertLessEqual(self.root.minsize()[1], 1020)
         self.passt(fenster)
 
@@ -87,10 +95,11 @@ class MindestmassTests(unittest.TestCase):
                 if name == "ps5":
                     self.formate(fenster, "ffpfsc")           # mit der Zeile BAUFORM der hoechste Aufbau
                     self.ruhen(1.2)
-                self.assertEqual(2, self.seite._eng)
-                self.assertTrue(fenster._knapp)
-                self.assertEqual("", self.seite._untertitel.winfo_manager(), "der Untertitel weicht")
-                self.assertEqual(1, int(fenster.protokoll.cget("height")))
+                self.assertEqual(stufe(2, 1), self.seite._eng)
+                if self.seite._eng == 2:
+                    self.assertTrue(fenster._knapp)
+                    self.assertEqual("", self.seite._untertitel.winfo_manager(), "der Untertitel weicht")
+                    self.assertEqual(1, int(fenster.protokoll.cget("height")))
                 self.passt(fenster)
                 self.assertGreater(fenster.protokoll.winfo_height(), 10, "das Protokoll ist zu sehen")
         self.bildschirm(3840, 2360)

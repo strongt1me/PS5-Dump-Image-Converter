@@ -114,7 +114,7 @@ Libreria giochi del computer e della PS5 con copertina; Info gioco con aggiornam
 <td valign="top">
 
 🛠 **Strumenti**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (verificare ed estrarre)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (verificare ed estrarre),
 lo Y2JB Updater e Orbit Play (Remote Play senza PSN) sono raggiungibili dalla
 barra laterale. Sotto ALTRI STRUMENTI, MODIFICA IMMAGINE modifica singoli file di un'immagine
 (estrarre, sostituire, rinominare, eliminare, ricreare il pacchetto); “Modifica diretta” scrive in `.exfat`,

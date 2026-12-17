@@ -23,6 +23,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import zipfile
 import sys
 import tempfile
@@ -316,11 +317,380 @@ class DownloadModulTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(ziel, "alt")), "die alte Kopie wird ersetzt")
         self.assertEqual([["hdiutil", "attach"], ["ditto", aufrufe[1][1]], ["hdiutil", "detach"]], aufrufe)
 
+    def test_eine_laufende_kopie_bleibt_ganz(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Das Loeschen vor dem Tausch scheiterte an der gesperrten ``OrbitPlay.exe`` mittendrin -
+        die halbe App war weg. Jetzt wird umbenannt; verweigert Windows das (``PermissionError``), fehlt nichts."""
+        with tempfile.TemporaryDirectory() as ordner:
+            zip_pfad = os.path.join(ordner, "a.zip")
+            Path(zip_pfad).write_bytes(_zip({"Orbit Play/OrbitPlay.exe": b"MZ-neu"}))
+            ziel = os.path.join(ordner, "0.8.1")
+            os.makedirs(os.path.join(ziel, "Orbit Play", "res"))
+            Path(ziel, "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ-alt")
+            Path(ziel, "Orbit Play", "res", "x.dat").write_bytes(b"1")
+            echtes_replace = os.replace
+
+            def _gesperrt(quelle, nach):
+                if os.path.normcase(os.path.abspath(quelle)) == os.path.normcase(os.path.abspath(ziel)):
+                    raise PermissionError(32, "Datei wird verwendet")
+                return echtes_replace(quelle, nach)
+
+            with mock.patch.object(op.os, "replace", side_effect=_gesperrt), self.assertRaises(PermissionError):
+                op.zip_entpacken(zip_pfad, ziel)
+            self.assertEqual(b"MZ-alt", Path(ziel, "Orbit Play", "OrbitPlay.exe").read_bytes())
+            self.assertTrue(Path(ziel, "Orbit Play", "res", "x.dat").is_file(), "nichts von der alten Kopie fehlt")
+            self.assertEqual(["0.8.1", "a.zip"], sorted(os.listdir(ordner)), "kein .neu, kein .alt")
+
+    def test_scheitert_der_tausch_kommt_die_alte_kopie_zurueck(self) -> None:
+        with tempfile.TemporaryDirectory() as ordner:
+            neu, ziel = os.path.join(ordner, "neu"), os.path.join(ordner, "ziel")
+            os.makedirs(neu)
+            os.makedirs(ziel)
+            Path(ziel, "alt.txt").write_bytes(b"1")
+            echtes_replace = os.replace
+
+            def _zweiter_scheitert(quelle, nach):
+                if quelle == neu:
+                    raise OSError(28, "Platte voll")
+                return echtes_replace(quelle, nach)
+
+            with mock.patch.object(op.os, "replace", side_effect=_zweiter_scheitert), self.assertRaises(OSError):
+                op.tauschen(neu, ziel)
+            self.assertTrue(Path(ziel, "alt.txt").is_file())
+            self.assertEqual(["neu", "ziel"], sorted(os.listdir(ordner)))
+            Path(ordner, "ziel.alt").mkdir()                 # ein Rest vom letzten Mal blockiert nicht
+            op.tauschen(neu, ziel)
+            self.assertEqual([], os.listdir(ziel))
+            self.assertEqual(["ziel", "ziel.alt"], sorted(os.listdir(ordner)))
+
+    def test_dmg_mit_gescheitertem_kopieren_behaelt_die_alte_app(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Die alte ``Orbit Play.app`` wurde vor ``ditto`` geloescht - scheiterte das Kopieren,
+        war keine App mehr da."""
+        import subprocess
+
+        def _ausfuehren(befehl, **_kw):
+            if befehl[:2] == ["hdiutil", "attach"]:
+                os.makedirs(os.path.join(befehl[befehl.index("-mountpoint") + 1], "Orbit Play.app", "Contents"))
+            elif befehl[0] == "ditto":
+                os.makedirs(befehl[2])                          # halb kopiert, dann voll
+                raise subprocess.CalledProcessError(1, befehl)
+            elif befehl[:2] == ["hdiutil", "detach"]:
+                shutil.rmtree(os.path.join(befehl[2], "Orbit Play.app"))
+
+        with tempfile.TemporaryDirectory() as ordner:
+            programme = os.path.join(ordner, "Applications")
+            os.makedirs(os.path.join(programme, "Orbit Play.app", "alt"))
+            with self.assertRaises(subprocess.CalledProcessError):
+                op.dmg_einrichten(os.path.join(ordner, "x.dmg"), programme, ausfuehren=_ausfuehren)
+            self.assertTrue(os.path.isdir(os.path.join(programme, "Orbit Play.app", "alt")))
+            self.assertEqual(["Orbit Play.app"], os.listdir(programme), "kein halbes .neu")
+
+    def test_fassung_der_gefundenen_app(self) -> None:
+        import plistlib
+        portabel = os.path.join("C:" + os.sep, "Programs", "Orbit Play Portable", "0.7.2", "Orbit Play", "OrbitPlay.exe")
+        self.assertEqual("0.7.2", op.app_fassung(portabel))
+        self.assertEqual("0.8.1", op.app_fassung("/home/a/Applications/OrbitPlay-0.8.1-linux-x64.AppImage"))
+        self.assertEqual("", op.app_fassung(os.path.join("C:" + os.sep, "Programs", "Orbit Play", "Orbit Play", "OrbitPlay.exe")),
+                         "ein Setup verraet die Fassung nicht")
+        self.assertEqual("", op.app_fassung(""))
+        with tempfile.TemporaryDirectory() as ordner:
+            buendel = os.path.join(ordner, "Orbit Play.app")
+            os.makedirs(os.path.join(buendel, "Contents"))
+            self.assertEqual("", op.app_fassung(buendel), "ohne Info.plist keine Fassung")
+            with open(os.path.join(buendel, "Contents", "Info.plist"), "wb") as datei:
+                plistlib.dump({"CFBundleShortVersionString": "0.8.0"}, datei)
+            self.assertEqual("0.8.0", op.app_fassung(buendel))
+            # Abschlusspruefung 14.12.2026: Eine abgeschnittene XML-plist wirft ExpatError (kein ValueError), eine Liste als Wurzel
+            # AttributeError - beides brach den Aufbau der Seite ab.
+            for kaputt in (b'<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundle',
+                           b'<?xml version="1.0"?><plist version="1.0"><array><string>0.8.0</string></array></plist>'):
+                Path(buendel, "Contents", "Info.plist").write_bytes(kaputt)
+                self.assertEqual("", op.app_fassung(buendel), kaputt[-30:])
+
+    def test_halbe_downloads_werden_weggeraeumt(self) -> None:
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, \
+                mock.patch.object(op, "download_ordner", return_value=a):
+            for pfad in (os.path.join(a, "OrbitPlay-0.8.1-windows-x64.zip.part"), os.path.join(b, "OrbitPlay-0.8.1-linux-x64.AppImage.part"),
+                         os.path.join(b, "anderes.part"), os.path.join(b, "OrbitPlay-0.8.1-linux-x64.AppImage")):
+                Path(pfad).write_bytes(b"x")
+                alt = time.time() - op.PART_RUHE - 60
+                os.utime(pfad, (alt, alt))
+            self.assertEqual(2, len(op.reste_aufraeumen(a, b, os.path.join(a, "gibt-es-nicht"))))
+            self.assertEqual([], os.listdir(a))
+            self.assertEqual(["OrbitPlay-0.8.1-linux-x64.AppImage", "anderes.part"], sorted(os.listdir(b)))
+
+    def test_ein_laufender_download_ausserhalb_der_ablage_bleibt(self) -> None:
+        """Gesamtpruefung 15.12.2026: In ``~/Applications`` legt auch ein Browser seinen laufenden Download als ``<name>.part`` an -
+        dort geht eine ``.part`` erst nach PART_RUHE ohne Aenderung. Im eigenen Ablageordner sofort."""
+        with tempfile.TemporaryDirectory() as ablage, tempfile.TemporaryDirectory() as programme, \
+                mock.patch.object(op, "download_ordner", return_value=ablage):
+            eigen = os.path.join(ablage, "OrbitPlay-0.8.1-windows-x64.zip.part")
+            browser = os.path.join(programme, "OrbitPlay-0.8.1-linux-x64.AppImage.part")
+            Path(eigen).write_bytes(b"x")
+            Path(browser).write_bytes(b"x")
+            self.assertEqual([eigen], op.reste_aufraeumen(ablage, programme))
+            self.assertTrue(os.path.isfile(browser), "ein frischer Download eines Browsers bleibt")
+
+    def test_eine_liegen_gebliebene_alte_kopie_geht_beim_naechsten_mal(self) -> None:
+        """Schlusspruefung 15.12.2026: Liess sich die alte Kopie nach dem Tausch nicht ganz loeschen (Virenscanner), blieb sie still
+        liegen - je rund 600 MB, beim naechsten Mal kam ``.alt2`` dazu. Jetzt geht sie gemeldet, sobald die neue daneben vollstaendig
+        dasteht; ohne neue daneben ist sie die einzige Kopie (TauschFehler) und bleibt."""
+        with tempfile.TemporaryDirectory() as a:
+            Path(a, "0.8.1", "Orbit Play").mkdir(parents=True)
+            Path(a, "0.8.1", "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ")
+            Path(a, "0.8.1.alt", "Orbit Play").mkdir(parents=True)
+            Path(a, "0.8.1.alt2").mkdir()
+            Path(a, "Orbit Play.app", "Contents", "MacOS").mkdir(parents=True)
+            Path(a, "Orbit Play.app.alt", "Contents").mkdir(parents=True)
+            Path(a, "0.8.2.alt", "Orbit Play").mkdir(parents=True)        # die neue 0.8.2 fehlt: einzige Kopie
+            Path(a, "0.8.2.alt", "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ")
+            Path(a, "0.8.3", "Orbit Play").mkdir(parents=True)             # neue ohne EXE: nicht vollstaendig
+            Path(a, "0.8.3.alt").mkdir()
+            Path(a, "Sicherung.alt").mkdir()                               # kein Name des Programms
+            # Laeuft aus der alten Kopie noch etwas, bleibt sie diesmal
+            with mock.patch.object(op, "_laeuft_daraus", return_value=True):
+                self.assertEqual([], op.reste_aufraeumen(a))
+            gemeldet: list = []
+            geloescht = op.reste_aufraeumen(a, melde=lambda p: gemeldet.append(("rest", p)),
+                                            melde_alt=lambda p: gemeldet.append(("alt", os.path.basename(p))))
+            weg = ["0.8.1.alt", "0.8.1.alt2", "Orbit Play.app.alt"]
+            self.assertEqual(weg, sorted(os.path.basename(p) for p in geloescht))
+            self.assertEqual(sorted(("alt", n) for n in weg), sorted(gemeldet))
+            self.assertEqual(["0.8.1", "0.8.2.alt", "0.8.3", "0.8.3.alt", "Orbit Play.app", "Sicherung.alt"], sorted(os.listdir(a)))
+            # Ohne melde_alt meldet melde - nie still
+            Path(a, "0.8.1.alt").mkdir()
+            gemeldet.clear()
+            op.reste_aufraeumen(a, melde=lambda p: gemeldet.append(os.path.basename(p)))
+            self.assertEqual(["0.8.1.alt"], gemeldet)
+
+    def test_ein_fehler_beim_melden_haelt_das_aufraeumen_nicht_auf(self) -> None:
+        """Gesamtpruefung 15.12.2026: Der Rueckruf der Seite warf TypeError - der Ordner blieb, jedes Laden scheiterte daran."""
+        with tempfile.TemporaryDirectory() as a:
+            os.makedirs(os.path.join(a, "0.8.1.neu", "Orbit Play"))
+
+            def _kaputt(_pfad):
+                raise TypeError("unerwartetes Schluesselwort")
+
+            self.assertEqual(1, len(op.reste_aufraeumen(a, melde=_kaputt)))
+            self.assertEqual([], os.listdir(a))
+
+    def test_ein_nicht_loeschbarer_rest_blockiert_das_entpacken_nicht(self) -> None:
+        """Gesamtpruefung 15.12.2026: Liess sich ``0.8.1.neu`` nicht loeschen (Explorer-Fenster darin), scheiterte os.makedirs jedes
+        Mal (WinError 183). Jetzt bekommt der neue Ordner einen freien Namen; den Rest raeumt reste_aufraeumen sichtbar weg."""
+        with tempfile.TemporaryDirectory() as ordner:
+            zip_pfad = os.path.join(ordner, "a.zip")
+            Path(zip_pfad).write_bytes(_zip({"Orbit Play/OrbitPlay.exe": b"MZ"}))
+            ziel = os.path.join(ordner, "0.8.1")
+            os.makedirs(os.path.join(ziel + ".neu", "gesperrt"))
+            with mock.patch.object(op.shutil, "rmtree"):
+                exe = op.zip_entpacken(zip_pfad, ziel)
+            self.assertEqual(os.path.join(ziel, "Orbit Play", "OrbitPlay.exe"), exe)
+            self.assertTrue(os.path.isdir(os.path.join(ziel + ".neu", "gesperrt")), "der Rest wird hier nicht still geloescht")
+
+    def test_alte_und_verworfene_kopie_werden_vor_dem_loeschen_gemeldet(self) -> None:
+        """Gesamtpruefung 15.12.2026: Beide Loeschungen dauern bei 2.210 Dateien Sekunden - die Seite stand dabei auf "100 %"."""
+        with tempfile.TemporaryDirectory() as ordner:
+            zip_pfad = os.path.join(ordner, "a.zip")
+            Path(zip_pfad).write_bytes(_zip({"Orbit Play/OrbitPlay.exe": b"MZ-neu"}))
+            ziel = os.path.join(ordner, "0.8.1")
+            os.makedirs(os.path.join(ziel, "Orbit Play"))
+            Path(ziel, "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ-alt")
+            alt, neu = [], []
+
+            def _laeuft() -> None:
+                raise op.LaeuftNoch()
+
+            with self.assertRaises(op.LaeuftNoch):
+                op.zip_entpacken(zip_pfad, ziel, vor_dem_tausch=_laeuft, melde_alt=alt.append, melde_neu=neu.append)
+            self.assertEqual(([], [ziel + ".neu"]), (alt, neu))
+            self.assertFalse(os.path.exists(ziel + ".neu"))
+            neu.clear()
+            op.zip_entpacken(zip_pfad, ziel, melde_alt=alt.append, melde_neu=neu.append)
+            self.assertEqual(([ziel + ".alt"], []), (alt, neu))
+            self.assertEqual(["0.8.1", "a.zip"], sorted(os.listdir(ordner)))
+
+    @unittest.skipUnless(os.name == "nt", "gemessen nur unter Windows")
+    def test_der_tausch_laesst_eine_laufende_kopie_stehen(self) -> None:
+        """Gesamtpruefung 15.12.2026: Sagt app_laeuft "nein" (tasklist gescheitert, Zeitgrenze) oder startet Orbit Play zwischen
+        Frage und Tausch, wurde der Ordner der laufenden EXE umbenannt und geloescht. Jetzt prueft der Tausch die EXE im
+        umbenannten Ordner selbst. Echte laufende EXE: eine Kopie von PING.EXE, unsichtbar gestartet."""
+        with tempfile.TemporaryDirectory() as ordner:
+            ziel, neu = os.path.join(ordner, "0.8.1"), os.path.join(ordner, "0.8.1.neu")
+            os.makedirs(os.path.join(ziel, "Orbit Play"))
+            os.makedirs(os.path.join(neu, "Orbit Play"))
+            exe = os.path.join(ziel, "Orbit Play", "OrbitPlay.exe")
+            shutil.copy2(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "PING.EXE"), exe)
+            Path(neu, "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ-neu")
+            prozess = subprocess.Popen([exe, "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                time.sleep(0.5)
+                self.assertIsNone(prozess.poll(), "die Kopie laeuft")
+                gemeldet: list = []
+                with self.assertRaises(op.LaeuftNoch):
+                    op.tauschen(neu, ziel, melde=gemeldet.append)
+                self.assertTrue(os.path.isfile(exe), "die laufende Kopie steht wieder an ihrem Platz")
+                self.assertEqual(["0.8.1", "0.8.1.neu"], sorted(os.listdir(ordner)))
+                self.assertEqual([], gemeldet)
+            finally:
+                prozess.kill()
+                prozess.wait(10)
+            # Gegenprobe: beendet, geht der Tausch durch
+            op.tauschen(neu, ziel)
+            self.assertEqual(b"MZ-neu", Path(exe).read_bytes())
+            self.assertEqual(["0.8.1"], sorted(os.listdir(ordner)))
+
+    def test_app_laeuft_fragt_unter_macos_pgrep(self) -> None:
+        """Gesamtpruefung 15.12.2026: Unter macOS hiess es immer "nein" - ein laufendes Buendel wurde getauscht und geloescht."""
+        befehle: list = []
+
+        def _pgrep(rc):
+            def _ausfuehren(befehl, **_kw):
+                befehle.append(befehl)
+                return mock.Mock(returncode=rc)
+            return _ausfuehren
+
+        self.assertTrue(op.app_laeuft("darwin", ausfuehren=_pgrep(0)))
+        self.assertFalse(op.app_laeuft("darwin", ausfuehren=_pgrep(1)))
+        self.assertEqual(["pgrep", "-f", "/Orbit Play.app/Contents/MacOS/"], befehle[0])
+
+        def _fehlt(*_a, **_k):
+            raise FileNotFoundError("pgrep")
+
+        self.assertFalse(op.app_laeuft("darwin", ausfuehren=_fehlt))
+        self.assertFalse(op.app_laeuft("linux", ausfuehren=_pgrep(0)), "Linux: die AppImage wird ersetzt, nicht getauscht")
+
+    def test_dmg_laesst_ein_laufendes_buendel_stehen(self) -> None:
+        """Gesamtpruefung 15.12.2026: vor_dem_tausch wie bei der ZIP - die alte Kopie bleibt, die neue wird gemeldet und geht."""
+        def _ausfuehren(befehl, **_kw):
+            if befehl[:2] == ["hdiutil", "attach"]:
+                os.makedirs(os.path.join(befehl[befehl.index("-mountpoint") + 1], "Orbit Play.app", "neu"))
+            elif befehl[0] == "ditto":
+                shutil.copytree(befehl[1], befehl[2])
+            elif befehl[:2] == ["hdiutil", "detach"]:
+                shutil.rmtree(os.path.join(befehl[2], "Orbit Play.app"))
+
+        def _laeuft() -> None:
+            raise op.LaeuftNoch()
+
+        with tempfile.TemporaryDirectory() as ordner:
+            programme = os.path.join(ordner, "Applications")
+            os.makedirs(os.path.join(programme, "Orbit Play.app", "alt"))
+            neu: list = []
+            with self.assertRaises(op.LaeuftNoch):
+                op.dmg_einrichten(os.path.join(ordner, "x.dmg"), programme, ausfuehren=_ausfuehren, vor_dem_tausch=_laeuft,
+                                  melde_neu=neu.append)
+            self.assertEqual(["Orbit Play.app"], os.listdir(programme))
+            self.assertEqual(["alt"], os.listdir(os.path.join(programme, "Orbit Play.app")))
+            self.assertEqual([os.path.join(programme, "Orbit Play.app.neu")], neu)
+
+    def test_halb_entpackte_ordner_werden_weggeraeumt(self) -> None:
+        """Pruefung 15.12.2026: Wurde das Programm beim Entpacken geschlossen, blieb ``0.8.1.neu`` liegen - unter macOS je rund 600 MB
+        als ``Orbit Play.app.neu2``, ``.neu3`` ... Nur die Namen, die das Programm selbst vergibt; ``.alt`` und Fremdes bleiben."""
+        with tempfile.TemporaryDirectory() as a:
+            for name in ("0.8.1.neu", "0.8.1.neu2", "Orbit Play.app.neu", "Orbit Play.app.neu3", "0.8.1.alt", "Fotos.neu", "0.8.1"):
+                os.makedirs(os.path.join(a, name, "Orbit Play"))
+            Path(a, "notiz.neu").write_bytes(b"x")
+            gemeldet: list = []
+            self.assertEqual(4, len(op.reste_aufraeumen(a, melde=gemeldet.append)))
+            self.assertEqual(["0.8.1", "0.8.1.alt", "Fotos.neu", "notiz.neu"], sorted(os.listdir(a)))
+            # Schlusspruefung 15.12.2026: jeder Ordner wird vor dem Loeschen gemeldet (test_stille_aktionen) - nur die eigenen
+            self.assertEqual(["0.8.1.neu", "0.8.1.neu2", "Orbit Play.app.neu", "Orbit Play.app.neu3"],
+                             sorted(os.path.basename(p) for p in gemeldet))
+
+    def test_zwischenordner_sind_keine_app(self) -> None:
+        """Pruefung 15.12.2026: Ein halb entpackter ``0.8.1.neu``-Ordner war neuer als die fertige Kopie und gewann die Suche."""
+        with tempfile.TemporaryDirectory() as wurzel:
+            umgebung = {"LOCALAPPDATA": os.path.join(wurzel, "Local")}
+            portabel = os.path.join(wurzel, "Local", "Programs", "Orbit Play Portable")
+            fertig, halb, alt = (os.path.join(portabel, ordner, "Orbit Play", "OrbitPlay.exe") for ordner in ("0.8.1", "0.8.1.neu", "0.8.1.alt"))
+            for exe in (fertig, halb, alt):
+                os.makedirs(os.path.dirname(exe))
+                Path(exe).write_bytes(b"MZ")
+            frueher = time.time() - 100
+            os.utime(fertig, (frueher, frueher))
+            self.assertEqual(fertig, op.app_finden(system="win32", umgebung=umgebung, heim=wurzel))
+            self.assertEqual(fertig, op.app_finden(halb, system="win32", umgebung=umgebung, heim=wurzel), "auch nicht als gemerkter Pfad")
+
+    def test_ein_benutzerordner_mit_neu_im_namen_ist_kein_zwischenordner(self) -> None:
+        """Schlusspruefung 15.12.2026: Zwischenordner sind nur die Namen, die das Programm vergibt (``0.8.1.neu``,
+        ``Orbit Play.app.alt2``). Hiess der Benutzer ``anna.neu`` oder ``Peter.Alt``, fand die Suche die App sonst nie."""
+        for benutzer in ("anna.neu", "Peter.Alt", "x.alt2"):
+            with self.subTest(benutzer=benutzer), tempfile.TemporaryDirectory() as wurzel:
+                heim = os.path.join(wurzel, benutzer)
+                umgebung = {"LOCALAPPDATA": os.path.join(heim, "AppData", "Local")}
+                exe = os.path.join(heim, "AppData", "Local", "Programs", "Orbit Play Portable", "0.8.1", "Orbit Play",
+                                   "OrbitPlay.exe")
+                os.makedirs(os.path.dirname(exe))
+                Path(exe).write_bytes(b"MZ")
+                self.assertEqual(exe, op.app_finden(system="win32", umgebung=umgebung, heim=heim))
+                self.assertEqual(exe, op.app_finden(exe, system="win32", umgebung=umgebung, heim=heim), "der gemerkte Pfad")
+                self.assertFalse(op._im_zwischenordner(os.path.join(heim, "Downloads", "OrbitPlay-0.8.1.AppImage")))
+        for eigen in ("0.8.1.neu", "0.8.1.ALT", "Orbit Play.app.neu2", "Orbit Play.app.alt"):
+            with self.subTest(eigen=eigen):
+                self.assertTrue(op._im_zwischenordner(os.path.join("C", "Programs", eigen, "Orbit Play", "OrbitPlay.exe")))
+
+    def test_vor_dem_tausch_laesst_sich_der_tausch_noch_verhindern(self) -> None:
+        """Pruefung 15.12.2026: In den 23-28 s Entpacken kann Orbit Play gestartet worden sein - dann bleibt die alte Kopie."""
+        with tempfile.TemporaryDirectory() as ordner:
+            zip_pfad = os.path.join(ordner, "a.zip")
+            Path(zip_pfad).write_bytes(_zip({"Orbit Play/OrbitPlay.exe": b"MZ-neu"}))
+            ziel = os.path.join(ordner, "0.8.1")
+            os.makedirs(os.path.join(ziel, "Orbit Play"))
+            Path(ziel, "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ-alt")
+
+            def _laeuft() -> None:
+                raise op.LaeuftNoch()
+
+            with self.assertRaises(op.LaeuftNoch):
+                op.zip_entpacken(zip_pfad, ziel, vor_dem_tausch=_laeuft)
+            self.assertEqual(b"MZ-alt", Path(ziel, "Orbit Play", "OrbitPlay.exe").read_bytes())
+            self.assertEqual(["0.8.1", "a.zip"], sorted(os.listdir(ordner)), "kein .neu")
+            gefragt: list = []
+            op.zip_entpacken(zip_pfad, ziel, vor_dem_tausch=lambda: gefragt.append(os.path.isfile(
+                os.path.join(ziel + ".neu", "Orbit Play", "OrbitPlay.exe"))))
+            self.assertEqual([True], gefragt, "erst ganz entpackt, dann gefragt")
+            self.assertEqual(b"MZ-neu", Path(ziel, "Orbit Play", "OrbitPlay.exe").read_bytes())
+
+    def test_scheitert_auch_das_zuruecktauschen_sagt_der_fehler_wo_die_alte_liegt(self) -> None:
+        """Pruefung 15.12.2026: Bisher kam der Fehler des Zuruecktauschens heraus, und die Seite sagte "unveraendert"."""
+        with tempfile.TemporaryDirectory() as ordner:
+            neu, ziel = os.path.join(ordner, "neu"), os.path.join(ordner, "ziel")
+            os.makedirs(neu)
+            os.makedirs(ziel)
+            Path(ziel, "alt.txt").write_bytes(b"1")
+            echtes_replace = os.replace
+
+            def _beide_scheitern(quelle, nach):
+                if quelle == neu or os.path.basename(quelle).startswith("ziel.alt"):
+                    raise PermissionError(5, "Zugriff verweigert")
+                return echtes_replace(quelle, nach)
+
+            with mock.patch.object(op.os, "replace", side_effect=_beide_scheitern), self.assertRaises(op.TauschFehler) as fehler:
+                op.tauschen(neu, ziel)
+            self.assertEqual(os.path.join(ordner, "ziel.alt"), fehler.exception.alt)
+            self.assertTrue(Path(fehler.exception.alt, "alt.txt").is_file(), "die alte Kopie ist da - nur umbenannt")
+
     def test_app_laeuft_nur_unter_windows_gefragt(self) -> None:
         antwort = mock.Mock(stdout='"OrbitPlay.exe","4711","Console","1","90.000 K"\n')
         self.assertTrue(op.app_laeuft("win32", ausfuehren=lambda *a, **k: antwort))
         self.assertFalse(op.app_laeuft("win32", ausfuehren=lambda *a, **k: mock.Mock(stdout="INFO: Keine Tasks")))
         self.assertFalse(op.app_laeuft("linux", ausfuehren=lambda *a, **k: antwort))
+
+    def test_tasklist_wird_als_bytes_gelesen(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Ohne Treffer schreibt tasklist auf deutschem Windows "ausgef\\x81hrt" (OEM-Codepage).
+        Mit text=True brach der Lesefaden daran ab (UnicodeDecodeError, als unbehandelter Fehler festgehalten)."""
+        gesehen: list = []
+
+        def _tasklist(befehl, **kw):
+            gesehen.append(kw)
+            if kw.get("text") or kw.get("encoding") or kw.get("universal_newlines"):
+                raise AssertionError("tasklist darf nicht als Text gelesen werden: %r" % kw)
+            return mock.Mock(stdout=b"INFO: Es werden keine Aufgaben mit den angegebenen Kriterien ausgef\x81hrt.\r\n")
+
+        self.assertFalse(op.app_laeuft("win32", ausfuehren=_tasklist))
+        self.assertEqual(1, len(gesehen))
+        self.assertTrue(op.app_laeuft("win32", ausfuehren=lambda *a, **k: mock.Mock(
+            stdout=b'"OrbitPlay.exe","4711","Console","1","90.000 K"\r\n')))
 
     def test_die_selbst_eingerichtete_portable_fassung_wird_gefunden(self) -> None:
         with tempfile.TemporaryDirectory() as lokal:
@@ -441,6 +811,10 @@ class SeiteTests(unittest.TestCase):
         self.seite = self.app._konsole_orbit
         self.app._konsole_ip_var().set("192.0.2.7")
         self.addCleanup(lambda: self.app._konsole_seite_setzen("uebersicht"))
+        # Kein echtes tasklist: Laeuft beim Testen ein Orbit Play auf dem Rechner, kaemen sonst andere Meldungen.
+        laeuft = mock.patch.object(op, "app_laeuft", return_value=False)
+        laeuft.start()
+        self.addCleanup(laeuft.stop)
 
     def _knopf(self, schluessel: str):
         text = self.app._t(schluessel)
@@ -466,11 +840,13 @@ class SeiteTests(unittest.TestCase):
                 mock.patch.object(self.app, "_konsole_elfldr_sicherstellen", side_effect=lambda ip, u, t, melden=None: u), \
                 mock.patch.object(self.app, "_konsole_dienst_starten", return_value=True) as starten, \
                 mock.patch.object(self.app, "_konsole_ftp_bereit", return_value=True), \
-                mock.patch.object(self.app, "_ampr_ftp_connect", return_value=ftp), \
+                mock.patch.object(self.app, "_ampr_ftp_connect", return_value=ftp) as verbinden, \
                 mock.patch.object(APP.messagebox, "showinfo") as hinweis:
             self._knopf("orbitplay.btn_senden")._command()
             self.assertTrue(_warten(lambda: hinweis.called))
         starten.assert_called_once()
+        # Vor-Release-Pruefung 14.12.2026: der eben gepruefte Port aus den Einstellungen, nicht die Portliste
+        verbinden.assert_called_once_with("192.0.2.7", self.app._ps5_ftp_port())
         self.assertEqual(op.DIENST, starten.call_args[0][0])
         titel, text = hinweis.call_args[0][:2]
         self.assertIn("Orbit Play", titel)
@@ -505,9 +881,10 @@ class SeiteTests(unittest.TestCase):
             Path(exe).write_bytes(b"MZ")
             with mock.patch.object(self.app, "_load_setting",
                                    side_effect=lambda k, d=None: exe if k == op.EINSTELLUNG_APP else d), \
-                    mock.patch.object(op, "startbefehl", return_value=("datei", [exe])), \
+                    mock.patch.object(op, "startbefehl", return_value=("datei", [exe])) as befehl, \
                     mock.patch.object(APP.os, "startfile", create=True) as startfile:
                 self._knopf("orbitplay.btn_starten")._command()
+            befehl.assert_called_once_with(exe)
             startfile.assert_called_once_with(exe)
         self.assertTrue(any(t.startswith("Orbit Play ist gestartet") and "192.0.2.7" in t for t in self._texte()))
 
@@ -586,6 +963,53 @@ class SeiteTests(unittest.TestCase):
             _neu_bauen()                                    # die echte Seite fuer die anderen Tests
         self.assertNotIn(self.app._t("orbitplay.hint_nur_apple_silicon"), self._texte())
 
+    def test_die_dmg_fragt_nur_wenn_dort_schon_eine_app_liegt(self) -> None:
+        """Schlusspruefung 15.12.2026: Die DMG fragte bei jedem Einrichten, ob Orbit Play laeuft - pgrep trifft auch eine App, die aus
+        der eingehaengten DMG oder /Applications laeuft. Ohne Kopie im Zielordner hiess es dann "die bisherige Kopie ist unveraendert"."""
+        mac = [a for a in op.ANGEBOTE if a.art == "dmg"]
+        self.assertEqual(1, len(mac))
+
+        def _neu_bauen() -> None:
+            self.app._konsole_seite_setzen("uebersicht")
+            self.app._konsole_orbit.destroy()
+            self.app._konsole_orbit = None
+            self.app._konsole_seite_setzen("orbitplay")
+            _WURZEL.update()
+            self.seite = self.app._konsole_orbit
+
+        fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        name = mac[0].datei(fassung)
+        inhalt = b"DMG"
+        beenden = self.app._t("orbitplay.status_erst_beenden")
+        ohne_pfad = self.app._t("orbitplay.status_laden_fehler", fehler="?")
+        try:
+            with mock.patch.object(op, "angebote", return_value=mac):
+                _neu_bauen()
+            for kopie_da in (False, True):
+                with self.subTest(kopie_da=kopie_da):
+                    _abrufe, urlopen = self._laden_mit({name: inhalt}, _release_json(fassung, {name: inhalt}), mac[0].schluessel)
+                    with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as ablage, \
+                            mock.patch.object(op, "zielordner", return_value=ziel), \
+                            mock.patch.object(op, "download_ordner", return_value=ablage), \
+                            mock.patch.object(op, "app_laeuft", return_value=True), \
+                            mock.patch.object(APP.urllib.request, "urlopen", side_effect=urlopen), \
+                            mock.patch.object(op, "dmg_einrichten", return_value="") as einrichter, \
+                            mock.patch.object(self.app, "_save_setting") as speichern:
+                        if kopie_da:
+                            Path(ziel, op.MAC_BUENDEL, "Contents", "MacOS").mkdir(parents=True)
+                        self._knopf("orbitplay.angebot_" + mac[0].schluessel)._command()
+                        self.assertTrue(_warten(lambda: beenden in self._texte() or ohne_pfad in self._texte()), self._texte())
+                        speichern.assert_not_called()
+                        if kopie_da:
+                            einrichter.assert_not_called()
+                            self.assertIn(beenden, self._texte())
+                        else:
+                            einrichter.assert_called_once()
+                            self.assertIsNone(einrichter.call_args.kwargs["vor_dem_tausch"], "nichts zu ersetzen, nichts zu fragen")
+                            self.assertNotIn(beenden, self._texte())
+        finally:
+            _neu_bauen()                                    # die echte Seite fuer die anderen Tests
+
     def test_anleitung_in_der_sprache_der_oberflaeche(self) -> None:
         knopf = self._knopf("orbitplay.btn_anleitung")
         for sprache, datei in (("de", "Orbit_Play.html"), ("en", "Orbit_Play_EN.html"), ("fr", "Orbit_Play_FR.html")):
@@ -638,6 +1062,228 @@ class SeiteTests(unittest.TestCase):
             self.assertEqual([], os.listdir(ablage), "die ZIP wird nach dem Einrichten weggeraeumt")
         self.assertTrue(all(a.startswith(op.ANHANG_ANFANG + "v%s/" % fassung) for a in abrufe), abrufe)
         self.assertTrue(any(t.startswith("Orbit Play ist eingerichtet und gestartet") for t in self._texte()))
+
+    def test_scheitert_das_senden_nennt_die_seite_den_grund(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Kam der Helfer gar nicht an, hiess es "antwortet nicht auf Port 34179"."""
+        aus = kd.Uebersicht(adresse="192.0.2.7", staende=[kd.Stand(kd.dienst(op.DIENST), laeuft=False)])
+
+        def _starten(_schluessel, _ip, melden=None, **_kw):
+            melden("dienste.log_fehlgeschlagen", name="Orbit Play", grund="Verbindung abgelehnt")
+            return False
+
+        with mock.patch.object(kd, "pruefen", return_value=aus), \
+                mock.patch.object(self.app, "_konsole_elfldr_sicherstellen", side_effect=lambda ip, u, t, melden=None: u), \
+                mock.patch.object(self.app, "_konsole_dienst_starten", side_effect=_starten), \
+                mock.patch.object(APP.messagebox, "showinfo") as hinweis:
+            self._knopf("orbitplay.btn_senden")._command()
+            erwartet = self.app._t("orbitplay.status_senden_fehler", grund="Verbindung abgelehnt")
+            self.assertTrue(_warten(lambda: erwartet in self._texte()), self._texte())
+        hinweis.assert_not_called()
+        self.assertNotIn(self.app._t("orbitplay.status_nicht_gestartet", port=op.PORT), self._texte())
+
+    def test_erneut_gezeigt_sucht_die_seite_die_app_neu(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Gefunden wurde nur beim Bau der Seite; eine inzwischen eingerichtete App - oder eine in
+        anderer Fassung als der Helfer - sah man erst nach einem Neustart des Programms."""
+        helfer = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        andere = os.path.join("C:" + os.sep, "Programs", "Orbit Play Portable", "0.0.1", "Orbit Play", "OrbitPlay.exe")
+        passend = os.path.join("C:" + os.sep, "Programs", "Orbit Play Portable", helfer, "Orbit Play", "OrbitPlay.exe")
+        for pfad, erwartet in ((andere, self.app._t("orbitplay.lbl_app_andere_fassung", pfad=andere, app="0.0.1", helfer=helfer)),
+                               (passend, self.app._t("orbitplay.lbl_app_gefunden", pfad=passend))):
+            with self.subTest(pfad=pfad), mock.patch.object(op, "app_finden", return_value=pfad):
+                self.app._konsole_seite_setzen("uebersicht")
+                self.app._konsole_orbit_zeigen()
+                _WURZEL.update()
+                self.assertIn(erwartet, self._texte())
+
+    def _abbrechen_sichtbar(self) -> bool:
+        return bool(self._knopf("orbitplay.btn_abbrechen").winfo_manager())
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_abgebrochenes_setup_meldet_sich_und_startet_nichts(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Die Rueckgabe des Setups zaehlte nicht - nach "Abbrechen" fand die Suche eine alte Kopie
+        und meldete "eingerichtet und gestartet". Gegenprobe im selben Lauf: Waehrend des Setups ist "Abbrechen" schon weg."""
+        fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        name = "OrbitPlay-%s-windows-x64-setup.exe" % fassung
+        inhalt = b"MZ-setup"
+        _abrufe, urlopen = self._laden_mit({name: inhalt}, _release_json(fassung, {name: inhalt}), "windows_setup")
+        setup_laeuft, setup_fertig, weiter = threading.Event(), threading.Event(), threading.Event()
+        echt = APP.subprocess.run
+        aufrufe: list = []
+
+        def _setup(befehl, **kw):
+            # Nur der Aufruf des Setups wartet; jeder andere (anderer Faden, andere Seite) geht durch - bis zum 15.12.2026 hielt die
+            # Attrappe jeden ``subprocess.run`` im Prozess bis zu 60 s an und gab ihm Rueckgabe 2 (Pruefung).
+            if not (isinstance(befehl, (list, tuple)) and befehl and os.path.basename(str(befehl[0])) == name):
+                return echt(befehl, **kw)
+            aufrufe.append(list(befehl))
+            # Nur Ereignisse im Arbeitsfaden - Tk fragt allein der Hauptfaden. Laenger warten als _warten (20 s): Sonst endete der
+            # Lauf von selbst, und der Knopf ginge mit dem Ende weg (Gegenprobe 14.12.2026: so mass der Test nichts).
+            setup_laeuft.set()
+            weiter.wait(60)
+            setup_fertig.set()
+            return mock.Mock(returncode=2)
+
+        with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as ablage, \
+                mock.patch.object(op, "zielordner", return_value=ziel), \
+                mock.patch.object(op, "download_ordner", return_value=ablage), \
+                mock.patch.object(APP.urllib.request, "urlopen", side_effect=urlopen), \
+                mock.patch.object(APP.subprocess, "run", side_effect=_setup), \
+                mock.patch.object(op, "app_finden", side_effect=lambda *_a, **_k: alte_kopie), \
+                mock.patch.object(self.app, "_save_setting") as speichern, \
+                mock.patch.object(APP.os, "startfile", create=True) as startfile:
+            # Eine alte Kopie, die die Suche danach faende: Bis zum 14.12.2026 wurde sie gemerkt und gestartet.
+            alte_kopie = os.path.join(ziel, "alt", "OrbitPlay.exe")
+            os.makedirs(os.path.dirname(alte_kopie))
+            Path(alte_kopie).write_bytes(b"MZ")
+            self._knopf("orbitplay.angebot_windows_setup")._command()
+            try:
+                self.assertTrue(_warten(lambda: setup_laeuft.is_set() and not setup_fertig.is_set()
+                                        and not self._abbrechen_sichtbar()),
+                                "waehrend des Setups greift Abbrechen nicht mehr - der Knopf muss weg sein")
+                # Pruefung 15.12.2026: Starten bleibt gesperrt, solange geladen und eingerichtet wird (die alte Kopie waere sonst
+                # mitten im Tausch startbar).
+                self.assertEqual("disabled", str(self._knopf("orbitplay.btn_starten")._state))
+            finally:
+                weiter.set()
+            erwartet = self.app._t("orbitplay.status_setup_abgebrochen", code=2)
+            self.assertTrue(_warten(lambda: erwartet in self._texte()), self._texte())
+            self.assertEqual([[os.path.join(ablage, name)]], aufrufe, "genau einmal das Setup")
+            startfile.assert_not_called()
+            speichern.assert_not_called()
+            self.assertEqual([], os.listdir(ablage))
+
+    def _zip_lauf(self, *, alte_kopie: bool, laeuft: "bool | list", entpacken: dict, ziel_sehen=None, vorher=None):
+        """Laedt die portable ZIP; ``alte_kopie`` legt den Fassungsordner vorher an. Gibt (Texte, entpacken-Attrappe) zurueck.
+
+        ``laeuft``: die Antwort von ``app_laeuft`` - eine Liste fuer mehrere Fragen nacheinander. ``ziel_sehen(ordner)`` sieht den
+        Fassungsordner am Ende, solange es ihn noch gibt. ``vorher(zielordner, fassung)`` legt vor dem Klick etwas an; die
+        Netzabrufe stehen danach in ``self.abrufe``.
+        """
+        fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        name = "OrbitPlay-%s-windows-x64.zip" % fassung
+        inhalt = _zip({"Orbit Play/OrbitPlay.exe": b"MZ"})
+        self.abrufe, urlopen = self._laden_mit({name: inhalt}, _release_json(fassung, {name: inhalt}), "windows_portable")
+        with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as ablage, \
+                mock.patch.object(op, "zielordner", return_value=ziel), \
+                mock.patch.object(op, "download_ordner", return_value=ablage), \
+                mock.patch.object(op, "app_laeuft", **({"side_effect": laeuft} if isinstance(laeuft, list)
+                                                       else {"return_value": laeuft})), \
+                mock.patch.object(APP.urllib.request, "urlopen", side_effect=urlopen), \
+                mock.patch.object(op, "zip_entpacken", **entpacken) as entpacker, \
+                mock.patch.object(self.app, "_save_setting") as speichern, \
+                mock.patch.object(APP.os, "startfile", create=True) as startfile:
+            if alte_kopie:
+                os.makedirs(os.path.join(ziel, fassung, "Orbit Play"))
+                Path(ziel, fassung, "Orbit Play", "OrbitPlay.exe").write_bytes(b"MZ-alt")
+            if vorher is not None:
+                vorher(ziel, fassung)
+            self._knopf("orbitplay.angebot_windows_portable")._command()
+            # Der ganze feste Teil des Fehlertexts - "Herunterlade..." allein traf schon die Fortschrittszeile beim Laden.
+            fertig = (self.app._t("orbitplay.status_erst_beenden"), self.app._t("orbitplay.status_ordner_gesperrt"),
+                      self.app._t("orbitplay.status_alt_verschoben", pfad="").split("–")[0].strip(),
+                      self.app._t("orbitplay.status_laden_fehler", fehler="").strip())
+            self.assertTrue(_warten(lambda: any(f in t for t in self._texte() for f in fertig)), self._texte())
+            startfile.assert_not_called()
+            speichern.assert_not_called()
+            if ziel_sehen is not None:
+                ziel_sehen(os.path.join(ziel, fassung))
+            return self._texte(), entpacker
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_laeuft_die_alte_kopie_noch_sagt_die_seite_das(self) -> None:
+        """Haelt die alte Kopie Dateien offen, scheitert der Tausch (PermissionError) - ohne dass an ihr etwas fehlt. "Erst beenden"
+        nur, wenn Orbit Play laeuft (vorher: nein, beim Fehler: ja); sonst ist der Ordner gesperrt (Explorer, Virenscanner;
+        Pruefung 15.12.2026 - bis dahin hiess jeder PermissionError "laeuft noch")."""
+        for laeuft, erwartet, nicht in (([False, True], "orbitplay.status_erst_beenden", "orbitplay.status_ordner_gesperrt"),
+                                        ([False, False], "orbitplay.status_ordner_gesperrt", "orbitplay.status_erst_beenden")):
+            with self.subTest(laeuft=laeuft):
+                texte, _entpacker = self._zip_lauf(alte_kopie=True, laeuft=laeuft,
+                                                   entpacken={"side_effect": PermissionError(32, "Datei wird verwendet")})
+                self.assertIn(self.app._t(erwartet), texte)
+                self.assertNotIn(self.app._t(nicht), texte)
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_startet_orbit_waehrend_des_entpackens_bleibt_die_alte_kopie(self) -> None:
+        """Pruefung 15.12.2026: Vor dem Entpacken lief Orbit Play nicht, direkt vor dem Tausch schon - echte Entpackung, kein Tausch."""
+        alt: list = []
+        texte, entpacker = self._zip_lauf(alte_kopie=True, laeuft=[False, True], entpacken={"wraps": op.zip_entpacken},
+                                          ziel_sehen=lambda ordner: alt.append((Path(ordner, "Orbit Play", "OrbitPlay.exe").read_bytes(),
+                                                                                sorted(os.listdir(os.path.dirname(ordner))))))
+        entpacker.assert_called_once()
+        self.assertIn(self.app._t("orbitplay.status_erst_beenden"), texte)
+        self.assertEqual(1, len(alt), "der Fassungsordner ist noch da")
+        inhalt, nachbarn = alt[0]
+        self.assertEqual(b"MZ-alt", inhalt, "die alte Kopie ist unveraendert")
+        self.assertEqual(1, len(nachbarn), "kein .neu daneben: %s" % nachbarn)
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_scheitert_das_zuruecktauschen_nennt_die_seite_den_ort(self) -> None:
+        texte, _entpacker = self._zip_lauf(alte_kopie=True, laeuft=False,
+                                           entpacken={"side_effect": op.TauschFehler(r"C:\Ablage\0.8.1.alt")})
+        self.assertIn(self.app._t("orbitplay.status_alt_verschoben", pfad=r"C:\Ablage\0.8.1.alt"), texte)
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_laeuft_orbit_schon_wird_nicht_erst_entpackt(self) -> None:
+        """Abschlusspruefung 14.12.2026: Eine laufende EXE allein sperrt das Umbenennen nicht (zweimal gemessen) - der Tausch
+        haette die laufende Kopie teilweise geloescht. Die Seite fragt vorher und entpackt gar nicht erst."""
+        texte, entpacker = self._zip_lauf(alte_kopie=True, laeuft=True, entpacken={"return_value": "x"})
+        entpacker.assert_not_called()
+        self.assertIn(self.app._t("orbitplay.status_erst_beenden"), texte)
+        # Gesamtpruefung 15.12.2026: gefragt wird vor dem Laden - bis dahin erst nach den 249 MB, die danach wieder weggingen
+        self.assertEqual([op.RELEASE_JSON], [a.rsplit("/", 1)[1] for a in self.abrufe])
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_ein_halb_entpackter_rest_wird_gemeldet_und_weggeraeumt(self) -> None:
+        """Gesamtpruefung 15.12.2026: Die Meldung ging mit Schluesselwoertern an _spaeter (TypeError) - der Rest blieb liegen, und
+        jedes weitere Laden scheiterte daran mit "Herunterladen oder Einrichten fehlgeschlagen"."""
+        echt = self.app._t
+        with mock.patch.object(self.app, "_t", side_effect=echt) as texte_gefragt:
+            texte, _entpacker = self._zip_lauf(
+                alte_kopie=True, laeuft=True, entpacken={"return_value": "x"},
+                vorher=lambda ziel, fassung: os.makedirs(os.path.join(ziel, fassung + ".neu", "Orbit Play")),
+                ziel_sehen=lambda ordner: self.assertEqual([os.path.basename(ordner)],
+                                                           os.listdir(os.path.dirname(ordner))))
+        self.assertIn(self.app._t("orbitplay.status_erst_beenden"), texte)
+        gemeldet = [k.kwargs.get("ordner") for k in texte_gefragt.call_args_list if k.args[:1] == ("orbitplay.status_reste_weg",)]
+        self.assertTrue(gemeldet and gemeldet[0].endswith(".neu"), gemeldet)
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_abbrechen_nach_dem_laden_richtet_nichts_ein(self) -> None:
+        """Gesamtpruefung 15.12.2026: Ein Klick auf "Abbrechen" nach der letzten Abfrage in laden ging verloren - eingerichtet und
+        gestartet wurde trotzdem."""
+        fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        name = "OrbitPlay-%s-windows-x64.zip" % fassung
+        inhalt = _zip({"Orbit Play/OrbitPlay.exe": b"MZ"})
+        _abrufe, urlopen = self._laden_mit({name: inhalt}, _release_json(fassung, {name: inhalt}), "windows_portable")
+        abbrechen = self._knopf("orbitplay.btn_abbrechen")
+
+        def _laden(anhang, ziel, oeffnen, fortschritt=None, abbruch=None):
+            Path(ziel).write_bytes(inhalt)
+            abbrechen._command()                  # nach der letzten Abfrage von abbruch()
+
+        with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as ablage, \
+                mock.patch.object(op, "zielordner", return_value=ziel), \
+                mock.patch.object(op, "download_ordner", return_value=ablage), \
+                mock.patch.object(APP.urllib.request, "urlopen", side_effect=urlopen), \
+                mock.patch.object(APP.programm_update, "laden", side_effect=_laden), \
+                mock.patch.object(op, "zip_entpacken") as entpacker, \
+                mock.patch.object(self.app, "_save_setting") as speichern, \
+                mock.patch.object(APP.os, "startfile", create=True) as startfile:
+            self._knopf("orbitplay.angebot_windows_portable")._command()
+            self.assertTrue(_warten(lambda: self.app._t("orbitplay.status_abgebrochen") in self._texte()), self._texte())
+            entpacker.assert_not_called()
+            startfile.assert_not_called()
+            speichern.assert_not_called()
+            self.assertEqual([], os.listdir(ablage), "die geladene ZIP ist wieder weg")
+            self.assertEqual([], os.listdir(ziel))
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_verweigert_ohne_alte_kopie_nennt_den_fehler(self) -> None:
+        """Ohne alte Kopie laeuft dort nichts: Ein PermissionError (Virenscanner, Rechte) heisst nicht "erst beenden"."""
+        texte, _entpacker = self._zip_lauf(alte_kopie=False, laeuft=False,
+                                           entpacken={"side_effect": PermissionError(13, "Zugriff verweigert")})
+        self.assertNotIn(self.app._t("orbitplay.status_erst_beenden"), texte)
+        self.assertTrue(any("Zugriff verweigert" in t for t in texte), texte)
 
     def _sichtbare_balken(self) -> list:
         from ps5_validator.ui import fenster_pillen

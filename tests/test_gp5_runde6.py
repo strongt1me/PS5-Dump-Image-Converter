@@ -139,6 +139,10 @@ class KlapplistenBreiteTests(_MitOberflaeche):
             self.root.update()
 
     def test_kein_wert_ist_abgeschnitten(self) -> None:
+        # Bei 100 % ist die Schrift schmaler: Schon bei 1600 rueckt die Einbauzeile neben die Formatzeile und nimmt den Listen
+        # den Platz (dann hilft der Kurzhinweis). Gemessen wird dort das maximierte Fenster auf 1920 Punkten.
+        if float(self.root.tk.call("tk", "scaling")) < 1.5:
+            self.root.geometry("1904x900+-4000+0")
         geprueft, einbau = set(), False
         for kuerzel in SPRACHEN:
             self.vorbereiten(kuerzel)
@@ -168,7 +172,8 @@ class KlapplistenBreiteTests(_MitOberflaeche):
                         gekuerzt += 1
                         self.assertIn(feld_name, ("format_combo", "ampr_version_combo"))
                         self.assertEqual(eintrag, feld._ganzer_wert.text, "gekuerzt ohne Kurzhinweis")
-        if sys.platform == "win32":        # mit den schmaleren Linux-Schriften passt auch bei Mindestgroesse alles
+        # Mit den schmaleren Linux-Schriften und bei 100 % Skalierung passt auch bei Mindestgroesse alles.
+        if sys.platform == "win32" and float(self.root.tk.call("tk", "scaling")) >= 1.5:
             self.assertGreater(gekuerzt, 0, "nichts gekuerzt - der Test misst die Grenze nicht")
 
     def test_kurzer_wert_gibt_den_platz_zurueck(self) -> None:

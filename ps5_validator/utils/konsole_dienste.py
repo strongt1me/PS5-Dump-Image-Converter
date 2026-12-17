@@ -304,6 +304,9 @@ KATALOG: tuple[Dienst, ...] = (
     # es zum Start kein kstuff mehr (ein fake-signiertes Spiel weiter). Keine version_muster: ``/api/state`` nennt ``version`` erst
     # hinter den Spielen (Reihenfolge der Schluessel nicht gemessen), es gaebe sonst eine Spielfassung aus. An der Konsole nur
     # lesend gemessen (24.11.2026, Fassung 0.3.2): Port 8097 antwortet, ``/api/state`` liefert ``version``. Anlaufzeit geschaetzt.
+    # Seit 0.5.0 auch PS4-Spiele (Ordner und Abbilder mit param.sfo, Schein-Installation fake-signierter PS4-Basispakete);
+    # Port 8097 und ``GET /api/state`` laut Quelltext v0.5.1 (web.rs) unveraendert (0.5.1: PS4-Pakete auch von der M.2,
+    # die Bibliothek des letzten Suchlaufs steht gleich beim Start da).
     Dienst("kraken_mount", 8097, "kraken-mount_v*.elf", web="/", anlaufzeit=3.0),
     # --- NTFS Browser, Linux Flasher, PS5 Cleanup (seit 23.11.2026, Nutzerwunsch) ----------------------------------------
     # NTFS Browser (abcde6543, GPL-3.0): NTFS-USB-Laufwerke an der PS5 durchsuchen, kopieren, hochladen, loeschen. Port 8085 laut
@@ -348,7 +351,8 @@ KATALOG: tuple[Dienst, ...] = (
     # Payload ... bei Konsole & Payloads hinzufuegen") und Knopf 13 (utils/orbit_play.py). Steuerkanal der Desktop-App auf 34179
     # ("local HTTP on TCP port 34179", guides/ps5-helper.md); ohne ``web``: Die Seite des Helfers ist die Medien-Kachel fuer den
     # Browser der Konsole (127.0.0.1:34179 im ELF) - vom PC aus spielt man ueber die App, nicht ueber eine Seite. An der Konsole
-    # NICHT nachgemessen; die Anlaufzeit ist geschaetzt (der Helfer zeigt beim Start erst seinen Bildschirm mit dem Code).
+    # geprueft am 12.12.2026 (Senden, Port 34179 antwortet, Vertrauenscode gelesen); die Anlaufzeit ist geschaetzt und reichte dort
+    # (der Helfer zeigt beim Start erst seinen Bildschirm mit dem Code).
     Dienst("orbitplay", 34179, "orbit-play-ps5_v*.elf", anlaufzeit=4.0),
 )
 

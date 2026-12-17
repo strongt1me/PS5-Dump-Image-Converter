@@ -102,7 +102,10 @@ class OeffnenTests(unittest.TestCase):
                                        side_effect=OSError("nein")):
                     self.assertTrue(plattform.datei_oeffnen(ziel))
             else:
-                with mock.patch.object(plattform.shutil, "which", return_value=None):
+                # Unter Linux kaeme sonst eine Kopie nach ~/PS5ImageConverterPro/Hilfe - ins echte Heim des Pruefers
+                # (Vor-Release-Pruefung 14.12.2026). Was dort geschieht, pruefen die Tests in test_hilfe_linux_snap.
+                with mock.patch.object(plattform.shutil, "which", return_value=None), \
+                        mock.patch.object(plattform, "fuer_browser_bereitstellen", side_effect=lambda p, *a, **k: p):
                     self.assertTrue(plattform.datei_oeffnen(ziel))
         browser.assert_called_once()
 

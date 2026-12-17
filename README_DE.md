@@ -112,7 +112,7 @@ Spielbibliothek von Rechner und PS5 mit Cover; Spiel-Info mit Updates & Patches 
 <td valign="top">
 
 🛠 **Werkzeuge**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset-Pack (prüfen und entpacken)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset-Pack (prüfen und entpacken),
 der Y2JB Updater und Orbit Play (Remote Play ohne PSN) erreichen Sie aus der
 Seitenleiste. Unter WEITERE TOOLS ändert ABBILD BEARBEITEN einzelne Dateien eines Abbilds
 (entpacken, ersetzen, umbenennen, löschen, neu packen); „Direkt ändern“ schreibt in `.exfat`, `.ffpkg` und

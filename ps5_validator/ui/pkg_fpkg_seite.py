@@ -391,6 +391,9 @@ class PkgFpkgSeite:
     _HOEHE_REICHT = 1080
     #: Darunter (bei 125 %; 1080p oder 1200p mit 150 %) gilt die zweite, engste Stufe.
     _HOEHE_KNAPP = 960
+    #: Kleinster Faktor fuer diese beiden Hoehen: Der Bedarf schrumpft bei 100 % weniger als die Schrift (gemessen 16.12.2026:
+    #: 946 px bei 1264 Breite, nicht 864) - auf 1280 x 1024 blieb vom Protokoll des PS4-Bereichs ein Punkt.
+    _HOEHE_FAKTOR_MIN = 0.88
 
     def _mindesthoehe_planen(self) -> None:
         if self._mindesthoehe_nach is not None:
@@ -432,7 +435,8 @@ class PkgFpkgSeite:
             # Die Masse sind bei 125 % gemessen. Anders als ``knopfmass`` auch nach unten umgerechnet: Bei 100 % ist alles
             # kleiner, und das Fenster muss auf 1080p nicht die ganze Breite nehmen.
             faktor = float(root.tk.call("tk", "scaling")) / self._MASSE_BEI
-            eng = sum(grenze < hoehe_ * faktor for hoehe_ in (self._HOEHE_REICHT, self._HOEHE_KNAPP))
+            faktor_h = max(faktor, self._HOEHE_FAKTOR_MIN)
+            eng = sum(grenze < hoehe_ * faktor_h for hoehe_ in (self._HOEHE_REICHT, self._HOEHE_KNAPP))
             self._eng_setzen(eng)
             for name in (ps4_dump_image.FENSTER_ATTRIBUT, ps5_pkg_fenster.FENSTER_ATTRIBUT):
                 fenster = getattr(g, name, None)            # auch ein inzwischen erst gebauter Bereich

@@ -56,6 +56,8 @@ _ATTRAPPE = textwrap.dedent('''
     for i in range(8):
         ev(kind="log", job=1, line="fpkg: leaving out Media/x%d.esbak (build-project file)" % i)
     ev(kind="log", job=1, line="package: content id UP0000-PPSA00001_00-AAAA, about 1 MiB")
+    if os.environ.get("FAKE_PLAYGO"):
+        ev(kind="log", job=1, line=os.environ["FAKE_PLAYGO"])
     ev(kind="progress", job=1, stage="write", done=50, total=100)
     if modus == "lang":
         time.sleep(60)
@@ -126,6 +128,19 @@ class BauenMitAttrappeTests(_MitAttrappe):
         self.assertIn("package: content id UP0000-PPSA00001_00-AAAA, about 1 MiB", zeilen)
         self.assertFalse([z for z in zeilen if z.startswith("{")], "kein JSON im Protokoll")
 
+    def test_forges_warnung_zu_wenige_playgo_chunks_kommt_ins_ergebnis(self) -> None:
+        """Forum 14.12.2026: Ein Paket mit weniger PlayGo-Chunks, als das Spiel nutzt, wartet an der Konsole auf einen "Download"."""
+        zeile = "fpkg: warning: the game uses 6 PlayGo chunks; the package gets 1"
+        with mock.patch.dict(os.environ, {"FAKE_PLAYGO": zeile}):
+            erg, zeilen, _f = self._bauen()
+        self.assertEqual((6, 1), erg.playgo_zu_wenig)
+        self.assertIn(zeile, zeilen, "die Zeile selbst kommt unveraendert an; uebersetzt wird im Fenster")
+
+    def test_ohne_warnung_bleibt_der_merker_leer(self) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_PLAYGO": "fpkg: PlayGo: 6 chunks, from the chunk ids the game's files name"}):
+            erg, _z, _f = self._bauen()
+        self.assertIsNone(erg.playgo_zu_wenig)
+
     def test_der_modus_full_kommt_aus_dem_ergebnis(self) -> None:
         with mock.patch.dict(os.environ, {"FAKE_VERIFY": "full"}):
             erg, _z, _f = self._bauen()
@@ -163,6 +178,45 @@ class BauenMitAttrappeTests(_MitAttrappe):
             self._bauen("ok", abbruch=lambda: True)
         self.assertEqual("abgebrochen", str(ctx.exception))
         self.assertFalse(os.path.exists(self.ziel))
+
+
+class PlaygoZeilenTests(unittest.TestCase):
+    """Forges Zeilen zu den PlayGo-Chunks eines Pakets kommen in der Sprache des Programms an (Forum 14.12.2026)."""
+
+    @staticmethod
+    def _t(sprache: str):
+        from ps5_validator.utils.i18n import STRINGS
+        return lambda s, **w: STRINGS[s][sprache].format(**w)
+
+    def test_beide_zeilen_werden_in_jeder_sprache_uebersetzt(self) -> None:
+        zu_wenig = "fpkg: warning: the game uses 140 PlayGo chunks; the package gets 3"
+        genannt = "fpkg: PlayGo: 6 chunks, from the chunk ids the game's files name"
+        for sprache in ("de", "en", "es", "it", "fr"):
+            with self.subTest(sprache=sprache):
+                warnung = fc.zeile_verstaendlich(zu_wenig, self._t(sprache))
+                self.assertTrue(warnung.startswith("⚠ PlayGo"), "Warnfarbe im Protokoll: " + warnung)
+                self.assertIn("140", warnung)
+                self.assertIn("3", warnung)
+                self.assertIn(".ffpkg", warnung, "der Rat: ein Abbild")
+                self.assertNotIn("the package gets", warnung)
+                zeile = fc.zeile_verstaendlich(genannt, self._t(sprache))
+                self.assertIn("6", zeile)
+                self.assertNotIn("from the chunk ids", zeile)
+
+    def test_ohne_vorsilbe_und_mit_leerraum_ebenso(self) -> None:
+        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_zu_wenig", spiel="9", paket="2"),
+                         fc.zeile_verstaendlich("  warning: the game uses 9 PlayGo chunks; the package gets 2 ", self._t("de")))
+
+    def test_andere_zeilen_forges_bleiben(self) -> None:
+        for zeile in ("fpkg: warning: content id is off the PS5 pattern", "fpkg: PlayGo: languages as the game declares them: en",
+                      "fpkg verify: si playgo-chunk.crc 4220 bytes"):
+            with self.subTest(zeile=zeile):
+                self.assertEqual(zeile, fc.zeile_verstaendlich(zeile, self._t("de")))
+
+    def test_die_warnung_nach_dem_bau(self) -> None:
+        self.assertEqual("", fc.playgo_warnung(fc.ForgeBau(pfad="x.pkg"), self._t("de")))
+        warnung = fc.playgo_warnung(fc.ForgeBau(pfad="x.pkg", playgo_zu_wenig=(6, 1)), self._t("de"))
+        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_zu_wenig", spiel=6, paket=1), warnung)
 
 
 class ArgumenteTests(unittest.TestCase):
@@ -229,35 +283,6 @@ class ArgumenteTests(unittest.TestCase):
         with mock.patch.object(wz, "laufen", side_effect=laufen), self.assertRaises(wz.Fehler):
             fc.bauen("forge", "Q", os.path.join(tempfile.mkdtemp(), "Z.pkg"), entpacken="lz4")
         self.assertIn("--lz4-unpack", gesehen[0])
-
-
-class DateinameTests(unittest.TestCase):
-    def test_titel_und_kennung(self) -> None:
-        self.assertEqual("Crazy Chicken Shooter [PPSA03117].pkg", fc.dateiname_fuer("Crazy Chicken Shooter", "PPSA03117"))
-
-    def test_der_name_ohne_endung_bleibt_in_63_bytes_und_die_kennung_bleibt_ganz(self) -> None:
-        lang = "Ein sehr langer Spieltitel " * 8
-        name = fc.dateiname_fuer(lang, "PPSA03117")
-        stamm = name[:-4]
-        self.assertTrue(name.endswith(" [PPSA03117].pkg"))
-        self.assertLessEqual(len(stamm.encode("utf-8")), fc.STAMM_GRENZE)
-        self.assertGreaterEqual(len(stamm.encode("utf-8")), fc.STAMM_GRENZE - 3, "es wird nicht mehr als noetig gekuerzt")
-
-    def test_mehrbytezeichen_werden_nicht_mitten_im_zeichen_zerschnitten(self) -> None:
-        name = fc.dateiname_fuer("日本語のとても長いタイトル" * 6, "PPSA00001")
-        stamm = name[:-4]
-        self.assertLessEqual(len(stamm.encode("utf-8")), fc.STAMM_GRENZE)
-        stamm.encode("utf-8").decode("utf-8")        # wirft bei einem zerschnittenen Zeichen
-
-    def test_ohne_titel_oder_ohne_kennung_oder_ohne_beides(self) -> None:
-        self.assertEqual("[PPSA00001].pkg", fc.dateiname_fuer("", "PPSA00001"))
-        self.assertEqual("Nur Titel.pkg", fc.dateiname_fuer("Nur Titel", ""))
-        self.assertEqual("Paket.pkg", fc.dateiname_fuer("", ""))
-
-    def test_leerzeichen_und_punkte_am_ende_des_gekuerzten_titels_fallen_weg(self) -> None:
-        name = fc.dateiname_fuer("a" * 50 + " .", "PPSA00001")
-        self.assertNotIn(" . [", name)
-        self.assertNotIn("  [", name)
 
 
 class FehlerVerstaendlichTests(unittest.TestCase):
@@ -564,6 +589,25 @@ _PARAM = {"contentId": "EP9999-PPSA99999_00-TESTSPIEL0000001", "titleId": "PPSA9
           "localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": "Testspiel"}}}
 
 
+def _feste_bytes(anzahl: int, saat: str) -> bytes:
+    """Nicht packbare, aber bei jedem Lauf gleiche Testdaten (SHA-256 im Zaehlermodus) - ohne die Kennung ``plgx``.
+
+    Bis zum 15.12.2026 ``os.urandom`` (Pruefung): :meth:`EchteBefehlszeileTests._chunks_im_paket` sucht ``plgx`` im ganzen Paket, und
+    ein zufaelliger Treffer in den Daten haette den Test selten und nicht nachstellbar kippen lassen.
+    """
+    teile, zaehler = [], 0
+    while sum(map(len, teile)) < anzahl:
+        teile.append(hashlib.sha256(("%s:%d" % (saat, zaehler)).encode("ascii")).digest())
+        zaehler += 1
+    return b"".join(teile)[:anzahl].replace(b"plgx", b"plgy")
+
+
+#: Ein toter Proxy: Ginge ein echter Lauf mit ``--restore-metadata`` doch ins Netz, liefe er hier ins Leere statt zu Sony.
+_KEIN_NETZ = {"HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "ALL_PROXY": "http://127.0.0.1:9",
+              "https_proxy": "http://127.0.0.1:9", "http_proxy": "http://127.0.0.1:9", "all_proxy": "http://127.0.0.1:9",
+              "NO_PROXY": "", "no_proxy": ""}
+
+
 @unittest.skipUnless(_EXE, "fuer diese Plattform liegt keine Dump-Forge-Befehlszeile bei")
 class EchteBefehlszeileTests(unittest.TestCase):
     """Das mitgelieferte ``ps5-dump-forge`` selbst - Ende zu Ende, mit einem kleinen eigenen Testspiel."""
@@ -576,7 +620,7 @@ class EchteBefehlszeileTests(unittest.TestCase):
         spiel = cls.ordner / "Spiel"
         (spiel / "sce_sys").mkdir(parents=True)
         (spiel / "sce_sys" / "param.json").write_text(json.dumps(_PARAM), encoding="utf-8")
-        (spiel / "eboot.bin").write_bytes(os.urandom(4096))
+        (spiel / "eboot.bin").write_bytes(_feste_bytes(4096, "eboot"))
         (spiel / "daten.bin").write_bytes(b"abc" * 4000)
         cls.spiel = str(spiel)
         cls.aus = cls.ordner / "aus"
@@ -626,6 +670,83 @@ class EchteBefehlszeileTests(unittest.TestCase):
             fc.bauen(_EXE, self.spiel, ziel)
         self.assertEqual(0, len([n for n in os.listdir(self.aus) if n.endswith(".part") or ".part" in n]),
                          "Forge raeumt seine .part weg")
+
+    def _spiel_mit_chunk_ids(self, name: str, daten: int) -> str:
+        """Ein Testspiel, dessen ``sce_sys/playgo-chunkdefs.xml`` die Chunk-IDs 0 und 5 nennt (es nutzt also 6 Chunks)."""
+        spiel = self.ordner / name
+        (spiel / "sce_sys").mkdir(parents=True)
+        (spiel / "sce_sys" / "param.json").write_text(json.dumps(_PARAM), encoding="utf-8")
+        (spiel / "sce_sys" / "playgo-chunkdefs.xml").write_text('<chunks><chunk id="0"/><chunk id="5" label="x"/></chunks>',
+                                                                encoding="utf-8")
+        (spiel / "eboot.bin").write_bytes(_feste_bytes(4096, name + ":eboot"))
+        (spiel / "daten.bin").write_bytes(_feste_bytes(daten, name + ":daten"))
+        return str(spiel)
+
+    @staticmethod
+    def _chunks_im_paket(pfad: str) -> set:
+        """Die Chunk-Zahl jeder PS5-Chunk-Tabelle (``plgx``, u16 bei +0x0A - wie Forges ``source_chunk_count``) im Paket."""
+        daten = Path(pfad).read_bytes()
+        zahlen, stelle = set(), daten.find(b"plgx")
+        while stelle != -1:
+            zahlen.add(int.from_bytes(daten[stelle + 0x0A:stelle + 0x0C], "little"))
+            stelle = daten.find(b"plgx", stelle + 1)
+        return zahlen
+
+    def test_ein_spiel_bekommt_so_viele_playgo_chunks_wie_es_nennt(self) -> None:
+        """Forum 14.12.2026 (Paket wartet auf "Download"): bis Forge 0.6.1 hatte jedes Paket einen Chunk. Gemessen 14.12.2026:
+        0.6.0 schreibt hier 1 Chunk, 0.6.4 sechs."""
+        zeilen: list[str] = []
+        erg = fc.bauen(_EXE, self._spiel_mit_chunk_ids("SpielMitChunks", 1024 * 1024), str(self.aus / "chunks.pkg"),
+                       zeile=zeilen.append)
+        self.assertEqual({6}, self._chunks_im_paket(erg.pfad))
+        self.assertTrue([z for z in zeilen if fc.PLAYGO_CHUNKS.match(z.strip())], "Forge nennt die Chunk-Zahl: %s" % zeilen)
+        self.assertIsNone(erg.playgo_zu_wenig)
+
+    def test_ohne_playgo_tabelle_bekommt_das_paket_einen_chunk_und_die_fakten_sagen_es(self) -> None:
+        """Forum 14.12.2026 (Resident Evil Village mit 2.0.7): Ein Dump ohne jede PlayGo-Tabelle ergibt ein Paket mit genau einem
+        Chunk - Forge schreibt dazu weder eine Zeile noch eine Warnung (gemessen 14.12.2026 mit 0.6.4). Die Fakten aus ``inspect``
+        erkennen den Fall vor dem Bau; ein Spiel, das Chunk-IDs nennt, faellt nicht darunter."""
+        ohne = fc.quellfakten_lesen(_EXE, self.spiel)
+        self.assertIsNotNone(ohne)
+        self.assertTrue(ohne.paket_ein_chunk, "das Testspiel hat keine PlayGo-Tabelle")
+        zeilen: list[str] = []
+        erg = fc.bauen(_EXE, self.spiel, str(self.aus / "ein_chunk.pkg"), zeile=zeilen.append)
+        self.assertEqual({1}, self._chunks_im_paket(erg.pfad))
+        self.assertFalse([z for z in zeilen if fc.PLAYGO_CHUNKS.match(z.strip()) or fc.PLAYGO_ZU_WENIG.match(z.strip())],
+                         "Forge schweigt dazu - darum sagt es der Bericht vor dem Bau")
+        mit = fc.quellfakten_lesen(_EXE, self._spiel_mit_chunk_ids("SpielMitChunkIds", 1000))
+        self.assertIsNotNone(mit)
+        self.assertFalse(mit.paket_ein_chunk)
+
+    def test_sonys_metadaten_ohne_adresse_baut_wie_bisher_und_sagt_warum(self) -> None:
+        """Forum 14.12.2026, Weg 1: ``--restore-metadata`` an einem Spiel ohne ``versionFileUri`` laedt nichts herunter, warnt und baut
+        trotzdem - mit einem Chunk (gemessen 14.12.2026 mit 0.6.4 an PPSA99004: "warning: metadata not restored, building the game as
+        it is: param.json names no versionFileUri: ..."). Das Programm liest die Zeile und sagt es nach dem Bau auf Deutsch."""
+        self.assertNotIn("versionFileUri", _PARAM, "sonst ginge der Test ins Netz")
+        with mock.patch.dict(os.environ, _KEIN_NETZ):
+            erg = fc.bauen(_EXE, self.spiel, str(self.aus / "sony_ohne_adresse.pkg"), sony_metadaten=True)
+        self._paket_pruefen(erg)
+        self.assertEqual("nicht", erg.metadaten)
+        self.assertIn("versionFileUri", erg.metadaten_grund)
+        self.assertFalse(erg.metadaten_playgo)
+        self.assertEqual({1}, self._chunks_im_paket(erg.pfad))
+        satz = fc.metadaten_satz(erg, lambda k, **w: k + "|" + w.get("grund", ""))
+        # Seit 15.12.2026 in der Sprache der Oberflaeche statt Forges englischem Satz
+        self.assertEqual("ps5pkg.sony_metadaten_nicht|ps5pkg.sony_grund_ohne_adresse|", satz)
+
+    def test_ein_spiel_mit_weniger_daten_als_chunks_meldet_die_warnung(self) -> None:
+        """Weniger als 6 x 64 KiB Daten: Forge gibt dem Paket nur so viele Chunks, wie es 64-KiB-Einheiten hat, und warnt.
+
+        Gemessen 14.12.2026 (0.6.4): Die Warnung nennt "the package gets 1" (aus den Dateigroessen geschaetzt), im Paket stehen 2 -
+        beides weniger als die 6, die das Spiel nutzt; nur darauf kommt es an.
+        """
+        erg = fc.bauen(_EXE, self._spiel_mit_chunk_ids("KleinesSpielMitChunks", 1000), str(self.aus / "chunks_klein.pkg"))
+        self.assertIsNotNone(erg.playgo_zu_wenig, "Forge warnt")
+        spiel, paket = erg.playgo_zu_wenig
+        self.assertEqual(6, spiel)
+        self.assertLess(paket, spiel)
+        im_paket = self._chunks_im_paket(erg.pfad)
+        self.assertTrue(im_paket and max(im_paket) < spiel, "im Paket: %s" % im_paket)
 
     def test_eine_fehlende_quelle_gibt_forges_meldung(self) -> None:
         with self.assertRaises(wz.Fehler) as ctx:

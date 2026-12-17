@@ -408,6 +408,8 @@ class PaketInfo:
     patch: bool = False
     #: Nur bei einer von Dump Forge gelesenen Quelle: ``forge_cli.QuellFakten`` (AMPR, Packs, DLC, PlayGo), sonst ``None``.
     fakten: object = None
+    #: Wie der Spielordner aussah, als ``fakten`` gelesen wurde (``forge_cli.ordner_stempel``); leer = nicht festgehalten.
+    fakten_stempel: tuple = ()
     #: Die Groesse eines Spielordners ist noch nicht gezaehlt (``ordner_lesen(groesse=False)``): ``groesse`` ist 0 und gilt nicht.
     groesse_offen: bool = False
     #: Das Zaehlen scheiterte ganz (Ordner nicht lesbar, keine Datei gezaehlt): ``groesse`` ist 0 und gilt nicht - die Anzeige sagt
@@ -418,7 +420,7 @@ class PaketInfo:
     groesse_unvollstaendig: bool = False
 
     def __post_init__(self) -> None:
-        # Die Kennung geht in Datei- und Ordnernamen (``anzeigename``, ``forge_cli.dateiname_fuer``) und damit in Pfade, die das Fenster
+        # Die Kennung geht in Datei- und Ordnernamen (``anzeigename``) und damit in Pfade, die das Fenster
         # anlegt, ersetzt und bei Fehlern wieder loescht. Was keine Title-ID ist - etwa ein ``X\..\..\Y`` aus einer manipulierten
         # param.json -, bleibt weg: Der Name entsteht dann ohne Kennung, und nie ausserhalb des Ziels (Pruefung 18.11.2026; die Pruefung
         # ``TITLE_ID`` im frueheren Bau von LibProsperoPkg war mit diesem entfallen).
@@ -485,8 +487,14 @@ def lesen(werkzeug: str, paket: str, arbeitsordner: str | None = None, *, passco
         Path(liste).write_text("sce_sys/param.json\nsce_sys/icon0.png\n", encoding="utf-8")
     except OSError:
         return info
-    rc, _aus = laufen(werkzeug, ["extract-inner", paket, os.path.join(ordner, "teile"), "--members", liste]
-                      + _passcode_args(passcode), popen_extra=popen_extra)
+    try:
+        rc, _aus = laufen(werkzeug, ["extract-inner", paket, os.path.join(ordner, "teile"), "--members", liste]
+                          + _passcode_args(passcode), popen_extra=popen_extra)
+    except BaseException:
+        # Ohne Rueckgabe kennt niemand den Ordner (das Fenster merkt sich ``info.arbeit`` erst danach) - er bliebe bis zur
+        # Startpflege liegen (Vor-Release-Pruefung 14.12.2026: vier ``ps5conv_pkgcover_*`` mit nur ``teile.txt``).
+        shutil.rmtree(ordner, ignore_errors=True)
+        raise
     teile = os.path.join(ordner, "teile", "sce_sys")
     param_pfad = os.path.join(teile, "param.json")
     if os.path.isfile(param_pfad):
@@ -951,12 +959,15 @@ def playgo_erklaert_ordner(pfad: str) -> str:
     """Prueft einen Dump-Ordner auf PlayGo-Abhaengigkeit.
 
     Gibt das erste gefundene Merkmal zurueck (relativer Pfad),
-    oder "" wenn keines vorhanden ist.
+    oder "" wenn keines vorhanden ist. Dateien, die nur der Paketbau
+    erzeugt hat, zaehlen nicht (``playgo_paketbau``, 17.12.2026).
     """
+    from ps5_validator.utils import playgo_paketbau
+
     for merkmal in _PLAYGO_MERKMALE:
         kandidat = os.path.join(pfad, *merkmal.split("/"))
         if os.path.isfile(kandidat):
-            return merkmal
+            return playgo_paketbau.merkmal_des_spiels(pfad, merkmal)
     return ""
 
 

@@ -251,5 +251,32 @@ class SeiteTests(unittest.TestCase):
         self.assertEqual(1, len(eintraege), "Es sollte genau eine heruntergeladene y2jb_update.zip liegen.")
 
 
+    def test_hochladen_verbindet_ueber_den_eben_geprueften_port(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026, Test seit 15.12.2026: ``_konsole_ftp_bereit`` prueft den Port aus den Einstellungen,
+        danach verbanden beide Karten ohne Port - ``_ampr_ftp_connect`` probierte die uebliche Portliste und haette ftpsrv dabei
+        womoeglich erst gestartet. Gemessen am Aufruf, ohne Netz: Die Verbindung scheitert absichtlich."""
+        datei = Path(self.ordner, "download0.dat")
+        datei.write_bytes(b"x" * 16)
+        felder = [e for e in _suchen(self.seite, ttk.Entry)
+                  if type(e) is ttk.Entry and str(e.cget("state")) == "readonly" and str(e.cget("textvariable"))]
+        self.assertEqual(2, len(felder), "je Karte ein Feld fuer die Datei")
+        ip_var = self.app._konsole_ip_var()
+        alte_ip = ip_var.get()
+        self.addCleanup(ip_var.set, alte_ip)
+        ip_var.set("192.0.2.7")
+        for index, (feld, knopf) in enumerate(zip(felder, ("y2jbupdater.btn_upload", "y2jbupdater.btn_upload_autoloader"))):
+            with self.subTest(karte=index), \
+                    mock.patch.object(self.app, "_konsole_ftp_bereit", return_value=True), \
+                    mock.patch.object(self.app, "_ps5_ftp_port", return_value=2999), \
+                    mock.patch.object(self.app, "_ampr_ftp_connect", side_effect=OSError("absichtlich keine Verbindung")) as verbinden:
+                _WURZEL.setvar(str(feld.cget("textvariable")), str(datei))
+                self._knopf(self.app._t(knopf))._command()
+                self.assertTrue(_warten(lambda: verbinden.called), "das Hochladen verbindet")
+                self.assertEqual(("192.0.2.7", 2999), verbinden.call_args.args)
+                fehler = self.app._t("y2jbupdater.status_upload_failed", fehler="").strip()
+                self.assertTrue(_warten(lambda: any(fehler in str(l.cget("text")) for l in _suchen(self.seite, tk.Label))),
+                                "der Lauf ist zu Ende, bevor die Attrappen gehen")
+
+
 if __name__ == "__main__":
     unittest.main()

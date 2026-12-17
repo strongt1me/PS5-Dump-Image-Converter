@@ -9,16 +9,33 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 ## v2.0.8 – in preparation
 
 - **New:** Button 13 “Orbit-Play-PS5” under CONSOLE: sends the Orbit Play helper to the PS5, shows the trust code and downloads the desktop app for your system, verified and with a progress bar while setting it up as well; plus its own guide in five languages.
-- **Fixed:** A PS5 package (.pkg) as source always appended the Title ID to the name, even with the template `{name}`. Now `{name}` stands for the game title without ID there; if you want the ID, use `{title} [{title_id}]`.
-- **Changed:** If two games in a batch conversion would end up with the same name with `{name}`, those keep the Title ID.
-- **Fixed:** Orbit Play now finds the desktop app installed by its setup even without a Start menu entry; if your PS5's address is not known yet, the start message no longer shows a “?”.
+- **New:** “Console & payloads” lists the Orbit Play helper with port 34179 among the services.
+- **New:** Orbit Play asks you to quit the running desktop app before replacing the portable Windows or macOS app, finds the app even without a Start menu entry, reports cancelled setups, locked folders and a version that does not match the helper, and cleans up partial downloads itself.
+- **Fixed:** A package (.pkg, PS4 or PS5) as source always appended the Title ID to the name, even with the template `{name}`; now `{name}` stands for the game title without ID there, and if you want the ID, use `{title} [{title_id}]`.
+- **Changed:** If a package in a batch conversion would end up with the same name with `{name}` as another source (a second package, a game folder or an image), it keeps the Title ID; packages that are not built (DLC, retail) do not count.
+- **Changed:** Before overwriting a file of the same name, the question now names the Title IDs of the existing file and of the source and warns if it is a different game (then with “No” preselected) – such as the other regional version of a package that got the same name with `{name}`.
+- **New:** If a package gets fewer PlayGo chunks than the game uses (on the console the game would then wait for a “download”), the log warns after the build; the FAQ explains it and advises rebuilding packages from versions up to 2.0.5, which had only one chunk.
+- **Fixed:** When building a package, the report said “nothing needed” for a game without a PlayGo table of its own, although the package then gets only one chunk and the game may wait for a “download” on the console; a hint now recommends the folder or an image instead.
+- **New:** If a game lacks its PlayGo table, the package build (PKG / FPKG, tasks 5 and 6) asks once per run whether Dump Forge should fetch it from Sony's update server (only versions on Sony's update list, usually the latest), “No” is preselected, and `--cli` fetches nothing.
 - **Fixed:** The AMPR trace assistant now tells you before the first run if your title cannot record anything (Unity or without libSceAmpr), instead of letting you play up to five runs.
 - **Fixed:** If only the trace is missing after playing, the trace assistant reports that the emulator ran instead of “the game is probably still running”.
 - **Changed:** When packing without the originals, the program no longer points Unity titles to a profile from console traces – none is produced for them.
 - **Fixed:** In the LZ4 asset pack, the message “nothing to pack” carried the marker of the zstd path; it now reads [AMPR-PACK].
 - **Changed:** The PKG / FPKG page now follows the output name template as well; only the folder when extracting is still named “Title [PPSA…]”.
-- **Changed:** The search for a new version of the program runs once per calendar day instead of at the earliest 24 hours after the last search.
+- **Fixed:** On Linux the program now puts the manual, the FAQ and the guides into the folder `~/PS5ImageConverterPro/Hilfe` before opening them, so that a Snap browser such as Ubuntu’s Firefox finds them as well; it could not read them from the temp folder.
+- **Changed:** The startup searches for a new version of the program and for AMPR EMU NG run once per calendar day instead of at the earliest 24 hours after the last search.
+- **Fixed:** A PS5 package with integrations converted to .exfat, .ffpfs or .ffpfsc was still named “Title [PPSA…]” while the overwrite question checked a different name; an existing file was then replaced without asking.
+- **Fixed:** BACKPORT did not read libraries from position 65 of the import list on; system modules such as SceShellCore have up to 77.
+- **Changed:** The trace assistant also looks for libSceAmpr in the modules next to the eboot.bin and recognises Unity only by two markers.
+- **Fixed:** On the command line (`--cli`), every question and its automatic answer appear in the output; without `--yes` a run used to end with return code 1 and no reason, for instance when the pre-check reported little free memory.
+- **Fixed:** On the command line the program no longer sends the result to the PS5 even if “Send result to PS5 after a successful run” is ticked in the window; with `--quiet` the reason for a refusal now appears on stderr.
+- **Fixed:** If you change the game folder between two package builds, the new state now counts; until now the program kept asking for the PlayGo table although it was in the folder by then.
+- **Fixed:** With a .pkg as the source the program contradicted itself about PlayGo: task 7 said “not needed”, then task 1 asked about it anyway. What counts now is what the game itself declares, and a box ticked automatically in task 7 also applies in task 1.
+- **Fixed:** At 100 % Windows scaling, the log on the PKG page stays readable on low screens (1280 × 1024, 1600 × 900), and the Spanish interface shows the highest compression level in full in its field.
+- **Fixed:** The Y2JB Updater uses the FTP port from the settings that the program has just checked, instead of trying several ports.
 - **Updated:** Dump Forge 0.6.3 → 0.6.4, the console ELF with AMPR EMU NG 0.5.3.
+- **Updated:** Kraken Mount 0.4.5 → 0.5.1 (now also takes PS4 games, also from the M.2 SSD, and bundles AMPR EMU NG 0.5.3; the manual and FAQ say so), PS5Upload 13.1.29 → 13.1.39, PS5 Cooling & System Center – Pro 2.11.0 → 2.14.0 and PS5 Cleanup 1.7 → 1.8.
+- **Updated:** Web File Manager 1.16 → 1.17 (resumes interrupted transfers), kstuff-ng 1.04 → 1.05 (less background load and steadier in rest mode, according to the author), PrefBar 0.3.1 → 0.4.0 (adds a tile to the console's media section on start) and ftpsrv 0.22 → 0.23 (resumes interrupted uploads correctly).
 
 ---
 

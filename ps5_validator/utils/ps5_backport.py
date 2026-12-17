@@ -1700,11 +1700,22 @@ def nid_von_name(name: str) -> str:
 
 
 def _kennzahl(zeichen: str) -> int:
-    """Kurzkennung eines Symbols (ein Zeichen) zurueck in ihre Zahl."""
-    try:
-        return NID_ALPHABET.index(zeichen)
-    except ValueError:
+    """Kurzkennung eines Symbols zurueck in ihre Zahl - Basis 64 im NID-Alphabet, das hoeherwertige Zeichen zuerst.
+
+    Ab Kennzahl 64 hat die Kennung zwei Zeichen (``BA`` = 64). Bis zum 14.12.2026 galt nur ein Zeichen: Jede Bibliothek ab
+    64 fiel aus ``importe``/``exporte`` heraus (Vor-Release-Pruefung; gemessen an SceShellCore 12.00, 77 Bibliotheken, alle
+    13 ab 64 fehlten). Die Leserichtung ist gemessen: so gelesen treffen alle 12 zweistelligen Kennungen eine Bibliothek aus
+    DT_SCE_IMPORT_LIB, umgekehrt nur 2. Die 39 Spiele unter den Testdumps binden hoechstens 59 Bibliotheken ein.
+    """
+    if not zeichen or len(zeichen) > 3:
         return -1
+    wert = 0
+    for z in zeichen:
+        stelle = NID_ALPHABET.find(z)
+        if stelle < 0:
+            return -1
+        wert = wert * 64 + stelle
+    return wert
 
 
 def symbol_zerlegen(symbol: str) -> tuple[str, int, int]:
@@ -1715,9 +1726,12 @@ def symbol_zerlegen(symbol: str) -> tuple[str, int, int]:
         dieser Form entspricht, sind beide Zahlen -1.
     """
     teile = str(symbol).split("#")
-    if len(teile) != 3 or len(teile[1]) != 1 or len(teile[2]) != 1:
+    if len(teile) != 3:
         return str(symbol), -1, -1
-    return teile[0], _kennzahl(teile[1]), _kennzahl(teile[2])
+    bibliothek, modul = _kennzahl(teile[1]), _kennzahl(teile[2])
+    if bibliothek < 0 or modul < 0:
+        return str(symbol), -1, -1
+    return teile[0], bibliothek, modul
 
 
 def _programmkoepfe(elf: bytes) -> list[tuple[int, int, int, int]]:

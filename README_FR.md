@@ -116,7 +116,7 @@ Bibliothèque de jeux de l'ordinateur et de la PS5 avec jaquette ; infos de jeu 
 <td valign="top">
 
 🛠 **Outils**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (vérifier et extraire)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (vérifier et extraire),
 le Y2JB Updater et Orbit Play (Remote Play sans PSN) sont accessibles depuis la
 barre latérale. Sous AUTRES OUTILS, MODIFIER L'IMAGE modifie des fichiers individuels d'une image
 (extraire, remplacer, renommer, supprimer, reconditionner) ; « Modifier directement » écrit dans `.exfat`,

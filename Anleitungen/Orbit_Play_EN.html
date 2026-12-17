@@ -57,7 +57,7 @@ li{margin:4px 0}
 <div class="card"><table>
 <tr><th>Entry</th><th>What the program does</th></tr>
 <tr><td><b>Windows – portable (ZIP)</b></td><td>extracts the app to <code>%LOCALAPPDATA%\Programs\Orbit Play Portable\&lt;version&gt;</code>, remembers the location and starts <code>OrbitPlay.exe</code>.</td></tr>
-<tr><td><b>Windows – setup (installer)</b></td><td>starts the author's setup. It installs for your user account only and adds a Start menu entry; follow its steps. Orbit Play starts afterwards (if it is already running, not a second time).</td></tr>
+<tr><td><b>Windows – setup (installer)</b></td><td>starts the author's setup. It installs for your user account only and, if you wish, adds a Start menu entry; follow its steps. Orbit Play starts afterwards (if it is already running, not a second time).</td></tr>
 <tr><td><b>Linux x64 / arm64 (AppImage)</b></td><td>puts the AppImage in <code>~/Applications</code>, makes it executable and starts it. If your system needs FUSE, install the <code>libfuse2</code> package.</td></tr>
 <tr><td><b>macOS – Apple Silicon (DMG)</b></td><td>mounts the DMG, copies <code>Orbit Play.app</code> to <code>~/Applications</code> (an older copy there is replaced) and starts it. macOS 15 or later, Apple silicon only (M1 and later): on an Intel Mac there is no entry, the page says so instead.</td></tr>
 </table></div>
@@ -76,7 +76,7 @@ li{margin:4px 0}
   <li><b>Windows Firewall asks:</b> allow Orbit Play on private networks; for playing away from home, allow <code>orbit-link-node</code> as well.</li>
   <li><b>SmartScreen or macOS warns</b> about an unknown app: Orbit Play is not signed by a publisher. On Windows choose <i>More info → Run anyway</i>, on macOS <i>System Settings → Privacy &amp; Security → Open Anyway</i> – only if you trust the source.</li>
   <li><b>The helper does not answer:</b> usually an older helper is still running – restart the PS5 and send it again.</li>
-  <li><b>The code cannot be read:</b> ftpsrv is not running. The <b>Orbit Play</b> app on the PS5 shows the code too.</li>
+  <li><b>The code cannot be read:</b> ftpsrv is not running or not responding. The <b>Orbit Play</b> app on the PS5 shows the code too.</li>
   <li><b>Problem report for the author:</b> in the app, <code>Console setup</code> → <code>Profile &amp; connection options</code> → <code>Export diagnostics</code>; review it before sharing.</li>
 </ul>
 <p class="fuss">Orbit Play is the work of saawant12 (PS5 helper GPL-3.0-or-later, desktop app AGPL-3.0): <a href="https://github.com/saawant12/orbit-play-ps5">github.com/saawant12/orbit-play-ps5</a>. This guide belongs to PS5 Dump &amp; Image Converter and summarises the author's guides.</p>

@@ -475,12 +475,102 @@ class EinbindungTests(_Tmp):
             self.assertEqual("Crazy Chicken [PPSA05678]", app._paket_quelle_stamm(us, "exfat"),
                              "steht die Kennung schon im Namen, kommt sie nicht ein zweites Mal dazu")
 
+    def test_nicht_gebaute_pakete_nehmen_keinen_namen(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Ein Retail- oder DLC-Paket gleichen Titels wird nicht gebaut - das FPKG hiess trotzdem
+        "Titel [PPSA…]". Gegenprobe: zwei FPKG gleichen Titels behalten die Kennung weiter."""
+        app = self.app
+        self.addCleanup(setattr, app, "_pkg_namen_mit_kennung", frozenset())
+        fake = str(ps5_paket(self.t / "a" / "fake.pkg", titel="Crazy Chicken", title_id="PPSA01234"))
+        retail = str(ps5_paket(self.t / "b" / "retail.pkg", titel="Crazy Chicken", title_id="PPSA01234", signiert=0x80))
+        dlc = str(ps5_paket(self.t / "c" / "dlc.pkg", titel="Crazy Chicken", title_id="PPSA01234", spiel=False))
+        zweites = str(ps5_paket(self.t / "d" / "us.pkg", titel="Crazy Chicken", title_id="PPSA05678"))
+        with mock.patch.object(app, "_ausgabe_vorlage", return_value="{name}"):
+            for andere in (retail, dlc):
+                with self.subTest(andere=os.path.basename(andere)):
+                    app._pkg_namen_mit_kennung = app._pkg_namensgleiche([fake, andere], "exfat")
+                    self.assertEqual("Crazy Chicken", app._batch_zielname(fake, "exfat"))
+            app._pkg_namen_mit_kennung = app._pkg_namensgleiche([fake, retail, zweites], "exfat")
+            self.assertEqual("Crazy Chicken [PPSA01234]", app._batch_zielname(fake, "exfat"))
+            self.assertEqual("Crazy Chicken [PPSA05678]", app._batch_zielname(zweites, "exfat"))
+
+    def test_exfat_mit_einbau_heisst_wie_gefragt(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: PS5-Paket -> .exfat mit Einbau geht ueber einen Ordner "Titel [PPSA…]" im Arbeitsordner.
+
+        ``_mode_folder_to_exfat`` nahm dort ``_ausgabe_stamm`` (Name des Ordners): Gebaut wurde "Crazy Chicken [PPSA01234].exfat",
+        die Ueberschreibfrage pruefte "Crazy Chicken.exfat" - lag die gebaute Datei schon da, ersetzte der Bau sie ungefragt. Die Wege
+        zu .ffpfsc/.ffpfs und .ffpkg nahmen schon ``_ergebnis_stamm``. Gegenprobe: ohne Lauf-Quelle bleibt der Ordnername.
+        """
+        app = self.app
+        pkg = str(ps5_paket(self.t / "eu.pkg", titel="Crazy Chicken", title_id="PPSA01234"))
+        ziel = self.t / "ziel"
+        ziel.mkdir()
+        arbeit = app._mkdtemp(prefix="ps5conv_pkg_", dir_path=str(self.t))
+        ordner = os.path.join(arbeit, pkg_quelle.stamm_kuerzen(pkg_quelle.lesen(pkg).anzeigename, "exfat"))
+        os.makedirs(os.path.join(ordner, "sce_sys"))
+        Path(ordner, "sce_sys", "param.json").write_text('{"titleId": "PPSA01234"}', encoding="utf-8")
+        self.assertTrue(app._is_managed_temp_path(ordner))
+        self.addCleanup(setattr, app, "_lauf_quelle", app._lauf_quelle)
+
+        def _bauen(lauf_quelle: str) -> tuple:
+            app._lauf_quelle = lauf_quelle
+            gebaut: list = []
+            with mock.patch.object(app, "_ausgabe_vorlage", return_value="{name}"), \
+                    mock.patch.object(app, "_strom_fuer_ordner_gewaehlt", return_value=False), \
+                    mock.patch.object(app, "_integration_anwenden", side_effect=lambda s, **k: s), \
+                    mock.patch.object(app, "_quellgroesse_mit_meldung", return_value=1), \
+                    mock.patch.object(app, "_create_exfat_from_folder",
+                                      side_effect=lambda s, out, **k: gebaut.append(out) and False), \
+                    mock.patch.object(app, "_get_selected_target_type", return_value="exfat"):
+                erwartet = app._get_expected_output_path("universal_convert", pkg, str(ziel))
+                app._mode_folder_to_exfat(ordner, str(ziel))
+            return os.path.basename(erwartet or ""), [os.path.basename(g) for g in gebaut]
+
+        erwartet, gebaut = _bauen(pkg)
+        self.assertEqual("Crazy Chicken.exfat", erwartet)
+        self.assertEqual(["Crazy Chicken.exfat"], gebaut, "gebaut wird, was die Ueberschreibfrage geprueft hat")
+        _erwartet, gebaut = _bauen("")
+        self.assertEqual([os.path.basename(ordner) + ".exfat"], gebaut, "ohne Lauf-Quelle zaehlt der Ordner")
+
     def test_der_lauf_setzt_die_namensgleichen_zurueck(self) -> None:
-        """Ein Einzellauf nach einer Sammelkonvertierung darf deren Kennungen nicht erben (Ueberschreibfrage und Bau)."""
+        """Ein Einzellauf nach einer Sammelkonvertierung darf deren Kennungen nicht erben (Ueberschreibfrage und Bau).
+
+        Seit der Vor-Release-Pruefung 14.12.2026 am Verhalten gemessen (vorher nur im Quelltext gesucht): Wenn die
+        Ueberschreibfrage rechnet, ist die Menge schon leer. Die Sammelkonvertierung bleibt eine Quelltextpruefung - ihr Lauf
+        braucht Quellen, Ziel und Fenster.
+        """
+        app = self.app
+        # Der angehaltene Lauf setzt vorher Dutzende Attribute (Laufzustand, Ziel, Zaehler) am Fenster der ganzen Klasse - danach
+        # gilt wieder der Stand von vorher, auch fuer die naechsten Tests (Pruefung 15.12.2026: bisher blieb er stehen).
+        vorher = dict(vars(app))
+
+        def _zurueck() -> None:
+            for name in set(vars(app)) - set(vorher):
+                delattr(app, name)
+            for name, wert in vorher.items():
+                if vars(app).get(name, _zurueck) is not wert:
+                    setattr(app, name, wert)
+
+        self.addCleanup(_zurueck)
+        pkg = str(ps5_paket(self.t / "eu.pkg", titel="Crazy Chicken"))
+        app._pkg_namen_mit_kennung = frozenset({os.path.normcase(os.path.abspath(pkg))})
+        gesehen: list = []
+
+        class _Halt(Exception):
+            pass
+
+        def _erwartet(*_a, **_k):
+            gesehen.append(app._pkg_namen_mit_kennung)
+            raise _Halt
+
+        with mock.patch.object(app, "_checkpoint_reste_raeumen"), \
+                mock.patch.object(app, "_save_paths"), \
+                mock.patch.object(app, "_save_runtime_checkpoint"), \
+                mock.patch.object(app, "_archiv_schatten_vorbereiten", return_value=True), \
+                mock.patch.object(app, "_get_expected_output_path", side_effect=_erwartet), \
+                self.assertRaises(_Halt):
+            app._run_engine_thread("universal_convert", pkg, str(self.t))
+        self.assertEqual([frozenset()], gesehen)
         quelle = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
-        start = quelle.index("def _run_engine_thread(")
-        ende = quelle.index("_get_expected_output_path(", start)
-        self.assertIn("self._pkg_namen_mit_kennung = frozenset()", quelle[start:ende])
         sammel = quelle.index("sources = self._pkg_buendeln_und_melden(sources)")
         self.assertIn("self._pkg_namen_mit_kennung = self._pkg_namensgleiche(sources, target_type)", quelle[sammel:sammel + 400])
 

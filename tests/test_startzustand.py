@@ -199,7 +199,10 @@ class StartLeerTests(unittest.TestCase):
             with mock.patch.object(APP.messagebox, "showerror", side_effect=lambda *x, **k: meldungen.append(x)), \
                     mock.patch.object(APP.messagebox, "showwarning", side_effect=lambda *x, **k: meldungen.append(x)), \
                     mock.patch.object(APP.messagebox, "askyesno", return_value=False), \
+                    mock.patch.object(APP.messagebox, "askokcancel", return_value=True), \
                     mock.patch.object(APP.messagebox, "showinfo", side_effect=lambda *x, **k: meldungen.append(x)):
+                # askokcancel: Eine Vorabwarnung haengt an der Maschine (im Volllauf 14.12.2026 "nur noch 512 MB
+                # Arbeitsspeicher frei") - sie darf den Weg bis zur Frage nach dem Ziel nicht abschneiden.
                 a._launch_task()
             self.assertFalse(getattr(a, "is_running", False), "ohne Zielordner darf nichts laufen")
             self.assertTrue(meldungen, "es muss eine Meldung geben")

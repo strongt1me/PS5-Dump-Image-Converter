@@ -241,6 +241,17 @@ class HuelleTests(unittest.TestCase):
             self.assertEqual(("PPSA16709", "Spiel", "01.000.000", 1000), (info.title_id, info.titel, info.version, info.groesse))
             self.assertTrue(os.path.isfile(info.icon))
 
+    def test_scheitert_das_herausholen_bleibt_kein_cover_ordner(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Warf das Werkzeug (Zeitgrenze, Fenster geschlossen), blieb ``ps5conv_pkgcover_*`` mit
+        ``teile.txt`` liegen - der Aufrufer bekam ``info.arbeit`` nie zu sehen."""
+        kopf = {"size_bytes": 5, "package_type": "FullDebug", "content_id": "C", "title_id": "PPSA00001"}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(wz, "inspect", return_value=kopf), \
+                mock.patch.object(wz, "laufen", side_effect=wz.Fehler("Zeitgrenze")), self.assertRaises(wz.Fehler):
+            try:
+                wz.lesen("werkzeug", "x.pkg", t)
+            finally:
+                self.assertEqual([], os.listdir(t))
+
     def test_lesen_ohne_param_gibt_wenigstens_die_kopfdaten(self) -> None:
         kopf = {"size_bytes": 5, "package_type": "FullDebug", "content_id": "C", "title_id": "PPSA00001"}
         with tempfile.TemporaryDirectory() as t, mock.patch.object(wz, "inspect", return_value=kopf), \

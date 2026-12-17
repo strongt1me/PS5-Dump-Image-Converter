@@ -138,7 +138,16 @@ class ZeilenTests(unittest.TestCase):
         quelle = _inspect.getsource(pf.Ps5PkgFenster._abbild_direkt_moeglich)
         self.assertEqual(1, quelle.count("self._quelle_pruefen(info, paket=False, forge_wandelt=True)"))
         quelle = _inspect.getsource(pf.Ps5PkgFenster._quelle_pruefen)
-        self.assertEqual(1, quelle.count("forge_wandelt=forge_wandelt)"))
+        # paket=paket: der Hinweis "nur ein PlayGo-Chunk" beim Paketbau (Forum 14.12.2026).
+        self.assertEqual(1, quelle.count("forge_wandelt=forge_wandelt, paket=paket)"))
+
+    def test_der_hinweis_zum_einen_chunk_raet_in_allen_sprachen_zu_ordner_oder_abbild(self) -> None:
+        for sprache in ("de", "en", "es", "it", "fr"):
+            with self.subTest(sprache=sprache):
+                text = STRINGS["bericht.playgo_ein_chunk"][sprache]
+                for stueck in ("PlayGo", "chunk", ".ffpkg", ".exfat"):
+                    self.assertIn(stueck, text.lower() if stueck == "chunk" else text)
+                self.assertNotIn("{", text)
 
     def test_die_namen_der_laufzeiten_mit_fassung(self) -> None:
         for laufzeit, version, soll in (("zstd", "0.5.0", "ampr-emu-ng 0.5.0"), ("other", "0.3.6.6", "AMPR EMU 0.3.6.6"),
@@ -270,6 +279,58 @@ class ZeilenTests(unittest.TestCase):
             with self.subTest(fakten=fakten):
                 z = qb.zeilen(fc.QuellFakten(**fakten), _t)[2]
                 self.assertEqual((stufe, text), (z.stufe, z.text))
+
+    def test_ein_paket_ohne_playgo_tabelle_bekommt_einen_hinweis_statt_nichts_noetig(self) -> None:
+        """Forum 14.12.2026 (Resident Evil Village mit 2.0.7): Der Bericht sagte "kein PlayGo-Inhalt in der Quelle - nichts noetig",
+        das Paket bekam einen Chunk und wartete an der Konsole auf einen "Download"; als Ordner lief es.
+
+        Beim Paketbau steht darum ein Hinweis (kein Mangel - ob das Spiel weitere Chunks erfragt, steht nirgends im Dump). Bei Ordner
+        und Abbild gibt es keine Paketangaben zu PlayGo, dort bleibt es bei "nichts noetig"; Stub und PlayGo-Merkmal gehen vor.
+        """
+        merkmal = "sce_sys/playgo-scenario.json"
+        faelle = (
+            (dict(paket_ein_chunk=True), True, qb.STUFE_HINWEIS, "bericht.playgo_ein_chunk"),
+            (dict(paket_ein_chunk=True), False, qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
+            (dict(paket_ein_chunk=False), True, qb.STUFE_OK, "bericht.playgo_nicht_noetig"),
+            (dict(paket_ein_chunk=True, emulatoren=("playgo",)), True, qb.STUFE_OK, "bericht.playgo_da"),
+            (dict(paket_ein_chunk=True, playgo_merkmal=merkmal), True, qb.STUFE_FEHLT, "bericht.playgo_fehlt|merkmal=" + merkmal),
+        )
+        for fakten, paket, stufe, text in faelle:
+            with self.subTest(fakten=fakten, paket=paket):
+                liste = qb.zeilen(fc.QuellFakten(**fakten), _t, forge_ergaenzt_ampr=paket, paket=paket)
+                self.assertEqual((stufe, text), (liste[2].stufe, liste[2].text))
+        self.assertNotIn("playgo", qb.fehlendes(qb.zeilen(fc.QuellFakten(paket_ein_chunk=True), _t, paket=True)),
+                         "ein Hinweis, keine Rueckfrage")
+
+    def test_ob_ein_paket_nur_einen_chunk_bekaeme_steht_in_der_dateiliste(self) -> None:
+        """Forges Quellen fuer die Chunk-Zahl (``forge_cli.PLAYGO_TABELLEN``): eigene Tabelle, Chunk-IDs, Unreal-Paks.
+
+        Pruefung 15.12.2026: Forge liest genau ``sce_sys/playgo-chunk.dat`` (nicht ``playgo_chunk.dat``, nicht in einem Unterordner),
+        und ein Unreal-Pak zaehlt mit seiner Nummer + 1 - ``pakchunk0`` allein ergibt also einen Chunk.
+        """
+        faelle = (
+            (["eboot.bin", "sce_sys/param.json", "data/a.bin"], True),
+            (["eboot.bin", "sce_sys/playgo-chunk.dat"], False),
+            (["eboot.bin", "./sce_sys/playgo-chunk.dat"], False),
+            (["eboot.bin", "sce_sys\\PlayGo-Chunk.dat"], False),
+            (["eboot.bin", "sce_sys/playgo_chunk.dat"], True),
+            (["eboot.bin", "Spiel/sce_sys/playgo-chunk.dat"], True),
+            (["eboot.bin", "sce_sys/playgo-chunkdefs.xml"], False),
+            (["eboot.bin", "playgo-chunkdefs.xml"], False),
+            (["eboot.bin", "sce_sys/titlechunks.json"], False),
+            (["eboot.bin", "titlechunks.json"], False),
+            (["eboot.bin", "Game/Content/Paks/pakchunk3-PS5.pak"], False),
+            (["eboot.bin", "Game/Content/Paks/PakChunk0-ps5.utoc"], True),
+            (["eboot.bin", "Game/Content/Paks/pakchunk0-PS5.pak", "Game/Content/Paks/pakchunk1-PS5.ucas"], False),
+            (["eboot.bin", "Game/Content/Movies/pakchunk40.mp4"], True),
+            (["eboot.bin", "sce_sys/playgo-scenario.json"], True),
+            ([], False),
+        )
+        for pfade, erwartet in faelle:
+            with self.subTest(pfade=pfade):
+                daten = {"files": [{"path": p, "size": 1} for p in pfade]}
+                self.assertEqual(erwartet, fc.quellfakten(daten).paket_ein_chunk)
+        self.assertFalse(fc.quellfakten({}).paket_ein_chunk, "ohne Dateiliste nicht zu sagen")
 
     def test_beim_paketbau_zaehlt_der_playgo_stub_wie_beim_abbild(self) -> None:
         """Dump Forge 0.6.3 behaelt ``fakelib/libScePlayGo.sprx`` im Paket wieder ("fpkg: keeping fakelib/libScePlayGo.sprx
@@ -506,6 +567,16 @@ class ProtokollDerAufgabenTests(unittest.TestCase):
         g = self._gui(fc.QuellFakten(), laeuft=False)
         g._quellbericht_ins_protokoll("pack_folder", "C:/x")
         self.assertEqual([], g._log)
+
+    def test_mit_einem_paket_als_ziel_steht_der_hinweis_zum_einen_chunk(self) -> None:
+        """Aufgaben 5/6 mit dem Ziel ``.pkg`` (``_mode_zu_paket``): derselbe Hinweis wie auf der Seite PKG / FPKG (Forum 14.12.2026)."""
+        for ziel, erwartet in (("pkg", "[HINWEIS] bericht.playgo_ein_chunk"), ("ffpkg", "[OK] bericht.playgo_nicht_noetig"),
+                               ("", "[OK] bericht.playgo_nicht_noetig")):
+            with self.subTest(ziel=ziel):
+                g = self._gui(fc.QuellFakten(paket_ein_chunk=True))
+                g._lauf_zielformat = ziel
+                g._quellbericht_ins_protokoll("pack_folder", "C:/x")
+                self.assertIn(erwartet, g._log)
 
     def test_ein_fehler_beim_lesen_haelt_den_lauf_nicht_auf(self) -> None:
         g = self._gui(fc.QuellFakten())

@@ -146,7 +146,7 @@ class LesenTests(unittest.TestCase):
         self.assertTrue(stand["fehler"])
 
     def test_ohne_nlst_wird_die_autoload_trotzdem_gelesen(self):
-        # ftpsrv bis 0.22 kennt kein NLST; die autoload.txt laesst sich trotzdem holen
+        # ftpsrv bis 0.23 kennt kein NLST; die autoload.txt laesst sich trotzdem holen
         class _OhneNlst(_FtpNachbau):
             def nlst(self, pfad):
                 raise OSError("502 NLST not implemented")

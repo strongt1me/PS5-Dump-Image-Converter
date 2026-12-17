@@ -17,7 +17,6 @@ import hashlib
 import io
 import json
 import os
-import queue
 import shutil
 import sys
 import tempfile

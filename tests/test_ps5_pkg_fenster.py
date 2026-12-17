@@ -1720,6 +1720,47 @@ class FensterTests(unittest.TestCase):
         self.assertFalse(os.path.exists(staging))
         self.assertIsNone(getattr(self.app, fz.FENSTER_ATTRIBUT, None))
 
+    def test_beim_schliessen_wird_auch_ein_noch_nicht_uebernommenes_cover_geraeumt(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Ein gelesenes Paket, das der Takt noch nicht abgeholt hatte, liess beim Schliessen
+        seinen ``ps5conv_pkgcover_*`` liegen (bis zur Startpflege). Gegenprobe: das schon uebernommene Cover geht wie bisher."""
+        uebernommen = tempfile.mkdtemp(prefix="ps5conv_pkgcover_")
+        offen = tempfile.mkdtemp(prefix="ps5conv_pkgcover_")
+        self.addCleanup(APP._rmtree_force, uebernommen, True)
+        self.addCleanup(APP._rmtree_force, offen, True)
+        info = _info("gamma.pkg", "Gamma", "PPSA00003")
+        info.arbeit = offen
+        self.f._cover_ordner.append(uebernommen)
+        with self.f._sperre:
+            self.f._z["gelesen"].append(([info], ""))
+        self.f.win.destroy()                                     # ohne Pumpen dazwischen: der Takt kommt nicht mehr dran
+        _pumpen(0.1)
+        self.assertFalse(os.path.exists(uebernommen))
+        self.assertFalse(os.path.exists(offen), "das noch nicht uebernommene Cover bleibt nicht liegen")
+        self.assertEqual([], self.f._z["gelesen"])
+
+    def test_ein_lesen_das_erst_nach_dem_schliessen_endet_raeumt_sein_cover(self) -> None:
+        """Das Fenster schliesst, waehrend ein Paket gelesen wird: Der Lesefaden legt sein Ergebnis nicht mehr ab, sondern raeumt
+        den Cover-Ordner selbst weg."""
+        cover = tempfile.mkdtemp(prefix="ps5conv_pkgcover_")
+        self.addCleanup(APP._rmtree_force, cover, True)
+        begonnen, weiter = threading.Event(), threading.Event()
+
+        def lesen(_w, pfad, _a=None, **_k):
+            begonnen.set()
+            weiter.wait(10)
+            info = _info("gamma.pkg", "Gamma", "PPSA00003", pfad=pfad)
+            info.arbeit = cover
+            return info
+
+        with mock.patch.object(wz, "lesen", side_effect=lesen):
+            self.f._lesen_starten([next(iter(self.pakete))])
+            self.assertTrue(begonnen.wait(10))
+            self.f.win.destroy()
+            weiter.set()
+            self.assertTrue(_warten(lambda: not os.path.exists(cover)), "der Lesefaden raeumt sein Cover nach dem Schliessen")
+            self.assertTrue(_warten(lambda: self.f._z["lesen_laeuft"] == 0))
+        self.assertEqual([], self.f._z["gelesen"], "nichts wartet mehr auf einen Takt, den es nicht mehr gibt")
+
     def test_laeuft_ein_auftrag_fragt_das_schliessen_nach(self) -> None:
         self.f._job = {"art": "extrahieren", "info": None, "ziel": ""}
         self.dialoge["frage"].clear()

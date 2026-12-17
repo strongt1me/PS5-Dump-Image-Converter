@@ -132,7 +132,7 @@ class SammelUeberschreibenTests(unittest.TestCase):
         gui._append_to_log = self.protokoll.append
         self.gefragt: list[str] = []
 
-        def _fragen(titel, text):
+        def _fragen(titel, text, **_k):
             self.gefragt.append(titel)
             return antwort
         gui._ask_yesno_threadsafe = _fragen
@@ -317,7 +317,7 @@ class BatchVorpruefungTests(unittest.TestCase):
         gui._append_to_log = lambda _: None
         self.gefragt: list[str] = []
 
-        def _fragen(_titel, _text):
+        def _fragen(_titel, _text, **_k):
             self.gefragt.append(_titel)
             return antwort
         gui._ask_yesno_threadsafe = _fragen

@@ -61,6 +61,7 @@ class ExtrahierenTests(unittest.TestCase):
         f._uebergabe = None
         f._staging = []
         f._bau = None
+        f._beim_start = []      # Puffer fuer Rueckfrage-Zeilen (seit 15.12.2026), sonst aus __init__
         f.aktion_var = _Var(F.AKTION_EXTRAHIEREN)
         f.ziel_var = _Var(self.ziel)
         f.ueberschreiben_var = _Var(True)

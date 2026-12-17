@@ -80,7 +80,7 @@ def konsole_anzeige(firmware: str) -> str:
 
 
 def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr: bool = False,
-           forge_wandelt: bool = False) -> "list[Zeile]":
+           forge_wandelt: bool = False, paket: bool = False) -> "list[Zeile]":
     """Die Zeilen des Berichts zu ``fakten`` (:class:`forge_cli.QuellFakten`), eine je Schluessel.
 
     Args:
@@ -95,6 +95,8 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
             es seine Laufzeit an die des Spiels: "ampr-emu-ng goes into a game only by packing: any other job puts the release
             runtime in its place" (Forge ``lz4.rs``, ``Runtime::action`` - dieselbe Regel, die ``inspect`` als ``runtime_action``
             nennt). Ohne diese Zeile stand dort "[OK] vorhanden (ampr-emu-ng)", und im Abbild steckte danach ampr_emu.
+        paket: Es entsteht ein ``.pkg``. Bringt das Spiel dann keine PlayGo-Tabelle mit (``fakten.paket_ein_chunk``), bekommt das
+            Paket nur einen Chunk - statt "nichts noetig" steht dann ein Hinweis (Forum 14.12.2026, Resident Evil Village).
     """
     liste: list[Zeile] = []
 
@@ -148,6 +150,11 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         liste.append(Zeile("playgo", STUFE_FEHLT, t("bericht.playgo_fehlt", merkmal=fakten.playgo_merkmal)))
     elif "playgo" in fakten.emulatoren:
         liste.append(Zeile("playgo", STUFE_OK, t("bericht.playgo_da")))
+    elif paket and getattr(fakten, "paket_ein_chunk", False):
+        # Forge kennt dann keine Chunk-IDs und gibt dem Paket genau einen Chunk (gemessen 14.12.2026, ``forge_cli.PLAYGO_TABELLEN``).
+        # Ob das Spiel nach weiteren fragt, steht nirgends im Dump - darum ein Hinweis, kein Mangel. Als Ordner oder Abbild gibt es
+        # keine Paketangaben zu PlayGo; dort lief Resident Evil Village (Forum 14.12.2026).
+        liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_ein_chunk")))
     else:
         liste.append(Zeile("playgo", STUFE_OK, t("bericht.playgo_nicht_noetig")))
 

@@ -158,15 +158,19 @@ class _ForgeBasis(unittest.TestCase):
             raise self.ng_fehler
         return self.ng_tausch
 
-    def _attrappe(self, schreibt: bytes = b"pkg", warten=None, fehler: "Exception | None" = None, nachher=None):
+    def _attrappe(self, schreibt: bytes = b"pkg", warten=None, fehler: "Exception | None" = None, nachher=None,
+                  playgo_zu_wenig: "tuple[int, int] | None" = None):
         """Ersetzt ``forge_cli.bauen``: schreibt die Datei (wie Forge nach bestandener Pruefung) und meldet Fortschritt.
 
         ``nachher``: wird gerufen, wenn die Datei geschrieben ist und Forge zurueckkehrt (der Bau ist dann fertig, abgelegt ist noch nichts).
+        ``playgo_zu_wenig``: ``(Spiel, Paket)`` - Forge warnt, das Paket bekomme weniger PlayGo-Chunks, als das Spiel nutzt.
         """
         def bauen(exe, quelle, ziel, **kw):
             self.aufrufe.append(dict(kw, exe=exe, quelle=quelle, ziel=ziel, temp_da=os.path.isdir(os.path.dirname(ziel))))
             kw["fortschritt"](40, "compress")
             kw["zeile"]("package: content id X, about 1 MiB")
+            if playgo_zu_wenig:
+                kw["zeile"]("fpkg: warning: the game uses %d PlayGo chunks; the package gets %d" % playgo_zu_wenig)
             if warten is not None:
                 warten(kw["abbruch"])
             if fehler is not None:
@@ -175,7 +179,8 @@ class _ForgeBasis(unittest.TestCase):
             if nachher is not None:
                 nachher()
             return fc.ForgeBau(pfad=ziel, bytes=len(schreibt), dateien=2, pruefungen=["fpkg verify: a", "check: b"],
-                               modus=kw.get("voll_pruefen") and "full" or "fast", geprueft_bytes=1, gesamt_bytes=2, proben=1)
+                               modus=kw.get("voll_pruefen") and "full" or "fast", geprueft_bytes=1, gesamt_bytes=2, proben=1,
+                               playgo_zu_wenig=playgo_zu_wenig)
         return mock.patch.object(fc, "bauen", side_effect=bauen)
 
     def _behalten(self, name: str) -> str:
@@ -266,6 +271,25 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertIn(_de("ps5pkg.forge_note"), log, "der Konsolenhinweis nennt Dump Forge")
         self.assertEqual(self.ziel, f._z.get("ausgabe"))
         self.assertEqual(100.0, float(f.balken_gesamt["value"]))
+
+    def test_zu_wenige_playgo_chunks_stehen_uebersetzt_und_nach_dem_bau_noch_einmal_als_warnung(self) -> None:
+        """Forum 14.12.2026: Ein Paket mit weniger PlayGo-Chunks, als das Spiel nutzt, wartet an der Konsole ewig auf einen "Download"."""
+        self._laden(self._abbild())
+        with self._attrappe(playgo_zu_wenig=(6, 1)):
+            self._starten_und_warten()
+        log = self.f.protokoll.get("1.0", "end")
+        warnung = _de("ps5pkg.forge_playgo_zu_wenig", spiel=6, paket=1)
+        self.assertNotIn("PlayGo chunks; the package gets", log, "Forges englische Zeile kommt uebersetzt an")
+        self.assertEqual(2, log.count(warnung), "waehrend des Baus und nach dem Ergebnis")
+        self.assertGreater(log.rindex(warnung), log.index("[OK] Dump Forge: 2 Prüfungen bestanden"), "die Wiederholung steht nach dem Ergebnis")
+        self.assertIn("hinweis", self.f.protokoll.tag_names(self.f.protokoll.search(warnung, "end", backwards=True)),
+                      "in der Warnfarbe")
+
+    def test_ohne_playgo_warnung_kommt_nach_dem_bau_keine(self) -> None:
+        self._laden(self._abbild())
+        with self._attrappe():
+            self._starten_und_warten()
+        self.assertNotIn("⚠ PlayGo", self.f.protokoll.get("1.0", "end"))
 
     def test_die_optionen_kommen_bei_forge_an(self) -> None:
         for schluessel, wert in ((opt.FORGE_KRAKEN, "smallest"), (opt.FORGE_VOLL_PRUEFEN, True),
@@ -651,6 +675,20 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertIsNone(self.f._job)
         self.assertEqual(_de("ps5pkg.emu_abgebrochen"), self.f.status_var.get())
         self.assertEqual([], os.listdir(self.ziel), "kein Arbeitsordner, kein Paket")
+        self.assertNotIn(_de("ps5pkg.emu_log"), self.f.protokoll.get("1.0", "end"))
+
+    def test_bricht_eine_spaetere_rueckfrage_ab_bleibt_keine_emu_zeile_stehen(self) -> None:
+        """Schlusspruefung 15.12.2026: "Das Paket entsteht ohne das Fehlende - so gewaehlt" stand im Protokoll, obwohl danach die
+        Rueckfrage zur AMPR-Laufzeit mit Nein endete und nichts gebaut wurde."""
+        self._laden(self._abbild_mit_fakten(**self._DLC, ampr_importiert=True, ampr_fehlt=False, laufzeit="other",
+                                            laufzeit_version="0.3.6.6", laufzeit_neu="0.4.2.1", laufzeit_aktion="replace",
+                                            laufzeit_aktion_paket="omit"))
+        with self._attrappe(), mock.patch.object(fz.messagebox, "askyesno", side_effect=[True, False]) as frage:
+            self.f._starten()
+        self.assertEqual([_de("ps5pkg.emu_titel"), _de("ps5pkg.laufzeit_weg_titel")],
+                         [aufruf.args[0] for aufruf in frage.call_args_list])
+        self.assertEqual([], self.aufrufe)
+        self.assertEqual(_de("ps5pkg.laufzeit_weg_abbruch"), self.f.status_var.get())
         self.assertNotIn(_de("ps5pkg.emu_log"), self.f.protokoll.get("1.0", "end"))
 
     def test_liegen_die_emulatoren_in_der_quelle_oder_braucht_sie_das_spiel_nicht_keine_frage(self) -> None:

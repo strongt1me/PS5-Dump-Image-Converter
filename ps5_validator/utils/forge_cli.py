@@ -25,11 +25,13 @@ import json
 import os
 import platform
 import re
+import stat
 import sys
 from dataclasses import dataclass, field
 from typing import Callable
 
 from . import konsole_ftp
+from . import playgo_paketbau
 from . import programm_sdk
 from . import ps5_pkg_werkzeug as wz
 from .plattform import temp_ordner_anlegen
@@ -51,6 +53,28 @@ _EREIGNIS_ANFANG = '{"kind"'
 #: der Rest wird gezaehlt und am Ende als eine Zeile gemeldet (gemessen an einem Spiel mit 72 Dateien: 14 + 13 Zeilen).
 _GRUPPEN = ("fpkg: leaving out ", "fpkg: repairing ")
 _GRUPPE_ZEIGEN = 5
+
+#: Forges Zeilen zu den PlayGo-Chunks eines Pakets (seit 0.6.2, Forge-Issue #87, Vendor-Patch 0027). Fragt ein Spiel PlayGo nach
+#: einer Chunk-ID, die das Paket nicht hat, wartet es an der Konsole ewig auf einen "Download" (Forum 14.12.2026: Pakete von Resident
+#: Evil Village und Alan Wake, als Ordner liefen beide). Gemessen 14.12.2026 an einem Testspiel, dessen ``sce_sys/playgo-chunkdefs.xml``
+#: Chunk-ID 5 nennt: Forge 0.6.4 schreibt "fpkg: PlayGo: 6 chunks, from the chunk ids the game's files name" und eine Chunk-Tabelle
+#: (``plgx``) mit 6 Chunks ins Paket, 0.6.0 (wie 0.6.1 bis Programm v2.0.5) keine Zeile und 1 Chunk. Bekommt das Paket weniger Chunks,
+#: als das Spiel nutzt (hoechstens 255, nicht mehr als 64-KiB-Einheiten), schreibt Forge die Warnung - das Programm uebersetzt beide
+#: (:func:`zeile_verstaendlich`) und wiederholt die Warnung nach dem Bau (:func:`playgo_warnung`).
+PLAYGO_CHUNKS = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) chunks, from the chunk ids the game's files name$")
+PLAYGO_ZU_WENIG = re.compile(r"^(?:\w+: )?warning: the game uses (?P<spiel>\d+) PlayGo chunks; the package gets (?P<paket>\d+)$")
+
+#: Forges Zeilen zu ``convert --restore-metadata`` (``metadata.rs``, Forge 0.6.4; Forum 14.12.2026, Nutzerwunsch "Weg 1 einbauen"). Einem Dump
+#: fehlt die PlayGo-Tabelle meist, weil sie in Sonys Paket-Metadaten liegt. Mit der Option holt Forge die ``sce_sys``-Dateien derselben Fassung
+#: von Sonys Update-Server (``param.json`` -> ``versionFileUri``, nur das Metadatenstueck), darunter ``playgo-chunk.dat``; der Bau nimmt dann
+#: deren Chunk-Zahl (``playgo::chunks_for_game``: "the count its own playgo-chunk.dat declares"). Scheitert es, baut Forge wie bisher
+#: ("warning: metadata not restored, building the game as it is: <Grund>").
+METADATEN_GEHOLT = re.compile(r"^(?:\w+: )?metadata: the output gets Sony's (?P<n>\d+) files? \([^)]*\): (?P<namen>.+)$")
+METADATEN_NICHT = re.compile(r"^(?:\w+: )?warning: metadata not restored, building the game as it is: (?P<grund>.+)$")
+METADATEN_GLEICH = re.compile(r"^(?:\w+: )?metadata: nothing to restore\b")
+
+#: So heisst Sonys Chunk-Tabelle in Forges Liste der geholten Dateien.
+METADATEN_TABELLE = "sce_sys/playgo-chunk.dat"
 
 _Zeile = Callable[[str], None]
 _Abbruch = Callable[[], bool]
@@ -102,20 +126,6 @@ def werkzeug_suchen(wurzeln: "list[str] | None" = None) -> str:
 #: So viele Bytes darf der Name einer Ausgabe ohne Endung haben, sonst haengt ShadowMount+ sie nicht ein und Forge
 #: lehnt den Namen ab (``preflight::stem_limit``; auch fuer ``.pkg``).
 STAMM_GRENZE = 63
-
-
-def dateiname_fuer(titel: str, kennung: str = "") -> str:
-    """``Titel [PPSA00000].pkg`` - der Titel wird gekuerzt, damit der Name ohne Endung in 63 Bytes (UTF-8) passt.
-
-    Die Kennung in eckigen Klammern bleibt immer ganz stehen; gekuerzt wird nur der Titel (an einer Zeichengrenze,
-    ohne Leerzeichen und Punkte am Ende). Ohne Titel bleibt die Kennung allein, ohne beides ``Paket``.
-    """
-    titel = str(titel or "").strip()
-    anhang = (" [%s]" % kennung) if kennung and titel else ("[%s]" % kennung if kennung else "")
-    platz = max(0, STAMM_GRENZE - len(anhang.encode("utf-8")))
-    kurz = titel.encode("utf-8")[:platz].decode("utf-8", errors="ignore").rstrip(" .")
-    stamm = (kurz + anhang) if (kurz or anhang) else "Paket"
-    return stamm + ".pkg"
 
 
 def stamm_kuerzen(dateiname: str, grenze: int = STAMM_GRENZE) -> str:
@@ -216,9 +226,44 @@ def ampr_bedarf(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None, 
 #: Dateien, mit denen ein Titel PlayGo-Inhalte erklaert (wie ``PS5ConverterGUI._PLAYGO_MERKMALE``; ein Test haelt beide gleich).
 PLAYGO_MERKMALE = ("sce_sys/playgo-scenario.json", "sce_sys/playgo-chunk.dat", "sce_sys/playgo_chunk.dat")
 
+#: Woraus Dump Forge (seit 0.6.2) die Zahl der PlayGo-Chunks eines Pakets nimmt - der groesste Wert zaehlt (Forge 0.6.4, ``build.rs``
+#: und ``playgo.rs``): die eigene Tabelle des Spiels nur unter genau ``sce_sys/playgo-chunk.dat``, die Chunk-IDs in
+#: ``playgo-chunkdefs.xml`` und ``titlechunks.json`` in ``sce_sys/`` oder im Hauptordner, und Unreals Paks ``pakchunk<N>...`` an jeder
+#: Stelle mit der hoechsten Nummer + 1 (``pakchunk0`` allein ergibt also auch nur einen Chunk). Hat ein Spiel nichts davon, bekommt sein
+#: Paket genau einen Chunk - gemessen 14.12.2026 mit 0.6.4 an einem Testspiel ohne diese Dateien: zwei ``plgx``-Tabellen mit je
+#: 1 Chunk, weder eine Zeile noch eine Warnung von Forge. Fragt das Spiel PlayGo nach einem anderen Chunk, wartet es an der Konsole auf
+#: einen "Download" (Forum 14.12.2026: Resident Evil Village, als Ordner lief es; der Bericht sagte "kein PlayGo-Inhalt in der Quelle -
+#: nichts noetig"). Die Pfade relativ zum Spielordner, klein geschrieben, wie Forges ``inspect`` sie liefert.
+PLAYGO_TABELLEN = ("sce_sys/playgo-chunk.dat", "sce_sys/playgo-chunkdefs.xml", "playgo-chunkdefs.xml", "sce_sys/titlechunks.json",
+                   "titlechunks.json")
+_UNREAL_PAKS = re.compile(r"^pakchunk(?P<n>\d+).*\.(?:pak|utoc|ucas)$")
+
 #: Ab dieser Hauptversion der Konsole zaehlt die Firmware der ``param.json`` (``requiredSystemSoftwareVersion``) nicht als Hindernis:
 #: gemessen am 05.12.2026 an FW 12.00 (``QuellFakten.verlangt_teile``). Darunter rechnet ``QuellFakten.verlangt_fuer`` sie wieder mit.
 PARAM_FIRMWARE_FREI_AB = 12
+
+
+def ordner_stempel(pfad: str) -> tuple:
+    """Woran ein Spielordner zu erkennen ist, der sich seit dem Lesen geaendert hat: Name, Groesse und Zeit der Dateien im Stamm,
+    in ``sce_sys`` und in ``fakelib`` (dort stehen PlayGo-Tabelle, ``param.json`` und die Emulatoren), dazu die Namen der Ordner im
+    Stamm (Asset-Packs). Die Spieldaten darunter zaehlen nicht - ein ganzer Durchgang dauerte so lange wie ``inspect`` selbst.
+    Ein leerer Ordner und ein nicht lesbarer ergeben einen Stempel, der zu keinem Spiel passt.
+    """
+    eintraege: list[tuple] = [("", "", 0, 0)]
+    for unter in ("", "sce_sys", "fakelib"):
+        ordner = os.path.join(pfad, unter) if unter else pfad
+        try:
+            namen = sorted(os.listdir(ordner))
+        except OSError:
+            continue
+        for name in namen:
+            try:
+                st = os.stat(os.path.join(ordner, name))
+            except OSError:
+                continue
+            datei = stat.S_ISREG(st.st_mode)
+            eintraege.append((unter, name, st.st_size if datei else -1, st.st_mtime_ns if datei else 0))
+    return tuple(eintraege)
 
 
 @dataclass
@@ -256,8 +301,12 @@ class QuellFakten:
     dlc_emuliert: bool = False
     #: Woran Forge das erste DLC erkannt hat (sein Ordner, sonst die Content-ID) - fuer die Rueckfrage.
     dlc_merkmal: str = ""
-    #: Das erste PlayGo-Merkmal unter den Dateien (``sce_sys/playgo-scenario.json`` usw.), sonst ``""``.
+    #: Das erste PlayGo-Merkmal unter den Dateien (``sce_sys/playgo-scenario.json`` usw.), sonst ``""`` - auch dann, wenn die Dateien nur
+    #: vom Paketbau stammen (:mod:`playgo_paketbau`). Bei einem ``.pkg`` zaehlt, was das Spiel in dessen Metadaten hinterlassen hat.
     playgo_merkmal: str = ""
+    #: Ein Paket dieses Spiels bekaeme von Dump Forge nur einen PlayGo-Chunk: keine PlayGo-Tabelle, keine Chunk-IDs, kein Unreal-Pak
+    #: ab ``pakchunk1`` (:data:`PLAYGO_TABELLEN`). ``False`` auch, wenn Forge keine Dateiliste liefert - dann ist es nicht zu sagen.
+    paket_ein_chunk: bool = False
     #: Die Angaben der ``param.json``: ``sdkVersion`` und ``requiredSystemSoftwareVersion`` (Forge: ``"7.00"``, ``"9.60"``) - nicht das SDK
     #: der Programme (das steht in ``eboot_sdk``, ``module_sdk``, ``backport_firmware``).
     sdk: str = ""
@@ -460,6 +509,26 @@ def _playgo_merkmal_in(pfade) -> str:
     return ""
 
 
+def _paket_nur_ein_chunk(pfade) -> bool:
+    """Bekaeme ein Paket aus diesen Dateien von Forge nur einen PlayGo-Chunk (:data:`PLAYGO_TABELLEN`)?
+
+    ``False`` ohne Dateiliste: Dann laesst es sich nicht sagen, und ein Hinweis auf Verdacht hilft niemandem.
+    Wie Forge (Pruefung 15.12.2026): Eine gleichnamige Datei tiefer im Spiel liest Forge nicht, sie zaehlt hier also auch nicht, und ein
+    Unreal-Pak hebt die Zahl erst ab ``pakchunk1``. Was die Chunk-ID-Dateien nennen, liest das Programm nicht: Nennen sie nur Chunk 0,
+    bleibt es auch bei einem Chunk, ohne Hinweis.
+    """
+    relativ = [re.sub(r"^(?:\./|/)+", "", str(p or "").replace("\\", "/")).lower() for p in pfade]
+    if not relativ:
+        return False
+    for pfad in relativ:
+        if pfad in PLAYGO_TABELLEN:
+            return False
+        pak = _UNREAL_PAKS.match(pfad.rsplit("/", 1)[-1])
+        if pak and int(pak.group("n")) >= 1:
+            return False
+    return True
+
+
 def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     """Die Fakten aus Forges ``inspect``-Antwort.
 
@@ -479,6 +548,14 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     dlcs = [d for d in (daten.get("dlcs") or []) if isinstance(d, dict)]
     dateien = daten.get("files") if isinstance(daten.get("files"), list) else []
     pfade = [str(f.get("path", "")) for f in dateien if isinstance(f, dict)]
+    playgo_merkmal, chunk_pfade = _playgo_merkmal_in(pfade), pfade
+    if pfad:
+        # PlayGo-Dateien, die erst ein Paketbau erzeugt hat, sagen nichts ueber das Spiel (17.12.2026). Ihre Tabelle nennt genau einen
+        # Chunk: Fuer den naechsten Paketbau ist das dasselbe wie gar keine.
+        vom_spiel = playgo_paketbau.merkmal_des_spiels(str(pfad), playgo_merkmal)
+        if playgo_merkmal and not vom_spiel:
+            chunk_pfade = [p for p in pfade if p.replace("\\", "/").rsplit("/", 1)[-1].lower() != playgo_paketbau.TABELLE]
+        playgo_merkmal = vom_spiel
     return QuellFakten(
         ampr_importiert=lz4.get("imports_ampr") is True,
         ampr_fehlt=braucht_ampr(daten),
@@ -492,7 +569,8 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
         dlc_vorhanden=bool(dlcs),
         dlc_emuliert="dlc" in emulatoren or any(d.get("emulated") for d in dlcs),
         dlc_merkmal=str((dlcs[0].get("folder") or dlcs[0].get("content_id") or "") if dlcs else ""),
-        playgo_merkmal=_playgo_merkmal_in(pfade),
+        playgo_merkmal=playgo_merkmal,
+        paket_ein_chunk=_paket_nur_ein_chunk(chunk_pfade),
         sdk=str(daten.get("sdk") or ""),
         firmware=str(daten.get("firmware") or ""),
         backport_vorhanden=bool(daten.get("backport")),
@@ -586,6 +664,15 @@ class ForgeBau:
     geprueft_bytes: int = 0
     gesamt_bytes: int = 0
     proben: int = 0
+    #: ``(Chunks des Spiels, Chunks des Pakets)``, wenn Forge warnte, das Paket bekomme weniger PlayGo-Chunks (:data:`PLAYGO_ZU_WENIG`).
+    playgo_zu_wenig: "tuple[int, int] | None" = None
+    #: Was ``--restore-metadata`` ergab: ``""`` (nicht verlangt), ``"geholt"``, ``"nicht"`` (gescheitert), ``"gleich"`` oder ``"unklar"``
+    #: (verlangt, aber Forge schrieb keine der drei Zeilen - :func:`bauen`).
+    metadaten: str = ""
+    #: Sonys ``playgo-chunk.dat`` war unter den geholten Dateien (:data:`METADATEN_TABELLE`).
+    metadaten_playgo: bool = False
+    #: Forges Grund, wenn ``metadaten == "nicht"``.
+    metadaten_grund: str = ""
 
 
 #: Die Abbildformate, in die ``convert`` ein Paket (oder einen Ordner) im Strom schreibt - ohne Zwischenordner.
@@ -601,8 +688,11 @@ ENTPACK_VERFAHREN = ("lz4", "zstd")
 
 def convert_argumente(quelle: str, ziel: str, *, kraken: str = "fast", voll_pruefen: bool = False,
                       backport_entfernen: bool = False, kerne: int = 0, format: str = "pkg",
-                      stufe: "int | None" = None, entpacken: str = "") -> "list[str]":
+                      stufe: "int | None" = None, entpacken: str = "", sony_metadaten: bool = False) -> "list[str]":
     """Die Argumente fuer ``ps5-dump-forge convert <Quelle> --to <Format>`` (rein, ohne Start - das ist testbar).
+
+    ``sony_metadaten``: ``--restore-metadata`` - Forge holt Sonys ``sce_sys``-Dateien dieser Fassung samt PlayGo-Tabelle (Internet; die
+    Quelle bleibt unveraendert, scheitert es, baut Forge wie ohne). Nur auf Rueckfrage (:data:`METADATEN_GEHOLT`).
 
     ``format`` ist ``pkg`` (Vorgabe; dann gilt ``kraken``) oder eines der Abbildformate :data:`ABBILD_ZIELE`; fuer ``ffpfsc``
     nimmt ``stufe`` (0 bis 9) die zlib-Stufe (``--level``). Ein Paket (``.pkg``) als Quelle liest Forge im Strom - es wird
@@ -642,6 +732,8 @@ def convert_argumente(quelle: str, ziel: str, *, kraken: str = "fast", voll_prue
         argumente.append("--full-verify")
     if backport_entfernen:
         argumente.append("--remove-backport")
+    if sony_metadaten:
+        argumente.append("--restore-metadata")
     return argumente
 
 
@@ -715,9 +807,76 @@ def _eigener_satz(text: str, t: "Callable[..., str]") -> "str | None":
 
 
 def zeile_verstaendlich(text: str, t: "Callable[..., str]") -> str:
-    """Eine Protokollzeile von :func:`bauen`/:func:`ng_einsetzen` in der Sprache von ``t``; Forges eigene Zeilen bleiben, wie sie sind."""
+    """Eine Protokollzeile von :func:`bauen`/:func:`ng_einsetzen` in der Sprache von ``t``.
+
+    Forges eigene Zeilen bleiben, wie sie sind - ausser den beiden zu den PlayGo-Chunks (:data:`PLAYGO_CHUNKS`, :data:`PLAYGO_ZU_WENIG`).
+    """
     satz = _eigener_satz(text, t)
+    if satz is None:
+        satz = _playgo_satz(text, t)
     return text if satz is None else satz
+
+
+def _playgo_satz(text: str, t: "Callable[..., str]") -> "str | None":
+    """Forges Zeile zu den PlayGo-Chunks in der Sprache von ``t`` - ``None``, wenn ``text`` keine ist."""
+    roh = str(text).strip()
+    treffer = PLAYGO_ZU_WENIG.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_playgo_zu_wenig", spiel=treffer.group("spiel"), paket=treffer.group("paket"))
+    treffer = PLAYGO_CHUNKS.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_playgo_chunks", n=treffer.group("n"))
+    return None
+
+
+def playgo_warnung(bau: "ForgeBau", t: "Callable[..., str]") -> str:
+    """Die Warnung, dass das Paket weniger PlayGo-Chunks hat, als das Spiel nutzt, in der Sprache von ``t`` - sonst ``""``.
+
+    Nach dem Bau noch einmal ins Protokoll (Fenster PKG / FPKG, Aufgaben 5 und 6): Im Strom der Zeilen geht sie leicht unter.
+    """
+    if not bau.playgo_zu_wenig:
+        return ""
+    spiel, paket = bau.playgo_zu_wenig
+    return t("ps5pkg.forge_playgo_zu_wenig", spiel=spiel, paket=paket)
+
+
+#: Warum Forge Sonys Metadaten nicht holte - die bekannten Gruende (Forge 0.6.4, ``metadata.rs``). Am haeufigsten: Sonys
+#: ``version.xml`` fuehrt die Fassung des Dumps nicht. Forge haelt sie gegen jede Fassung, die dort fuer dieses Spiel steht, und nennt
+#: sie mit Komma getrennt oder als "no version"; meist ist es nur die neueste (gemessen 15.12.2026 an 25 echten Dumps: 17 abweichend,
+#: z. B. "Sony's version XML offers 01.000.005 but not this game's version 01.000.003: give the manifest's or the _sc.pkg's URL or
+#: file for 01.000.003"). Bis dahin stand der englische Satz im deutschen.
+_GRUND_FASSUNG = re.compile(r"Sony's version XML offers (?P<sony>no version|\d[\d.]*\d(?:, \d[\d.]*\d)*) "
+                            r"but not this game's version (?P<eigen>\d[\d.]*\d)")
+_GRUND_OHNE_ADRESSE = re.compile(r"param\.json names no versionFileUri")
+
+
+def metadaten_grund_text(grund: str, t: "Callable[..., str]") -> str:
+    """Forges Grund fuer "nicht geholt" in der Sprache von ``t``; ein unbekannter bleibt, wie Forge ihn schreibt."""
+    treffer = _GRUND_FASSUNG.search(grund or "")
+    if treffer and treffer.group("sony") == "no version":
+        return t("ps5pkg.sony_grund_keine_fassung")
+    if treffer:
+        return t("ps5pkg.sony_grund_fassung", sony=treffer.group("sony"), eigen=treffer.group("eigen"))
+    if _GRUND_OHNE_ADRESSE.search(grund or ""):
+        return t("ps5pkg.sony_grund_ohne_adresse")
+    return grund
+
+
+def metadaten_satz(bau: "ForgeBau", t: "Callable[..., str]") -> str:
+    """Nach einem Bau mit ``--restore-metadata``: was aus Sonys PlayGo-Tabelle wurde, in der Sprache von ``t`` - sonst ``""``.
+
+    Forge sagt es nur auf Englisch und mitten im Strom; die Chunk-Zahl selbst schreibt es nicht, wenn sie aus der Tabelle kommt.
+    Warnte Forge, das Paket bekomme weniger Chunks als das Spiel nutzt (``playgo_zu_wenig``, eigene Zeile), gibt es kein "[OK]" daneben.
+    """
+    if bau.metadaten == "geholt" and bau.metadaten_playgo:
+        return "" if bau.playgo_zu_wenig else t("ps5pkg.sony_metadaten_playgo")
+    if bau.metadaten == "unklar":
+        return t("ps5pkg.sony_metadaten_unklar")
+    if bau.metadaten in ("geholt", "gleich"):
+        return t("ps5pkg.sony_metadaten_ohne_playgo")
+    if bau.metadaten == "nicht":
+        return t("ps5pkg.sony_metadaten_nicht", grund=metadaten_grund_text(bau.metadaten_grund, t))
+    return ""
 
 
 #: Wie Dump Forge einen Spielordner ablehnt, der Eintraege enthaelt, die sich nicht umwandeln lassen (``scan.rs``, gemessen 19.11.2026 an der
@@ -776,6 +935,10 @@ class _Strom:
         self.stufen: list = []
         self._gruppen: dict = {}
         self.verworfen = 0
+        self.playgo_zu_wenig: "tuple[int, int] | None" = None    # :data:`PLAYGO_ZU_WENIG`, auch ohne ``zeile``
+        self.metadaten = ""                      # :data:`METADATEN_GEHOLT` / ``_NICHT`` / ``_GLEICH``, auch ohne ``zeile``
+        self.metadaten_playgo = False
+        self.metadaten_grund = ""
 
     def jede(self, text: str) -> None:
         if not text.startswith(_EREIGNIS_ANFANG):
@@ -792,9 +955,27 @@ class _Strom:
             prozent = min(99, int(int(e.get("done", 0) or 0) * 100 / gesamt)) if gesamt > 0 else 0
             self.fortschritt(prozent, str(e.get("stage", "") or ""))
         elif art == "log":
-            self._protokoll(str(e.get("line", "") or ""))
+            zeile = str(e.get("line", "") or "")
+            treffer = PLAYGO_ZU_WENIG.match(zeile.strip())
+            if treffer:
+                self.playgo_zu_wenig = (int(treffer.group("spiel")), int(treffer.group("paket")))
+            self._metadaten_lesen(zeile.strip())
+            self._protokoll(zeile)
         elif art == "done":
             self.ergebnis = e.get("result") if isinstance(e.get("result"), dict) else {}
+
+    def _metadaten_lesen(self, zeile: str) -> None:
+        treffer = METADATEN_GEHOLT.match(zeile)
+        if treffer:
+            self.metadaten = "geholt"
+            namen = [n.strip() for n in treffer.group("namen").split(",")]
+            self.metadaten_playgo = METADATEN_TABELLE in namen
+            return
+        treffer = METADATEN_NICHT.match(zeile)
+        if treffer:
+            self.metadaten, self.metadaten_grund = "nicht", treffer.group("grund").strip()
+        elif METADATEN_GLEICH.match(zeile):
+            self.metadaten = "gleich"
 
     def _protokoll(self, zeile: str) -> None:
         if not zeile or not self.zeile:
@@ -817,7 +998,7 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
           backport_entfernen: bool = False, kerne: int = 0, zeile: "_Zeile | None" = None,
           fortschritt: "Callable[[int, str], None] | None" = None, abbruch: "_Abbruch | None" = None,
           popen_extra: "dict | None" = None, vorspann: "tuple[str, ...]" = (), format: str = "pkg",
-          stufe: "int | None" = None, entpacken: str = "") -> ForgeBau:
+          stufe: "int | None" = None, entpacken: str = "", sony_metadaten: bool = False) -> ForgeBau:
     """Baut aus einem Spielordner oder Abbild ein Debug-Paket (``convert --to pkg``) und gibt das Ergebnis zurueck.
 
     Mit ``format`` eines der Abbildformate (:data:`ABBILD_ZIELE`) entsteht statt des Pakets ein Abbild - aus einem Ordner,
@@ -833,6 +1014,7 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
         backport_entfernen: ``--remove-backport`` - die Backport-Bibliotheken aus ``fakelib/`` weglassen (bei einem gepackten
             Spiel nur zusammen mit ``entpacken``: Forge verweigert es sonst).
         entpacken: ``"lz4"`` oder ``"zstd"``: die Packs der Quelle beim Bauen entpacken (:func:`convert_argumente`).
+        sony_metadaten: ``--restore-metadata`` (nur nach Ja des Anwenders); was daraus wurde, steht in ``ForgeBau.metadaten``.
         zeile: Protokollzeilen Forges (gruppierte Wiederholungen gekuerzt).
         fortschritt: ``(Prozent 0..99, Stufe)``; die Stufen heissen ``scan``, ``preflight``, ``check``, ``plan``,
             ``compress``, ``write``, ``verify``, ``finalize`` (``extract`` zuerst bei einem Archiv).
@@ -844,9 +1026,14 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
     """
     argumente = [*vorspann, *convert_argumente(quelle, ziel, kraken=kraken, voll_pruefen=voll_pruefen,
                                                backport_entfernen=backport_entfernen, kerne=kerne, format=format,
-                                               stufe=stufe, entpacken=entpacken)]
+                                               stufe=stufe, entpacken=entpacken, sony_metadaten=sony_metadaten)]
     os.makedirs(os.path.dirname(os.path.abspath(ziel)) or ".", exist_ok=True)
-    return _ausfuehren(werkzeug, argumente, ziel, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
+    erg = _ausfuehren(werkzeug, argumente, ziel, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
+    if sony_metadaten and not erg.metadaten:
+        # Verlangt, aber keine der Zeilen kam (anderer Wortlaut einer neuen Forge-Fassung): Das Protokoll soll das sagen, statt zu
+        # schweigen (Pruefung 15.12.2026).
+        erg.metadaten = "unklar"
+    return erg
 
 
 def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Zeile | None", fortschritt, abbruch: "_Abbruch | None",
@@ -873,7 +1060,8 @@ def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Ze
         pfad=pfad, bytes=int(ok.get("bytes", 0) or 0), dateien=int(ok.get("files", 0) or 0),
         pruefungen=[str(z) for z in (ok.get("checks") or [])], modus=str(pruef.get("mode", "fast") or "fast"),
         geprueft_bytes=int(pruef.get("checked_bytes", 0) or 0), gesamt_bytes=int(pruef.get("total_bytes", 0) or 0),
-        proben=int(pruef.get("samples", 0) or 0))
+        proben=int(pruef.get("samples", 0) or 0), playgo_zu_wenig=strom.playgo_zu_wenig, metadaten=strom.metadaten,
+        metadaten_playgo=strom.metadaten_playgo, metadaten_grund=strom.metadaten_grund)
 
 
 # ------------------------------------------------------------------------------------------------------- NG nachsetzen

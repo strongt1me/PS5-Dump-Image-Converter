@@ -26,6 +26,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJEKT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJEKT))
@@ -510,6 +511,55 @@ class EchtesFensterTests(_Spiele):
         # Kein Einzelspiel mehr: Die Sammelkonvertierung wuerde sonst jedes ihrer Spiele mit PlayGo einbauen.
         self.assertTrue(self._laufen(lambda: app.current_mode.set("batch_convert"),
                                      lambda: not app.ampr_playgo_var.get()), "".join(self.protokoll))
+
+    def _uebergeben(self, vorher: str = "") -> dict:
+        """Seite 7 uebergibt ihr Spiel an Aufgabe 1; geliefert wird, was Aufgabe 1 beim Start vorfindet."""
+        import types
+        from ps5_validator.ui import ps5_pkg_fenster as fz
+        app = self.app
+        modus, quelle, ziel = app.current_mode.get(), app.source_path.get(), app.dest_path.get()
+        self.addCleanup(app.dest_path.set, ziel)
+        self.addCleanup(app.source_path.set, quelle)
+        self.addCleanup(app.current_mode.set, modus)
+        app.source_path.set(vorher)
+        app.current_mode.set("pkg_fpkg")
+        seite = types.SimpleNamespace(g=app, ziel_var=types.SimpleNamespace(get=lambda: ""), format_schluessel="ffpkg")
+        stand: dict = {}
+        ordner = self.spiel("uebergeben%d" % len(list(self.wurzel.iterdir())), playgo=True)
+
+        def start() -> None:
+            stand.update(playgo=app.ampr_playgo_var.get(), dlc=app.dlc_integrate_var.get(), quelle=app.source_path.get(),
+                         modus=app.current_mode.get())
+
+        with mock.patch.object(app, "_launch_task", side_effect=start):
+            self.assertTrue(fz.Ps5PkgFenster._uebergeben(seite, ordner))
+        return stand
+
+    def test_seite_7_uebergibt_ihr_spiel_samt_haken(self) -> None:
+        """Vorher nahm Aufgabe 1 beim Umschalten den Haken zurueck (ihre alte Quelle war leer) und fragte dann danach (17.12.2026)."""
+        app = self.app
+        for vorher in ("", self.spiel("altes", playgo=False)):
+            with self.subTest(alte_quelle=bool(vorher)):
+                app._haken_nach_quelle_setzen({"ampr_playgo_var": "sce_sys/playgo-scenario.json", "dlc_integrate_var": "x"})
+                self.protokoll.clear()
+                stand = self._uebergeben(vorher)
+                self.assertEqual("pack_folder", stand["modus"])
+                self.assertIn("uebergeben", Path(stand["quelle"]).name)
+                self.assertTrue(stand["playgo"] and stand["dlc"], stand)
+                self.assertNotIn("wieder entfernt", "".join(self.protokoll))
+                self.assertFalse(app._haken_behalten, "gilt nur fuer das Umschalten")
+                self.assertIsNone(app._einbauten_pruefung, "die Pruefung der alten Quelle hakt nichts mehr um")
+                self._zuruecksetzen(erst=True)
+        # Danach gilt wieder die alte Regel: Ist die Quelle weg (der Arbeitsordner ist geraeumt), gehen die Haken zurueck.
+        app._haken_nach_quelle_setzen({"ampr_playgo_var": "sce_sys/playgo-scenario.json", "dlc_integrate_var": ""})
+        app._haken_auto_zuruecknehmen()
+        self.assertFalse(app.ampr_playgo_var.get())
+
+    def test_ein_haken_des_anwenders_bleibt_bei_der_uebergabe_und_ohne_haken_kommt_keiner_dazu(self) -> None:
+        app = self.app
+        self.assertEqual((False, False), (lambda s: (s["playgo"], s["dlc"]))(self._uebergeben()))
+        app.ampr_playgo_var.set(True)
+        self.assertTrue(self._uebergeben()["playgo"])
 
 
 class QuellwechselTests(unittest.TestCase):

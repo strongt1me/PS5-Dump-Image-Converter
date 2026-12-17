@@ -45,7 +45,7 @@ gleiche Größe wie mit 0.6.3). Bereitschaftswarnungen lauten jetzt „readiness
 aus, sondern zeigt sie nur im Protokoll. Laut Release-Notizen baut ein Spiel mit vielen leeren Dateien jetzt ein Paket, ein Paket
 behält `versionFileUri` in der `param.json`, Metadaten-Stücke dürfen bis 256 MiB groß sein, `.bin`-Programme im Hauptordner des
 Spiels werden nie in zstd- oder LZ4-Packs gepackt, und das PS5-Payload heißt als Prozess `ps5-dump-forge.elf` statt `payload.elf`
-(das Programm sucht nicht nach dem Prozessnamen). Das Programm ruft `--restore-metadata` und `--metadata-url` nicht auf.
+(das Programm sucht nicht nach dem Prozessnamen). `--restore-metadata` ruft das Programm nur nach einer Rückfrage auf: beim Paketbau eines Spiels ohne eigene PlayGo-Tabelle (Seite „PKG / FPKG“, Aufgaben 5 und 6; vorbelegt ist „Nein“, ohne Fenster nie). `--metadata-url` nutzt es nicht.
 
 **Die neueste NG-Fassung statt der mitgebrachten** (seit 05.12.2026): Schreibt Forge ein Abbild (`.exfat`, `.ffpkg`, `.ffpfs`,
 `.ffpfsc`), sieht das Programm danach mit `inspect` nach, welche ampr-emu-ng darin liegt. Ist sie älter als die neueste normale

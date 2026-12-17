@@ -183,7 +183,12 @@ class WidgetbaumTests(unittest.TestCase):
         except Exception as exc:                       # pragma: no cover
             raise unittest.SkipTest("keine Anzeige: %s" % exc)
         cls.wurzel.geometry("1280x860")
-        for n in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel"):
+        # Die Antworten gelten nur fuer diese Klasse: tearDownClass stellt die echten Dialoge wieder her. Frueher blieben sie fuer
+        # den ganzen Prozess auf "Nein/Abbrechen" stehen - im Volllauf 14.12.2026 brach so test_startzustand still ab (eine
+        # Vorabwarnung "wenig Arbeitsspeicher" bekam von hier ein "Abbrechen", die erwartete Meldung "Ziel fehlt" kam nie).
+        cls._dialoge_vorher = {n: getattr(cls.haupt.messagebox, n)
+                               for n in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel")}
+        for n in cls._dialoge_vorher:
             setattr(cls.haupt.messagebox, n, lambda *a, **k: False)
         cls.app = cls.haupt.PS5ConverterGUI(cls.wurzel)
         cls.wurzel.update_idletasks()
@@ -196,6 +201,8 @@ class WidgetbaumTests(unittest.TestCase):
             cls.wurzel.withdraw()
         except Exception:
             pass
+        for n, vorher in getattr(cls, "_dialoge_vorher", {}).items():
+            setattr(cls.haupt.messagebox, n, vorher)
 
     def _raender(self):
         from tkinter import ttk

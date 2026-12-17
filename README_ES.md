@@ -114,7 +114,7 @@ Biblioteca de juegos del equipo y de la PS5 con carátula; info del juego con ac
 <td valign="top">
 
 🛠 **Herramientas**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (comprobar y extraer)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (comprobar y extraer),
 el Y2JB Updater y Orbit Play (Remote Play sin PSN) son accesibles desde la
 barra lateral. En MÁS HERRAMIENTAS, EDITAR IMAGEN modifica archivos individuales de una imagen
 (extraer, sustituir, renombrar, eliminar, volver a empaquetar); «Editar directamente» escribe en `.exfat`,

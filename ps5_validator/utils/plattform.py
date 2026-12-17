@@ -21,10 +21,12 @@ from __future__ import annotations
 import logging
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import uuid
 from collections.abc import Callable, MutableMapping
 from typing import Any
@@ -433,6 +435,129 @@ def _herunterfahr_satz(texte: "dict[str, str] | None", kennung: str,
 #: Programm im Vordergrund gestartet.
 _STARTER_WARTEZEIT_S = 3.0
 
+#: Endungen, die unter Linux ueblicherweise ein Browser oeffnet - nur sie stellt :func:`fuer_browser_bereitstellen` bereit.
+_BROWSER_ENDUNGEN = (".html", ".htm", ".pdf")
+
+#: Sichtbarer Ordner im Heimatverzeichnis fuer Handbuch, FAQ und Anleitungen unter Linux (Nutzerentscheid 14.12.2026:
+#: "Home verzeichnis"). Bewusst ohne Punkt vorn: Snap-Programme sehen versteckte Eintraege im Heimatverzeichnis nicht.
+HILFE_ORDNER = ("PS5ImageConverterPro", "Hilfe")
+
+#: Relative Verweise einer HTML-Seite (Bilder, Stilvorlagen, verlinkte Dateien), die mit ihr umziehen muessen - auch mit Anker oder
+#: Abfrage dahinter (``FAQ.html#frage``, ``bild.png?v=1``; bis zum 15.12.2026 blieben die liegen, Pruefung).
+_RELATIVER_VERWEIS = re.compile(r"""(?:src|href)\s*=\s*["']([^"'#?]+)(?:[#?][^"']*)?["']""", re.IGNORECASE)
+
+
+def _programm_eigen(pfad: str) -> bool:
+    """Gehoert ``pfad`` dem Programm - entpackte Fassung (``sys._MEIPASS``), Programmordner oder Temp-Ordner?
+
+    Pruefung 15.12.2026: Bereitgestellt wird nur, wofuer :func:`fuer_browser_bereitstellen` da ist - Handbuch, FAQ, Anleitungen
+    (``anleitung.schreiben`` legt seine Seiten in den Temp-Ordner). Eine fremde Seite, etwa ein Bericht auf einem USB-Stick, kam
+    sonst ungefragt mit nach ``~/PS5ImageConverterPro/Hilfe``.
+
+    Der Programmordner ist bei der gebauten Fassung der Ordner von ``sys.executable``, sonst die Projektwurzel - nicht
+    ``sys.argv[0]``: Beim Start ueber PATH ist das ein blosser Name, und der Arbeitsordner galt als Programmordner
+    (Schlusspruefung 15.12.2026). Eine Laufwerks- oder Dateisystemwurzel zaehlt nie.
+    """
+    voll = os.path.realpath(pfad)
+    wurzeln = (tempfile.gettempdir(), getattr(sys, "_MEIPASS", "") or "",
+               os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) and sys.executable else "",
+               os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    for wurzel in wurzeln:
+        if not wurzel:
+            continue
+        echt = os.path.realpath(wurzel)
+        if os.path.dirname(echt) == echt:
+            continue                            # "/" oder eine Laufwerkswurzel - darunter liegt alles
+        if voll == echt or voll.startswith(echt.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def im_sichtbaren_heim(pfad: str, heim: str = "") -> bool:
+    """Liegt ``pfad`` im Heimatverzeichnis, ohne einen versteckten Ordner (Punkt vorn) auf dem Weg dorthin?
+
+    Genau das sieht ein Snap-Browser ueber seine Schnittstelle ``home`` - nicht ``/tmp`` (Snap-Programme haben ein
+    eigenes), nicht ``/usr`` oder ``/opt`` und nichts unter ``~/.config``.
+    """
+    heim = os.path.realpath(heim or os.path.expanduser("~"))
+    voll = os.path.realpath(pfad)
+    try:
+        relativ = os.path.relpath(voll, heim)
+    except ValueError:               # anderes Laufwerk (nur unter Windows denkbar)
+        return False
+    teile = pathlib.PurePath(relativ).parts
+    if not teile or teile[0] in (os.curdir, os.pardir):
+        return False
+    return not any(teil.startswith(".") for teil in teile)
+
+
+def _verweise_mitnehmen(quelle: str, ziel_ordner: str) -> int:
+    """Kopiert, was eine HTML-Seite relativ einbindet, mit - nur innerhalb ihres Ordners, nichts ueber ``..``."""
+    try:
+        with open(quelle, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return 0
+    basis = os.path.dirname(os.path.realpath(quelle))
+    kopiert = 0
+    for verweis in sorted(set(_RELATIVER_VERWEIS.findall(text))):
+        # Erst entschluesseln, dann pruefen (Vor-Release-Pruefung 14.12.2026): ``%2e%2e/`` ist fuer den Browser ``../``.
+        verweis = urllib.parse.unquote(verweis.strip())
+        teile = pathlib.PurePosixPath(verweis.replace("\\", "/")).parts
+        if (not teile or ":" in verweis or verweis.startswith(("/", "\\"))
+                or any(t in (os.curdir, os.pardir) for t in teile)):
+            continue                 # Adresse mit Schema, absoluter Pfad oder Weg aus dem Ordner hinaus
+        herkunft = os.path.join(basis, *teile)
+        # Auch ein symbolischer Verweis darf nicht aus dem Ordner fuehren: gezaehlt wird, wohin er wirklich zeigt.
+        if not os.path.realpath(herkunft).startswith(basis + os.sep) or not os.path.isfile(herkunft):
+            continue
+        ablage = os.path.join(ziel_ordner, *teile)
+        try:
+            os.makedirs(os.path.dirname(ablage), exist_ok=True)
+            shutil.copyfile(herkunft, ablage)
+            kopiert += 1
+        except OSError as exc:
+            logger.debug("Verweis %s nicht mitkopiert: %s", verweis, exc)
+    return kopiert
+
+
+def fuer_browser_bereitstellen(pfad: str, heim: str = "", linux: "bool | None" = None) -> str:
+    """Unter Linux: eine Hilfeseite dorthin kopieren, wo jeder Browser sie lesen kann - und deren Pfad liefern.
+
+    **Warum (U4-B5, 17.09.2026, entschieden 14.12.2026).** Die Linux-Fassung entpackt sich nach
+    ``/tmp/_MEI…``; dort liegen Handbuch, FAQ und Anleitungen, und ``anleitung.schreiben`` legt seine Seiten ebenfalls
+    in den Temp-Ordner. Ein Snap-Browser (unter Ubuntu ist Firefox einer) hat ein eigenes ``/tmp`` und sieht
+    ausserhalb des Heimatverzeichnisses nichts: ``xdg-open`` meldete Erfolg, und der Browser zeigte "Datei nicht
+    gefunden". Liegt die Seite also nicht schon sichtbar im Heimatverzeichnis, geht eine Kopie nach
+    ``~/PS5ImageConverterPro/Hilfe`` (bei jedem Oeffnen neu - so stimmt sie nach einem Update), samt dem, was sie
+    relativ einbindet.
+
+    Ueberall sonst, fuer Ordner, Adressen, andere Dateien und Seiten, die nicht dem Programm gehoeren (:func:`_programm_eigen`),
+    kommt ``pfad`` unveraendert zurueck - ebenso, wenn das Kopieren scheitert (dann versucht der Aufrufer das Original;
+    ein Browser ohne Snap kann es ja lesen).
+    """
+    if linux is None:
+        linux = IST_LINUX
+    ziel = str(pfad or "")
+    if (not linux or not ziel or "://" in ziel or not ziel.lower().endswith(_BROWSER_ENDUNGEN)
+            or not os.path.isfile(ziel) or not _programm_eigen(ziel)):
+        return ziel
+    heim = heim or os.path.expanduser("~")
+    if not heim or heim == "~" or not os.path.isdir(heim) or im_sichtbaren_heim(ziel, heim):
+        return ziel
+    ordner = os.path.join(heim, *HILFE_ORDNER)
+    kopie = os.path.join(ordner, os.path.basename(ziel))
+    try:
+        os.makedirs(ordner, exist_ok=True)
+        shutil.copyfile(ziel, kopie)
+    except OSError as exc:
+        logger.warning("Hilfeseite nicht nach %s kopiert (%s) - geoeffnet wird das Original.", ordner, exc)
+        return ziel
+    if ziel.lower().endswith((".html", ".htm")):
+        _verweise_mitnehmen(ziel, ordner)
+    logger.info("Hilfeseite fuer den Browser bereitgestellt: %s", kopie)
+    return kopie
+
 
 def oeffnen_versuchen(pfad: str,
                       texte: "dict[str, str] | None" = None) -> tuple[bool, str]:
@@ -485,6 +610,9 @@ def oeffnen_versuchen(pfad: str,
     # nichts geschieht, ist schlicht, dass es ihn nicht gibt.
     if "://" not in ziel and not os.path.exists(ziel):
         return (False, _satz("nicht_da"))
+    # Unter Linux eine Hilfeseite aus /tmp oder einem versteckten Ordner erst ins sichtbare Heimatverzeichnis -
+    # sonst findet ein Snap-Browser sie nicht (U4-B5). Ueberall sonst unveraendert.
+    ziel = fuer_browser_bereitstellen(ziel)
     try:
         if IST_WINDOWS:
             os.startfile(ziel)  # type: ignore[attr-defined]

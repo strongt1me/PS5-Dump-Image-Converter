@@ -330,8 +330,71 @@ class AufnahmeMoeglichTests(unittest.TestCase):
         self.meldungen: list = []
 
     def _unity(self) -> None:
+        # Zwei verschiedene Merkmale wie bei jedem gemessenen Unity-Titel (39 Dumps, 14.12.2026: alle 14 Unity-Titel 2-4).
         (Path(self.dump) / "Media").mkdir()
         (Path(self.dump) / "Media" / "data.unity3d").write_bytes(b"x" * 32)
+        (Path(self.dump) / "Media" / "global-metadata.dat").write_bytes(b"x" * 32)
+
+    def test_ein_einzelnes_merkmal_ist_noch_kein_unity(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Eine einzelne gleichnamige Datei soll keinem Titel den Mitschnitt ausreden."""
+        (Path(self.dump) / "Media").mkdir()
+        (Path(self.dump) / "Media" / "global-metadata.dat").write_bytes(b"x" * 32)
+        ergebnis, frage = self._pruefen({"libSceAmpr": {"a"}})
+        self.assertTrue(ergebnis)
+        frage.assert_not_called()
+
+    def test_bibliotheksnamen_zaehlen_auch_ohne_symbole(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: libSceAmpr ab Kennzahl 64 fehlte bis dahin in ``importe``. Die Namen aus
+        DT_SCE_IMPORT_LIB (``import_bibliotheken``) zaehlen jetzt mit - Gegenprobe: ohne sie wird gefragt."""
+        symbole = {"importe": {"libkernel": {"b"}}, "import_bibliotheken": {0: "libkernel", 64: "libSceAmpr"}}
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei", return_value=symbole), \
+                mock.patch.object(self.gui, "_ampr_gen_frage", return_value="stop") as frage:
+            self.assertTrue(self.gui._ampr_mitschnitt_aufnahme_moeglich(None, self.dump, self.meldungen.append))
+        frage.assert_not_called()
+        symbole["import_bibliotheken"] = {0: "libkernel"}
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei", return_value=symbole), \
+                mock.patch.object(self.gui, "_ampr_gen_frage", return_value="stop") as frage:
+            self.assertFalse(self.gui._ampr_mitschnitt_aufnahme_moeglich(None, self.dump, self.meldungen.append))
+
+    def test_ein_modul_mit_ampr_genuegt_die_fakelib_nicht(self) -> None:
+        """Ruft nur ein Spielmodul libSceAmpr auf, kann eine Aufnahme entstehen; die fakelib (der Emulator selbst) zaehlt nicht."""
+        (Path(self.dump) / "fakelib").mkdir()
+        (Path(self.dump) / "fakelib" / "libSceAmpr.sprx").write_bytes(b"x")
+
+        def _symbole(pfad):
+            name = os.path.basename(pfad)
+            if name == "libSceAmpr.sprx":
+                return {"importe": {"libSceAmpr": {"a"}}}
+            if name == "spiel.prx":
+                return {"importe": {"libSceAmpr": {"a"}}}
+            return {"importe": {"libkernel": {"b"}}}
+
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei", side_effect=_symbole):
+            self.assertTrue(self.gui._ampr_mitschnitt_ohne_ampr_import(self.dump), "nur die fakelib traegt Ampr")
+            (Path(self.dump) / "spiel.prx").write_bytes(b"x")
+            self.assertFalse(self.gui._ampr_mitschnitt_ohne_ampr_import(self.dump), "ein Spielmodul ruft Ampr auf")
+
+    def test_ein_kaputtes_modul_kippt_die_pruefung_nicht(self) -> None:
+        """Pruefung 15.12.2026: Warf der SELF-Leser bei einem Modul etwas anderes als ``OSError`` (``struct.error``, ``ValueError``),
+        endete die ganze Suche - auch wenn ein spaeteres Modul libSceAmpr aufruft. Jetzt zaehlt nur das kaputte Modul nicht."""
+        import struct
+
+        def _symbole(pfad):
+            name = os.path.basename(pfad)
+            if name == "a_kaputt.prx":
+                raise struct.error("unpack requires a buffer of 8 bytes")
+            if name == "b_kaputt.sprx":
+                raise ValueError("kein SELF")
+            if name == "c_spiel.prx":
+                return {"importe": {"libSceAmpr": {"a"}}}
+            return {"importe": {"libkernel": {"b"}}}
+
+        for name in ("a_kaputt.prx", "b_kaputt.sprx"):
+            (Path(self.dump) / name).write_bytes(b"x")
+        with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei", side_effect=_symbole):
+            self.assertTrue(self.gui._ampr_mitschnitt_ohne_ampr_import(self.dump), "nur kaputte Module: keines ruft Ampr auf")
+            (Path(self.dump) / "c_spiel.prx").write_bytes(b"x")
+            self.assertFalse(self.gui._ampr_mitschnitt_ohne_ampr_import(self.dump), "das lesbare Modul danach zaehlt")
 
     def _pruefen(self, importe, antwort: str = "stop"):
         with mock.patch.object(self.modul.ps5_backport, "symbole_aus_datei",
@@ -387,6 +450,24 @@ class AufnahmeMoeglichTests(unittest.TestCase):
         adresse.assert_not_called()
         zurueck.assert_not_called()
 
+    def test_die_pruefung_wird_vorher_angekuendigt(self) -> None:
+        """Volllauf 14.12.2026 (test_stille_aktionen): Die Pruefung liest Spielordner und Module, kalt bis 5,8 s - der Assistent
+        sagt vorher, was er tut, statt still zu stehen."""
+        ankuendigung = self.gui._t("amprmitschnitt.vorabpruefung")
+        bei_der_pruefung: list = []
+
+        def _pruefen(_win, _dump, _melde):
+            bei_der_pruefung.extend(self.meldungen)
+            return False
+
+        with mock.patch.object(self.gui, "_ampr_mitschnitt_ordner_fragen", return_value=self.dump), \
+                mock.patch.object(self.gui, "_meta_from_param_json_payload", return_value={"title_id": "PPSA12345"}), \
+                mock.patch.object(self.gui, "_ampr_mitschnitt_aufnahme_moeglich", side_effect=_pruefen), \
+                mock.patch.object(self.gui, "_ampr_gen_adresse_finden"), \
+                mock.patch.object(self.gui, "_ampr_mitschnitt_zurueckstellen"):
+            self.gui._ampr_mitschnitt_automatik(None, self.meldungen.append, {}, lambda: False)
+        self.assertIn(ankuendigung, bei_der_pruefung)
+
 
 class FehlendeAufnahmeTests(unittest.TestCase):
     """Fehlt nur ``ampr_commands.bin``, das ``ampr_emu.log`` aber liegt da, lief der Emulator - dann sagt die Frage das,
@@ -424,6 +505,24 @@ class FehlendeAufnahmeTests(unittest.TestCase):
         erklaerung = self._holen(set())
         self.assertEqual(self.gui._t("amprmitschnitt.segment_not_ready"), erklaerung)
 
+    def test_scheitert_nur_das_protokoll_bleibt_die_erklaerung(self) -> None:
+        """Vor-Release-Pruefung 14.12.2026: Waechst ``ampr_emu.log`` waehrend der Uebertragung (Spiel laeuft noch), warf der Abruf -
+        und die Frage zeigte den FTP-Fehler statt der Erklaerung. Jetzt gilt "noch nicht fertig"."""
+        def _datei_holen(_ftp, fern, _ziel):
+            if fern.endswith("ampr_emu.log"):
+                raise self.modul.konsole_ftp.FtpFehler("unvollstaendig uebertragen")
+            return False
+
+        class _Ftp:
+            def quit(self):
+                return None
+
+        with mock.patch.object(self.modul.konsole_ftp, "datei_holen", side_effect=_datei_holen), \
+                mock.patch.object(self.gui, "_ampr_gen_frage", return_value="stop") as frage:
+            self.gui._ampr_mitschnitt_lauf_herunterladen(
+                None, _Ftp, "/data/homebrew/SPIEL", os.path.join(self.ordner, "lauf"), "Lauf", lambda _t: None)
+        self.assertEqual(self.gui._t("amprmitschnitt.segment_not_ready"), frage.call_args.args[2])
+
     def test_jede_sprache_hat_die_neuen_texte(self) -> None:
         for schluessel in ("amprmitschnitt.segment_no_commands", "amprmitschnitt.direktleser",
                            "amprmitschnitt.kein_ampr_import", "amprmitschnitt.q_ohne_apr",
@@ -452,11 +551,15 @@ class EchterAufbauTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.modul = _lade_hauptprogramm()
-        for name in ("askopenfilename", "askdirectory", "asksaveasfilename"):
-            setattr(cls.modul.filedialog, name, lambda *a, **k: "")
-        for name in ("showinfo", "showwarning", "showerror"):
-            setattr(cls.modul.messagebox, name, lambda *a, **k: None)
-        setattr(cls.modul.messagebox, "askyesno", lambda *a, **k: False)
+        # Die Antworten gelten nur fuer diese Klasse: ``filedialog``/``messagebox`` sind die Module von tkinter selbst, geteilt mit
+        # allen folgenden Testdateien (Pruefung 15.12.2026 - bisher setzte erst conftest sie nach der Datei zurueck).
+        antworten = {(cls.modul.filedialog, name): (lambda *a, **k: "")
+                     for name in ("askopenfilename", "askdirectory", "asksaveasfilename")}
+        antworten.update({(cls.modul.messagebox, name): (lambda *a, **k: None) for name in ("showinfo", "showwarning", "showerror")})
+        antworten[(cls.modul.messagebox, "askyesno")] = lambda *a, **k: False
+        for (modul, name), antwort in antworten.items():
+            cls.addClassCleanup(setattr, modul, name, getattr(modul, name))
+            setattr(modul, name, antwort)
         cls.app = cls.modul.PS5ConverterGUI(_WURZEL)
         cls.app._current_language = "de"
 

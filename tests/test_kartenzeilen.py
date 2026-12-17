@@ -591,7 +591,8 @@ class KartenzeilenTests(unittest.TestCase):
         der Text ``LUFT`` px weniger breit sein als der Textbereich (bei 100 % fehlten 4 px; mit 9 Zeichen blieb 1 px, mit 10 sind es 9).
         Jeder Wert der Listen zaehlt; bei der Firmware-Liste auch die zweistelligen Staende eines eigenen Satzes (10 bis 13)."""
         import tkinter.font as tkfont
-        LUFT = 4
+        # Bei 100 % zaehlt allein "ganz sichtbar": Der knappste Fall wird dort unmittelbar gemessen (16.12.2026: 2 px Luft).
+        LUFT = 4 if float(self.wurzel.tk.call("tk", "scaling")) >= 1.5 else 0
         a = self.app
         self._fenster_auf(self.haupt.WINDOW_MIN_WIDTH)
         try:

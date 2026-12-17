@@ -23,7 +23,9 @@ sichtbar ist, sagt nur ``winfo_ismapped()``.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import os
 import sys
 import tempfile
@@ -249,6 +251,27 @@ class PlatzKlaerenTests(unittest.TestCase):
                                                 "ffpfsc"))
         finally:
             self.app._cli_mode = False
+
+    def test_mit_quiet_steht_der_grund_auf_stderr(self):
+        """``--quiet`` nimmt das Protokoll von stdout - der Lauf endete damit ohne jeden Grund (Prüfung 16.12.2026)."""
+        self.app._cli_mode = True
+        self.app._cli_quiet = True
+        self.app.dest_path.set(os.path.dirname(HAUPTDATEI))
+        try:
+            for yes in (True, False):
+                with self.subTest(yes=yes):
+                    self.app._cli_platz_trotzdem = yes
+                    puffer = io.StringIO()
+                    with contextlib.redirect_stderr(puffer):
+                        self.assertEqual(yes, self.app._platz_klaeren("pack_folder", self.quelle, "ffpfsc"))
+                    if yes:
+                        self.assertEqual("", puffer.getvalue(), "mit --yes läuft er weiter, dann ist es kein Fehler")
+                    else:
+                        self.assertIn(self.app._t("platz.log_cli_abbruch").strip(), puffer.getvalue())
+                        self.assertGreaterEqual(puffer.getvalue().count("[FEHLER]"), 2, "Ordner mit Zahlen und der Abbruch")
+        finally:
+            self.app._cli_mode = False
+            self.app._cli_quiet = False
 
     def test_genug_platz_fragt_nicht(self):
         self._dialog_abfangen("abbrechen")

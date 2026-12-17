@@ -57,7 +57,7 @@ li{margin:4px 0}
 <div class="card"><table>
 <tr><th>Entrée</th><th>Ce que fait le programme</th></tr>
 <tr><td><b>Windows – portable (ZIP)</b></td><td>extrait l'application dans <code>%LOCALAPPDATA%\Programs\Orbit Play Portable\&lt;version&gt;</code>, mémorise l'emplacement et lance <code>OrbitPlay.exe</code>.</td></tr>
-<tr><td><b>Windows – installation (setup)</b></td><td>lance le programme d'installation de l'auteur. Il installe uniquement pour votre compte utilisateur et ajoute une entrée au menu Démarrer ; suivez ses étapes. Orbit Play démarre ensuite (s'il tourne déjà, pas une seconde fois).</td></tr>
+<tr><td><b>Windows – installation (setup)</b></td><td>lance le programme d'installation de l'auteur. Il installe uniquement pour votre compte utilisateur et ajoute, si vous le souhaitez, une entrée au menu Démarrer ; suivez ses étapes. Orbit Play démarre ensuite (s'il tourne déjà, pas une seconde fois).</td></tr>
 <tr><td><b>Linux x64 / arm64 (AppImage)</b></td><td>place l'AppImage dans <code>~/Applications</code>, la rend exécutable et la lance. Si votre système a besoin de FUSE, installez le paquet <code>libfuse2</code>.</td></tr>
 <tr><td><b>macOS – Apple Silicon (DMG)</b></td><td>monte le DMG, copie <code>Orbit Play.app</code> dans <code>~/Applications</code> (une ancienne copie y est remplacée) et la lance. macOS 15 ou plus récent, Apple Silicon uniquement (M1 et plus récent) : sur un Mac Intel il n'y a pas d'entrée, la page l'indique à la place.</td></tr>
 </table></div>
@@ -76,7 +76,7 @@ li{margin:4px 0}
   <li><b>Le pare-feu Windows demande :</b> autorisez Orbit Play sur les réseaux privés ; pour jouer hors de chez vous, autorisez aussi <code>orbit-link-node</code>.</li>
   <li><b>SmartScreen ou macOS avertit</b> d'une application inconnue : Orbit Play n'est pas signée par un éditeur. Sous Windows, choisissez <i>Informations complémentaires → Exécuter quand même</i>, sous macOS <i>Réglages Système → Confidentialité et sécurité → Ouvrir quand même</i> – seulement si vous faites confiance à la source.</li>
   <li><b>L'assistant ne répond pas :</b> le plus souvent, un ancien assistant tourne encore – redémarrez la PS5 et renvoyez-le.</li>
-  <li><b>Le code ne peut pas être lu :</b> ftpsrv ne tourne pas. L'application <b>Orbit Play</b> sur la PS5 affiche aussi le code.</li>
+  <li><b>Le code ne peut pas être lu :</b> ftpsrv ne tourne pas ou ne répond pas. L'application <b>Orbit Play</b> sur la PS5 affiche aussi le code.</li>
   <li><b>Rapport de problème pour l'auteur :</b> dans l'application, <code>Console setup</code> → <code>Profile &amp; connection options</code> → <code>Export diagnostics</code> ; relisez-le avant de le partager.</li>
 </ul>
 <p class="fuss">Orbit Play est l'œuvre de saawant12 (assistant PS5 GPL-3.0-or-later, application de bureau AGPL-3.0) : <a href="https://github.com/saawant12/orbit-play-ps5">github.com/saawant12/orbit-play-ps5</a>. Ce guide fait partie de PS5 Dump &amp; Image Converter et résume les guides de l'auteur.</p>

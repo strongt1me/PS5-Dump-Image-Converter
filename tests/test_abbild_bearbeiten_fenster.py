@@ -278,7 +278,7 @@ class InternerLaufTests(unittest.TestCase):
             ziel = os.path.join(tmp, "Alt.ffpfsc")
             Path(ziel).write_bytes(b"x")
             g._get_expected_output_path = lambda *a: ziel
-            g._ask_yesno_threadsafe = lambda *a: False        # "Ueberschreiben: Nein"
+            g._ask_yesno_threadsafe = lambda *a, **k: False   # "Ueberschreiben: Nein" (default_yes kommt als Schluesselwort)
             faden = threading.Thread(target=g._run_engine_thread,
                                      args=("pack_folder", os.path.join(tmp, "Spiel"), tmp))
             g._task_thread = g._interner_faden = faden

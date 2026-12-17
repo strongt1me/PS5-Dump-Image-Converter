@@ -96,6 +96,18 @@ try:
 except ImportError:  # pragma: no cover - ohne Tk gibt es keine Fenster
     tk = None  # type: ignore[assignment]
 
+#: Misst die Reihe mit einer anderen Anzeigeskalierung als der dieses Rechners (Tk: 1.3333 = 100 %, 1.6683 = 125 %). Seit dem
+#: 16.12.2026 laeuft Windows hier mit 100 %; viele Pixelmasse stammen von 125 %.
+SKALIERUNG_NAME = "PS5CONV_TEST_SKALIERUNG"
+if tk is not None and os.environ.get(SKALIERUNG_NAME):
+    _tk_anlegen = tk.Tk.__init__
+
+    def _tk_mit_skalierung(self, *args, **kwargs) -> None:
+        _tk_anlegen(self, *args, **kwargs)
+        self.tk.call("tk", "scaling", float(os.environ[SKALIERUNG_NAME]))
+
+    tk.Tk.__init__ = _tk_mit_skalierung
+
 logger = logging.getLogger(__name__)
 
 #: Bindungsziele, die ein Programmfenster setzt - nach dem Abbau wie vorher.
@@ -383,6 +395,38 @@ def _keine_echten_dialoge(monkeypatch: pytest.MonkeyPatch):
     if geoeffnet:
         pytest.fail("Der Test hat ein echtes Dialogfenster geoeffnet: "
                     + "; ".join(geoeffnet), pytrace=False)
+
+
+#: Die Dateien, nach denen ein Dialog nicht mehr der echte war - am Ende des Laufs in der Zusammenfassung genannt.
+DIALOGE_LIEGEN_GEBLIEBEN: list[str] = []
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:  # noqa: ARG001 - Pflichtsignatur des Hakens
+    """Nennt die Dateien, die Dialog-Antworten liegen liessen (zurueckgesetzt wurden sie schon nach der Datei)."""
+    if DIALOGE_LIEGEN_GEBLIEBEN:
+        terminalreporter.write_line("HINWEIS Dialog-Antworten nach der Datei zurueckgesetzt: "
+                                    + "; ".join(DIALOGE_LIEGEN_GEBLIEBEN))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _dialoge_nach_der_datei_zuruecksetzen(request: pytest.FixtureRequest):
+    """Nach jeder Testdatei gelten wieder die echten tkinter-Dialoge (``_DIALOGE``) - und damit fuer die naechste Datei die Sperre oben.
+
+    Eine Klasse, die in ``setUpClass`` einen Dialog direkt ersetzt und ihn nicht zuruecksetzt, liess ihre Antwort fuer den
+    ganzen Prozess stehen. Die Sperre oben ersetzt nur, was noch der echte Dialog ist, und sah sie deshalb nicht. Im Volllauf
+    14.12.2026 beantwortete so ``test_randlos`` (``askokcancel`` -> False) in ``test_startzustand`` eine Vorabwarnung "wenig
+    Arbeitsspeicher" mit "Abbrechen": Der Start endete ohne die erwartete Meldung - nur in Teil 4, nur bei knappem Speicher.
+
+    Nur die Funktionen in ``tkinter.messagebox``/``filedialog``/``simpledialog``. Wer ``PS5ConverterGUI._auswahl_dialog`` oder einen
+    Dialog unter anderem Namen (``from tkinter import messagebox`` in einem Programmmodul ist dasselbe Modul, eine eigene Kopie des
+    Hauptmoduls nicht) in ``setUpClass`` ersetzt, muss ihn selbst zuruecksetzen (Pruefung 15.12.2026).
+    """
+    yield
+    for (modulname, name), original in _ORIGINALE.items():
+        modul = sys.modules.get(modulname)
+        if modul is not None and getattr(modul, name, None) is not original:
+            DIALOGE_LIEGEN_GEBLIEBEN.append("%s: %s.%s" % (request.node.nodeid, modulname, name))
+            setattr(modul, name, original)
 
 
 @pytest.fixture(autouse=True, scope="session")

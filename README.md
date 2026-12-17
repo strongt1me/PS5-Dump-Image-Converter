@@ -114,7 +114,7 @@ Game library of the computer and the PS5 with covers; Game Info with updates & p
 <td valign="top">
 
 🛠 **Tools**<br>
-ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (check and unpack)
+ShadowMount+, SMPlusGui, Prospero Manager, Cooling & System Center - Pro, BFpilot, Asset Pack (check and unpack),
 the Y2JB Updater and Orbit Play (Remote Play without PSN) are reachable from the
 sidebar. Under MORE TOOLS, EDIT IMAGE changes individual files of an image
 (unpack, replace, rename, delete, repack); “Edit in place” writes into `.exfat`, `.ffpkg` and `.ffpfs`

@@ -289,6 +289,10 @@ class Ps5PkgFenster:
         self._cover = None
         self._cover_ordner: list[str] = []
         self._staging: list[str] = []
+        # Zeilen aus den Rueckfragen vor einem Bau (Laufzeit, Packs, Sonys Metadaten): erst ins Protokoll, wenn der Lauf wirklich
+        # startet (:meth:`_protokoll_beim_start`, :meth:`_job_starten`) - sonst stand nach "Abbrechen" einer spaeteren Rueckfrage
+        # im Protokoll, was geschehen wuerde, und nichts lief (Pruefung 15.12.2026).
+        self._beim_start: list[str] = []
         self._bau: dict = {}                       # Arbeitsordner und Vorher-Stand des laufenden Baus
         self._werkzeug_pfad = ""
         self._werkzeug_forge_pfad = ""
@@ -1597,8 +1601,14 @@ class Ps5PkgFenster:
                     with self._sperre:
                         self._z["lesefehler"] = text
             with self._sperre:
-                self._z["gelesen"].append((fertig, waehlen))
+                # Ist das Fenster schon zu, uebernimmt niemand mehr das Ergebnis - auch nicht die Cover-Ordner, die das Lesen eben
+                # angelegt hat (``ps5conv_pkgcover_*``); sie blieben bis zur Startpflege liegen (Vor-Release-Pruefung 14.12.2026).
+                # Geprueft unter der Sperre, unter der auch ``_bei_zerstoerung`` die noch nicht uebernommenen Ergebnisse raeumt.
+                verwaist = [i.arbeit for i in fertig if getattr(i, "arbeit", "")] if self._schliesst else []
+                if not self._schliesst:
+                    self._z["gelesen"].append((fertig, waehlen))
                 self._z["lesen_laeuft"] -= 1
+            self._cover_ordner_entfernen(verwaist)
             # Zweiter Schritt: die Groesse der Spielordner zaehlen und nachtragen - mit Zwischenstand fuer die Anzeige. Das gewaehlte
             # Spiel zuerst: Bei einem Ordner mit mehreren Spielen wartete STARTEN sonst auf die Zaehlung aller vorigen.
             for info in sorted((i for i in fertig if getattr(i, "groesse_offen", False)), key=lambda i: i.pfad != waehlen):
@@ -2597,6 +2607,7 @@ class Ps5PkgFenster:
         if not self._werkzeug_forge():
             self._fehler(self.t("ps5pkg.err_no_tool_forge"))
             return
+        self._beim_start = []                   # Zeilen eines frueher abgebrochenen Starts gelten nicht mehr
         # Ein gepacktes Spiel (LZ4 oder zstd) laeuft als FPKG nur entpackt (mit Kraken Mount): Dump Forge entpackt die Packs, waehrend
         # es das Paket schreibt - wie in seinem Reiter "Pack", Aktion "Unpack", Ziel .pkg (Nutzerwunsch 18.11.2026).
         entpacken = "" if abbild else self._gepackt_verfahren(info)
@@ -2622,8 +2633,9 @@ class Ps5PkgFenster:
         # Forge beim Entpacken seine eigene ein; dazu fragt das Fenster weiter nicht (:meth:`_laufzeit_fragen`, ``gepackt``).
         if not abbild and not self._laufzeit_fragen(info, gepackt=bool(entpacken)):
             return
+        sony_metadaten = False if abbild else self._sony_metadaten_fragen(info)
         if entpacken:
-            self._protokoll(self.t("ps5pkg.packs_entpacken_log", verfahren="LZ4" if entpacken == "lz4" else "zstd"))
+            self._protokoll_beim_start(self.t("ps5pkg.packs_entpacken_log", verfahren="LZ4" if entpacken == "lz4" else "zstd"))
         # Der Bau entsteht im Zielordner (gleiches Laufwerk: das Umbenennen am Ende kostet nichts), unter einem
         # Arbeitsordner, den das Fenster bei Abbruch oder Fehler wieder entfernt. Nicht mit tempfile.mkdtemp: Das fertige Paket
         # nahm dessen Rechteliste ins Ziel mit, und der angemeldete Nutzer kam nicht hinein (Gesamtpruefung 28.11.2026).
@@ -2633,7 +2645,8 @@ class Ps5PkgFenster:
             temp = plattform.temp_ordner_anlegen("ps5conv_forge_", self._arbeitsordner())
         self._staging.append(temp)
         self._bau = {"temp": temp, "forge": True, "format": abbild or "pkg", "name": name,
-                     "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get())}
+                     "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get()),
+                     "sony_metadaten": sony_metadaten}
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
 
     def _forge_abbild_name(self, info: "wz.PaketInfo", abbild: str) -> str:
@@ -2650,19 +2663,23 @@ class Ps5PkgFenster:
         Einen Spielordner liest ``ffpfsc-pkg-tool`` - Dump Forge sieht ihn erst hier (``inspect``, bei kleinen Spielen unter
         einer Sekunde; die Listen der Bibliothek bleiben so schnell). Bei einem sehr grossen Spielordner dauert es: gemessen
         18.11.2026 an Ghost of Yotei (84.218 Dateien) rund 230 s - darum steht die Pruefmeldung schon, wenn auf den Faden der
-        Karte gewartet wird, nicht erst vor dem eigenen Lesen. Das Ergebnis bleibt an der Quelle haengen.
+        Karte gewartet wird, nicht erst vor dem eigenen Lesen. Das Ergebnis bleibt an der Quelle haengen, solange der Spielordner
+        so aussieht wie beim Lesen (``forge.ordner_stempel``): Wer ``playgo-chunk.dat`` nachlegte, wurde sonst bis zur naechsten
+        Wahl der Quelle weiter nach Sonys Tabelle gefragt (16.12.2026).
         """
         faden = getattr(self, "_bericht_faden", None)
         if info.fakten is None and faden is not None and faden[0] is info and faden[1].is_alive():
             self._status_emu_pruefen()
             faden[1].join(60)                    # die Pruefung der Karte laeuft schon fuer diese Quelle: nicht noch einmal lesen
-        if info.fakten is not None:
+        stempel = forge.ordner_stempel(info.pfad) if info.ist_ordner else ()
+        if info.fakten is not None and (not info.fakten_stempel or info.fakten_stempel == stempel):
             return info.fakten
         exe = self._werkzeug_forge()
         if not exe or not (info.ist_ordner or forge.ist_paket(info.pfad)):
             return None
         self._status_emu_pruefen()
         info.fakten = forge.quellfakten_lesen(exe, info.pfad, popen_extra=self._popen_extra())
+        info.fakten_stempel = stempel
         return info.fakten
 
     def _status_emu_pruefen(self) -> None:
@@ -2722,7 +2739,8 @@ class Ps5PkgFenster:
                                      parent=self.win):
             self._status(self.t("ps5pkg.emu_abgebrochen"))
             return False
-        self._protokoll(self.t("ps5pkg.emu_log"))
+        # Erst wenn der Lauf feststeht (Schlusspruefung 15.12.2026: nach "Nein" bei einer spaeteren Rueckfrage stand die Zeile sonst da).
+        self._protokoll_beim_start(self.t("ps5pkg.emu_log"))
         return True
 
     def _laufzeit_fragen(self, info: "wz.PaketInfo", gepackt: bool = False) -> bool:
@@ -2745,7 +2763,7 @@ class Ps5PkgFenster:
                                        self.t("ps5pkg.laufzeit_weg_frage", alt=qb.laufzeit_name(fakten)), parent=self.win):
                 self._status(self.t("ps5pkg.laufzeit_weg_abbruch"))
                 return False
-            self._protokoll(self.t("ps5pkg.laufzeit_weg_log"))
+            self._protokoll_beim_start(self.t("ps5pkg.laufzeit_weg_log"))
             return True
         # Gepackt und Forge bis 0.5.7: Es setzt beim Entpacken seine Laufzeit ein - keine Frage (das Protokoll nennt das Entpacken).
         if gepackt or fakten is None or not fakten.laufzeit_ersetzt:
@@ -2755,8 +2773,35 @@ class Ps5PkgFenster:
                                    parent=self.win):
             self._status(self.t("ps5pkg.laufzeit_abbruch"))
             return False
-        self._protokoll(self.t("ps5pkg.laufzeit_log"))
+        self._protokoll_beim_start(self.t("ps5pkg.laufzeit_log"))
         return True
+
+    def _sony_metadaten_fragen(self, info: "wz.PaketInfo") -> bool:
+        """Vor dem Bau eines Pakets: Bringt das Spiel keine PlayGo-Tabelle mit, fragt das Fenster, ob Dump Forge Sonys holen soll.
+
+        Forum 14.12.2026 (Resident Evil Village, Alan Wake: das ``.pkg`` wartet an der Konsole auf einen "Download", der Ordner laeuft),
+        Nutzerwunsch "Weg 1 einbauen": Ohne Tabelle bekommt das Paket nur einen Chunk (gemessen mit Forge 0.6.4). ``--restore-metadata``
+        holt die ``sce_sys``-Dateien derselben Fassung von Sonys Update-Server, darunter ``playgo-chunk.dat``, und Forge nimmt deren
+        Chunk-Zahl (:data:`forge.METADATEN_GEHOLT`). Ein Download - deshalb nur nach Ja und mit Nein vorbelegt (Daten gehen an einen
+        fremden Dienst, Pruefung 15.12.2026); Nein baut wie bisher.
+
+        Returns:
+            ``True``, wenn Forge die Metadaten holen soll.
+        """
+        fakten = self._quellfakten(info)
+        # Mit dem PlayGo-Stub im Spiel sagt der Quellbericht "[OK] PlayGo" - dann keine Frage (Gesamtpruefung 15.12.2026).
+        if fakten is None or not fakten.paket_ein_chunk or "playgo" in getattr(fakten, "emulatoren", ()):
+            return False
+        ja = bool(messagebox.askyesno(self.t("ps5pkg.sony_metadaten_titel"),
+                                      self.t("ps5pkg.sony_metadaten_frage", name=info.titel or info.title_id or
+                                             os.path.basename(os.path.normpath(info.pfad))),
+                                      default=messagebox.NO, parent=self.win))
+        self._protokoll_beim_start(self.t("ps5pkg.sony_metadaten_log_ja" if ja else "ps5pkg.sony_metadaten_log_nein"))
+        return ja
+
+    def _protokoll_beim_start(self, zeile: str) -> None:
+        """Merkt eine Zeile aus einer Rueckfrage vor dem Bau vor: :meth:`_job_starten` schreibt sie erst, wenn der Lauf feststeht."""
+        self._beim_start.append(zeile)
 
     def _quelle_pruefen(self, info: "wz.PaketInfo", paket: bool,
                         forge_wandelt: bool = False) -> "tuple[forge.QuellFakten | None, list[str], str]":
@@ -2776,7 +2821,7 @@ class Ps5PkgFenster:
         # BACKPORT zuerst: Kennt das Programm die Firmware der Konsole nicht, fragt es hier einmal (``_backport_plan``).
         backport = self._backport_zeile(fakten)
         konsole = self.g._konsole_fw_bekannt() or ""
-        zeilen = qb.zeilen(fakten, self.t, konsole, forge_ergaenzt_ampr=paket, forge_wandelt=forge_wandelt)
+        zeilen = qb.zeilen(fakten, self.t, konsole, forge_ergaenzt_ampr=paket, forge_wandelt=forge_wandelt, paket=paket)
         for text in qb.protokoll(zeilen, self.t):
             self._protokoll(text)
         self._protokoll(self.t("bericht.einbau_paket" if paket else "bericht.einbau_nichts"))
@@ -2983,8 +3028,10 @@ class Ps5PkgFenster:
             if nur_haken:
                 return
             if info.fakten is None and exe and (info.ist_ordner or forge.ist_paket(info.pfad)):
+                stempel = forge.ordner_stempel(info.pfad) if info.ist_ordner else ()
                 fakten = forge.quellfakten_lesen(exe, info.pfad, popen_extra=popen_extra)
                 if fakten is not None:
+                    info.fakten_stempel = stempel            # vor den Fakten: Wer sie sieht, sieht auch ihren Stempel
                     info.fakten = fakten
 
         faden = threading.Thread(target=lauf, daemon=True, name="ps5pkg-bericht")
@@ -3163,7 +3210,7 @@ class Ps5PkgFenster:
                     voll_pruefen=bool(self._einstellung(opt.FORGE_VOLL_PRUEFEN, False)),
                     backport_entfernen=bool(self._einstellung(opt.FORGE_BACKPORT_ENTFERNEN, False)),
                     kerne=int(self._einstellung(opt.KRAKEN_KERNE, 0)),
-                    entpacken=str(bau.get("entpacken") or ""),
+                    entpacken=str(bau.get("entpacken") or ""), sony_metadaten=bool(bau.get("sony_metadaten")),
                     zeile=self._melden, fortschritt=fortschritt, abbruch=lambda: self._abbruch,
                     popen_extra=self._popen_extra())
             else:
@@ -3237,11 +3284,13 @@ class Ps5PkgFenster:
         else:
             pruefung = t("ps5pkg.forge_check_fast", n=len(erg.pruefungen), menge=self._fmt(erg.geprueft_bytes),
                          gesamt=self._fmt(erg.gesamt_bytes), proben=erg.proben)
-        return {"ok": True, "text": endgueltig, "ausgabe": ziel, "pkg": endgueltig, "pruefung": pruefung, "befund": False}
+        return {"ok": True, "text": endgueltig, "ausgabe": ziel, "pkg": endgueltig, "pruefung": pruefung, "befund": False,
+                "warnung": forge.playgo_warnung(erg, t), "metadaten": forge.metadaten_satz(erg, t)}
 
     def _job_starten(self, art: str, ziel_funktion, info: "wz.PaketInfo", ziel: str, vorher_leeren: str = "") -> None:
         # Der Haken "Quelle nach Erfolg loeschen": vor dem Start bestaetigen, nie still. Abbrechen startet nichts.
         weiter, loeschen = self._loeschen_vorbereiten(art, info)
+        vorab, self._beim_start = self._beim_start, []
         if not weiter:
             self._staging_raeumen()
             self._bau = None
@@ -3276,6 +3325,9 @@ class Ps5PkgFenster:
         # Womit gearbeitet wird (Nutzerwunsch 17.11.2026): das Protokoll nennt das Werkzeug.
         if art in ("bauen", "abbild"):
             self._protokoll(self.t("ps5pkg.log_bauer", name=self._werkzeug_name(art, info)))
+        # Erst jetzt steht der Lauf fest (:meth:`_protokoll_beim_start`); Zeilen eines Baus nur bei einem Bau.
+        for zeile in (vorab if art in ("bauen", "abbild") else ()):
+            self._protokoll(zeile)
         self._knoepfe_pruefen()
         threading.Thread(target=ziel_funktion, args=(info, ziel, art), daemon=True, name="ps5pkg-" + art).start()
 
@@ -3463,9 +3515,17 @@ class Ps5PkgFenster:
             war = bool(var.get())
             var.set(False)
         try:
-            g._set_mode_from_sidebar("pack_folder")
+            # Beim Umschalten steht in Aufgabe 1 noch ihre alte (oder keine) Quelle. Die Haken PlayGo und DLC EMU, die Seite 7 fuer dieses
+            # Spiel gesetzt und eben noch als Einbau angekuendigt hat, galten dabei als Rest des vorigen Spiels: Aufgabe 1 nahm sie
+            # zurueck und fragte gleich danach "PlayGo einschalten?" (gemessen 17.12.2026 an Sniper Ghost Warrior Contracts 2).
+            g._haken_behalten = True
+            try:
+                g._set_mode_from_sidebar("pack_folder")
+            finally:
+                g._haken_behalten = False
             g._batch_sources = []
             g.source_path.set(staging)
+            g._einbauten_pruefung = None               # eine eben angestossene Pruefung der alten Quelle hakt nichts mehr um
             g.dest_path.set(ziel)
             g.target_format.set(g._zielformat_label(self.format_schluessel, "pack_folder", staging))
             g._launch_task()
@@ -3643,6 +3703,12 @@ class Ps5PkgFenster:
             self.auftrag_var.set(self.t("ps5pkg.job_done_build", datei=os.path.basename(ende["pkg"])))
             self._protokoll(self.t("ps5pkg.log_built", pfad=ende["pkg"]))
             self._protokoll(("[BEFUND] " if ende.get("befund") else "[OK] ") + ende["pruefung"])
+            if ende.get("warnung"):
+                # Weniger PlayGo-Chunks als das Spiel nutzt: im Strom der Zeilen geht Forges Warnung unter (Forum 14.12.2026).
+                self._protokoll(ende["warnung"])
+            if ende.get("metadaten"):
+                # Was aus Sonys PlayGo-Tabelle wurde (--restore-metadata nach Ja, Forum 14.12.2026).
+                self._protokoll(ende["metadaten"])
             # Der Hinweis zum Start an der Konsole nennt "das Werkzeug" (ps5-fpkg-converter) - fuer ein Paket von Dump Forge
             # gilt Forges eigener Hinweis (kstuff, fpkg-enable, ppr-patch).
             self._protokoll(self.t("ps5pkg.forge_note"))
@@ -4026,13 +4092,22 @@ class Ps5PkgFenster:
         if dialog is not None:
             dialog.schliessen()
         self._cover = None
-        for ordner in self._cover_ordner:
-            try:
-                _haupt(self.g)._rmtree_force(ordner, ignore_errors=True)
-            except Exception:  # noqa: BLE001
-                pass
+        # Dazu die Cover-Ordner gelesener Pakete, die der Takt noch nicht uebernommen hatte (``_z["gelesen"]``) - ein Lesen, das
+        # erst nach diesem Punkt endet, raeumt seine selbst (``_lesen_starten``).
+        with self._sperre:
+            liegen_geblieben = [i.arbeit for fertig, _waehlen in self._z["gelesen"] for i in fertig if getattr(i, "arbeit", "")]
+            self._z["gelesen"] = []
+        self._cover_ordner_entfernen(list(self._cover_ordner) + liegen_geblieben)
         if getattr(self.g, FENSTER_ATTRIBUT, None) is self:
             setattr(self.g, FENSTER_ATTRIBUT, None)
+
+    def _cover_ordner_entfernen(self, ordner_liste: "list[str]") -> None:
+        """Entfernt die Cover-Ordner (``ps5conv_pkgcover_*``) gelesener Pakete; auch aus dem Lesefaden gerufen (nur Dateisystem)."""
+        for ordner in ordner_liste:
+            try:
+                _haupt(self.g)._rmtree_force(ordner, ignore_errors=True)
+            except Exception as exc:  # noqa: BLE001 - ein Rest raeumt die Startpflege
+                logger.debug("Cover-Ordner %s nicht entfernbar: %s", ordner, exc)
 
 
 def spielinfo_knopf_setzen(gui, frei: bool, pfad: str = "") -> None:

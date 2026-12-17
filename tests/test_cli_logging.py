@@ -223,14 +223,48 @@ class CliRueckfragenTests(unittest.TestCase):
         alt = self._ersetzt() - {"askokcancel", "askyesnocancel", "askretrycancel"}
         self.assertIn("askokcancel", benutzt - alt)
 
+    @staticmethod
+    def _fragen(art: str, yes: bool, *args, **kwargs) -> tuple[object, str]:
+        from contextlib import redirect_stdout  # noqa: PLC0415
+
+        from PS5ImageConverter_Pro_FINAL_revised import _cli_rueckfrage  # noqa: PLC0415
+        puffer = io.StringIO()
+        with redirect_stdout(puffer):
+            antwort = _cli_rueckfrage(art, yes)(*args, **kwargs)
+        return antwort, puffer.getvalue()
+
     def test_ohne_zusage_gilt_nie_weiter(self) -> None:
-        """Ohne --yes antworten die neuen Ersatzfunktionen mit Abbrechen, nie mit Weiter."""
-        import ast  # noqa: PLC0415
-        quelle = ast.get_source_segment((PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8"),
-                                        self.run_cli)
-        self.assertIn("messagebox.askyesnocancel = lambda *a, **k: (True if yes else None)", quelle)
-        self.assertIn("messagebox.askretrycancel = lambda *a, **k: False", quelle)
-        self.assertIn("messagebox.askokcancel = lambda *a, **k: yes", quelle)
+        """Ohne --yes antworten die Ersatzfunktionen mit Nein/Abbrechen, nie mit Weiter; eine Wiederholung nie."""
+        erwartet = {"askyesno": (True, False), "askquestion": ("yes", "no"), "askokcancel": (True, False),
+                    "askyesnocancel": (True, None), "askretrycancel": (False, False)}
+        for art, (mit, ohne) in erwartet.items():
+            with self.subTest(art=art):
+                self.assertEqual(mit, self._fragen(art, True, "Titel", "Frage?")[0])
+                self.assertEqual(ohne, self._fragen(art, False, "Titel", "Frage?")[0])
+        self.assertEqual(set(erwartet), self._ersetzt() & set(erwartet), "jede Art ist in _run_cli ersetzt")
+
+    def test_frage_und_antwort_stehen_in_der_ausgabe(self) -> None:
+        """Gemessen 15.12.2026: Ein Paketbau ohne --yes endete mit Rueckgabe 1 ohne jeden Grund - die Vorpruefung hatte wegen
+        wenig freiem Arbeitsspeicher "Trotzdem fortfahren?" gefragt, und die Befehlszeile antwortete still mit Abbrechen."""
+        frage = "Es wurden Risiken erkannt:\n\n- Es sind nur noch 691.2 MB Arbeitsspeicher frei.\n\nTrotzdem fortfahren?"
+        antwort, ausgabe = self._fragen("askokcancel", False, "Preflight-Warnungen", frage, parent=None)
+        self.assertFalse(antwort)
+        self.assertIn("[FRAGE] Preflight-Warnungen: " + frage, ausgabe)
+        self.assertIn("[ANTWORT] Abbrechen (ohne --yes", ausgabe)
+        self.assertIn("[ANTWORT] OK (--yes)", self._fragen("askokcancel", True, "T", "F")[1])
+        self.assertIn("[ANTWORT] Ja (--yes)", self._fragen("askyesno", True, title="T", message="F")[1])
+        self.assertIn("Zusatz", self._fragen("askyesno", False, "T", "F", detail="Zusatz")[1], "detail= steht mit drin")
+        self.assertIn("Wiederholung gibt es", self._fragen("askretrycancel", True, "T", "F")[1])
+
+    def test_die_befehlszeile_sendet_nie_an_die_konsole(self) -> None:
+        """Pruefung 16.12.2026: Der im Fenster gespeicherte Haken "Ergebnis an PS5 senden" galt auch fuer ``--cli``. ``--yes``
+        bestaetigte die Frage und das Senden begann; eine Sammelkonvertierung oeffnete ein Auswahlfenster ohne Zuschauer."""
+        from types import SimpleNamespace  # noqa: PLC0415
+        for cli, erwartet in ((False, True), (True, False)):
+            with self.subTest(cli=cli):
+                app = SimpleNamespace(_cli_mode=cli, _interner_lauf=lambda: False,
+                                      senden_nach_erfolg_var=SimpleNamespace(get=lambda: True))
+                self.assertIs(erwartet, PS5ConverterGUI._senden_nach_erfolg_enabled(app))
 
 
 if __name__ == "__main__":

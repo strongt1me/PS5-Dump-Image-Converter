@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 import unittest
 from unittest import mock
 
@@ -278,7 +279,8 @@ class StatuszeileTests(unittest.TestCase):
         label = self.app.status_label
         self.assertGreater(int(float(str(label.cget("wraplength")))), 100, "Umbruch gesetzt")
         self.assertGreaterEqual(label.winfo_width(), label.winfo_reqwidth() - 1, "nicht schmaler als bestellt")
-        self.assertGreater(label.winfo_height(), 40, "mehrzeilig")
+        zeile = tkfont.Font(root=self.root, font=label.cget("font")).metrics("linespace")
+        self.assertGreater(label.winfo_height(), 1.7 * zeile, "mehrzeilig")       # bei 100 % sind zwei Zeilen 30 px hoch
 
     def test_kurzer_text_bleibt_einzeilig(self) -> None:
         self.app.status_label.config(text="Bereit.")

@@ -159,6 +159,14 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     # Gemessen am 13.12.2026 an Orbit Play 0.8.1 (2.210 Dateien, 626 MB, warm): 0,05-0,07 s (drei Laeufe). orbit_play._exe_suchen
     # laeuft nur nach dem Entpacken, das seinen Fortschritt meldet (zip_entpacken, "Geprueft - richte Orbit Play ein ... %").
     ("orbit_play.py", "_exe_suchen", "os.walk"),
+    # Vor-Release-Pruefung 14.12.2026, gemessen je drei Laeufe (orbit_play.tauschen, 0,7-5,5 s fuer die alte Kopie, meldet sich
+    # seit der Gesamtpruefung 15.12.2026 selbst ueber ``melde`` - "Entferne die bisherige Kopie ..."):
+    # - ps5_pkg_werkzeug.lesen raeumt nur bei einer Ausnahme den eigenen, eben angelegten Cover-Ordner (teile.txt, hoechstens
+    #   param.json und icon0.png) weg: 1,5-1,6 ms. Das Fenster meldet den Lesefehler selbst ("ps5pkg.log_read_failed").
+    # - _ampr_mitschnitt_ohne_ampr_import liest Spielordner und Module: kalt bis 5,8 s (Forza Horizon 5, 15 Module), warm
+    #   0,05-0,64 s (5 Dumps bis 84.218 Dateien). Der Aufrufer meldet davor "amprmitschnitt.vorabpruefung" im Assistenten.
+    ("ps5_pkg_werkzeug.py", "lesen", "shutil.rmtree"),
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_ampr_mitschnitt_ohne_ampr_import", "os.walk"),
     # Die beiden shutil.rmtree-Stellen des WebKit-Hosts (_fertig, _webkit_host_geschuetzt_bereitstellen) sind seit dem
     # 01.12.2026 weg: Sie loeschen ohne Rekursion ueber _webkit_kopie_entfernen (Gesamtpruefung 01.12.2026, R2).
 }
