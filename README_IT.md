@@ -177,7 +177,7 @@ Su macOS, `Erste Installation.command` copia l'app nella posizione prevista e ri
 - **Windows 10/11**, una distribuzione Linux recente oppure **macOS** (testato su macOS 15; le versioni precedenti non sono state testate)
 - Spazio libero sufficiente per origine, stato intermedio e output
 - **Windows:** l'EXE pronto chiede privilegi di amministratore all'avvio (UAC). Anche avviando la finestra dal codice sorgente
-  il programma li chiede (non con `--doktor` e `--werkzeuge-pruefen`). Senza di essi la finestra non si avvia:
+  il programma li chiede (non con `--help`, `--version`, `--doktor` e `--werkzeuge-pruefen`). Senza di essi la finestra non si avvia:
   se la richiesta UAC viene rifiutata, il programma lo segnala e termina; `--cli` senza privilegi di amministratore termina con il codice di uscita 3
 - **OSFMount non necessario:** le immagini `.exFAT` vengono lette dal programma con il proprio lettore exFAT
   integrato, senza montare nulla – su qualsiasi sistema. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)

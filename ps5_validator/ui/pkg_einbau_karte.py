@@ -53,6 +53,15 @@ COMBOS = {
     "backport_fw": ("backport_fw_var", "backport_fw_combo", 2, "_backport_fw_gewaehlt", "", ""),
 }
 
+#: Die Felder beim Zielformat .pkg, an derselben Stelle wie KOMPRESSION, WORKER und PRUEFUNG: Name -> (Variable im Hauptfenster,
+#: Tabelle Anzeigetext -> Wert dort, Breite wie in :data:`COMBOS`, Befehl dort, Schluessel der Kurzinfo).
+PAKET_COMBOS = {
+    "kompression": ("paket_stufe_var", "_paket_stufen", None, "_paket_stufe_gewaehlt", "ps5pkg.opt_forge_level_hint"),
+    "pruefung": ("paket_pruefung_var", "_paket_pruefungen", 10, "_paket_pruefung_gewaehlt", "paketfeld.pruefung_hint"),
+}
+#: Die Listen der Abbild-Felder, deren Feld im Hauptfenster beim Zielformat .pkg die des Pakets zeigt: Name -> Tabelle dort.
+ABBILD_LISTEN = {"kompression": "_zstd_level_options", "pruefung": "_verify_optionen"}
+
 #: Die Kaestchen: Name -> (Variable im Hauptfenster, Kaestchen dort, Schluessel des Texts, fett, Befehl dort,
 #: Kurzinfo dort (oder ``""``), Schluessel der festen Kurzinfo hier).
 HAKEN = {
@@ -104,6 +113,9 @@ class EinbauKarte:
         self.felder: dict[str, Any] = {}            # Name -> Feld hier (Combobox, Kaestchen, Drehknopf)
         self._kurzinfos: dict[str, Any] = {}        # Name -> Kurzinfo hier
         self._pfeile: dict[str, Any] = {}           # Name -> Pfeil (siehe PFEILE)
+        self.paketfelder: dict[str, Any] = {}       # Name -> Feld beim Zielformat .pkg (PAKET_COMBOS und "worker")
+        self._titel: "dict[str, tk.Label]" = {}     # "abbild"/"paket" -> Ueberschrift der Kompression
+        self._paket = False                         # die Zeile zeigt die Einstellungen des Pakets (``_paket_zeigen``)
         self._neben: "bool | None" = None
         self._schmal = False                        # PlayGo und BACKPORT in einer dritten Zeile (statt in Zeile 1)
         self._eng = False                           # das Feld ZIELFORMAT ist schmaler gemacht (``_reihe_anpassen``)
@@ -154,7 +166,13 @@ class EinbauKarte:
             pfeil = self._pfeil(reihe, name)
             if pfeil is not None:
                 pfeil.grid(row=1, column=spalte, padx=(2, 2))
-            self._beschriftung(reihe, g._t(titel)).grid(row=0, column=spalte + 1, sticky="w", pady=(0, 5))
+            beschriftung = self._beschriftung(reihe, g._t(titel))
+            beschriftung.grid(row=0, column=spalte + 1, sticky="w", pady=(0, 5))
+            if name == "kompression":
+                self._titel = {"abbild": beschriftung, "paket": self._beschriftung(reihe, g._t("paketfeld.kompression"))}
+                self._titel["paket"].grid(row=0, column=spalte + 1, sticky="w", pady=(0, 5))
+                self._titel["paket"].grid_remove()
+            self._paketfeld_bauen(reihe, name, spalte + 1)
             if name == "worker":
                 knopf = g._fenster_drehknopf(reihe, g.worker_count_var, 1, g._worker_obergrenze(),
                                              hintergrund=self._c["bg_main"], command=g._on_worker_count_changed)
@@ -164,6 +182,54 @@ class EinbauKarte:
                 self._combo(reihe, name).grid(row=1, column=spalte + 1, sticky="w")
             spalte += 2
         self.abgleichen(self._gilt, self._komp_wirkt)
+
+    def _paketfeld_bauen(self, reihe: tk.Frame, name: str, spalte: int) -> None:
+        """Das Feld beim Zielformat .pkg: in derselben Rasterzelle wie das der Abbilder, zu sehen ist immer nur eines."""
+        g = self.g
+        if getattr(g, "paket_kerne_var", None) is None:
+            return
+        if name == "worker":
+            grenze = g._worker_obergrenze()
+            feld = g._fenster_drehknopf(reihe, g.paket_kerne_var, 1, grenze, hintergrund=self._c["bg_main"],
+                                        command=g._paket_kerne_gewaehlt, vorgabe=grenze)
+        else:
+            variable, tabelle, breite, befehl, tipp = PAKET_COMBOS[name]
+            feld = g._pw.Combobox(reihe, textvariable=getattr(g, variable), state="readonly", width=breite,
+                                  values=tuple(getattr(g, tabelle)), font=(self.f.F, self.f.pt(9)), kompakt=True)
+            feld.bind("<<ComboboxSelected>>", lambda _e, n=befehl: getattr(g, n)())
+            self._kurzinfos["paket_" + name] = self._tooltip(feld, tipp)
+        feld.grid(row=1, column=spalte, sticky="w")
+        feld.grid_remove()
+        self.paketfelder[name] = feld
+
+    def _paket_zeigen(self, an: bool) -> None:
+        """Schaltet die Zeile zwischen den Einstellungen des Pakets und denen der Abbilder um (wie ``_paket_felder_schalten``).
+
+        BEIM ERSTELLEN EINBAUEN verschwindet beim Paket: Es nimmt keinen Einbau auf. Der Platz bleibt frei, damit darunter nichts
+        springt.
+        """
+        if an == self._paket or not self.paketfelder:
+            return
+        self._paket = an
+        for name, feld in self.paketfelder.items():
+            zeigen, weg = (feld, self.felder[name]) if an else (self.felder[name], feld)
+            weg.grid_remove()
+            zeigen.grid()
+        if self._titel:
+            self._titel["abbild" if an else "paket"].grid_remove()
+            self._titel["paket" if an else "abbild"].grid()
+        self._gruppe_zeigen()
+
+    def _gruppe_zeigen(self) -> None:
+        """Zeigt die Einbau-Gruppe oder haelt beim Paket nur ihre Hoehe frei."""
+        if self._neben is None:                      # noch im Aufbau
+            return
+        hoch = self.rechts.winfo_reqheight() if self._paket else 0
+        daneben = bool(self._neben)
+        kopf = self.reihe.winfo_reqheight()
+        self.rahmen.grid_rowconfigure(1, minsize=max(0, hoch - kopf) if daneben else 0)
+        self.rahmen.grid_rowconfigure(2, minsize=0 if daneben or not hoch else hoch + 12)
+        self.rechts.grid_remove() if self._paket else self.rechts.grid()
 
     def _einbau_bauen(self, gruppe: tk.Frame) -> None:
         """BEIM ERSTELLEN EINBAUEN: Zeile 1 AMPR EMU, Methode, Pfeil, Fassung, PlayGo, BACKPORT, Firmware; Zeile 2 DLC EMU,
@@ -262,7 +328,7 @@ class EinbauKarte:
                 befehl()
         except Exception:  # noqa: BLE001 - wie Tk: ueber den Meldeweg des Programms, die Karte bleibt bedienbar
             logger.exception("Befehl %s der Einbau-Karte", name)
-        self.abgleichen(self._gilt, self._komp_wirkt)
+        self.abgleichen(self._gilt, self._komp_wirkt, self._paket)
 
     # ------------------------------------------------------------------------------------------------------------
     # Anordnung: die Einbau-Gruppe neben der Zeile - oder, wenn die Breite nicht reicht, darunter
@@ -277,6 +343,7 @@ class EinbauKarte:
             self.rechts.grid(row=0, column=1, rowspan=2, sticky="nw", padx=(GRUPPE_LUFT, 0), pady=0)
         else:
             self.rechts.grid(row=2, column=0, columnspan=2, sticky="nw", padx=0, pady=(12, 0))
+        self._gruppe_zeigen()
 
     def hinweis_breite_setzen(self, breite: int) -> None:
         """Wie breit der Hinweis zum Zielformat laufen darf (hoechstens so breit wie die Zeile darueber)."""
@@ -371,6 +438,7 @@ class EinbauKarte:
             feld = self.felder.get(name)
             if feld is not None:
                 feld.grid_configure(row=zeile, column=spalte, columnspan=spannt, padx=(links, 0), pady=(oben, 0))
+        self._gruppe_zeigen()
 
     def format_hinweis_setzen(self, text: str) -> None:
         """Der Hinweis unter dem ZIELFORMAT (wie ``format_info_label`` im Hauptfenster)."""
@@ -380,16 +448,19 @@ class EinbauKarte:
     # ------------------------------------------------------------------------------------------------------------
     # Abgleich mit dem Hauptfenster
     # ------------------------------------------------------------------------------------------------------------
-    def abgleichen(self, gilt: bool, komp_wirkt: bool) -> None:
+    def abgleichen(self, gilt: bool, komp_wirkt: bool, paket: bool = False) -> None:
         """Uebernimmt Auswahllisten, Sperren und Kurzinfos der Felder des Hauptfensters.
 
         Args:
             gilt: Der Einbau wirkt bei dem, was die Seite gerade tut (Umwandeln in ein Abbild). Sonst sind die Felder
                 gesperrt - ein Paket nimmt den Einbau nicht auf.
             komp_wirkt: Die Kompressionsstufe wirkt beim gewaehlten Format (nur der Container ``.ffpfsc``).
+            paket: Die Seite baut ein Paket (``.pkg``) - die Zeile zeigt dessen Einstellungen.
         """
         self._gilt, self._komp_wirkt = gilt, komp_wirkt
         g = self.g
+        self._paket_zeigen(paket)
+        self._paketlisten_abgleichen()
         for name, feld in self.felder.items():
             if name == "worker":
                 continue
@@ -400,12 +471,15 @@ class EinbauKarte:
             if haupt is None:
                 continue
             try:
+                # KOMPRESSION und PRUEFUNG im Hauptfenster zeigen dort je nach Zielformat etwas anderes (Paket) oder sind gesperrt;
+                # hier zaehlt das Format dieser Seite - die Liste kommt deshalb aus der Tabelle dahinter.
+                tabelle = getattr(g, ABBILD_LISTEN[name], None) if name in ABBILD_LISTEN else None
                 if name in COMBOS:
-                    werte = _liste(haupt, haupt.cget("values"))
+                    werte = tuple(tabelle) if tabelle else _liste(haupt, haupt.cget("values"))
                     if werte != tuple(feld.values):
                         feld.configure(values=werte)
                 frei = gilt and (komp_wirkt if name == "kompression" else True)
-                ziel = str(haupt.cget("state")) if frei else "disabled"
+                ziel = "disabled" if not frei else "readonly" if tabelle else str(haupt.cget("state"))
                 if str(feld.cget("state")) != ziel:
                     feld.configure(state=ziel)
                 quelle = getattr(g, kurzinfo, None) if kurzinfo else None
@@ -418,10 +492,18 @@ class EinbauKarte:
                 logger.debug("Einbau-Feld %s nicht abgleichbar: %s", name, exc)
         self._pfeile_abgleichen()
 
+    def _paketlisten_abgleichen(self) -> None:
+        """Die Auswahllisten der Paket-Felder in der Sprache des Programms."""
+        for name, (_variable, tabelle, _breite, _befehl, _tipp) in PAKET_COMBOS.items():
+            feld = self.paketfelder.get(name)
+            if feld is not None and tuple(getattr(self.g, tabelle)) != tuple(feld.values):
+                feld.configure(values=tuple(getattr(self.g, tabelle)))
+
     def _pfeile_abgleichen(self) -> None:
         """Ein Pfeil ist blass, wenn das Feld rechts von ihm gesperrt ist (wie im Hauptfenster)."""
         for name, pfeil in self._pfeile.items():
-            feld = self.felder.get(PFEILE.get(name, ""))
+            rechts = PFEILE.get(name, "")
+            feld = (self._paket and self.paketfelder.get(rechts)) or self.felder.get(rechts)
             if feld is None:
                 continue
             try:

@@ -176,7 +176,7 @@ On macOS, `Erste Installation.command` places the app and removes the quarantine
 
 - **Windows 10/11**, a current Linux distribution, or **macOS** (tested on macOS 15; older versions are untested)
 - Enough free disk space for source, intermediate state and output
-- **Windows:** the finished EXE asks for administrator rights at start (UAC). When the window is started from source, the program asks for them too (not with `--doktor` and `--werkzeuge-pruefen`). Without
+- **Windows:** the finished EXE asks for administrator rights at start (UAC). When the window is started from source, the program asks for them too (not with `--help`, `--version`, `--doktor` and `--werkzeuge-pruefen`). Without
   them the window does not start: if the UAC prompt is declined, the program says so and exits; `--cli` without
   administrator rights exits with return code 3
 - **OSFMount not required:** the program reads `.exFAT` images with its embedded exFAT reader, without

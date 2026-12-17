@@ -175,7 +175,7 @@ Unter macOS legt `Erste Installation.command` die App ab und entfernt die Quaran
 - **Windows 10/11**, eine aktuelle Linux-Distribution oder **macOS** (getestet unter macOS 15; ältere Versionen sind ungetestet)
 - Genug freier Speicherplatz für Quelle, Zwischenstand und Ausgabe
 - **Windows:** Die fertige EXE fragt beim Start nach Administratorrechten (UAC). Auch beim Start des Fensters aus dem Quelltext
-  fragt das Programm danach (nicht bei `--doktor` und `--werkzeuge-pruefen`). Ohne sie startet das Fenster nicht: Wird die
+  fragt das Programm danach (nicht bei `--help`, `--version`, `--doktor` und `--werkzeuge-pruefen`). Ohne sie startet das Fenster nicht: Wird die
   UAC-Abfrage abgelehnt, meldet das Programm das und endet; `--cli` ohne Adminrechte endet mit dem Rückgabewert 3
 - **Kein OSFMount nötig:** `.exFAT`-Abbilder liest das Programm mit seinem eingebetteten exFAT-Leser, ohne
   etwas einzuhängen – auf jedem System. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)

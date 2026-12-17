@@ -1243,6 +1243,74 @@ class EinbauSeiteTests(_ForgeBasis):
                          "die Pruefung passt hinter BACKPORT und Firmware: Zeile 1 bleibt, wie sie ist")
         self.assertEqual((schmal + 10 + 400 + 4, schmal + 4), gross, "ist sie breiter, schiebt sie die Zeile")
 
+    def test_beim_paket_zeigt_die_zeile_dessen_einstellungen(self) -> None:
+        """Zielformat .pkg (17.12.2026): Kompression, Worker und Pruefung des Pakets statt der gesperrten Felder der Abbilder."""
+        app, karte = self.app, self.karte
+        self.addCleanup(self.f._einbau_abgleichen)
+        self.addCleanup(self.f._format_waehlen, self.f.format_schluessel)
+        for format_, paket in (("pkg", True), ("ffpfsc", False), ("pkg", True), ("exfat", False)):
+            with self.subTest(format=format_):
+                karte.abgleichen(not paket, format_ == "ffpfsc", paket)
+                for name in ("kompression", "worker", "pruefung"):
+                    self.assertEqual(paket, bool(karte.paketfelder[name].winfo_manager()), name)
+                    self.assertEqual(not paket, bool(karte.felder[name].winfo_manager()), name)
+                self.assertEqual(paket, bool(karte._titel["paket"].winfo_manager()))
+                self.assertEqual(not paket, bool(karte.rechts.winfo_manager()), "ein Paket nimmt keinen Einbau auf")
+        karte.abgleichen(False, False, True)
+        self.assertTrue(karte._pfeile["kompression"]._aktiv and karte._pfeile["pruefung"]._aktiv, "nichts ist gesperrt")
+        self.assertEqual(tuple(app._paket_stufen), tuple(karte.paketfelder["kompression"].values))
+        karte.abgleichen(True, True)
+        self.assertEqual(tuple(app._zstd_level_options), tuple(karte.felder["kompression"].values))
+
+    def test_die_abbildfelder_haengen_nicht_am_zielformat_des_hauptfensters(self) -> None:
+        """Steht dort .pkg, zeigt dessen Kompressionsfeld die Stufen des Pakets - hier zaehlt das Format dieser Seite."""
+        app, karte = self.app, self.karte
+        alt = (tuple(app.compression_combo.cget("values")), str(app.compression_combo.cget("state")))
+        self.addCleanup(app.compression_combo.configure, values=alt[0], state=alt[1])
+        app.compression_combo.configure(values=tuple(app._paket_stufen), state="disabled")
+        karte.abgleichen(True, True)
+        self.assertEqual(tuple(app._zstd_level_options), tuple(karte.felder["kompression"].values))
+        self.assertEqual("readonly", karte.felder["kompression"].cget("state"))
+
+    def test_die_optionen_ueberschreiben_eine_spaetere_wahl_in_der_zeile_nicht(self) -> None:
+        app, f = self.app, self.f
+        schluessel = (opt.FORGE_KRAKEN, opt.FORGE_VOLL_PRUEFEN, opt.KRAKEN_KERNE)
+        for s in schluessel:
+            self.addCleanup(app._save_setting, s, opt.STANDARD[s])
+            app._save_setting(s, opt.STANDARD[s])
+        self.addCleanup(app._paket_werte_zeigen)
+        offen = opt.lesen(app._load_setting)                                  # so stand der Dialog beim Oeffnen
+        app._save_setting(opt.FORGE_KRAKEN, "smallest")                       # inzwischen in der Zeile gewaehlt
+        f.optionen_anwenden(dict(offen), dict(offen), [], [])
+        self.assertEqual("smallest", app._load_setting(opt.FORGE_KRAKEN, None))
+        f.optionen_anwenden({**offen, opt.FORGE_KRAKEN: "stored", opt.KRAKEN_KERNE: 1}, dict(offen), [], [])
+        self.assertEqual("stored", app._load_setting(opt.FORGE_KRAKEN, None), "im Dialog geaendert gilt")
+        self.assertEqual((app._t("paketfeld.stufe_stored"), 1), (app.paket_stufe_var.get(), app.paket_kerne_var.get()),
+                         "die Zeile zieht nach")
+
+    def test_die_optionen_ziehen_den_hinweis_im_hauptfenster_nach(self) -> None:
+        """Der Dialog sperrt das Hauptfenster nicht: Steht dort .pkg, muss der Hinweis zum Backport sofort stimmen (17.12.2026)."""
+        app, f = self.app, self.f
+        modus, ziel = app.current_mode.get(), app.target_format.get()
+
+        def zurueck() -> None:
+            app._save_setting(opt.FORGE_BACKPORT_ENTFERNEN, opt.STANDARD[opt.FORGE_BACKPORT_ENTFERNEN])
+            app.current_mode.set(modus)
+            app._refresh_target_format_options(modus)
+            app.target_format.set(ziel)
+            app._format_hinweis_setzen(modus)
+
+        self.addCleanup(zurueck)
+        app.current_mode.set("batch_convert")
+        app._refresh_target_format_options("batch_convert")
+        app.target_format.set(app._zielformat_label("pkg", "batch_convert"))
+        app._format_hinweis_setzen("batch_convert")
+        offen = opt.lesen(app._load_setting)
+        for weglassen, text in ((True, "pkgquelle.ziel_hint_ohne_backport"), (False, "pkgquelle.ziel_hint")):
+            with self.subTest(weglassen=weglassen):
+                f.optionen_anwenden({**offen, opt.FORGE_BACKPORT_ENTFERNEN: weglassen}, dict(offen), [], [])
+                self.assertIn(app._t(text), str(app.format_info_label.cget("text")))
+
     def test_der_sichtbare_balken_wandert_mit_wenn_die_dauer_unbekannt_ist(self) -> None:
         f = self.f
         f._balken_wandern(True)
@@ -2086,6 +2154,16 @@ class EinbauSeiteTests(_ForgeBasis):
                 self.assertEqual((3, 2, True), (aufruf["stufe"], aufruf["kerne"], aufruf["voll_pruefen"]),
                                  "KOMPRESSION, WORKER und PRUEFUNG der Karte")
                 self.assertEqual(["Sieben" + endung], os.listdir(self.ziel))
+
+    def test_ohne_gespeicherte_stufe_gilt_die_angezeigte(self) -> None:
+        """Bis 17.12.2026 baute diese Seite dann mit Stufe 6, waehrend das Feld "9 - Maximal" zeigte."""
+        laden = self.app._load_setting
+        self._umwandeln_vorbereiten("ffpfsc")
+        with mock.patch.object(self.app, "_load_setting",
+                               side_effect=lambda s, v=None: v if s == "zstd_level" else laden(s, v)), \
+                mock.patch.object(self.app, "zstd_level", 8), self._attrappe():
+            self._starten_und_warten()
+        self.assertEqual(8, self.aufrufe[0]["stufe"])
 
     def test_mit_angehaktem_einbau_bleibt_es_beim_entpacken_und_das_protokoll_sagt_warum(self) -> None:
         info = self._umwandeln_vorbereiten("ffpkg")

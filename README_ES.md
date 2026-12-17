@@ -177,7 +177,7 @@ En macOS, `Erste Installation.command` coloca la app en su sitio y elimina la ma
 - **Windows 10/11**, una distribución de Linux actual o **macOS** (probado en macOS 15; las versiones anteriores no se han probado)
 - Espacio libre suficiente para el origen, el estado intermedio y la salida
 - **Windows:** el EXE terminado pide derechos de administrador al iniciarse (UAC). También al iniciar la ventana desde el código
-  fuente, el programa los pide (no con `--doktor` ni `--werkzeuge-pruefen`). Sin ellos la ventana no se inicia: si se
+  fuente, el programa los pide (no con `--help`, `--version`, `--doktor` ni `--werkzeuge-pruefen`). Sin ellos la ventana no se inicia: si se
   rechaza la consulta de UAC, el programa lo indica y termina; `--cli` sin derechos de administrador termina con el código de retorno 3
 - **No hace falta OSFMount:** las imágenes `.exFAT` las lee el programa con su lector exFAT integrado, sin
   montar nada, en cualquier sistema. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)

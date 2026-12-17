@@ -177,6 +177,42 @@ class RechtepruefungTests(unittest.TestCase):
         self.assertIn("sys.exit(1)", block[block.index("if not _request_elevation():"):])
 
 
+class HilfeTests(unittest.TestCase):
+    """``--help`` und ``--version`` brauchen weder Rechte noch Fenster.
+
+    Bis zum 17.12.2026 kannte der Startblock beides nicht: ``--help`` loeste die UAC-Abfrage aus und oeffnete das Programm.
+    Nie als eigener Prozess pruefen - scheiterte die Korrektur, ginge beim Anwender genau dieses Fenster auf.
+    """
+
+    def _ausgabe(self, *argumente: str) -> str:
+        import contextlib  # noqa: PLC0415
+        import PS5ImageConverter_Pro_FINAL_revised as APP  # noqa: PLC0415
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            self.assertEqual(0, APP._hilfe_oder_fassung(list(argumente)))
+        return puffer.getvalue()
+
+    def test_die_hilfe_nennt_die_schalter(self) -> None:
+        for argumente in (("--help",), ("-h",), ("--cli", "--help")):
+            with self.subTest(argumente=argumente):
+                text = self._ausgabe(*argumente)
+                for schalter in ("--cli", "--task", "--source", "--doktor", "--werkzeuge-pruefen", "--anzeige-diagnose", "--version"):
+                    self.assertIn(schalter, text)
+
+    def test_die_fassung_steht_allein(self) -> None:
+        import PS5ImageConverter_Pro_FINAL_revised as APP  # noqa: PLC0415
+        self.assertEqual("PS5 Dump & Image Converter %s" % APP.APP_VERSION, self._ausgabe("--version").strip())
+
+    def test_beides_steht_vor_rechten_lizenz_und_fenster(self) -> None:
+        quelltext = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
+        start = quelltext[quelltext.index('if __name__ == "__main__":'):]
+        hilfe = start.index("sys.exit(_hilfe_oder_fassung(sys.argv[1:]))")
+        for danach in ("= _register_license_runtime()", "not _is_admin()", "_hauptfenster_anlegen()"):
+            self.assertLess(hilfe, start.index(danach), danach)
+        for davor in ("_run_ps4_subcommand(sys.argv", "wee_tools.SELBSTAUFRUF"):
+            self.assertLess(start.index(davor), hilfe, "die internen Modi haben eigene Schalter: " + davor)
+
+
 class CliRueckfragenTests(unittest.TestCase):
     """Jede Rueckfrage des Systems, die das Programm stellt, bekommt im CLI-Modus eine Antwort.
 

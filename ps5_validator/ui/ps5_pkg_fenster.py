@@ -1838,7 +1838,15 @@ class Ps5PkgFenster:
     def optionen_anwenden(self, werte: dict, alt: dict, entfernt: list[str], neue_quellen: list[str]) -> None:
         """Speichert die Optionen und setzt sie gleich um (vom Dialog beim Speichern gerufen)."""
         for schluessel in (opt.ORDNER, *opt.STANDARD):
+            # Die drei stehen auch in der Bedienzeile (Zielformat .pkg). Hier nicht angefasst: Was dort inzwischen gewaehlt wurde, gilt.
+            if schluessel in (opt.FORGE_KRAKEN, opt.FORGE_VOLL_PRUEFEN, opt.KRAKEN_KERNE) and werte[schluessel] == alt[schluessel]:
+                continue
             self._merken(schluessel, werte[schluessel])
+        # Auch der Hinweis unter ZIELFORMAT: Er sagt, ob ein Backport im Paket bleibt, und der Dialog sperrt das Hauptfenster nicht.
+        for name in ("_paket_werte_zeigen", "_format_hinweis_setzen"):
+            zeigen = getattr(self.g, name, None)
+            if callable(zeigen):
+                zeigen()
         if entfernt:
             with self._sperre:
                 self._z["verworfen"].update(entfernt)      # ihr Zaehlen der Groesse endet (``_groesse_zaehlen``)
@@ -2962,17 +2970,20 @@ class Ps5PkgFenster:
             return
         gilt = self._einbau_gilt()
         wirkt = gilt and self.format_schluessel in getattr(self.g, "_KOMPRESSION_WIRKT_BEI", ("ffpfsc",))
-        karte.abgleichen(gilt, wirkt)
+        karte.abgleichen(gilt, wirkt, self.aktion_var.get() == AKTION_UMWANDELN and self.format_schluessel == FORMAT_PAKET)
         karte.format_hinweis_setzen(self._format_hinweis())
         self._bauform_zeigen(self._bauform_sichtbar())
 
     def _format_hinweis(self) -> str:
         """Der Hinweis unter dem ZIELFORMAT, wie ``_zielformat_hinweis`` im Hauptfenster: das Ziel, bei den PFS-Containern das
-        Tempo samt Empfehlung, sonst die Einstufung des Autors von ShadowMount+ - und beim Paket, dass der Einbau nichts bewirkt."""
+        Tempo samt Empfehlung, sonst die Einstufung des Autors von ShadowMount+ - und beim Paket, dass es ohne Einbau gebaut wird und
+        ob ein Backport im Spiel mitkommt."""
         t = self.t
         if self.aktion_var.get() != AKTION_UMWANDELN:
             return ""
         if self.format_schluessel == FORMAT_PAKET:
+            if self._einstellung(opt.FORGE_BACKPORT_ENTFERNEN, False) is True:
+                return "\n".join((t("main.ziel_hint", formats=".pkg"), t("pkgquelle.ziel_hint_ohne_backport")))
             return t("ps5pkg.einbau_nur_abbild")
         if self.format_schluessel in FORMATE_MIT_RUCKELHINWEIS:
             return "\n".join((t("main.ziel_hint", formats="ffpfsc/ffpfs"), t("main.pfs_speed_hint")))
@@ -3230,10 +3241,13 @@ class Ps5PkgFenster:
             else:
                 # Ein Abbild aus einem Paket: Die Felder KOMPRESSION (PFS), WORKER-THREADS und PRUEFUNG der Karte gelten
                 # (dieselben Einstellungen wie in den Aufgaben 1 bis 6, gelesen aus dem Speicher - nie eine Tk-Variable im Faden).
+                # Ohne gespeicherte Wahl gilt, was das Feld zeigt (``zstd_level`` des Hauptfensters) - bis 17.12.2026 stand hier fest 6,
+                # waehrend das Feld "9 - Maximal" zeigte.
+                angezeigt = int(getattr(self.g, "zstd_level", 9))
                 try:
-                    stufe = int(self.g._load_setting("zstd_level", 6))
+                    stufe = int(self.g._load_setting("zstd_level", angezeigt))
                 except (TypeError, ValueError):
-                    stufe = 6
+                    stufe = angezeigt
                 try:
                     kerne = int(self.g._load_setting("worker_count", 0) or 0)
                 except (TypeError, ValueError):

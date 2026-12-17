@@ -4346,6 +4346,16 @@ class Drehknopf(tk.Canvas):
             pass
 
     # ── Zeichnen ────────────────────────────────────────────────────────
+    def variable_wechseln(self, variable: "tk.IntVar", command, vorgabe: int) -> None:
+        """Haengt den Knopf an eine andere Variable (samt Rueckruf und Wert fuer den Doppelklick); der Bereich bleibt."""
+        self._command, self._vorgabe = command, int(vorgabe)
+        if variable is self._variable:
+            return
+        self._spur_loesen()
+        self._variable = variable
+        self._spur = variable.trace_add("write", self._bei_aenderung)
+        self._zeichnen()
+
     def _anteil(self) -> float:
         """Wo der aktuelle Wert im Bereich liegt - 0.0 bis 1.0."""
         spanne = self._bis - self._von
@@ -7237,6 +7247,10 @@ class PS5ConverterGUI:
                  if kennung == _stufe_jetzt),
                 self._t("verify.quick"))
             self.verify_var.set(_verify_label)
+        # Erst jetzt: Oben wurden Listen und Ueberschriften der Abbild-Einstellungen gesetzt. Steht das Zielformat auf .pkg, zeigt die
+        # Zeile die des Pakets - in der neuen Sprache.
+        self._paket_werte_zeigen()
+        self._paket_felder_schalten(neu=True)
 
         # Beschriftungen mit eingebranntem Bildausschnitt neu zeichnen, da sich
         # ihre Textbreite (und damit Größe/Position) je nach Sprache ändert.
@@ -11678,7 +11692,8 @@ class PS5ConverterGUI:
             width=15,        # 16 bis v1.9.97; ein Zeichen weniger gibt den Pfeilen in den Zeilen Platz (die laengsten Werte: 15 Zeichen)
         )
         self.compression_combo.grid(row=3, column=1, columnspan=2, sticky="w", pady=(5, 2))
-        self.compression_combo.bind("<<ComboboxSelected>>", self._on_compression_level_changed)
+        self.compression_combo.bind("<<ComboboxSelected>>", lambda _e: (
+            self._paket_stufe_gewaehlt if self._paket_felder_an else self._on_compression_level_changed)())
         # Der Text wechselt mit dem Zustand (wirkt / gesperrt) und der Sprache: von ``_kompression_schalten`` gepflegt.
         self._kompression_tooltip = DelayedTooltip(self.compression_combo, "", delay_ms=600, wraplength=430)
         self.zstd_level = self._zstd_level_options.get(
@@ -11749,10 +11764,16 @@ class PS5ConverterGUI:
             values=list(self._verify_optionen.keys()),
             width=12,
         )
-        self.verify_combo.bind("<<ComboboxSelected>>", self._on_verify_stufe_changed)
+        self.verify_combo.bind("<<ComboboxSelected>>", lambda _e: (
+            self._paket_pruefung_gewaehlt if self._paket_felder_an else self._on_verify_stufe_changed)())
         self.mkpfs_verify = _gespeichert
         self._verify_tooltip = self._tooltip(
             self.verify_combo, "verify.hint", delay_ms=1200)
+        # Dieselben drei Felder zeigen beim Zielformat .pkg die Einstellungen des Paketbaus (_paket_felder_schalten).
+        self.paket_stufe_var = tk.StringVar()
+        self.paket_pruefung_var = tk.StringVar()
+        self.paket_kerne_var = tk.IntVar(value=_worker_max)
+        self._paket_werte_zeigen()
 
         # An dieser Stelle stand bis v1.8.68 die Beschriftung
         # "PRUEFUNG NACH DEM PACKEN". Sie ist entfallen: Die Zeilenueberschrift
@@ -17007,6 +17028,8 @@ class PS5ConverterGUI:
         combo = getattr(self, "compression_combo", None)
         if combo is None:
             return
+        if getattr(self, "_paket_felder_an", False):
+            return                                       # dort steht die Stufe des Pakets (_paket_felder_schalten)
         try:
             wirkt = self._kompression_wirkt()
             combo.configure(state="readonly" if wirkt else "disabled")
@@ -17015,6 +17038,127 @@ class PS5ConverterGUI:
                 tipp.text = self._t("main.kompression_hint" if wirkt else "main.kompression_gesperrt")
         except (tk.TclError, AttributeError) as exc:
             logger.debug("Kompressionsfeld nicht schaltbar: %s", exc)
+
+    # ------------------------------------------------------------------
+    # Zielformat .pkg: Die Bedienzeile zeigt die Einstellungen des Paketbaus (Nutzerwunsch 17.12.2026)
+    #
+    # Bis dahin standen dort Felder, die beim Paket nichts bewirken (Kompression (PFS) gesperrt, Worker, Pruefung und BEIM ERSTELLEN
+    # EINBAUEN bedienbar, aber ohne Wirkung), und die wirksamen lagen im Fenster "Optionen" hinter einem Rechtsklick auf Seite 7.
+    # Dieselben drei Felder wechseln jetzt Liste und Variable; die Werte der Abbilder bleiben in ihren eigenen Variablen unberuehrt.
+    # Gespeichert wird unter den Schluesseln der Seite 7 (``ps5_pkg_optionen``) - es gibt nur einen Satz Einstellungen.
+    #
+    # "Backport-Bibliotheken weglassen" steht bewusst nicht in der Zeile: Ein Backport im Spiel gehoert ins Paket, und das ist die
+    # Vorgabe. Der Haken bleibt als Sonderfall in den Optionen; ist er gesetzt, sagt es der Hinweis unter dem Zielformat.
+    # ------------------------------------------------------------------
+
+    #: Ob die Zeile gerade die Einstellungen des Pakets zeigt.
+    _paket_felder_an = False
+
+    def _paket_ziel(self) -> bool:
+        """Ob Aufgabe und Zielformat ein PS5-Paket (``.pkg``) ergeben."""
+        try:
+            return (str(self.current_mode.get() or "").strip() in self._MODE_TARGET_OPTIONS
+                    and self._get_selected_target_type() == pkg_quelle.ZIEL_PAKET)
+        except (AttributeError, tk.TclError):
+            return False
+
+    def _paket_einstellung(self, schluessel: str):
+        """Eine Einstellung des Paketbaus; Unbrauchbares in der Datei wird zur Vorgabe."""
+        vorgabe = ps5_pkg_optionen.STANDARD[schluessel]
+        wert = ps5_pkg_optionen.normalisieren(schluessel, self._load_setting(schluessel, vorgabe))
+        return vorgabe if wert is None else wert
+
+    def _paket_werte_zeigen(self) -> None:
+        """Fuellt Listen und Werte der Paket-Felder aus den Einstellungen (Aufbau, Sprachwechsel, nach dem Fenster "Optionen")."""
+        if not hasattr(self, "paket_kerne_var"):
+            return
+        self._paket_stufen = {self._t("paketfeld.stufe_" + s): s for s in ps5_pkg_optionen.FORGE_KRAKEN_STUFEN}
+        self._paket_pruefungen = {self._t("verify.quick"): False, self._t("verify.full"): True}
+        stufe = self._paket_einstellung(ps5_pkg_optionen.FORGE_KRAKEN)
+        voll = self._paket_einstellung(ps5_pkg_optionen.FORGE_VOLL_PRUEFEN)
+        kerne, grenze = self._paket_einstellung(ps5_pkg_optionen.KRAKEN_KERNE), self._worker_obergrenze()
+        self.paket_stufe_var.set(next(text for text, wert in self._paket_stufen.items() if wert == stufe))
+        self.paket_pruefung_var.set(next(text for text, wert in self._paket_pruefungen.items() if wert == voll))
+        self.paket_kerne_var.set(min(kerne, grenze) if kerne > 0 else grenze)      # 0 = alle Kerne: ganz aufgedreht
+        if self._paket_felder_an and getattr(self, "_worker_tooltip", None) is not None:
+            self._worker_tooltip.text = self._worker_wirkung_text()
+
+    def _paket_stufe_gewaehlt(self) -> None:
+        """Speichert die Kompressionsstufe des Pakets."""
+        stufe = self._paket_stufen.get(self.paket_stufe_var.get())
+        if stufe is not None:
+            self._save_setting(ps5_pkg_optionen.FORGE_KRAKEN, stufe)
+
+    def _paket_pruefung_gewaehlt(self) -> None:
+        """Speichert die Pruefung des Pakets (schnell oder jedes Byte)."""
+        voll = self._paket_pruefungen.get(self.paket_pruefung_var.get())
+        if voll is not None:
+            self._save_setting(ps5_pkg_optionen.FORGE_VOLL_PRUEFEN, voll)
+
+    def _paket_kerne_gewaehlt(self) -> None:
+        """Speichert die Kerne fuer den Paketbau; ganz aufgedreht heisst 0 = alle Kerne, auch auf einem anderen Rechner."""
+        try:
+            kerne = int(self.paket_kerne_var.get())
+        except (tk.TclError, ValueError):
+            return
+        self._save_setting(ps5_pkg_optionen.KRAKEN_KERNE, 0 if kerne >= self._worker_obergrenze() else max(1, kerne))
+        if self._paket_felder_an and getattr(self, "_worker_tooltip", None) is not None:
+            self._worker_tooltip.text = self._worker_wirkung_text()
+
+    def _paket_felder_schalten(self, neu: bool = False) -> None:
+        """Zeigt in der Bedienzeile die Einstellungen des Pakets oder die der Abbilder - je nach Zielformat.
+
+        Args:
+            neu: Auch ohne Wechsel neu setzen (Sprachwechsel: die Texte der Listen und Ueberschriften sind andere).
+        """
+        if not hasattr(self, "paket_kerne_var") or not hasattr(self, "worker_knob"):
+            return
+        an = self._paket_ziel()
+        wechsel = an != self._paket_felder_an
+        if not (wechsel or neu):
+            return
+        self._paket_felder_an = an
+        try:
+            if an:
+                self.perf_title.configure(text=self._t("paketfeld.kompression"))
+                self.compression_combo.configure(textvariable=self.paket_stufe_var, values=list(self._paket_stufen),
+                                                 state="readonly")
+                self.verify_combo.configure(textvariable=self.paket_pruefung_var, values=list(self._paket_pruefungen))
+                self.worker_knob.variable_wechseln(self.paket_kerne_var, self._paket_kerne_gewaehlt, self._worker_obergrenze())
+                self._kompression_tooltip.text = self._t("ps5pkg.opt_forge_level_hint")
+                self._verify_tooltip.text = self._t("paketfeld.pruefung_hint")
+            else:
+                self.perf_title.configure(text=self._t("main.compression_label"))
+                self.compression_combo.configure(textvariable=self.compression_level_var, values=list(self._zstd_level_options))
+                self.verify_combo.configure(textvariable=self.verify_var, values=list(self._verify_optionen))
+                self.worker_knob.variable_wechseln(self.worker_count_var, self._on_worker_count_changed,
+                                                   self._worker_voreinstellung())
+                self._verify_tooltip.text = self._t("verify.hint")
+                self._kompression_schalten()
+            if getattr(self, "_worker_tooltip", None) is not None:
+                self._worker_tooltip.text = self._worker_wirkung_text()
+            if wechsel and not an:
+                self._einbauzeile_daneben = None         # _einbaugruppe_verbergen hat sie ausgehaengt: neu einhaengen
+            if wechsel:
+                self._kartenzeilen_ordnen()
+        except tk.TclError as exc:
+            logger.debug("Paket-Felder nicht umschaltbar: %s", exc)
+
+    def _einbaugruppe_verbergen(self) -> None:
+        """Nimmt BEIM ERSTELLEN EINBAUEN aus der Karte - ein Paket nimmt keinen Einbau auf.
+
+        Es genuegen Ueberschrift und erstes Kaestchen: Alle anderen Felder der Gruppe haengen per ``place`` daran und
+        verschwinden mit ihm. Die Hoehen der Rasterzeilen bleiben, damit ZIELORDNER beim Wechsel des Formats nicht springt.
+        """
+        titel, kaestchen = getattr(self, "integrate_title", None), getattr(self, "ampr_integrate_check", None)
+        if titel is None or kaestchen is None:
+            return
+        if not getattr(self, "_einbauzeile_daneben", False):
+            # In eigener Zeile (schmales Fenster) truege sonst niemand mehr die Hoehe der Ueberschrift samt Luft (Aufbau: 12 px).
+            titel.master.grid_rowconfigure(5, minsize=int(titel.winfo_reqheight()) + 12)
+        for widget in (titel, kaestchen):
+            widget.place_forget()
+            widget.grid_remove()
 
     def _bauform_sichtbarkeit_setzen(self) -> bool:
         """Zeigt die BAUFORM-Auswahl nur, wo sie etwas bewirkt.
@@ -17213,7 +17357,9 @@ class PS5ConverterGUI:
             # Das PS5-Paket (seit 28.11.2026): wer es baut, und dass die Kaestchen des Einbaus dort nichts bewirken - so kurz wie
             # die Einstufung der anderen Formate, damit der Hinweis zweizeilig bleibt und ZIELORDNER nicht springt
             # (test_kartenzeilen; die Einzelheiten nennt das Protokoll des Laufs).
-            teile.append(self._t("pkgquelle.ziel_hint"))
+            # Ob ein Backport im Spiel mitkommt, steht hier: Das war die haeufigste Frage zum Paket (17.12.2026).
+            ohne = self._paket_einstellung(ps5_pkg_optionen.FORGE_BACKPORT_ENTFERNEN)
+            teile.append(self._t("pkgquelle.ziel_hint_ohne_backport" if ohne else "pkgquelle.ziel_hint"))
         return "\n".join(teile)
 
     def _format_hinweis_setzen(self, selected_mode: str | None = None) -> None:
@@ -17227,6 +17373,8 @@ class PS5ConverterGUI:
         # Die BAUFORM haengt am selben Faden: Sie wirkt nur bei .ffpfsc und
         # hat bei jedem anderen Ziel nichts zu suchen.
         self._bauform_sichtbarkeit_setzen()
+        # Beim Paket (.pkg) zeigt die Zeile dessen eigene Einstellungen.
+        self._paket_felder_schalten()
         # Ebenso die Kompressionsstufe: Sie wirkt nur beim komprimierten Container (.ffpfsc).
         self._kompression_schalten()
         # Der Text aendert die Hoehe der Beschriftung - der eingebrannte
@@ -19950,11 +20098,15 @@ class PS5ConverterGUI:
             # nicht sagen, ob rechts davon noch Platz ist.
             if nachmessen:
                 self._einbauzeile_setzen(self._einbauzeile_passt_daneben())
-            self._kartenzeile_ausrichten(einbau, nachmessen=nachmessen)
-            self._dlc_zeile_setzen()
+            paket = getattr(self, "_paket_felder_an", False)
+            if paket:
+                self._einbaugruppe_verbergen()
+            else:
+                self._kartenzeile_ausrichten(einbau, nachmessen=nachmessen)
+                self._dlc_zeile_setzen()
             self._pfeile_setzen()
             self._optionskaesten_ordnen()
-            if getattr(self, "_einbauzeile_daneben", False):
+            if getattr(self, "_einbauzeile_daneben", False) and not paket:
                 self._kartenbeschriftung_setzen(
                     getattr(self, "integrate_title", None), None,
                     rechts_von=getattr(self, "verify_combo", None),
@@ -20002,7 +20154,8 @@ class PS5ConverterGUI:
                 continue
             if nummer:
                 breite += int(abstand)
-            breite += int(widget.winfo_width() or widget.winfo_reqwidth())
+            # Ausgeblendet (Zielformat .pkg) zaehlt die Wunschbreite: ``winfo_width`` bliebe auf dem Stand davor stehen.
+            breite += int((widget.winfo_width() if widget.winfo_ismapped() else 0) or widget.winfo_reqwidth())
         return breite
 
     def _einbauzeile_passt_daneben(self) -> bool:
@@ -21006,7 +21159,7 @@ class PS5ConverterGUI:
         if width <= 1 or height <= 1:
             return
         try:
-            resized = self._bild_fuellen(self._sidebar_bg_image_cache, width, height)
+            resized = self._flaechenbild(self._sidebar_bg_image_cache, width, height)
             self.sidebar_bg_photo = ImageTk.PhotoImage(resized)
             self.sidebar_bg_label.config(image=self.sidebar_bg_photo)
             self._last_sidebar_bg_resize_size = (width, height)
@@ -21030,7 +21183,8 @@ class PS5ConverterGUI:
             s_height = sidebar.winfo_height()
             if s_width <= 1 or s_height <= 1:
                 return None
-            full_resized = self._bild_fuellen(self._sidebar_bg_image_cache, s_width, s_height)
+            # Gemerkt statt je Beschriftung neu gerechnet (17.12.2026): Das Skalieren machte 38 % des Ansichtswechsels aus.
+            full_resized = self._flaechenbild(self._sidebar_bg_image_cache, s_width, s_height)
             wx = widget.winfo_rootx() - sidebar.winfo_rootx()
             wy = widget.winfo_rooty() - sidebar.winfo_rooty()
             crop_box = (
@@ -21859,10 +22013,10 @@ class PS5ConverterGUI:
         return karte
 
     def _fenster_drehknopf(self, eltern, variable, von: int, bis: int, *, hintergrund: str = "",
-                           command=None, durchmesser: int = 34) -> "Drehknopf":
+                           command=None, durchmesser: int = 34, vorgabe: "int | None" = None) -> "Drehknopf":
         """Ein Drehknopf fuer Nebenfenster (einfarbiger Grund) - an der Stelle einer ``ttk.Spinbox``."""
         c = self._COLORS
-        return Drehknopf(eltern, variable, von, bis, command=command, vorgabe=von,
+        return Drehknopf(eltern, variable, von, bis, command=command, vorgabe=von if vorgabe is None else vorgabe,
                          durchmesser=durchmesser, bg=hintergrund or c["bg_main"], ring=c["border"],
                          aktiv=c["fg_accent"], fg=c["fg_primary"], font=(UI_SCHRIFT, pt(10), "bold"))
 
@@ -22552,6 +22706,8 @@ class PS5ConverterGUI:
 
     def _worker_wirkung_text(self) -> str:
         """Beschreibt, was die eingestellte Zahl konkret bewirkt."""
+        if getattr(self, "_paket_felder_an", False):
+            return self._t("paketfeld.worker_hint", v0=self.paket_kerne_var.get(), v1=self._worker_obergrenze())
         try:
             gewaehlt = max(1, int(self.worker_count_var.get()))
         except Exception:
@@ -79197,7 +79353,7 @@ class PS5ConverterGUI:
             self.sidebar_bg_label.lower()
             sidebar.bind("<Configure>", self._on_sidebar_configure)
 
-        sidebar_resized = self._bild_fuellen(self._sidebar_bg_image_cache, s_width, s_height)
+        sidebar_resized = self._flaechenbild(self._sidebar_bg_image_cache, s_width, s_height)
         self.sidebar_bg_photo = ImageTk.PhotoImage(sidebar_resized)
         self.sidebar_bg_label.config(image=self.sidebar_bg_photo)
         self._last_sidebar_bg_resize_size = (s_width, s_height)
@@ -81028,6 +81184,21 @@ def _run_cli_ampr_ftp_index(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _hilfe_oder_fassung(argumente: list[str]) -> int:
+    """Gibt fuer ``--help``/``-h`` die Schalter, fuer ``--version`` die Fassung aus - ohne Rechte, Fenster und Einstellungen."""
+    _prepare_cli_streams()
+    if "--version" in argumente:
+        print("PS5 Dump & Image Converter %s" % APP_VERSION)
+        return 0
+    _build_cli_parser().print_help()
+    print("\nOhne --cli und ohne Administratorrechte:\n"
+          "  --doktor [TEMP] [ZIEL]   Umgebung prüfen\n"
+          "  --werkzeuge-pruefen      neuere Fassungen der Werkzeuge suchen (braucht Internet)\n"
+          "  --anzeige-diagnose       Programm und Darstellung prüfen\n"
+          "  --version                Fassung anzeigen")
+    return 0
+
+
 def _prepare_cli_streams() -> None:
     """Stellt stdout/stderr auf UTF-8 mit Ersatzzeichen um.
 
@@ -81638,6 +81809,11 @@ if __name__ == "__main__":
         for _z in _zeilen:
             print(_z)
         sys.exit(1 if any(z.startswith(DOKTOR_FEHLER) for z in _zeilen) else 0)
+
+    # Hilfe und Fassung: ohne Administratorrechte und ohne Fenster. Bis v2.0.7 kannte der Startblock beides nicht - "--help"
+    # oeffnete die UAC-Abfrage und danach das ganze Programm (Pruefung vom 17.12.2026).
+    if any(a in ("--help", "-h", "--version") for a in sys.argv[1:]):
+        sys.exit(_hilfe_oder_fassung(sys.argv[1:]))
 
     # Lizenz zuerst registrieren (vor UAC-Logik und vor GUI-Start).
     _lizenz_ok, _lizenz_msg = _register_license_runtime()

@@ -179,7 +179,7 @@ Sous macOS, `Erste Installation.command` place l'application au bon endroit et r
 - **Windows 10/11**, une distribution Linux récente ou **macOS** (testé sous macOS 15 ; les versions antérieures n'ont pas été testées)
 - Suffisamment d'espace disque libre pour la source, l'état intermédiaire et la sortie
 - **Windows :** l'EXE fourni demande les droits d'administrateur au démarrage (UAC). Au démarrage de la fenêtre depuis le code source,
-  le programme les demande aussi (pas avec `--doktor` ni `--werkzeuge-pruefen`). Sans eux, la fenêtre ne démarre pas :
+  le programme les demande aussi (pas avec `--help`, `--version`, `--doktor` ni `--werkzeuge-pruefen`). Sans eux, la fenêtre ne démarre pas :
   si la demande UAC est refusée, le programme le signale et se termine ; `--cli` sans droits d'administrateur se termine avec le code de retour 3
 - **OSFMount non requis :** le programme lit les images `.exFAT` avec son lecteur exFAT intégré, sans
   rien monter – sur tous les systèmes. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)

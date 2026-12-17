@@ -687,6 +687,20 @@ class HauptfensterTests(unittest.TestCase):
             with self.subTest(ecke=ecke):
                 self.assertEqual(roh.getpixel(ecke), ausschnitt.convert("RGB").getpixel(ecke))
 
+    def test_das_leistenbild_wird_je_groesse_nur_einmal_skaliert(self) -> None:
+        """Jede Beschriftung und jeder Knopf schneidet aus demselben Bild - bis 17.12.2026 skalierte jeder es neu."""
+        app = self.app
+        if app._sidebar_bg_image_cache is None:
+            self.skipTest("kein Seitenleistenbild geladen")
+        app._flaechenbild_cache = {}
+        self.addCleanup(setattr, app, "_flaechenbild_cache", {})
+        with mock.patch.object(app.sidebar, "winfo_width", return_value=311), \
+                mock.patch.object(app.sidebar, "winfo_height", return_value=622), \
+                mock.patch.object(app, "_bild_fuellen", side_effect=type(app)._bild_fuellen) as skaliert:
+            for hoehe in (40, 50, 60):
+                self.assertIsNotNone(app._compute_sidebar_bg_crop(app.sidebar, 100, hoehe))
+        self.assertEqual(1, skaliert.call_count)
+
     def test_hauptbild_und_seitenleistenbild_liegen_getrennt_nebeneinander(self) -> None:
         """Zwei Bilder, zwei Flaechen: Das Hauptbild nur rechts, das Seitenleistenbild nur links.
 
@@ -852,7 +866,7 @@ class QuelltextTests(unittest.TestCase):
         for methode in ("_compute_sidebar_bg_crop", "_apply_sidebar_bg_resize",
                         "_refresh_sidebar_bg_label"):
             with self.subTest(methode=methode):
-                self.assertIn("_bild_fuellen(self._sidebar_bg_image_cache",
+                self.assertIn("_flaechenbild(self._sidebar_bg_image_cache",
                               ast.unparse(self.methoden[methode]))
         quelltext = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
         for name in ("_seitenleistenbild", "_seitenleiste_ecken_nachziehen", "_seitenleiste_eckgrund_schluessel",
