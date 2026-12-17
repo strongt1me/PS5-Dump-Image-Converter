@@ -313,7 +313,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <p class="unter">Eine verständliche Schritt-für-Schritt-Anleitung für die ersten sicheren Konvertierungen und Prüfungen – dazu ein vollständiger Überblick über alle acht Aufgaben und sämtliche Zusatzwerkzeuge der Werkzeugleiste.</p>
     <div class="marken">
       <span class="marke">Version v2.0.7</span>
-      <span class="marke">Stand 10. Dezember 2026</span>
+      <span class="marke">Stand 17. Dezember 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Deutsch / English / Español / Italiano / Français</span>
     </div>
@@ -1295,7 +1295,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Pakete als Quelle und als Ziel</span>
     <p><strong>Ein Paket als Quelle:</strong> Aufgabe 6 nimmt genau das gewählte Paket. Ein PS5-Paket (FPKG) wird zu Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> (nicht zu <code>.pkg</code>), ein PS4-Paket zu Dump-Ordner (nur unter Windows), <code>.ffpfsc</code> oder <code>.exFAT</code> – die Liste ZIELFORMAT zeigt nur, was geht. Für ein PS4-Spiel mit Updates wählen Sie Basis und Updates zusammen in Aufgabe 5 (oder auf der Seite PKG von Aufgabe 7). Infobox und Seitenleiste zeigen Titel, Kennung und Titelbild aus dem Paketkopf. Für ein Abbild aus einem Paket gelten KOMPRESSION (PFS), WORKER und PRÜFUNG wie bei jeder anderen Quelle. Wie Aufgabe 5 ein Paket umwandelt und was nicht geht (Verkaufspakete, DLC, Updates allein), steht in Abschnitt 9.</p>
-    <p><strong>Ein Paket als Ziel (<code>.pkg</code>):</strong> Aus einem PS5-Spielordner oder einem Abbild (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>) baut <strong>Dump Forge</strong> ein PS5-Debug-Paket (FPKG) – derselbe Bau wie auf der Seite FPKG von Aufgabe 7, mit deren Einstellungen im Register <em>Bau</em> der <strong>Optionen</strong> (Kompressionsstufe, vollständige Prüfung, Backport-Bibliotheken weglassen, Kerne). Ein gepacktes Spiel (LZ4 oder zstd) entpackt Dump Forge dabei. Die Kästchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht, und eine AMPR-Laufzeit legt Dump Forge nicht ins Paket – an der Konsole stellt Kraken Mount sie bereit; beides steht im Protokoll. Wer einen Einbau im Paket haben will, erstellt zuerst einen Dump-Ordner mit Einbau (Aufgabe 1) und baut daraus das Paket.</p>
+    <p><strong>Ein Paket als Ziel (<code>.pkg</code>):</strong> Aus einem PS5-Spielordner oder einem Abbild (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>) baut <strong>Dump Forge</strong> ein PS5-Debug-Paket (FPKG) – derselbe Bau wie auf der Seite FPKG von Aufgabe 7, mit deren Einstellungen im Register <em>Bau</em> der <strong>Optionen</strong> (Kompressionsstufe, vollständige Prüfung, Backport-Bibliotheken weglassen, Kerne; zu öffnen in Aufgabe 7 mit einem Rechtsklick ins Protokoll, Abschnitt 12.2). Ein gepacktes Spiel (LZ4 oder zstd) entpackt Dump Forge dabei. Die Kästchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht, und eine AMPR-Laufzeit legt Dump Forge nicht ins Paket – an der Konsole stellt Kraken Mount sie bereit; beides steht im Protokoll. Wer einen Einbau im Paket haben will, erstellt zuerst einen Dump-Ordner mit Einbau (Aufgabe 1) und baut daraus das Paket.</p>
     <p>Aus einem PS4-Spiel entsteht kein PS5-Paket. In Aufgabe 5 werden alle Quellen nacheinander zu Paketen; zwei Quellen mit demselben Namen ergeben nur ein Paket, die zweite wird übersprungen.</p>
   </div>
 
@@ -2301,7 +2301,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (gelesen wird ein Debug-Paket mit dem Standard-Passcode; lässt sich ein Paket so nicht lesen, gilt die Angabe der
     <code>param.json</code>). Nach dem Bau liest Forge das Paket zurück und prüft Aufbau und Prüfsummen; den Inhalt prüft es in der Vorgabe an einer
     Stichprobe, mit <em>Vollständig prüfen</em> in den Optionen Byte für Byte.</li>
-    <li><strong>Optionen</strong> (Register <em>Bau</em>): die <strong>Kompressionsstufe</strong> (<em>Schnell</em>,
+    <li><strong>Optionen</strong> (Rechtsklick ins Protokoll, Register <em>Bau</em>): die <strong>Kompressionsstufe</strong> (<em>Schnell</em>,
     <em>Ausgewogen</em>, <em>Kleinstes Paket</em>, <em>Unkomprimiert</em> – die beiden mittleren machen das Paket etwa 2,6&nbsp;% kleiner
     und brauchen etwa 6- bzw. 9-mal so lange), <strong>Vollständig prüfen</strong> und <strong>Backport-Bibliotheken weglassen</strong>
     (<code>fakelib/</code>; Dump Forge lehnt das ab, wenn das SDK in der <code>eboot.bin</code> gesenkt wurde). Die Zahl der Worker-Kerne steht im selben Register (0 = alle). Mindest-Firmware, Update-PKG (Patch-Modus), Backport vor dem Bau, eine wählbare PlayGo-Chunk-Zahl (sie kommt aus der PlayGo-Tabelle des Spiels) und einen reproduzierbaren Bau bietet Dump Forge nicht an; es übernimmt die Programmdateien und <code>fakelib</code> der Quelle – mit einer Ausnahme: Eine AMPR-Laufzeit trägt ein Paket nicht. Bei einem Spiel, das <code>libSceAmpr</code> lädt, lässt Dump Forge <code>fakelib/libSceAmpr.sprx</code> im Paket weg (laut Dump Forge in jedem Fall, also auch ampr-emu-ng); die Konsole liefert die Laufzeit beim Start, und einen Schalter dafür gibt es nicht (gemessen am 26.11.2026 mit Dump Forge 0.6.0 an einem Spiel mit AMPR EMU 0.3.6.6; bis 0.5.7 setzte Dump Forge dort seine eigene ampr_emu 0.4.2.1 ein). Das Programm sagt das vor dem Bau in einem Fenster <em>Dump Forge lässt die AMPR-Laufzeit weg</em> und nennt den Weg, auf dem die Laufzeit des Spiels bleibt: ein Abbild aus den Aufgaben 1 bis 6, das ShadowMount+ startet. Ein mit LZ4 oder zstd gepacktes Spiel entpackt Dump Forge beim Bauen.</li>
@@ -2315,7 +2315,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </ul>
 
   <h4>Optionen</h4>
-  <p><em>Optionen</em> öffnen Sie im Menü, das ein Rechtsklick ins Protokoll zeigt. Der Dialog hat zwei Register, die erst mit
+  <p><em>Optionen</em> öffnen Sie im Menü, das ein Rechtsklick ins Protokoll zeigt; einen eigenen Knopf dafür gibt es nicht. Das Protokoll erscheint erst, wenn bei <strong>QUELLE</strong> etwas gewählt ist. Der Dialog hat zwei Register, die erst mit
   <em>Speichern</em> übernommen werden:</p>
   <ul>
     <li><strong>Ausgabe &amp; Vorgaben:</strong> Standard-Zielordner; ein eigener <strong>Temp-Ordner</strong> für
@@ -3561,7 +3561,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 <footer>
   <div class="zeile">
     <span>PS5 Dump &amp; Image Converter – Benutzerhandbuch <strong>v2.0.7</strong></span>
-    <span>Stand 10. Dezember 2026</span>
+    <span>Stand 17. Dezember 2026</span>
   </div>
   <p>Dieses Handbuch beschreibt die sichtbare Bedienung des Programms. Ergänzende Versions- und Funktionsangaben stehen in der gemeinsam ausgelieferten <a href="README_DE.md">README_DE.md</a> und <a href="CHANGELOG.md">CHANGELOG.md</a>.</p>
 </footer>

@@ -145,7 +145,7 @@ footer{
     <p class="unter">Respuestas breves a las preguntas que surgen con más frecuencia al trabajar con el programa: desde el primer inicio hasta la conversión para la PS5. El manual de usuario lo explica todo con detalle.</p>
     <div class="marken">
       <span class="marke">Versión v2.0.7</span>
-      <span class="marke">Actualizado el 10 de diciembre de 2026</span>
+      <span class="marke">Actualizado el 17 de diciembre de 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -516,25 +516,25 @@ footer{
 
   <div class="frage">
     <h3>¿Se pueden usar también juegos de PS4?</h3>
-    <p>Sí. <strong>PS4 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG, página PKG) lee los paquetes de PS4 propios y convierte base, actualización y, opcionalmente, DLC en una carpeta de juego normal (formato <strong>Carpeta de dump</strong>), una imagen para ShadowMount+ (<strong>ffpfsc</strong> o <strong>exFAT</strong>) o un paquete fusionado. <strong>ACTUALIZACIONES EN LÍNEA</strong> descarga de Sony las actualizaciones que falten para juegos de PS4. Los paquetes de PS5 (paquetes de depuración, FPKG) los desempaqueta y convierte <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG, página FPKG). Solo convertir también es posible en la <strong>tarea 6</strong> (un paquete) y en la <strong>tarea 5</strong> (varios a la vez): allí un paquete PS4 se convierte en carpeta de dump (solo en Windows), ffpfsc o exFAT, y un paquete PS5 en carpeta de dump, ffpfsc, ffpfs, exFAT o ffpkg, pero no de nuevo en un paquete. Si en la tarea 5 elige juntas la base y las actualizaciones de un juego de PS4, forman un solo juego; los DLC y las actualizaciones sin su juego base se omiten.</p>
+    <p>Sí. <strong>PS4 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG) lee los paquetes de PS4 propios y convierte base, actualización y, opcionalmente, DLC en una carpeta de juego normal (formato <strong>Carpeta de dump</strong>), una imagen para ShadowMount+ (<strong>ffpfsc</strong> o <strong>exFAT</strong>) o un paquete fusionado. <strong>ACTUALIZACIONES EN LÍNEA</strong> descarga de Sony las actualizaciones que falten para juegos de PS4. Los paquetes de PS5 (paquetes de depuración, FPKG) los desempaqueta y convierte <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG). Solo convertir también es posible en la <strong>tarea 6</strong> (un paquete) y en la <strong>tarea 5</strong> (varios a la vez): allí un paquete PS4 se convierte en carpeta de dump (solo en Windows), ffpfsc o exFAT, y un paquete PS5 en carpeta de dump, ffpfsc, ffpfs, exFAT o ffpkg, pero no de nuevo en un paquete. Si en la tarea 5 elige juntas la base y las actualizaciones de un juego de PS4, forman un solo juego; los DLC y las actualizaciones sin su juego base se omiten.</p>
     <p class="hinweis"><strong>Trofeos:</strong> un juego de PS4 que se inicia desde una imagen no registra sus trofeos (<em>Trophy registration failed, 0x80551618</em>). Esto es así por diseño y no lo causa la imagen. Si se necesitan los trofeos, instalar el juego con el Package Installer. Los títulos de PS5 no se ven afectados.</p>
   </div>
 
   <div class="frage">
     <h3>¿Se puede enviar un paquete a la consola por la red?</h3>
-    <p>Sí, con <strong>PS4 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG, página PKG): cargar los paquetes, elegir un juego, pulsar <strong>ENVIAR A LA CONSOLA</strong> e introducir la dirección de la consola. Hay dos vías: en una PS5, el gestor de paquetes OnionHEN (llamado <em>DPI v2</em> en <em>Consola y payloads</em>) recibe el paquete y lo instala; una PS4 lo descarga del PC mediante el Remote Package Installer. <strong>Detectar</strong> pregunta qué servicio responde en la dirección.</p>
+    <p>Sí, con <strong>PS4 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG): cargar los paquetes, elegir un juego, pulsar <strong>ENVIAR A LA CONSOLA</strong> e introducir la dirección de la consola. Hay dos vías: en una PS5, el gestor de paquetes OnionHEN (llamado <em>DPI v2</em> en <em>Consola y payloads</em>) recibe el paquete y lo instala; una PS4 lo descarga del PC mediante el Remote Package Installer. <strong>Detectar</strong> pregunta qué servicio responde en la dirección.</p>
     <p class="hinweis"><strong>Sin probar:</strong> el envío todavía no se ha probado en una consola; ambas vías se han probado con sustitutos de los servicios. Si un paquete concreto se inicia después, solo se puede saber probándolo.</p>
   </div>
 
   <div class="frage">
     <h3>¿Se puede desempaquetar un paquete de PS5 sin necesitar espacio en el PC?</h3>
-    <p>Sí. En <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG, página FPKG) elegir la acción <strong>Extraer a la PS5</strong>, introducir la dirección de la consola y la carpeta allí (por ejemplo <code>/mnt/usb0/GameName</code>) e iniciar. El programa lee el paquete y envía los archivos directamente a la PS5 por FTP; no se crea ninguna copia desempaquetada en el PC. <code>ftpsrv</code> debe estar en ejecución en la consola. Si la carpeta ya existe allí, se puede <strong>continuar</strong> (los archivos completos se omiten, los incompletos continúan) o reescribirlo todo; si se corta la conexión, el programa se reconecta hasta cinco veces y continúa donde se quedó. La cancelación surte efecto tras el archivo actual.</p>
+    <p>Sí. En <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG) elegir la acción <strong>Extraer a la PS5</strong>, introducir la dirección de la consola y la carpeta allí (por ejemplo <code>/mnt/usb0/GameName</code>) e iniciar. El programa lee el paquete y envía los archivos directamente a la PS5 por FTP; no se crea ninguna copia desempaquetada en el PC. <code>ftpsrv</code> debe estar en ejecución en la consola. Si la carpeta ya existe allí, se puede <strong>continuar</strong> (los archivos completos se omiten, los incompletos continúan) o reescribirlo todo; si se corta la conexión, el programa se reconecta hasta cinco veces y continúa donde se quedó. La cancelación surte efecto tras el archivo actual.</p>
     <p class="hinweis"><strong>Sin probar:</strong> el desempaquetado a la consola se ha comprobado con un paquete real y un servidor FTP sustituto (cada archivo idéntico byte a byte), pero todavía no se ha probado en una PS5. Probar primero con un juego pequeño.</p>
   </div>
 
   <div class="frage">
     <h3>¿Se puede crear un PKG propio a partir de una carpeta de juego y qué hace el «builder»?</h3>
-    <p>Sí, en <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG, página FPKG): elegir la carpeta del juego o una imagen, la carpeta de destino, la entrada <strong>.pkg</strong> en el campo <em>FORMATO DE DESTINO</em> y después <em>INICIAR</em>. Desde el 17.11.2026 los paquetes se construyen solo con <strong>Dump Forge</strong>; ya no se puede elegir un builder. En la pestaña <em>Construcción</em> de <strong>Opciones</strong> se ajustan el nivel de compresión, la comprobación completa, omitir las bibliotecas de backport y el número de núcleos de trabajo. <strong>LibProsperoPkg</strong> ahora solo lee, comprueba y desempaqueta paquetes; el firmware mínimo, el modo parche (PKG de actualización) y BACKPORT justo antes de construir ya no existen.</p>
+    <p>Sí, en <strong>PS5 PKG Dump &amp; Image Converter</strong> (tarea 7 – PKG / FPKG): elegir la carpeta del juego o una imagen, la carpeta de destino, la entrada <strong>.pkg</strong> en el campo <em>FORMATO DE DESTINO</em> y después <em>INICIAR</em>. Desde el 17.11.2026 los paquetes se construyen solo con <strong>Dump Forge</strong>; ya no se puede elegir un builder. En la pestaña <em>Construcción</em> de <strong>Opciones</strong> se ajustan el nivel de compresión, la comprobación completa, omitir las bibliotecas de backport y el número de núcleos de trabajo. No hay un botón para ello: en la tarea 7, elija primero un juego de PS5 en <em>ORIGEN</em> (solo entonces aparece el registro), haga clic derecho en el registro y elija <em>Opciones</em> en el menú. <strong>LibProsperoPkg</strong> ahora solo lee, comprueba y desempaqueta paquetes; el firmware mínimo, el modo parche (PKG de actualización) y BACKPORT justo antes de construir ya no existen.</p>
     <p>El mismo formato de destino <strong>.pkg</strong> está también en la <strong>tarea 6</strong> y, para muchas carpetas de juego e imágenes a la vez, en la <strong>tarea 5</strong>; también se crea con Dump Forge y con las mismas opciones. Las casillas AMPR EMU, PlayGo, DLC EMU y BACKPORT no tienen efecto en el paquete: si desea una integración en el paquete, cree primero una carpeta de dump con la integración (tarea 1) y cree el paquete a partir de ella.</p>
   </div>
 
@@ -742,7 +742,7 @@ footer{
 
 <footer>
   <span>PS5 Dump &amp; Image Converter – Preguntas frecuentes <strong>v2.0.7</strong></span>
-  <span>Actualizado el 10 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
+  <span>Actualizado el 17 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
 </footer>
 
 </body>

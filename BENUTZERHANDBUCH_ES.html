@@ -313,7 +313,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <p class="unter">Una guía paso a paso, fácil de entender, para las primeras conversiones y comprobaciones seguras – además de una visión general completa de las ocho tareas y de todas las herramientas adicionales de la barra de herramientas.</p>
     <div class="marken">
       <span class="marke">Versión v2.0.7</span>
-      <span class="marke">Actualizado el 10 de diciembre de 2026</span>
+      <span class="marke">Actualizado el 17 de diciembre de 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Deutsch / English / Español / Italiano / Français</span>
     </div>
@@ -1275,7 +1275,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Paquetes como origen y como destino</span>
     <p><strong>Un paquete como origen:</strong> la tarea 6 toma exactamente el paquete elegido. Un paquete PS5 (FPKG) se convierte en carpeta de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code> (no en <code>.pkg</code>), un paquete PS4 en carpeta de dump (solo en Windows), <code>.ffpfsc</code> o <code>.exFAT</code>; la lista FORMATO DE DESTINO solo muestra lo que es posible. Para un juego de PS4 con actualizaciones, elija juntas la base y las actualizaciones en la tarea 5 (o en la página PKG de la tarea 7). El cuadro de información y la barra lateral muestran título, ID y portada desde la cabecera del paquete. Para una imagen a partir de un paquete se aplican COMPRESIÓN (PFS), WORKERS y VERIFICACIÓN como con cualquier otro origen. Cómo convierte la tarea 5 un paquete y qué no funciona (paquetes de venta, DLC, actualizaciones solas) se explica en el apartado 9.</p>
-    <p><strong>Un paquete como destino (<code>.pkg</code>):</strong> a partir de una carpeta de juego de PS5 o de una imagen (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crea un paquete debug de PS5 (FPKG): la misma creación que en la página FPKG de la tarea 7, con sus ajustes en la pestaña <em>Construcción</em> de <strong>Opciones</strong> (nivel de compresión, comprobación completa, omitir las bibliotecas de backport, núcleos). Un juego empaquetado (LZ4 o zstd) lo desempaqueta Dump Forge en el proceso. Las casillas AMPR EMU, PlayGo, DLC EMU y BACKPORT no tienen efecto aquí, y Dump Forge no incluye ningún entorno AMPR en el paquete: en la consola lo proporciona Kraken Mount; ambas cosas constan en el registro. Si desea una integración en el paquete, cree primero una carpeta de dump con la integración (tarea 1) y cree el paquete a partir de ella.</p>
+    <p><strong>Un paquete como destino (<code>.pkg</code>):</strong> a partir de una carpeta de juego de PS5 o de una imagen (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crea un paquete debug de PS5 (FPKG): la misma creación que en la página FPKG de la tarea 7, con sus ajustes en la pestaña <em>Construcción</em> de <strong>Opciones</strong> (nivel de compresión, comprobación completa, omitir las bibliotecas de backport, núcleos; se abren en la tarea 7 con un clic derecho en el registro, sección 12.2). Un juego empaquetado (LZ4 o zstd) lo desempaqueta Dump Forge en el proceso. Las casillas AMPR EMU, PlayGo, DLC EMU y BACKPORT no tienen efecto aquí, y Dump Forge no incluye ningún entorno AMPR en el paquete: en la consola lo proporciona Kraken Mount; ambas cosas constan en el registro. Si desea una integración en el paquete, cree primero una carpeta de dump con la integración (tarea 1) y cree el paquete a partir de ella.</p>
     <p>Un juego de PS4 no se convierte en un paquete PS5. En la tarea 5 todos los orígenes se convierten en paquetes uno tras otro; dos orígenes con el mismo nombre dan un solo paquete y el segundo se omite.</p>
   </div>
 
@@ -2262,7 +2262,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <code>param.json</code>) y comunica sus hallazgos en el registro; el programa no repara aquí ningún <code>param.json</code> ni añade una
     lista de comprobación propia antes o después. Eso sí, antes de la construcción mira en el origen si hay AMPR EMU, asset packs, PlayGo, DLC y BACKPORT, escribe el informe en el registro y pregunta en una ventana <em>Falta algo en el origen</em> si al juego le falta algo que necesita: un paquete no admite nada a posteriori. Con una carpeta de juego se puede construir en su lugar una imagen <em>.ffpkg</em> con las casillas de la tarea 1. Si un juego necesita BACKPORT lo determina el programa por el SDK del <code>eboot.bin</code>; con un <code>.pkg</code> lee ese SDK él mismo del paquete, sin desempaquetarlo (se lee un paquete de depuración con el código de acceso estándar; si un paquete no se puede leer así, rige lo que indica <code>param.json</code>). Tras la construcción, Forge vuelve a leer el paquete y comprueba su estructura y sus sumas;
     el contenido lo comprueba por defecto en una muestra, con <em>Comprobar por completo</em> en las opciones byte a byte.</li>
-    <li><strong>Opciones</strong> (pestaña <em>Construcción</em>): el <strong>nivel de compresión</strong> (<em>Rápido</em>,
+    <li><strong>Opciones</strong> (clic derecho en el registro, pestaña <em>Construcción</em>): el <strong>nivel de compresión</strong> (<em>Rápido</em>,
     <em>Equilibrado</em>, <em>Paquete más pequeño</em>, <em>Sin comprimir</em> – los dos intermedios reducen el paquete un 2,6&nbsp;%
     aproximadamente y tardan unas 6 y 9 veces más), <strong>Comprobar por completo</strong> y <strong>Omitir las bibliotecas de backport</strong>
     (<code>fakelib/</code>; Dump Forge lo rechaza si se redujo el SDK en <code>eboot.bin</code>). El número de núcleos de trabajo se ajusta en la misma pestaña (0 = todos). Dump Forge no ofrece firmware mínimo, PKG de actualización (modo Patch), backport antes de construir, un número elegible de chunks PlayGo (sale de la tabla PlayGo del juego) ni construcción reproducible; toma los archivos del programa y <code>fakelib</code> del origen, con una excepción: un paquete no lleva runtime de AMPR. En un juego que carga <code>libSceAmpr</code>, Dump Forge deja <code>fakelib/libSceAmpr.sprx</code> fuera del paquete (según Dump Forge en todos los casos, también ampr-emu-ng); la consola proporciona el runtime al iniciar, y no hay ningún interruptor para ello (medido el 26.11.2026 con Dump Forge 0.6.0 en un juego con AMPR EMU 0.3.6.6; hasta 0.5.7 Dump Forge colocaba allí su propio ampr_emu 0.4.2.1). Antes de construir, el programa lo indica en una ventana <em>Dump Forge omite el runtime de AMPR</em> y nombra el camino para conservar el runtime del juego: una imagen de las tareas 1 a 6 que inicia ShadowMount+. Un juego empaquetado con LZ4 o zstd lo desempaqueta Dump Forge al construir.</li>
@@ -2276,7 +2276,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </ul>
 
   <h4>Opciones</h4>
-  <p>Las <em>Opciones</em> se abren en el menú que muestra un clic derecho en el registro. El diálogo tiene dos pestañas, que solo se aplican con
+  <p>Las <em>Opciones</em> se abren en el menú que muestra un clic derecho en el registro; no hay un botón propio para ello. El registro solo aparece cuando se ha elegido algo en <strong>ORIGEN</strong>. El diálogo tiene dos pestañas, que solo se aplican con
   <em>Guardar</em>:</p>
   <ul>
     <li><strong>Salida & valores predeterminados:</strong> carpeta de destino predeterminada; una <strong>carpeta temporal</strong> propia para
@@ -3513,7 +3513,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 <footer>
   <div class="zeile">
     <span>PS5 Dump &amp; Image Converter – Manual de usuario <strong>v2.0.7</strong></span>
-    <span>Versión del 10 de diciembre de 2026</span>
+    <span>Versión del 17 de diciembre de 2026</span>
   </div>
   <p>Este manual describe el manejo visible del programa. Los datos complementarios sobre versiones y funciones figuran en el <a href="README_ES.md">README.md</a> y el <a href="CHANGELOG.md">CHANGELOG.md</a>, que se entregan juntos.</p>
 </footer>

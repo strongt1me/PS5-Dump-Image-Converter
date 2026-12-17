@@ -313,7 +313,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <p class="unter">Un guide pas à pas, facile à suivre, pour réaliser en toute sécurité les premières conversions et vérifications – avec en plus un aperçu complet des huit tâches et de tous les outils complémentaires de la barre d'outils.</p>
     <div class="marken">
       <span class="marke">Version v2.0.7</span>
-      <span class="marke">Mise à jour du 10 décembre 2026</span>
+      <span class="marke">Mise à jour du 17 décembre 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Allemand / Anglais / Espagnol / Italien / Français</span>
     </div>
@@ -1282,7 +1282,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Les paquets comme source et comme destination</span>
     <p><strong>Un paquet comme source :</strong> la tâche 6 prend exactement le paquet choisi. Un paquet PS5 (FPKG) devient un dossier de dump, un <code>.ffpfsc</code>, un <code>.ffpfs</code>, un <code>.exFAT</code> ou un <code>.ffpkg</code> (pas un <code>.pkg</code>), un paquet PS4 un dossier de dump (sous Windows uniquement), un <code>.ffpfsc</code> ou un <code>.exFAT</code> – la liste FORMAT DE DESTINATION ne montre que ce qui est possible. Pour un jeu PS4 avec mises à jour, choisissez ensemble la base et les mises à jour dans la tâche 5 (ou sur la page PKG de la tâche 7). L'encadré d'informations et la barre latérale affichent le titre, l'ID et la jaquette depuis l'en-tête du paquet. Pour une image issue d'un paquet, COMPRESSION (PFS), WORKERS et VÉRIFICATION s'appliquent comme pour toute autre source. La façon dont la tâche 5 convertit un paquet et ce qui ne fonctionne pas (paquets retail, DLC, mises à jour seules) est décrite à la section 9.</p>
-    <p><strong>Un paquet comme destination (<code>.pkg</code>) :</strong> à partir d'un dossier de jeu PS5 ou d'une image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crée un paquet debug PS5 (FPKG) – la même création que sur la page FPKG de la tâche 7, avec ses réglages dans l'onglet <em>Construction</em> des <strong>Options</strong> (niveau de compression, vérification complète, omission des bibliothèques de backport, cœurs). Un jeu empaqueté (LZ4 ou zstd) est décompressé par Dump Forge au passage. Les cases AMPR EMU, PlayGo, DLC EMU et BACKPORT n'ont pas d'effet ici, et Dump Forge ne met aucun runtime AMPR dans le paquet – sur la console, Kraken Mount le fournit ; les deux points figurent dans le journal. Si vous voulez une intégration dans le paquet, créez d'abord un dossier de dump avec l'intégration (tâche 1), puis le paquet à partir de celui-ci.</p>
+    <p><strong>Un paquet comme destination (<code>.pkg</code>) :</strong> à partir d'un dossier de jeu PS5 ou d'une image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crée un paquet debug PS5 (FPKG) – la même création que sur la page FPKG de la tâche 7, avec ses réglages dans l'onglet <em>Construction</em> des <strong>Options</strong> (niveau de compression, vérification complète, omission des bibliothèques de backport, cœurs ; à ouvrir dans la tâche 7 par un clic droit dans le journal, section 12.2). Un jeu empaqueté (LZ4 ou zstd) est décompressé par Dump Forge au passage. Les cases AMPR EMU, PlayGo, DLC EMU et BACKPORT n'ont pas d'effet ici, et Dump Forge ne met aucun runtime AMPR dans le paquet – sur la console, Kraken Mount le fournit ; les deux points figurent dans le journal. Si vous voulez une intégration dans le paquet, créez d'abord un dossier de dump avec l'intégration (tâche 1), puis le paquet à partir de celui-ci.</p>
     <p>Un jeu PS4 ne devient pas un paquet PS5. Dans la tâche 5, toutes les sources deviennent des paquets l'une après l'autre ; deux sources portant le même nom ne donnent qu'un seul paquet, la seconde est ignorée.</p>
   </div>
 
@@ -2282,7 +2282,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (est lu un paquet de débogage avec le code d'accès par défaut&nbsp;; si un paquet ne peut pas être lu ainsi, l'indication du
     <code>param.json</code> s'applique). Après la construction, Forge relit le paquet et vérifie sa structure et ses sommes de contrôle&nbsp;;
     il vérifie le contenu par défaut sur un échantillon, avec <em>Vérifier complètement</em> dans les options octet par octet.</li>
-    <li><strong>Options</strong> (onglet <em>Construction</em>)&nbsp;: le <strong>niveau de compression</strong> (<em>Rapide</em>,
+    <li><strong>Options</strong> (clic droit dans le journal, onglet <em>Construction</em>)&nbsp;: le <strong>niveau de compression</strong> (<em>Rapide</em>,
     <em>Équilibré</em>, <em>Paquet le plus petit</em>, <em>Non compressé</em> – les deux niveaux intermédiaires réduisent le paquet d'environ 2,6&nbsp;%
     et prennent environ 6 et 9 fois plus de temps), <strong>Vérifier complètement</strong> et <strong>Omettre les bibliothèques de backport</strong>
     (<code>fakelib/</code>&nbsp;; Dump Forge le refuse si le SDK de <code>eboot.bin</code> a été abaissé). Le nombre de cœurs de travail se règle dans le même onglet (0 = tous). Dump Forge ne propose ni firmware minimal, ni PKG de mise à jour (mode patch), ni backport avant la construction, ni nombre de chunks PlayGo au choix (il vient de la table PlayGo du jeu), ni construction reproductible&nbsp;; il reprend les fichiers du programme et <code>fakelib</code> de la source – avec une exception&nbsp;: un paquet ne contient aucun runtime AMPR. Pour un jeu qui charge <code>libSceAmpr</code>, Dump Forge laisse <code>fakelib/libSceAmpr.sprx</code> hors du paquet (selon Dump Forge dans tous les cas, donc aussi ampr-emu-ng)&nbsp;; la console fournit le runtime au lancement, sans interrupteur pour l'éviter (mesuré le 26.11.2026 avec Dump Forge 0.6.0 sur un jeu avec AMPR EMU 0.3.6.6&nbsp;; jusqu'à 0.5.7, Dump Forge y plaçait son propre ampr_emu 0.4.2.1). Avant la construction, le programme l'indique dans une fenêtre <em>Dump Forge omet le runtime AMPR</em> et nomme le moyen de garder le runtime du jeu&nbsp;: une image des tâches 1 à 6, que ShadowMount+ lance. Un jeu empaqueté avec LZ4 ou zstd est dépaqueté par Dump Forge lors de la construction.</li>
@@ -2296,7 +2296,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </ul>
 
   <h4>Options</h4>
-  <p>Vous ouvrez <em>Options</em> depuis le menu qu'affiche un clic droit dans le journal. La boîte de dialogue comporte deux onglets, pris en compte seulement avec
+  <p>Vous ouvrez <em>Options</em> depuis le menu qu'affiche un clic droit dans le journal ; il n'y a pas de bouton propre pour cela. Le journal n'apparaît que lorsqu'un élément est choisi sous <strong>SOURCE</strong>. La boîte de dialogue comporte deux onglets, pris en compte seulement avec
   <em>Enregistrer</em>&nbsp;:</p>
   <ul>
     <li><strong>Sortie &amp; valeurs par défaut :</strong> dossier de destination par défaut ; un <strong>dossier temporaire</strong> propre pour
@@ -3540,7 +3540,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 <footer>
   <div class="zeile">
     <span>PS5 Dump &amp; Image Converter – Manuel utilisateur <strong>v2.0.7</strong></span>
-    <span>État au 10 décembre 2026</span>
+    <span>État au 17 décembre 2026</span>
   </div>
   <p>Ce manuel décrit l'utilisation visible du programme. Des informations complémentaires sur les versions et les fonctions figurent dans le <a href="README_FR.md">README.md</a> et le <a href="CHANGELOG.md">CHANGELOG.md</a> livrés avec lui.</p>
 </footer>

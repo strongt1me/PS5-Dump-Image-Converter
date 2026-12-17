@@ -313,7 +313,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <p class="unter">An easy-to-follow step-by-step guide for your first safe conversions and checks – plus a complete overview of all eight tasks and every additional tool in the toolbar.</p>
     <div class="marken">
       <span class="marke">Version v2.0.7</span>
-      <span class="marke">As of December 10, 2026</span>
+      <span class="marke">As of December 17, 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Deutsch / English / Español / Italiano / Français</span>
     </div>
@@ -1280,7 +1280,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <div class="kasten">
     <span class="titel">Packages as source and as target</span>
     <p><strong>A package as source:</strong> Task 6 takes exactly the chosen package. A PS5 package (FPKG) becomes a dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> (not <code>.pkg</code>), a PS4 package a dump folder (Windows only), <code>.ffpfsc</code> or <code>.exFAT</code> – the TARGET FORMAT list only shows what works. For a PS4 game with updates, choose base and updates together in Task 5 (or on the PKG page of Task 7). The info box and the sidebar show title, ID and cover from the package header. For an image from a package, COMPRESSION (PFS), WORKERS and VERIFY apply as for any other source. How Task 5 converts a package and what does not work (retail packages, DLC, updates alone) is described in Section 9.</p>
-    <p><strong>A package as target (<code>.pkg</code>):</strong> From a PS5 game folder or an image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> builds a PS5 debug package (FPKG) – the same build as on the FPKG page of Task 7, with its settings in the <em>Build</em> tab of <strong>Options</strong> (compression level, full verification, leaving out the backport libraries, cores). A packed game (LZ4 or zstd) is unpacked by Dump Forge in the process. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes have no effect here, and Dump Forge puts no AMPR runtime into the package – on the console, Kraken Mount provides it; both are noted in the log. If you want an integration in the package, first create a dump folder with the integration (Task 1) and build the package from it.</p>
+    <p><strong>A package as target (<code>.pkg</code>):</strong> From a PS5 game folder or an image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> builds a PS5 debug package (FPKG) – the same build as on the FPKG page of Task 7, with its settings in the <em>Build</em> tab of <strong>Options</strong> (compression level, full verification, leaving out the backport libraries, cores; opened in Task 7 with a right-click in the log, section 12.2). A packed game (LZ4 or zstd) is unpacked by Dump Forge in the process. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes have no effect here, and Dump Forge puts no AMPR runtime into the package – on the console, Kraken Mount provides it; both are noted in the log. If you want an integration in the package, first create a dump folder with the integration (Task 1) and build the package from it.</p>
     <p>A PS4 game does not become a PS5 package. In Task 5 all sources become packages one after another; two sources with the same name result in only one package, the second is skipped.</p>
   </div>
 
@@ -2279,7 +2279,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (a debug package with the default passcode is read; if a package cannot be read that way, the entry in
     <code>param.json</code> applies). After the build Forge reads the package back and checks its structure and checksums; by default it checks the content on a
     sample, with <em>Verify completely</em> in the options byte for byte.</li>
-    <li><strong>Options</strong> (tab <em>Build</em>): the <strong>compression level</strong> (<em>Fast</em>,
+    <li><strong>Options</strong> (right-click in the log, tab <em>Build</em>): the <strong>compression level</strong> (<em>Fast</em>,
     <em>Balanced</em>, <em>Smallest package</em>, <em>Stored</em> – the two middle ones make the package about 2.6&nbsp;% smaller
     and take about 6 and 9 times as long), <strong>Verify completely</strong> and <strong>Leave out the backport libraries</strong>
     (<code>fakelib/</code>; Dump Forge refuses this when the SDK in <code>eboot.bin</code> was lowered). The number of worker cores is set in the same tab (0 = all). Dump Forge does not offer minimum firmware, update PKG (patch mode), backport before the build, a selectable PlayGo chunk count (it comes from the game's PlayGo table) or a reproducible build; it takes over the program files and <code>fakelib</code> of the source – with one exception: a package carries no AMPR runtime. For a game that loads <code>libSceAmpr</code>, Dump Forge leaves <code>fakelib/libSceAmpr.sprx</code> out of the package (according to Dump Forge in every case, so ampr-emu-ng too); the console provides the runtime at launch, and there is no switch for it (measured on 26.11.2026 with Dump Forge 0.6.0 on a game with AMPR EMU 0.3.6.6; up to 0.5.7 Dump Forge put its own ampr_emu 0.4.2.1 there). Before the build the program says so in a window <em>Dump Forge leaves out the AMPR runtime</em> and names the way to keep the game's runtime: an image from tasks 1 to 6, which ShadowMount+ starts. A game packed with LZ4 or zstd is unpacked by Dump Forge while building.</li>
@@ -2292,7 +2292,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </ul>
 
   <h4>Options</h4>
-  <p>You open <em>Options</em> in the menu that a right-click in the log shows. The dialog has two tabs, which are applied only with
+  <p>You open <em>Options</em> in the menu that a right-click in the log shows; there is no separate button for it. The log only appears once something is chosen under <strong>SOURCE</strong>. The dialog has two tabs, which are applied only with
   <em>Save</em>:</p>
   <ul>
     <li><strong>Output &amp; defaults:</strong> default target folder; a separate <strong>temp folder</strong> for
@@ -3533,7 +3533,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 <footer>
   <div class="zeile">
     <span>PS5 Dump &amp; Image Converter – User Manual <strong>v2.0.7</strong></span>
-    <span>As of December 10, 2026</span>
+    <span>As of December 17, 2026</span>
   </div>
   <p>This manual describes the visible operation of the program. Additional version and feature information is in the <a href="README.md">README.md</a> and <a href="CHANGELOG.md">CHANGELOG.md</a> shipped together with it.</p>
 </footer>
