@@ -572,6 +572,17 @@ class ProtokollDerAufgabenTests(unittest.TestCase):
         g._quellbericht_ins_protokoll("pack_folder", "C:/x.zip")
         self.assertEqual(["bericht.nicht_pruefbar", "bericht.einbau|liste=DLC EMU"], g._log)
 
+    def test_beim_ziel_paket_steht_nicht_dass_eingebaut_wird(self) -> None:
+        """Ein Paket nimmt keinen Einbau auf; das sagt die Zeile aus ``_mode_zu_paket`` - "Eingebaut wird: ..." widerspraeche ihr."""
+        for ziel, einbau, erwartet in (("pkg", ("AMPR EMU", "PlayGo"), None), ("pkg", (), "bericht.einbau_nichts"),
+                                       ("ffpkg", ("PlayGo",), "bericht.einbau|liste=PlayGo")):
+            for fakten in (fc.QuellFakten(), None):
+                with self.subTest(ziel=ziel, einbau=einbau, pruefbar=fakten is not None):
+                    g = self._gui(fakten, einbau=einbau)
+                    g._lauf_zielformat = ziel
+                    g._quellbericht_ins_protokoll("universal_convert", "C:/x")
+                    self.assertEqual([erwartet] if erwartet else [], [z for z in g._log if z.startswith("bericht.einbau")])
+
     def test_die_sammelkonvertierung_und_aufgaben_ohne_zielformat_schreiben_nichts(self) -> None:
         for modus in ("batch_convert", "inspect", "ampr_manager", "dump_validator"):
             with self.subTest(modus=modus):

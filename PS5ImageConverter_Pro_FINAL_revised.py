@@ -42097,18 +42097,22 @@ class PS5ConverterGUI:
             fakten = self._quellfakten_der_quelle(src)
             if not getattr(self, "is_running", True):
                 return
+            # Ein .pkg als Ziel (Aufgaben 5/6, _mode_zu_paket): Ohne PlayGo-Tabelle im Spiel bekommt das Paket nur einen Chunk -
+            # der Bericht sagt das, statt "nichts noetig" (Forum 14.12.2026).
+            paket = str(getattr(self, "_lauf_zielformat", "") or "") == pkg_quelle.ZIEL_PAKET
             if fakten is None:
                 self._append_to_log(self._t("bericht.nicht_pruefbar"))
             else:
                 konsole = self._konsole_fw_bekannt() or ""
-                # Ein .pkg als Ziel (Aufgaben 5/6, _mode_zu_paket): Ohne PlayGo-Tabelle im Spiel bekommt das Paket nur einen Chunk -
-                # der Bericht sagt das, statt "nichts noetig" (Forum 14.12.2026).
-                paket = str(getattr(self, "_lauf_zielformat", "") or "") == pkg_quelle.ZIEL_PAKET
                 for text in quellbericht.protokoll(quellbericht.zeilen(fakten, self._t, konsole, paket=paket), self._t):
                     self._append_to_log(text)
             liste = self._einbau_liste()
-            self._append_to_log(self._t("bericht.einbau", liste=", ".join(liste)) if liste
-                                else self._t("bericht.einbau_nichts"))
+            # Ein Paket nimmt keinen Einbau auf: Stehen Haken (auch die selbst gesetzten - ihre Kaestchen sind beim Ziel .pkg seit
+            # 17.12.2026 ausgeblendet), saehe "Eingebaut wird: AMPR EMU, PlayGo" wie ein Widerspruch zur Zeile danach aus
+            # (``pkgquelle.log_einbau_wirkt_nicht`` in ``_mode_zu_paket`` nennt dieselbe Liste). Gemessen am 18.12.2026.
+            if not (paket and liste):
+                self._append_to_log(self._t("bericht.einbau", liste=", ".join(liste)) if liste
+                                    else self._t("bericht.einbau_nichts"))
         except Exception as exc:  # noqa: BLE001 - eine Auskunft, kein Hindernis fuer den Lauf
             logger.debug("Bericht zur Quelle nicht schreibbar: %s", exc)
 
