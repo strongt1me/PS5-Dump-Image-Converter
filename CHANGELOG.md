@@ -2,11 +2,11 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.7):** Fehlerbehebungen aus einer Gesamtprüfung, eine Mindestgröße für die Seite PKG / FPKG und neue Fassungen von Dump Forge, AMPR EMU NG und vielen mitgelieferten Payloads.
+> **Kurz zum aktuellen Stand (v2.0.8):** Neuer Knopf Orbit Play, Paket-Einstellungen direkt neben ZIELFORMAT, eine Warnung bei zu wenigen PlayGo-Chunks im Paket, viele Fehlerbehebungen und neue Fassungen von Kraken Mount, Dump Forge und mitgelieferten Payloads.
 
 ---
 
-## v2.0.8 – in Vorbereitung
+## v2.0.8 – 18.12.2026
 
 - **Neu:** Knopf 13 „Orbit-Play-PS5“ unter KONSOLE: schickt den Orbit-Play-Helfer an die PS5, zeigt den Vertrauenscode und lädt die Desktop-App für dein System herunter, geprüft und mit Fortschrittsanzeige auch beim Einrichten; dazu eine eigene Anleitung in fünf Sprachen.
 - **Neu:** „Konsole & Payloads“ führt den Orbit-Play-Helfer mit Port 34179 in der Liste der Dienste.
@@ -43,11 +43,12 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** „Nur Index neu bauen“ im AMPR EMU Manager hielt jeden aus einem .pkg entpackten Ordner für einen APR-Titel und legte AMPR EMU dazu; bindet das Spiel libSceAmpr gar nicht ein, fragt das Programm jetzt.
 - **Behoben:** Bei 100 % Windows-Skalierung bleibt das Protokoll der PKG-Seite auch auf niedrigen Bildschirmen (1280 × 1024, 1600 × 900) lesbar, und in der spanischen Oberfläche steht die höchste Packstufe ganz im Feld.
 - **Behoben:** Der Y2JB Updater nutzt den FTP-Port aus den Einstellungen, den das Programm eben geprüft hat, statt mehrere Ports durchzuprobieren.
-- **Behoben:** Wurde ein `.ffpkg` mit Administratorrechten in einen Ordner entpackt, waren danach alle Dateien darin schreibgeschützt. AMPR EMU und die Asset-Packs ließen sich in so einen Ordner nicht mehr einbauen („Zugriff verweigert“). Neue Ordner haben den Schreibschutz nicht mehr, und in schon entpackte baut das Programm jetzt trotzdem ein.
+- **Behoben:** Ein mit Administratorrechten entpacktes `.ffpkg` hinterließ schreibgeschützte Dateien, sodass AMPR EMU und Asset-Packs dort mit „Zugriff verweigert“ scheiterten; neue Ordner sind nicht mehr schreibgeschützt, und in schon entpackte baut das Programm trotzdem ein.
 - **Behoben:** Wurde das Programm beendet, während es für Titel und Bild gerade ein `.ffpkg` als Laufwerk eingehängt hatte, blieb das Laufwerk stehen, und die Datei war bis zum Neustart gesperrt. Jetzt hängt das Programm es beim Beenden aus.
 - **Aktualisiert:** Dump Forge 0.6.3 → 0.6.4, die Konsolen-ELF mit AMPR EMU NG 0.5.3.
-- **Aktualisiert:** Kraken Mount 0.4.5 → 0.5.1 (nimmt jetzt auch PS4-Spiele an, auch von der M.2-SSD, bringt AMPR EMU NG 0.5.3 mit; Handbuch und FAQ nennen das), PS5Upload 13.1.29 → 13.1.39, PS5 Cooling & System Center – Pro 2.11.0 → 2.14.0 und PS5 Cleanup 1.7 → 1.8.
-- **Aktualisiert:** Web File Manager 1.16 → 1.17 (setzt abgebrochene Übertragungen fort), kstuff-ng 1.04 → 1.05 (laut Autor weniger Last im Hintergrund und stabiler im Ruhemodus), PrefBar 0.3.1 → 0.4.0 (legt beim Start eine Kachel im Medienbereich der Konsole an) und ftpsrv 0.22 → 0.23 (setzt abgebrochene Uploads richtig fort).
+- **Aktualisiert:** Kraken Mount 0.4.5 → 0.5.1 (nimmt jetzt auch PS4-Spiele an, auch von der M.2-SSD, bringt AMPR EMU NG 0.5.3 mit; Handbuch und FAQ nennen das), PS5Upload 13.1.29 → 13.1.40, PS5 Cooling & System Center – Pro 2.11.0 → 2.14.0 und PS5 Cleanup 1.7 → 1.8.
+- **Aktualisiert:** Web File Manager 1.16 → 1.17 (setzt abgebrochene Übertragungen fort), kstuff-ng 1.04 → 1.05, PrefBar 0.3.1 → 0.4.0 (legt beim Start eine Kachel im Medienbereich an) und ftpsrv 0.22 → 0.23.
+- **Aktualisiert:** Garlic SaveMgr 2.0.4 → 2.0.6 (nimmt ZIP-Archive mit mehreren Spielständen an) und PatchDL 0.3.15 → 0.3.17.
 
 ---
 

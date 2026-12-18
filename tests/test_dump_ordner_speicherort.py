@@ -177,7 +177,10 @@ class DumpOrdnerCliTests(unittest.TestCase):
             with open(HAUPTDATEI, encoding="utf-8") as f:
                 quelle = f.read()
         i = quelle.index("def _run_cli(")
-        rumpf = quelle[i:i + 8000]
+        # Der ganze Rumpf bis zur naechsten Funktion auf oberster Ebene. Ein festes Fenster von 8000 Zeichen
+        # reichte nicht mehr, seit _run_cli vorab --format und --temp prueft (Volllauf 18.12.2026).
+        ende = quelle.find("\ndef ", i + 1)
+        rumpf = quelle[i:ende if ende > 0 else len(quelle)]
         self.assertIn('getattr(args, "dump_im_arbeitsordner", None)', rumpf)
         self.assertIn("app._dump_im_arbeitsordner_cli = bool(_dump_cli)", rumpf)
 

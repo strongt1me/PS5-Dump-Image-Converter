@@ -2,11 +2,11 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.7):** Fixes from a full review, a minimum size for the PKG / FPKG page and new versions of Dump Forge, AMPR EMU NG and many bundled payloads.
+> **In short (v2.0.8):** A new Orbit Play button, package settings right next to TARGET FORMAT, a warning when a package gets too few PlayGo chunks, many fixes and new versions of Kraken Mount, Dump Forge and bundled payloads.
 
 ---
 
-## v2.0.8 – in preparation
+## v2.0.8 – 2026-12-18
 
 - **New:** Button 13 “Orbit-Play-PS5” under CONSOLE: sends the Orbit Play helper to the PS5, shows the trust code and downloads the desktop app for your system, verified and with a progress bar while setting it up as well; plus its own guide in five languages.
 - **New:** “Console & payloads” lists the Orbit Play helper with port 34179 among the services.
@@ -43,11 +43,12 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** “Rebuild index only” in the AMPR EMU Manager took every folder unpacked from a .pkg for an APR title and added AMPR EMU; if the game does not import libSceAmpr at all, the program now asks.
 - **Fixed:** At 100 % Windows scaling, the log on the PKG page stays readable on low screens (1280 × 1024, 1600 × 900), and the Spanish interface shows the highest compression level in full in its field.
 - **Fixed:** The Y2JB Updater uses the FTP port from the settings that the program has just checked, instead of trying several ports.
-- **Fixed:** After unpacking a `.ffpkg` to a folder with administrator rights, every file in it was write-protected. AMPR EMU and the asset packs could then no longer be installed into that folder ("Access denied"). New folders no longer carry the write protection, and folders unpacked earlier now work as well.
+- **Fixed:** A `.ffpkg` unpacked with administrator rights left write-protected files, so AMPR EMU and asset packs failed there with "Access denied"; new folders are no longer write-protected, and folders unpacked earlier work as well.
 - **Fixed:** If the program was closed while it had a `.ffpkg` mounted as a drive to read its title and image, the drive stayed behind and the file was locked until a restart. The program now unmounts it when it ends.
 - **Updated:** Dump Forge 0.6.3 → 0.6.4, the console ELF with AMPR EMU NG 0.5.3.
-- **Updated:** Kraken Mount 0.4.5 → 0.5.1 (now also takes PS4 games, also from the M.2 SSD, and bundles AMPR EMU NG 0.5.3; the manual and FAQ say so), PS5Upload 13.1.29 → 13.1.39, PS5 Cooling & System Center – Pro 2.11.0 → 2.14.0 and PS5 Cleanup 1.7 → 1.8.
-- **Updated:** Web File Manager 1.16 → 1.17 (resumes interrupted transfers), kstuff-ng 1.04 → 1.05 (less background load and steadier in rest mode, according to the author), PrefBar 0.3.1 → 0.4.0 (adds a tile to the console's media section on start) and ftpsrv 0.22 → 0.23 (resumes interrupted uploads correctly).
+- **Updated:** Kraken Mount 0.4.5 → 0.5.1 (now also takes PS4 games, also from the M.2 SSD, and bundles AMPR EMU NG 0.5.3; the manual and FAQ say so), PS5Upload 13.1.29 → 13.1.40, PS5 Cooling & System Center – Pro 2.11.0 → 2.14.0 and PS5 Cleanup 1.7 → 1.8.
+- **Updated:** Web File Manager 1.16 → 1.17 (resumes interrupted transfers), kstuff-ng 1.04 → 1.05, PrefBar 0.3.1 → 0.4.0 (adds a tile to the media section on start) and ftpsrv 0.22 → 0.23.
+- **Updated:** Garlic SaveMgr 2.0.4 → 2.0.6 (imports ZIP archives with several saves) and PatchDL 0.3.15 → 0.3.17.
 
 ---
 

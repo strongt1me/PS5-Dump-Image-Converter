@@ -79,6 +79,13 @@ class VerwaisteAttributeTests(unittest.TestCase):
     #: einer Faehigkeit, nicht nach einem Wert - das ist Absicht.
     METHODEN = {"_load_setting"}
 
+    #: Diese Merker setzt ein anderes Modul von aussen auf das Hauptfenster (``g.name = ...``). Der Test haelt
+    #: nach, dass sie dort wirklich noch gesetzt werden - sonst waere die Ausnahme selbst verwaist.
+    IN_ANDEREM_MODUL_GESETZT = {
+        "_haken_behalten": "ps5_validator/ui/ps5_pkg_fenster.py",     # _uebergeben, Haken beim Umschalten behalten
+        "_seite7_uebergibt": "ps5_validator/ui/ps5_pkg_fenster.py",   # _uebergeben, Start aus Seite 7 zulassen
+    }
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.quelle = HAUPTDATEI.read_text(encoding="utf-8")
@@ -96,6 +103,12 @@ class VerwaisteAttributeTests(unittest.TestCase):
             if name in self.gesetzt:
                 continue
             if name in self.UEBER_SCHLEIFE_GESETZT or name in self.METHODEN:
+                continue
+            if name in self.IN_ANDEREM_MODUL_GESETZT:
+                modul = HAUPTDATEI.parent / self.IN_ANDEREM_MODUL_GESETZT[name]
+                _l, dort_gesetzt = _gelesen_und_gesetzt(modul.read_text(encoding="utf-8"))
+                self.assertIn(name, dort_gesetzt,
+                              "%s wird in %s nicht mehr gesetzt - Ausnahme pruefen" % (name, modul.name))
                 continue
             if ("def %s(" % name) in self.quelle:
                 continue      # doch eine Methode
