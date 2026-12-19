@@ -12,6 +12,19 @@ Zielfelder und des Hauptfensters ein.
 
 **Nicht ueberall gemessen:** ob der Explorer die Ablage bei einem Tk-Kindfenster bis zum Hauptfenster
 weiterreicht, zeigt nur der Versuch am laufenden Programm.
+
+**In der Fensterprozedur nie ein Tk-Aufruf** (gemessen am 19.12.2026, Forum: "Fenster schliessen, das Tool stuerzt
+ganz ab"): Die Prozedur laeuft mitten in Tcls Ereignisschleife, aber ausserhalb der Klammer, mit der ``_tkinter``
+seinen Python-Zustand verwaltet. Ein Tk-Aufruf dort setzt diesen Zustand zurueck, und der naechste Rueckruf derselben
+Runde (ein ``after``-Zeitgeber genuegt) beendet den Prozess: ``Fatal Python error: PyEval_RestoreThread ... the
+current Python thread state is NULL`` - das Fenster ist ohne Meldung weg. Zwei Wege fuehrten dorthin:
+
+* die Zielwahl (``winfo_rootx`` ...) lief in der Prozedur - jetzt reiht sie nur ein, der Abholtakt waehlt;
+* die Speicherbereinigung darf in **jeder** Python-Zeile zuschlagen, also auch in der Prozedur, und ruft dann die
+  Finalizer von ``tk.Variable``, ``tk.Image``, ``tkinter.font.Font`` und ``ImageTk.PhotoImage`` auf - alle rufen
+  Tcl. Typisch nach dem Schliessen eines Fensters (Muell mit Variablen und Bildern, dazu ein Schwall Nachrichten ans
+  Hauptfenster). :func:`aufraeumen_verschieben` laesst diese Finalizer deshalb nur noch einreihen; ausgefuehrt
+  werden sie im Abholtakt, einem gewoehnlichen Rueckruf des Hauptfadens.
 """
 from __future__ import annotations
 
@@ -55,6 +68,101 @@ def ziel_waehlen(punkt: tuple[int, int], ziele: Sequence[tuple[object, Callable]
         except Exception:  # noqa: BLE001
             continue
     return ziele[0][1]
+
+
+class _Aufschub:
+    """Der Stand des Verschiebens: was wartet, welche Wurzeln einen Abholtakt haben, die urspruenglichen Finalizer."""
+
+    schlange: "queue.SimpleQueue" = queue.SimpleQueue()      # put() ist aus Finalizern heraus erlaubt (wiedereintrittsfest)
+    wurzeln: "set[int]" = set()
+    gebunden: "set[int]" = set()        # Wurzeln, an denen <Destroy> schon haengt - ein zweites Anmelden bindet nicht noch einmal
+    originale: dict = {}
+
+
+#: Merkmal am Objekt: sein urspruenglicher Finalizer ist gelaufen (oder laeuft gerade) - nicht noch einmal einreihen.
+_AUFGERAEUMT = "_ablegen_admin_aufgeraeumt"
+
+
+def _aufschub_klassen() -> list:
+    """Die Klassen, deren Finalizer Tcl rufen: Variablen, Bilder, Schriften - und die Bilder von Pillow."""
+    import tkinter
+    import tkinter.font
+    klassen = [tkinter.Variable, tkinter.Image, tkinter.font.Font]
+    try:
+        from PIL import ImageTk
+        klassen += [ImageTk.PhotoImage, ImageTk.BitmapImage]
+    except Exception:  # noqa: BLE001 - ohne Pillow gibt es diese Bilder nicht
+        pass
+    return klassen
+
+
+def _ersatz_bauen(original):
+    def __del__(self):
+        if getattr(self, _AUFGERAEUMT, False):
+            return
+        if _Aufschub.wurzeln:
+            # Haelt das Objekt am Leben, bis der Abholtakt es holt - dort erst laeuft der Tcl-Aufruf.
+            _Aufschub.schlange.put((original, self))
+            return
+        original(self)
+
+    __del__._ablegen_admin_ersatz = True
+    return __del__
+
+
+def aufgeschobenes_abholen() -> int:
+    """Fuehrt die eingereihten Finalizer aus - nur aus einem Rueckruf des Hauptfadens. Gibt ihre Zahl zurueck."""
+    anzahl = 0
+    while True:
+        try:
+            original, objekt = _Aufschub.schlange.get_nowait()
+        except queue.Empty:
+            break
+        anzahl += 1
+        try:
+            try:
+                setattr(objekt, _AUFGERAEUMT, True)
+            except Exception:  # noqa: BLE001 - ohne das Merkmal ruft Python den Finalizer trotzdem nur einmal
+                pass
+            original(objekt)
+        except Exception:  # noqa: BLE001 - Fenster oder Interpreter schon weg: wie beim urspruenglichen Finalizer
+            pass
+        del objekt
+    return anzahl
+
+
+def aufschub_beenden(root) -> None:
+    """Die Wurzel hat keinen Abholtakt mehr (zerstoert): Wartendes jetzt ausfuehren, danach gilt wieder der alte Weg."""
+    _Aufschub.wurzeln.discard(id(root))
+    aufgeschobenes_abholen()
+
+
+def aufraeumen_verschieben(root) -> None:
+    """Laesst die Finalizer der Tk-Objekte nur noch einreihen, solange ``root`` einen Abholtakt hat.
+
+    Ohne angemeldete Wurzel bleibt alles beim Alten (sofort ausfuehren) - fuer Programme ohne die Fensterprozedur
+    aendert sich also nichts. Mehrfaches Anmelden derselben Wurzel ist folgenlos.
+    """
+    for klasse in _aufschub_klassen():
+        original = klasse.__dict__.get("__del__")
+        if original is None or getattr(original, "_ablegen_admin_ersatz", False):
+            continue
+        _Aufschub.originale[klasse] = original
+        klasse.__del__ = _ersatz_bauen(original)
+    _Aufschub.wurzeln.add(id(root))
+    if id(root) in _Aufschub.gebunden:
+        return
+
+    def _wurzel_weg(ereignis, root=root):
+        if getattr(ereignis, "widget", None) is root:
+            _Aufschub.gebunden.discard(id(root))
+            aufschub_beenden(root)
+
+    try:
+        root.bind("<Destroy>", _wurzel_weg, add="+")
+        _Aufschub.gebunden.add(id(root))
+    except Exception:  # noqa: BLE001 - ohne die Bindung bleibt der Aufschub, bis das Programm endet
+        logger.debug("Aufschub der Tk-Finalizer: <Destroy> nicht gebunden", exc_info=True)
 
 
 def installieren(root, ziele: Sequence[tuple[object, Callable]]) -> bool:
@@ -136,6 +244,9 @@ def installieren(root, ziele: Sequence[tuple[object, Callable]]) -> bool:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Ablage ueber WM_DROPFILES: Fenster %s nicht eingerichtet (%s)", hwnd, exc)
     logger.info("Ablage ueber WM_DROPFILES eingerichtet fuer %d von %d Fenstern %s", eingerichtet, len(fenster), fenster)
+    if eingerichtet > 0:
+        # Die Prozedur haengt: Ab jetzt darf kein Finalizer mehr Tcl rufen, wo die Speicherbereinigung ihn gerade trifft.
+        aufraeumen_verschieben(root)
     return eingerichtet > 0
 
 
@@ -177,14 +288,23 @@ def _prozedur_bauen(root, zustand: dict, ctypes, wintypes, user32, shell32, WNDP
     warteschlange: queue.SimpleQueue = queue.SimpleQueue()
 
     def _abholen():
-        # Tk-Aufrufe gehoeren nicht in die Fensterprozedur: sie reiht nur ein, dieser Takt fuehrt aus.
+        # Tk-Aufrufe gehoeren nicht in die Fensterprozedur: sie reiht nur ein, dieser Takt fuehrt aus - die Zielwahl
+        # (Feldgeometrie), die Behandler und die aufgeschobenen Finalizer der Tk-Objekte.
         try:
+            aufgeschobenes_abholen()
             while True:
                 try:
-                    behandler, daten = warteschlange.get_nowait()
+                    hwnd_zahl, punkt, namen = warteschlange.get_nowait()
                 except queue.Empty:
                     break
-                _aufrufen(behandler, daten)
+                if punkt is None:
+                    logger.warning("Ablage ueber WM_DROPFILES fehlgeschlagen: %s", namen)
+                    continue
+                logger.info("Ablage ueber WM_DROPFILES bei Fenster %s: %d Pfad(e) bei (%d,%d)",
+                            hwnd_zahl, len(namen), punkt[0], punkt[1])
+                behandler = ziel_waehlen(punkt, lebende_ziele(zustand))
+                if behandler is not None and namen:
+                    _aufrufen(behandler, pfade_in_liste(namen, root.tk))
             root.after(100, _abholen)
         except Exception:  # noqa: BLE001  - Fenster schon zerstoert
             pass
@@ -197,23 +317,19 @@ def _prozedur_bauen(root, zustand: dict, ctypes, wintypes, user32, shell32, WNDP
             logger.exception("Ablage-Behandler fehlgeschlagen")
 
     def _prozedur(hwnd, msg, wparam, lparam):
+        # Hier nie ein Tk-Aufruf, auch kein mittelbarer (Feldgeometrie, Protokoll): siehe Modulkopf. Nur Win32 und
+        # einreihen - Zielwahl und Meldungen macht der Abholtakt.
         hwnd_zahl = int(hwnd or 0)
         if msg == WM_DROPFILES:
-            logger.info("WM_DROPFILES angekommen bei Fenster %s", hwnd_zahl)
             try:
                 punkt = wintypes.POINT()
                 shell32.DragQueryPoint(wparam, ctypes.byref(punkt))
                 namen = _pfade(wparam)
                 shell32.DragFinish(wparam)
                 user32.ClientToScreen(hwnd, ctypes.byref(punkt))
-                behandler = ziel_waehlen((punkt.x, punkt.y), lebende_ziele(zustand))
-                logger.info("Ablage ueber WM_DROPFILES: %d Pfad(e) bei (%d,%d)", len(namen), punkt.x, punkt.y)
-                if behandler is not None and namen:
-                    daten = pfade_in_liste(namen, root.tk)
-                    warteschlange.put((behandler, daten))
-                    logger.info("Ablage eingereiht")
+                warteschlange.put((hwnd_zahl, (punkt.x, punkt.y), namen))
             except Exception as exc:  # noqa: BLE001
-                logger.warning("Ablage ueber WM_DROPFILES fehlgeschlagen: %s", exc)
+                warteschlange.put((hwnd_zahl, None, str(exc)))
             return 0
         return user32.CallWindowProcW(alte.get(hwnd_zahl), hwnd, msg, wparam, lparam)
 

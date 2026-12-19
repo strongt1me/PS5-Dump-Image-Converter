@@ -145,7 +145,7 @@ footer{
     <p class="unter">Kurze Antworten auf die Fragen, die bei der Arbeit mit dem Programm am häufigsten auftauchen – vom ersten Start über das Umwandeln bis zur PS5. Ausführlich steht alles im Benutzerhandbuch.</p>
     <div class="marken">
       <span class="marke">Version v2.0.8</span>
-      <span class="marke">Stand 18. Dezember 2026</span>
+      <span class="marke">Stand 19. Dezember 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -578,6 +578,7 @@ footer{
       <li>Gesendet wird nur, was nicht läuft, in der Reihenfolge der Tabelle. Ein Dienst, der „hängt“ (siehe unten), wird nicht noch einmal geschickt.</li>
       <li><strong>Port 9021</strong> gehört zu jedem Senden: Ist der ELF-Loader zu, öffnet das Programm ihn zuerst über den Payload Manager. Gelingt das nicht, bleiben die Favoriten ungesendet, und das Protokoll sagt es. Deshalb trägt der ELF-Loader keinen Stern – ebenso wenig ShadowMount+ und DPI&nbsp;v2, die das Programm nicht selbst startet.</li>
       <li>Der Haken <strong>Beim Programmstart automatisch senden</strong> (ab Werk an) schaltet nur das Senden beim Start ab; der Knopf <strong>Favoriten senden</strong> bleibt Ihrer.</li>
+      <li>Ganz ohne Verbindung beim Start: Ohne den Haken <strong>Beim Programmstart mit der PS5 verbinden</strong> (ab Werk an) sucht das Programm beim Start keine PS5, lädt keinen ELF-Loader und sendet nichts – etwa, wenn auf der Konsole gerade ein Spiel läuft. Das Protokoll des Hauptfensters nennt es. Auch Knopf 1 zeigt dann nur die Seite, ohne zu suchen; <strong>Konsole prüfen</strong> und <strong>Favoriten senden</strong> arbeiten weiter auf Druck. Läuft beim Programmstart ein Spiel auf der PS5, sendet das Programm auch mit gesetztem Haken nichts von selbst; das Protokoll nennt seine Kennung. Erkannt wird das Spiel an seinem Ordner unter <code>/mnt/sandbox</code>, den der FTP-Server (ftpsrv) zeigt – läuft kein FTP-Server, lässt es sich nicht erkennen. Die Suchantwort der Konsole nennt es nicht (gemessen mit Firmware 12.00).</li>
     </ul>
   </div>
 
@@ -628,7 +629,7 @@ footer{
       <li><strong>Neu – von Hand einbauen</strong> steht bei Engines mit eigenen Anpassungen, bei Archiven und bei Werkzeugen ohne Fassung im Dateinamen: Hier nennt das Fenster nur das Urteil und öffnet auf Wunsch die Freigabe-Seite.</li>
       <li>GitHub erlaubt ohne Anmeldung 60 Anfragen je Stunde; auch eine Antwort „unverändert“ zählt mit. Eine vollständige Prüfung stellt eine Anfrage je GitHub-Quelle und braucht damit fast das ganze Kontingent. Das Programm merkt sich jede Antwort: Eine weitere Prüfung innerhalb einer Stunde fragt eine schon beantwortete Quelle nicht erneut, sondern zeigt ihren gespeicherten Stand und sagt das im Protokoll des Fensters. Unter Windows fragt auch jeder Start des WebKit-Hosts einmal bei GitHub nach. Ist die Grenze erreicht, nennt das Fenster die Uhrzeit, ab der es wieder geht.</li>
     </ul>
-    <p class="hinweis">Bei elfldr, ftpsrv und klogsrv bleibt das Programm in der Tabelle, beim Starten (auch der Favoriten) und in seinen eigenen Abläufen bei der geprüften mitgelieferten Datei; die geholte steht in der Schnellauswahl zum Senden bereit.</p>
+    <p class="hinweis">Bei ftpsrv und klogsrv bleibt das Programm in der Tabelle, beim Starten (auch der Favoriten) und in seinen eigenen Abläufen bei der geprüften mitgelieferten Datei; die geholte steht in der Schnellauswahl zum Senden bereit. Beim ELF-Loader (elfldr) nimmt das Programm dagegen auch beim Verbinden und Nachladen die neueste vorhandene Fassung.</p>
   </div>
 
   <div class="frage">
@@ -724,7 +725,7 @@ footer{
 
   <div class="frage">
     <h3>Schickt das Programm Daten ins Internet?</h3>
-    <p>Von selbst fragt das Programm nur dreimal im Netz nach. Erstens nach fehlenden Metadaten: Fehlen Titel, Hersteller oder Kategorie, geht die <strong>Title-ID</strong> des Spiels an store.playstation.com sowie prosperopatches.com (PS5) bzw. orbispatches.com (PS4). Geholte Angaben bleiben 30 Tage gespeichert. Ab Werk ist das unter Windows und Linux an, auf dem Mac aus; umstellen lässt es sich in den Einstellungen unter <em>Metadaten aus dem Netz</em>. Beim Start sucht das Programm außerdem die PS5 im eigenen Netz – das verlässt Ihr Heimnetz nicht. Zweitens sucht es beim Start einmal am Tag bei GitHub nach einer neuen Fassung von ampr-emu-ng (NG) und holt sie gleich; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>AMPR EMU NG: NEUE FASSUNGEN</em>. Drittens sucht es beim Start einmal am Tag bei GitHub nach einer neueren Fassung des Programms selbst; herunterladen lässt sie sich erst nach Ihrer Bestätigung, und sie landet im Ordner <code>Downloads</code>, nie an der Stelle des laufenden Programms; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>NEUE FASSUNG DIESES PROGRAMMS</em>. Alle übrigen Downloads und Aktualisierungen laufen nur auf Ihren Knopfdruck.</p>
+    <p>Von selbst fragt das Programm nur dreimal im Netz nach. Erstens nach fehlenden Metadaten: Fehlen Titel, Hersteller oder Kategorie, geht die <strong>Title-ID</strong> des Spiels an store.playstation.com sowie prosperopatches.com (PS5) bzw. orbispatches.com (PS4). Geholte Angaben bleiben 30 Tage gespeichert. Ab Werk ist das unter Windows und Linux an, auf dem Mac aus; umstellen lässt es sich in den Einstellungen unter <em>Metadaten aus dem Netz</em>. Beim Start sucht das Programm außerdem die PS5 im eigenen Netz – das verlässt Ihr Heimnetz nicht. Zweitens sucht es beim Start einmal am Tag bei GitHub nach einer neuen Fassung von ampr-emu-ng (NG) und holt sie gleich; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>AMPR EMU NG: NEUE FASSUNGEN</em>. Drittens sucht es bei jedem Start bei GitHub nach einer neueren Fassung des Programms selbst; herunterladen lässt sie sich erst nach Ihrer Bestätigung, und sie landet im Ordner <code>Downloads</code>, nie an der Stelle des laufenden Programms; ab Werk an, abschaltbar unter <strong>EINSTELLUNGEN</strong> im Abschnitt <em>NEUE FASSUNG DIESES PROGRAMMS</em>. Alle übrigen Downloads und Aktualisierungen laufen nur auf Ihren Knopfdruck.</p>
   </div>
 
   <div class="frage">
@@ -742,7 +743,7 @@ footer{
 
 <footer>
   <span>PS5 Dump &amp; Image Converter – Häufige Fragen <strong>v2.0.8</strong></span>
-  <span>Stand 18. Dezember 2026 · Nur für eigene, rechtmäßig erworbene Inhalte</span>
+  <span>Stand 19. Dezember 2026 · Nur für eigene, rechtmäßig erworbene Inhalte</span>
 </footer>
 
 </body>

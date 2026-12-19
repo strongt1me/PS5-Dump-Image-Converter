@@ -77,6 +77,10 @@ ELFLDR_ORDNER = "elfldr"
 #: hier mit - test_payload_versand prueft, dass die Datei wirklich daliegt.
 ELFLDR_NAME = "elfldr-ps5_v0.28.elf"
 
+#: Muster aller elfldr-Fassungen. Das Programm nimmt die neueste vorhandene - die mitgelieferte (:data:`ELFLDR_NAME`)
+#: oder eine ueber "Updates" geholte neuere (seit 19.12.2026); der Name oben ist nur noch der Rueckfall.
+ELFLDR_MUSTER = "elfldr-ps5_v*.elf"
+
 #: Wie lange nach dem Start von elfldr auf Port 9021 gewartet wird.
 ELFLDR_WARTEN = 45.0
 
@@ -154,17 +158,23 @@ def ueber_elfldr(host: str, daten: bytes, port: int = ELFLDR_PORT,
     Payloads; ohne sie liesse sich Erfolg nicht von Fehlschlag
     unterscheiden.
 
-    ``timeout`` gilt je Sende- und Leseschritt, nicht fuer den ganzen
-    Versand. Das Mitlesen endet ausserdem nach :data:`LESEN_HOECHSTENS_S`
+    ``timeout`` ist die Stille, nach der das Mitlesen der Ausgabe endet - je
+    Leseschritt, nicht fuer den ganzen Versand. Verbunden und gesendet wird
+    mit mindestens :data:`SENDEN_MINDESTENS_S` je Schritt: Bis zum 19.12.2026
+    galt ``timeout`` auch dort, und die Dienste senden mit 3 s Lesezeit - eine
+    Stockung von 3 s (Funknetz, Konsole unter Last) brach den Versand dann
+    mittendrin ab, und beim Loader kam ein halbes Payload samt Ende an.
+    Das Mitlesen endet ausserdem nach :data:`LESEN_HOECHSTENS_S`
     Sekunden oder :data:`AUSGABE_HOECHSTENS` Bytes: Ein Payload, das in
     Abstaenden unter ``timeout`` weiter schreibt, hielt den Faden und die Seite
     "Konsole & Payloads" sonst unbegrenzt fest (Gesamtpruefung 28.11.2026).
     """
     teile: list[bytes] = []
     menge = 0
-    with socket.create_connection((host, int(port)), timeout=timeout) as verbindung:
+    with socket.create_connection((host, int(port)), timeout=max(float(timeout), SENDEN_MINDESTENS_S)) as verbindung:
         stueckweise_senden(verbindung, daten)
         verbindung.shutdown(socket.SHUT_WR)
+        verbindung.settimeout(float(timeout))
         ende = time.monotonic() + LESEN_HOECHSTENS_S
         while time.monotonic() < ende and menge < AUSGABE_HOECHSTENS:
             try:
@@ -177,6 +187,10 @@ def ueber_elfldr(host: str, daten: bytes, port: int = ELFLDR_PORT,
             menge += len(stueck)
     return b"".join(teile).decode("utf-8", "replace").strip()
 
+
+#: Zeitgrenze je Schritt fuer das Verbinden und Senden in :func:`ueber_elfldr` (Sekunden) - unabhaengig davon, wie kurz
+#: der Aufrufer danach mitlesen will.
+SENDEN_MINDESTENS_S = 30.0
 
 #: Wie lange :func:`ueber_elfldr` die Ausgabe eines Payloads hoechstens mitliest (Sekunden) - und wie viel.
 LESEN_HOECHSTENS_S = 120.0

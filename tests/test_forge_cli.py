@@ -477,7 +477,7 @@ class MitgelieferteBefehlszeilenTests(unittest.TestCase):
                 "linux-x64": ("ps5-dump-forge", ("elf", 0x3E)), "linux-arm64": ("ps5-dump-forge", ("elf", 0xB7)),
                 "macos-arm64": ("ps5-dump-forge", ("macho", 0x0100000C)), "macos-x64": ("ps5-dump-forge", ("macho", 0x01000007))}
     #: Die Fassung der Freigabe, wie sie in jeder Datei steht.
-    FASSUNG = b"0.6.4"
+    FASSUNG = b"0.7.0"
 
     def _tabelle(self) -> dict:
         text = (self.ORDNER / "README.md").read_text(encoding="utf-8")
@@ -528,6 +528,39 @@ class LesenMitAttrappeTests(_MitAttrappe):
             Path(pfad).write_bytes(b"x" * 2048)
         with mock.patch.dict(os.environ, {"FAKE_MODUS": modus, "FAKE_INSPECT": json.dumps(inspect)}):
             return fc.lesen(sys.executable, pfad, str(self.ordner), vorspann=(str(self.skript),))
+
+    def _fakten(self, inspect: dict, name: str = "Spiel.pkg"):
+        pfad = self.ordner / name
+        pfad.write_bytes(b"x" * 64)
+        with mock.patch.dict(os.environ, {"FAKE_MODUS": "ok", "FAKE_INSPECT": json.dumps(inspect)}):
+            return fc.quellfakten_lesen(sys.executable, str(pfad), vorspann=(str(self.skript),))
+
+    def test_ein_ps4_paket_liefert_keine_fakten(self) -> None:
+        """Seit Dump Forge 0.7.0 liest ``inspect`` auch PS4-Pakete (``ps4_kind``); bis 0.6.4 scheiterte es und es gab ``None``.
+
+        Gemessen 19.12.2026 mit 0.7.0 an einem echten PS4-Paket: ``kind`` = ``pkg``, ``ps4_kind`` = ``game``, ``lz4`` = ``null``, unter
+        den Dateien ``sce_sys/playgo-chunk.dat`` - ohne die Sperre folgte daraus "PlayGo fehlt" fuer ein Spiel, das keinen Stub braucht.
+        """
+        antwort = {"kind": "pkg", "title_id": "CUSA00001", "content_id": "EP0000-CUSA00001_00-TESTSPIEL0000001", "lz4": None,
+                   "ps4_kind": "game", "files": [{"path": "eboot.bin", "size": 1}, {"path": "sce_sys/playgo-chunk.dat", "size": 1}]}
+        self.assertTrue(fc.ist_ps4_paket(antwort))
+        self.assertIsNone(self._fakten(antwort))
+        ps5 = dict(antwort, ps4_kind=None)
+        self.assertFalse(fc.ist_ps4_paket(ps5))
+        fakten = self._fakten(ps5)
+        self.assertIsNotNone(fakten, "dieselbe Antwort ohne ps4_kind ist ein PS5-Paket und behaelt ihre Fakten")
+        self.assertEqual("sce_sys/playgo-chunk.dat", fakten.playgo_merkmal)
+
+    def test_ps4_ordner_und_abbild_bleiben_wie_bisher(self) -> None:
+        """Einen PS4-Ordner und ein PS4-Abbild las schon 0.6.4 (mit ``param.json``); daran aendert die Sperre nichts
+        (gemessen 19.12.2026: alte und neue Fassung liefern an beiden dieselben Fakten)."""
+        for art in ("folder", "exfat", "ffpkg", "ffpfs", "ffpfsc"):
+            with self.subTest(art=art):
+                antwort = {"kind": art, "title_id": "CUSA00001", "ps4_kind": "game", "files": [{"path": "eboot.bin", "size": 1}]}
+                self.assertFalse(fc.ist_ps4_paket(antwort))
+        for kein_paket in (None, [], "pkg", {}, {"kind": "pkg"}, {"kind": "pkg", "ps4_kind": ""}, {"ps4_kind": "game"}):
+            with self.subTest(antwort=kein_paket):
+                self.assertFalse(fc.ist_ps4_paket(kein_paket))
 
     def test_ein_abbild_wird_mit_titel_kennungen_cover_und_befunden_gelesen(self) -> None:
         info = self._lesen({"kind": "exfat", "title_id": "PPSA00001", "content_id": "UP0000-PPSA00001_00-AAAA",

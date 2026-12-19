@@ -611,7 +611,21 @@ def quellfakten_lesen(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = 
         daten = inspect_daten(werkzeug, pfad, abbruch=abbruch, popen_extra=popen_extra, vorspann=vorspann)
     except wz.Fehler:
         return None
+    if ist_ps4_paket(daten):
+        return None
     return quellfakten(daten, pfad)
+
+
+def ist_ps4_paket(daten: object) -> bool:
+    """Ist Forges ``inspect``-Antwort die eines PS4-Pakets (``\\x7fCNT``)?
+
+    Seit Dump Forge 0.7.0 liest ``inspect`` auch PS4-Pakete und nennt die Art in ``ps4_kind`` (``game``, ...). Bis 0.6.4 scheiterte es
+    daran ("not a PS5 package: this is a PS4 package"), und :func:`quellfakten_lesen` gab ``None``. Dabei bleibt es: Die Fakten gelten
+    PS5-Spielen (AMPR, PlayGo-Stub, Backport) - an einem PS4-Paket ergaeben sie "PlayGo fehlt", weil jedes eine
+    ``sce_sys/playgo-chunk.dat`` traegt und keines einen PlayGo-Emulator (gemessen 19.12.2026 mit 0.7.0 an einem echten PS4-Paket).
+    PS4-Pakete fuehrt das Programm ueber :mod:`pkg_quelle` (OrbisPkgTool, PS4 FFPFSC), nicht ueber Forge.
+    """
+    return isinstance(daten, dict) and str(daten.get("kind") or "").strip().lower() == "pkg" and bool(daten.get("ps4_kind"))
 
 
 #: Die Wurzeldateien, an denen ein Spielordner als gepackt zu erkennen ist: der Index der zstd-Packs (ampr-emu-ng) und das Manifest der

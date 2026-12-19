@@ -83,6 +83,11 @@ NG_DATEIEN = {
     # gescheiterten Lesezugriffs. Dateiformate und Indexspeicher unveraendert; innen "ampr-emu-ng 0.5.3". Digest = SHA256SUMS.
     "0.5.3 ng": "742f22b7c9993d7ab2462c45aeccb12a8b511ed29d169793cf6b0414e31cd428",
     "0.5.3 ng-debug": "23ef076ffd7654c91da27dcee7fee3ae24bd1757b27522daa51cfab0fcf8bafc",
+    # v0.5.4 (17.12.2026 19:51 UTC, "Latest", Marke auf 3c06e1d): ein stat auf eine Datei im Index des Spiels meldet nie die
+    # Aenderungszeit 0, sondern 1 s (Ghost of Tsushima Director's Cut blieb als FPKG schwarz, Issue #134). Dateiformate und
+    # Indexspeicher unveraendert; innen "ampr-emu-ng 0.5.4". Digest = GitHub-Digest = SHA256SUMS des Autors.
+    "0.5.4 ng": "61ad78cf0bcb8baa5f64d356139b501e696818dcf58dcd64828d0b1b2c753e15",
+    "0.5.4 ng-debug": "ca8ff854ee06f8d856933ea81a35793bb6d0da397a3c3e730a16c6595a017b0a",
 }
 
 
@@ -119,7 +124,8 @@ class BestandTests(unittest.TestCase):
         gui = G.__new__(G)
         eintraege = [e for e in gui._ampr_scan_einen_speicher(str(BESTAND)) if e["lib"] == "libSceAmpr.sprx"]
         paare = [(e["version"], e["variant"]) for e in eintraege]
-        for fassung in ("0.2.0", "0.3.0", "0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.4.0-beta", "0.4.1", "0.5.0", "0.5.1", "0.5.2", "0.5.3"):
+        for fassung in ("0.2.0", "0.3.0", "0.3.1", "0.3.2", "0.3.3", "0.3.4", "0.3.5", "0.4.0-beta", "0.4.1", "0.5.0", "0.5.1", "0.5.2", "0.5.3",
+                        "0.5.4"):
             self.assertIn((fassung, "ng"), paare)
             self.assertIn((fassung, "ng-debug"), paare)
         # 0.4.2.2 (24.11.2026, nur als Pack-Bau, vom Nutzer gebracht) steht als neueste Nummer ganz oben, ist aber ein reiner
@@ -129,7 +135,8 @@ class BestandTests(unittest.TestCase):
         # Nutzerwunsch 05.11.2026: die NG-Fassungen stehen unterhalb von 0.4.2.1 (mit seinen drei Bauarten),
         # neueste zuerst, und vor den aelteren Fassungen von drakmor.
         self.assertEqual({"0.4.2.1"}, {v for v, _ in paare[1:4]})
-        self.assertEqual([("0.5.3", "ng"), ("0.5.3", "ng-debug"), ("0.5.2", "ng"), ("0.5.2", "ng-debug"),
+        self.assertEqual([("0.5.4", "ng"), ("0.5.4", "ng-debug"),
+                          ("0.5.3", "ng"), ("0.5.3", "ng-debug"), ("0.5.2", "ng"), ("0.5.2", "ng-debug"),
                           ("0.5.1", "ng"), ("0.5.1", "ng-debug"), ("0.5.0", "ng"), ("0.5.0", "ng-debug"),
                           ("0.4.1", "ng"), ("0.4.1", "ng-debug"),
                           ("0.4.0-beta", "ng"), ("0.4.0-beta", "ng-debug"),
@@ -137,9 +144,9 @@ class BestandTests(unittest.TestCase):
                           ("0.3.3", "ng"), ("0.3.3", "ng-debug"),
                           ("0.3.2", "ng"), ("0.3.2", "ng-debug"),
                           ("0.3.1", "ng"), ("0.3.1", "ng-debug"), ("0.3.0", "ng"), ("0.3.0", "ng-debug"),
-                          ("0.2.0", "ng"), ("0.2.0", "ng-debug")], paare[4:30])
-        self.assertFalse(any(G._ampr_ist_ng(e) for e in eintraege[30:]), "danach nur noch Fassungen von drakmor")
-        self.assertEqual("0.3.6.6", paare[30][0])
+                          ("0.2.0", "ng"), ("0.2.0", "ng-debug")], paare[4:32])
+        self.assertFalse(any(G._ampr_ist_ng(e) for e in eintraege[32:]), "danach nur noch Fassungen von drakmor")
+        self.assertEqual("0.3.6.6", paare[32][0])
 
 
 class BetaTests(unittest.TestCase):
@@ -172,17 +179,18 @@ class BetaTests(unittest.TestCase):
         self.assertEqual(["0.4.1"], [a.fassung for a in neu])
 
     def test_zstd_waehlt_die_neueste_normale_ng_fassung(self) -> None:
-        """Seit 10.12.2026 ist das 0.5.3 (0.5.2 vom 05.12., 0.5.1 vom 23.11., 0.5.0 vom 20.11., 0.4.1 hatte den Spielstand-Fix der beta); die aelteren
+        """Seit 17.12.2026 ist das 0.5.4 (0.5.3 vom 10.12., 0.5.2 vom 05.12., 0.5.1 vom 23.11., 0.5.0 vom 20.11., 0.4.1 hatte den Spielstand-Fix der beta); die aelteren
         liegen darunter und bleiben waehlbar."""
         gui = G.__new__(G)
         eintraege = [e for e in gui._ampr_scan_einen_speicher(str(BESTAND))
                      if e["lib"] == "libSceAmpr.sprx" and e["variant"] == "ng"]
-        self.assertEqual("0.5.3", eintraege[0]["version"], "die neueste normale NG-Fassung = die zstd-Vorgabe")
-        self.assertEqual("0.5.2", eintraege[1]["version"], "die vorige Freigabe steht direkt darunter")
-        self.assertEqual("0.5.1", eintraege[2]["version"], "die davor liegende steht weiter darunter")
-        self.assertEqual("0.5.0", eintraege[3]["version"])
-        self.assertEqual("0.4.1", eintraege[4]["version"])
-        self.assertEqual("0.4.0-beta", eintraege[5]["version"], "die beta steht darunter, nicht mehr oben")
+        self.assertEqual("0.5.4", eintraege[0]["version"], "die neueste normale NG-Fassung = die zstd-Vorgabe")
+        self.assertEqual("0.5.3", eintraege[1]["version"], "die vorige Freigabe steht direkt darunter")
+        self.assertEqual("0.5.2", eintraege[2]["version"], "die davor liegende steht weiter darunter")
+        self.assertEqual("0.5.1", eintraege[3]["version"])
+        self.assertEqual("0.5.0", eintraege[4]["version"])
+        self.assertEqual("0.4.1", eintraege[5]["version"])
+        self.assertEqual("0.4.0-beta", eintraege[6]["version"], "die beta steht darunter, nicht mehr oben")
 
 
 class BeschriftungTests(unittest.TestCase):

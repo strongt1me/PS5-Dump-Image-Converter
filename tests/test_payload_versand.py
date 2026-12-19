@@ -113,6 +113,64 @@ class ElfldrTests(unittest.TestCase):
         self.assertLess(dauer, 5.0, "das Mitlesen endete nicht")
 
 
+class SendezeitTests(unittest.TestCase):
+    """Verbinden und Senden haben ihre eigene, lange Zeitgrenze - die kurze Lesezeit gilt erst fuer die Ausgabe.
+
+    Bis zum 19.12.2026 galt ``timeout`` (bei Diensten 3 s) auch je Sendestueck: Eine Stockung von 3 s brach den
+    Versand mittendrin ab, und beim Loader kam ein halbes Payload samt Ende der Uebertragung an.
+    """
+
+    class _Buchse:
+        def __init__(self, ablauf):
+            self.ablauf = ablauf
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            self.ablauf.append("zu")
+            return False
+
+        def send(self, daten):
+            self.ablauf.append("send")
+            return len(daten)
+
+        def shutdown(self, _wie):
+            self.ablauf.append("shutdown")
+
+        def settimeout(self, wert):
+            self.ablauf.append(("settimeout", wert))
+
+        def recv(self, _n):
+            self.ablauf.append("recv")
+            return b""
+
+    def _lauf(self, timeout):
+        from unittest import mock
+        ablauf = []
+
+        def _verbinden(_ziel, timeout=None):
+            ablauf.append(("verbinden", timeout))
+            return self._Buchse(ablauf)
+
+        with mock.patch.object(pv.socket, "create_connection", _verbinden):
+            pv.ueber_elfldr("10.0.0.5", b"\x7fELF" + b"x" * 10, timeout=timeout)
+        return ablauf
+
+    def test_die_kurze_lesezeit_gilt_erst_nach_dem_senden(self):
+        ablauf = self._lauf(3.0)
+        self.assertEqual(("verbinden", pv.SENDEN_MINDESTENS_S), ablauf[0])
+        self.assertGreaterEqual(pv.SENDEN_MINDESTENS_S, 30.0)
+        self.assertLess(ablauf.index("shutdown"), ablauf.index(("settimeout", 3.0)))
+        self.assertLess(ablauf.index(("settimeout", 3.0)), ablauf.index("recv"))
+        self.assertNotIn(("settimeout", 3.0), ablauf[:ablauf.index("shutdown")])
+
+    def test_eine_laengere_zeitgrenze_bleibt(self):
+        ablauf = self._lauf(120.0)
+        self.assertEqual(("verbinden", 120.0), ablauf[0])
+        self.assertIn(("settimeout", 120.0), ablauf)
+
+
 class AblageortTests(unittest.TestCase):
     """Der Ordnername kommt vom Dienst, nicht aus einer Vermutung."""
 

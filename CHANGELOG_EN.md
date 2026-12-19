@@ -6,6 +6,22 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.9 – in preparation
+
+- **New:** Checkbox “Connect to the PS5 at program start” on “Console & payloads”: without it the program looks for no PS5 by itself, loads no ELF loader and sends nothing – neither at start nor on button 1. Useful while a game is running on the console.
+- **Changed:** When connecting, the program always takes the newest ELF loader available – including a newer version fetched with “Updates”, no longer just the bundled one.
+- **Changed:** If a game is running on the PS5 at program start, the program sends nothing by itself – neither ELF loader nor favorites. It is detected by its folder under `/mnt/sandbox`, which the FTP server shows (the PS5's search reply does not name it). The buttons of the page still send.
+- **Changed:** The search for a newer version of the program now runs at every program start instead of at most once a day. A release published after the last search used to be reported only the next day – the button in the settings found it at once.
+- **Updated:** Dump Forge 0.6.4 → 0.7.0, the console ELF again with the newest AMPR EMU NG (0.5.4). Forge now also reads PS4 packages; the program keeps handling them with its own PS4 tools.
+- **Updated:** AMPR EMU NG 0.5.3 → 0.5.4 (Ghost of Tsushima Director's Cut stayed on a black screen as an FPKG). Images the program builds with Dump Forge now get 0.5.4 instead of the 0.5.1 Forge ships – on the PC and in the console ELF alike; it is also the default for zstd.
+- **Updated:** ps5upload 13.1.40 → 13.1.45 (changes in the apps on the computer and phone; the helper on the PS5 works the same).
+- **Changed:** When connecting, a previously saved PS5 address first gets only the ports typical of a PS5; only when the PS5 answers there do the others follow (before, port 9100 of an old address got a web request – if a network printer now sits there, it may print it). The FTP service probe signs off with QUIT instead of dropping the connection.
+- **Changed:** A favorite that was sent to the PS5 at program start but whose port then stayed closed from the PC is not sent again by itself at the next start (it may still be running); the log says so. “Send favorites” still sends it, and after a console restart it goes out by itself again.
+- **Changed:** On exit the program unmounts several mounted `.ffpkg` at the same time, at most about 25 seconds in total; before, one after another, up to 35 seconds per drive when unmounting got stuck.
+- **Fixed:** When run as administrator, the program could vanish without a message when a window was closed – a hard abort in the drag-and-drop hook. The hook now calls the interface only from the main window's timer.
+- **Fixed:** If the line stalled for 3 seconds while a service was being sent, the transfer was cut off and the loader received half a payload. Sending now allows 30 seconds per step.
+- **Fixed:** Before sending a favorite by itself, the program asks its port once more – for ftpsrv and klogsrv also the configured one. A running service is no longer sent twice.
+
 ## v2.0.8 – 2026-12-18
 
 - **New:** Button 13 “Orbit-Play-PS5” under CONSOLE: sends the Orbit Play helper to the PS5, shows the trust code and downloads the desktop app for your system, verified and with a progress bar while setting it up as well; plus its own guide in five languages.

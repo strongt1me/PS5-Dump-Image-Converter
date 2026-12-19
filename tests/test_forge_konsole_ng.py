@@ -2,7 +2,7 @@
 
 Forge setzt beim Umwandeln auf der PS5 die ampr-emu-ng ein, die in sein ELF einkompiliert ist (``runtime.rs``, als
 zstd-Rahmen eingebettet); einen Schalter fuer eine andere gibt es nicht. Das Programm liefert deshalb ein selbst gebautes
-ELF mit der NG 0.5.3 statt der 0.5.1 der Freigabe (Quelltext und Bauweg in ``helloworld/ps5-dump-forge-0.6.4-ng0.5.3/``).
+ELF mit der NG 0.5.4 statt der 0.5.1 der Freigabe (Quelltext und Bauweg in ``helloworld/ps5-dump-forge-0.7.0-ng0.5.4/``).
 Dieser Waechter entpackt die eingebetteten Rahmen und prueft die Fassung - auch in der Selbstkopie (Stufe 1), die Forge
 nach ``/data/dumpforge`` schreibt und die die Kachel startet.
 """
@@ -18,8 +18,8 @@ import zstandard
 PROJEKT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORDNER = os.path.join(PROJEKT, "helloworld")
 #: Die NG, die im Forge-ELF stecken soll - dieselbe wie die neueste "ng" im Versionsspeicher des Programms.
-SOLL = "0.5.3"
-QUELLORDNER = os.path.join(ORDNER, "ps5-dump-forge-0.6.4-ng0.5.3")
+SOLL = "0.5.4"
+QUELLORDNER = os.path.join(ORDNER, "ps5-dump-forge-0.7.0-ng0.5.4")
 ZSTD_MAGIE = b"\x28\xb5\x2f\xfd"
 NG_MARKE = re.compile(rb"ampr-emu-ng (\d+\.\d+\.\d+)")
 
@@ -83,7 +83,7 @@ class ForgeKonsolenNgTests(unittest.TestCase):
 
     def test_ng_wie_im_versionsspeicher(self) -> None:
         # Byte fuer Byte dieselbe Datei, die das Programm am PC nach jedem Forge-Abbild einsetzt (_ampr_neueste_ng) - die
-        # unveraenderte Freigabe v0.5.3 (SHA-256 742f22b7..., gleich dem GitHub-Digest).
+        # unveraenderte Freigabe v0.5.4 (SHA-256 61ad78cf..., gleich dem GitHub-Digest).
         with open(os.path.join(PROJEKT, "PlayGo & AMPR_EMU", "AMPR_EMU", SOLL + " ng", "libSceAmpr.sprx"), "rb") as f:
             speicher = f.read()
         funde = ng_rahmen(self.daten) + ng_rahmen(selbstkopie(self.daten))
@@ -94,7 +94,7 @@ class ForgeKonsolenNgTests(unittest.TestCase):
 
     def test_quelltext_liegt_bei(self) -> None:
         # GPL-3.0: Zum selbst gebauten ELF gehoert der entsprechende Quelltext (Aenderung + Bauweg).
-        for name in ("README.md", "ng053.patch"):
+        for name in ("README.md", "ng054.patch"):
             with self.subTest(datei=name):
                 self.assertTrue(os.path.isfile(os.path.join(QUELLORDNER, name)))
 

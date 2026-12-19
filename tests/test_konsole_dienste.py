@@ -1308,5 +1308,219 @@ class ProsperoMgrHinweisTests(unittest.TestCase):
         self.assertIsNone(app._konsole_webdienst_hinweis_fenster)
 
 
+class _FtpMitQuit:
+    """Ein FTP-Dienst, der mehrzeilig gruesst und mitschreibt, was danach kommt - auf ``QUIT`` antwortet er mit "221"."""
+
+    def __enter__(self):
+        self.empfangen: list[bytes] = []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._schleife, daemon=True).start()
+        return self
+
+    def _schleife(self):
+        while True:
+            try:
+                verbindung, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._bedienen, args=(verbindung,), daemon=True).start()
+
+    def _bedienen(self, verbindung):
+        with verbindung:
+            try:
+                for teil in FTPSRV_GRUSS:
+                    verbindung.sendall(teil)
+                verbindung.settimeout(2.0)
+                gelesen = b""
+                while b"\n" not in gelesen:
+                    stueck = verbindung.recv(64)
+                    if not stueck:
+                        break
+                    gelesen += stueck
+                self.empfangen.append(gelesen)
+                if gelesen.startswith(b"QUIT"):
+                    verbindung.sendall(b"221 Goodbye.\r\n")
+            except OSError:
+                self.empfangen.append(b"<abgerissen>")
+
+    def __exit__(self, *_a):
+        self.sock.close()
+        return False
+
+
+def _warten_auf(bedingung, grenze: float = 3.0) -> bool:
+    ende = time.monotonic() + grenze
+    while time.monotonic() < ende:
+        if bedingung():
+            return True
+        time.sleep(0.02)
+    return bedingung()
+
+
+class StartwegTests(unittest.TestCase):
+    """Startweg zur PS5 (19.12.2026): FTP-Probe mit QUIT, hoechstens GLEICHZEITIG Verbindungen, Kenndienste fuer fremde Adressen."""
+
+    def test_die_ftp_probe_meldet_sich_mit_quit_ab(self):
+        """Bis zum 19.12.2026 schloss die Probe mitten im Gruss - der ftpsrv sah jedes Mal einen abgerissenen Zugang."""
+        with _FtpMitQuit() as ftp:
+            eintrag = kd.Dienst("ftpsrv", ftp.port, begruessung=True)
+            self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+            self.assertTrue(_warten_auf(lambda: ftp.empfangen), "der Dienst bekam nichts")
+            self.assertEqual([b"QUIT\r\n"], ftp.empfangen)
+
+    def test_auch_die_versionsfrage_meldet_sich_ab(self):
+        with _FtpMitQuit() as ftp:
+            eintrag = kd.Dienst("ftpsrv", ftp.port, begruessung=True, version_muster=kd.dienst("ftpsrv").version_muster)
+            self.assertEqual("1.16-ng-stable", kd.laufende_version("127.0.0.1", eintrag, zeit=1.0))
+            self.assertTrue(_warten_auf(lambda: ftp.empfangen))
+            self.assertEqual([b"QUIT\r\n"], ftp.empfangen)
+
+    def test_ohne_ftp_gruss_geht_kein_quit_hinaus(self):
+        """Gegenprobe: Wer nicht mit "220" gruesst, bekommt nichts geschickt."""
+        verbindung = mock.Mock()
+        kd._ftp_abmelden(verbindung, b"SSH-2.0-irgendwas\r\n", 1.0)
+        kd._ftp_abmelden(verbindung, b"", 1.0)
+        verbindung.sendall.assert_not_called()
+
+    def test_alle_dienste_auf_einmal(self):
+        """Gemessen am 19.12.2026 an der PS5: Geschlossene Ports schweigen (kein RST), jeder kostet die volle Zeitschranke.
+        Mit 8 gleichzeitig dauerte die Abfrage 2,5 s statt 0,6 s, bei gleichen Antworten - also alle auf einmal."""
+        self.assertGreaterEqual(kd.GLEICHZEITIG, len(kd.KATALOG))
+
+    def test_hoechstens_gleichzeitig_viele_fragen(self):
+        """Die Obergrenze haelt, wenn der Katalog sie einmal uebersteigt (hier mit 4 nachgestellt)."""
+        stand = {"jetzt": 0, "hoechstens": 0}
+        schloss = threading.Lock()
+
+        def _fragen(_adresse, eintrag, _zeit=kd.ZEITSCHRANKE):
+            with schloss:
+                stand["jetzt"] += 1
+                stand["hoechstens"] = max(stand["hoechstens"], stand["jetzt"])
+            time.sleep(0.03)
+            with schloss:
+                stand["jetzt"] -= 1
+            return (eintrag.schluessel == "klogsrv", False)
+
+        with mock.patch.object(kd, "dienst_pruefen", _fragen), mock.patch.object(kd, "laufende_version", return_value=""), \
+                mock.patch.object(kd, "GLEICHZEITIG", 4):
+            uebersicht = kd.pruefen("10.0.0.5", zeit=0.5)
+        self.assertEqual(len(kd.KATALOG), len(uebersicht))
+        self.assertEqual(["klogsrv"], [s.dienst.schluessel for s in uebersicht if s.laeuft], "jeder Eintrag wurde gefragt")
+        self.assertLessEqual(stand["hoechstens"], 4)
+        self.assertGreater(stand["hoechstens"], 1, "nebenlaeufig, nicht nacheinander")
+
+    def test_eine_langsame_version_haelt_keinen_zustand_auf(self):
+        """Die Versionen kommen in einer zweiten Runde: Ein Faden, der auf eine Version wartet, fragt keinen Port mehr."""
+        def _fragen(_adresse, eintrag, _zeit=kd.ZEITSCHRANKE):
+            return (eintrag.schluessel in ("pldmgr", "ftpsrv", "klogsrv", "bfpilot"), False)
+
+        def _version(_adresse, eintrag, _zeit=kd.ZEITSCHRANKE):
+            time.sleep(0.2)
+            return "1.0"
+
+        with mock.patch.object(kd, "dienst_pruefen", _fragen), mock.patch.object(kd, "laufende_version", _version):
+            uebersicht = kd.pruefen("10.0.0.5", zeit=0.3)
+        self.assertEqual({"pldmgr", "ftpsrv", "klogsrv", "bfpilot"}, {s.dienst.schluessel for s in uebersicht if s.laeuft})
+        self.assertEqual({"pldmgr": "1.0", "ftpsrv": "1.0"},
+                         {s.dienst.schluessel: s.version for s in uebersicht if s.version})
+
+    def test_die_kenndienste_sind_die_ps5_typischen(self):
+        self.assertEqual(kd.PS5_TYPISCH, {d.schluessel for d in kd.PS5_KENNDIENSTE})
+        self.assertNotIn(9100, {d.port for d in kd.PS5_KENNDIENSTE}, "9100 ist auch der Druckerport")
+        self.assertFalse(any(d.fremde_seite for d in kd.PS5_KENNDIENSTE), "keine Startseite fremder Dienste")
+
+    def test_ohne_versionen_geht_keine_http_anfrage_hinaus(self):
+        """Die Kennung an einer fremden Adresse fragt keine Version (pldmgr: ``GET /version`` an 8084)."""
+        with mock.patch.object(kd, "dienst_pruefen", return_value=(True, False)), \
+                mock.patch.object(kd, "laufende_version", side_effect=AssertionError("Version gefragt")) as version:
+            uebersicht = kd.pruefen("10.0.0.5", zeit=0.3, dienste=kd.PS5_KENNDIENSTE, mit_version=False)
+        version.assert_not_called()
+        self.assertTrue(uebersicht.ps5_typisch)
+
+
+class _FtpAttrappe:
+    """Ersetzt ``ftplib.FTP``: haelt fest, was gefragt wurde; ``fehler`` wirft an der genannten Stelle."""
+
+    def __init__(self, namen=(), fehler: str = "", quit_fehler: bool = False) -> None:
+        self.namen = list(namen)
+        self.fehler = fehler
+        self.quit_fehler = quit_fehler
+        self.befehle: list[tuple] = []
+
+    def __call__(self):
+        return self
+
+    def _schritt(self, name, *werte):
+        self.befehle.append((name,) + werte)
+        if self.fehler == name:
+            raise OSError("%s gescheitert" % name)
+
+    def connect(self, adresse, port, timeout=None):
+        self._schritt("connect", adresse, port)
+
+    def login(self):
+        self._schritt("login")
+
+    def nlst(self, pfad):
+        self._schritt("nlst", pfad)
+        return list(self.namen)
+
+    def quit(self):
+        self.befehle.append(("quit",))
+        if self.quit_fehler or self.fehler == "connect":
+            raise OSError("nicht verbunden")
+
+    def close(self):
+        self.befehle.append(("close",))
+
+
+class LaufendeSpieleTests(unittest.TestCase):
+    """Laeuft ein Spiel? Der Sandbox-Ordner ueber ftpsrv (19.12.2026) - die Suchantwort nennt es auf FW 12.00 nicht."""
+
+    #: Wie an der PS5 gemessen (ASTRO's PLAYROOM lief), dazu ein zweiter Ordner desselben Titels und volle Pfade.
+    GEMESSEN = [".", "..", "NPXS40000_000", "NPXS40028_000", "PPSA01325_000", "download", "pfsmnt"]
+
+    def _lesen(self, attrappe, **werte):
+        import ftplib
+        with mock.patch.object(ftplib, "FTP", attrappe):
+            return kd.laufende_spiele("10.0.0.5", **werte)
+
+    def test_wie_an_der_konsole_gemessen(self):
+        ftp = _FtpAttrappe(self.GEMESSEN)
+        self.assertEqual(["PPSA01325"], self._lesen(ftp))
+        self.assertEqual([("connect", "10.0.0.5", 2121), ("login",), ("nlst", "/mnt/sandbox"), ("quit",)], ftp.befehle,
+                         "nur gelesen, und am Ende abgemeldet")
+
+    def test_systemanwendungen_zaehlen_nicht(self):
+        self.assertEqual([], self._lesen(_FtpAttrappe([".", "..", "NPXS40000_000", "NPXS40210_000", "download"])))
+
+    def test_jede_kennung_einmal_auch_mit_vollem_pfad_und_kleinschreibung(self):
+        namen = ["/mnt/sandbox/PPSA01325_000", "/mnt/sandbox/PPSA01325_001", "cusa00775_000/", "PPSA01325_000_x",
+                 "PPSA0132_000"]
+        self.assertEqual(["CUSA00775", "PPSA01325"], self._lesen(_FtpAttrappe(namen)))
+
+    def test_der_eingestellte_port_gilt(self):
+        ftp = _FtpAttrappe(self.GEMESSEN)
+        self._lesen(ftp, port=1337)
+        self.assertEqual(("connect", "10.0.0.5", 1337), ftp.befehle[0])
+
+    def test_ohne_ftpsrv_leer_und_aufgeraeumt(self):
+        for stelle in ("connect", "login", "nlst"):
+            with self.subTest(stelle=stelle):
+                ftp = _FtpAttrappe(self.GEMESSEN, fehler=stelle)
+                self.assertEqual([], self._lesen(ftp))
+                self.assertIn(ftp.befehle[-1][0], ("quit", "close"))
+                if stelle == "connect":
+                    self.assertEqual(("close",), ftp.befehle[-1], "quit warf - dann wenigstens schliessen")
+
+    def test_ein_scheiterndes_quit_schliesst(self):
+        ftp = _FtpAttrappe(self.GEMESSEN, quit_fehler=True)
+        self.assertEqual(["PPSA01325"], self._lesen(ftp))
+        self.assertEqual(("close",), ftp.befehle[-1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

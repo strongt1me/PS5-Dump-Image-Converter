@@ -483,9 +483,9 @@ class AuswahlUndHolenTests(FensterTestBasis):
         from ps5_validator.utils import konsole_dienste
         self.assertEqual("1.6.0", konsole_dienste.version_aus_dateiname(pfad))
 
-    def test_feste_payloads_bleiben_bei_der_mitgelieferten_datei(self) -> None:
-        # elfldr, ftpsrv und klogsrv: Das Programm bleibt in Tabelle, Start und eigenen Abläufen bei der geprüften
-        # Datei - eine geholte neuere liegt nur in der Schnellauswahl bereit.
+    def test_ein_geholtes_elfldr_gilt_in_tabelle_und_beim_nachladen(self) -> None:
+        # Seit dem 19.12.2026 ist elfldr nicht mehr fest: Das Programm nimmt immer die neueste vorhandene Fassung -
+        # in der Tabelle wie beim Nachladen ueber den Payload Manager. Fest bleiben ftpsrv und klogsrv (AnwendenTests).
         f = self.oeffnen()
         self.warten()
         f._umschalten("elfldr")
@@ -493,7 +493,9 @@ class AuswahlUndHolenTests(FensterTestBasis):
         self.warten()
         self.assertTrue(os.path.isfile(os.path.join(self.basis, wu.UNTERORDNER, "helloworld", "elfldr-ps5_v0.27.elf")))
         for muster in ("elfldr*.elf", "elfldr-ps5_v*.elf"):
-            self.assertTrue(self.app._konsole_payload_datei(muster).endswith("elfldr-ps5_v0.26.elf"), muster)
+            self.assertTrue(self.app._konsole_payload_datei(muster).endswith("elfldr-ps5_v0.27.elf"), muster)
+        geholt = os.path.join(self.basis, wu.UNTERORDNER, "helloworld", "elfldr-ps5_v0.27.elf")
+        self.assertEqual(os.path.normcase(geholt), os.path.normcase(self.app._elfldr_payload_path()))
         self.assertEqual("Aktuell (geholt)", self.zeile(f, "elfldr")["status"], "Das Fenster zeigt, was geholt ist")
 
     def test_beschaedigter_download_wird_nicht_abgelegt(self) -> None:
@@ -557,7 +559,7 @@ class EinzelheitenTests(FensterTestBasis):
         self.assertIn("Mitgeliefert: 0.26", text)
         self.assertIn("Freigabe: 0.27 vom 2026-10-12", text)
         self.assertIn("Dateien: elfldr-ps5_v0.27.elf (", text)
-        self.assertIn("mitgelieferten Datei", text, "Der Hinweis zu den festen Namen")
+        self.assertNotIn("mitgelieferten Datei", text, "elfldr ist nicht mehr fest (19.12.2026): kein Hinweis dazu")
 
     def test_einzelheiten_eines_hinweis_werkzeugs(self) -> None:
         f = self.oeffnen()
@@ -828,20 +830,45 @@ class AnbindungTests(unittest.TestCase):
     def test_bei_den_festen_payloads_gilt_nur_der_mitgelieferte_ordner(self) -> None:
         hello = self._legen("helloworld", "ftpsrv-ps5_v0.21.1.elf", "ftpsrv-ps5_v1.16-ng-stable.elf",
                             "elfldr-ps5_v0.26.elf", "klogsrv-ps5_v0.9.elf")
-        self._legen("helloworld", "ftpsrv-ps5_v1.20.elf", "elfldr-ps5_v0.27.elf", "klogsrv-ps5_v0.10.elf", geholt=True)
-        for muster, soll in (("ftpsrv-ps5*.elf", "ftpsrv-ps5_v1.16-ng-stable.elf"),
-                             ("elfldr*.elf", "elfldr-ps5_v0.26.elf"), ("klogsrv*.elf", "klogsrv-ps5_v0.9.elf")):
+        neu = self._legen("helloworld", "ftpsrv-ps5_v1.20.elf", "elfldr-ps5_v0.27.elf", "klogsrv-ps5_v0.10.elf", geholt=True)
+        for muster, soll in (("ftpsrv-ps5*.elf", "ftpsrv-ps5_v1.16-ng-stable.elf"), ("klogsrv*.elf", "klogsrv-ps5_v0.9.elf")):
             self.assertEqual(os.path.join(hello, soll), self.app._konsole_payload_datei(muster), muster)
+        # elfldr ist seit dem 19.12.2026 nicht mehr fest: die geholte neuere Fassung gilt - in der Tabelle wie beim Nachladen.
+        self.assertEqual(os.path.join(neu, "elfldr-ps5_v0.27.elf"), self.app._konsole_payload_datei("elfldr*.elf"))
+
+    def test_elfldr_ist_immer_die_neueste_vorhandene_fassung(self) -> None:
+        from ps5_validator.utils import payload_versand
+        hello = self._legen("helloworld", "elfldr-ps5_v0.26.elf", "elfldr-ps5_v0.28.elf", "elfldr-ps5_v0.9.elf")
+        # Nur mitgeliefert: die hoechste Nummer, nicht die letzte im Alphabet (0.9 stuende bei Textsortierung hinten).
+        self.assertEqual(os.path.join(hello, "elfldr-ps5_v0.28.elf"), self.app._elfldr_payload_path())
+        # Eine aeltere geholte aendert nichts, eine neuere gewinnt.
+        neu = self._legen("helloworld", "elfldr-ps5_v0.27.elf", geholt=True)
+        self.assertEqual(os.path.join(hello, "elfldr-ps5_v0.28.elf"), self.app._elfldr_payload_path())
+        self._legen("helloworld", "elfldr-ps5_v0.29.elf", geholt=True)
+        self.assertEqual(os.path.join(neu, "elfldr-ps5_v0.29.elf"), self.app._elfldr_payload_path())
+        # Tabelle (Katalogmuster des Loaders) und Nachladen nehmen dieselbe Datei.
+        from ps5_validator.utils import konsole_dienste as kd
+        self.assertEqual(self.app._elfldr_payload_path(),
+                         self.app._konsole_payload_datei(kd.dienst("elfldr9021").payload_muster))
+        import fnmatch
+        self.assertTrue(fnmatch.fnmatchcase(payload_versand.ELFLDR_NAME, payload_versand.ELFLDR_MUSTER))
+
+    def test_elfldr_ohne_treffer_faellt_auf_den_mitgelieferten_namen_zurueck(self) -> None:
+        from ps5_validator.utils import payload_versand
+        self._legen("helloworld", "websrv-ps5_v0.34.elf")
+        with mock.patch.object(self.haupt, "_bundled_resource", return_value="RUECKFALL") as rueckfall:
+            self.assertEqual("RUECKFALL", self.app._elfldr_payload_path())
+        rueckfall.assert_called_once_with("helloworld", payload_versand.ELFLDR_NAME)
 
     def test_die_festen_namen_des_programms_haengen_an_festen_eintraegen(self) -> None:
         # Waechter: Was das Programm in eigenen Ablaeufen beim Namen nimmt, darf eine geholte Datei nie ersetzen -
         # sonst liefen Tabelle, Start und diese Ablaeufe auseinander.
         import re
         from ps5_validator.utils import konsole_dienste as kd
-        from ps5_validator.utils import payload_versand
         quelle = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
-        namen = [payload_versand.ELFLDR_NAME,
-                 re.search(r'_FTPSRV_PAYLOAD_NAME = "([^"]+)"', quelle).group(1),
+        # Ohne elfldr (seit 19.12.2026): Es wird nicht mehr beim Namen genommen, sondern ueber sein Muster gesucht.
+        self.assertIn("self._konsole_payload_datei(payload_versand.ELFLDR_MUSTER)", quelle)
+        namen = [re.search(r'_FTPSRV_PAYLOAD_NAME = "([^"]+)"', quelle).group(1),
                  re.search(r'_KLOG_PAYLOAD = "([^"]+)"', quelle).group(1)]
         import fnmatch
         for name in namen:

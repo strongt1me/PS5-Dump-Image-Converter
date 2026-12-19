@@ -213,6 +213,7 @@ RELEASES = {
         ('v0.2.0', False, '2026-11-15', ['kraken-mount.elf', 'SHA256SUMS']),
     ],
     'quer3q/ps5-dump-forge': [
+        ('v0.7.0', False, '2026-12-19', ['ps5-dump-forge-0.7.0-ps5.elf', 'payloads.json', 'SHA256SUMS']),
         ('v0.6.4', False, '2026-12-12', ['ps5-dump-forge-0.6.4-ps5.elf', 'payloads.json', 'SHA256SUMS']),
         ('v0.6.3', False, '2026-12-09', ['ps5-dump-forge-0.6.3-ps5.elf', 'payloads.json', 'SHA256SUMS']),
         ('v0.6.2', False, '2026-12-05', ['ps5-dump-forge-0.6.2-ps5.elf', 'payloads.json', 'SHA256SUMS']),
@@ -359,7 +360,7 @@ RELEASES = {
     'spiegel:etaHEN@etaHEN/etaHEN': [('2.5B', False, '2026-12-02', ['etaHEN-2.5B.bin'])],
 }
 
-#: Die ELF-Dateien in helloworld/ am 10.10.2026 (Dump Forge seit 12.12.2026 auf 0.6.4 wie die feste Fassung der Befehlszeile in
+#: Die ELF-Dateien in helloworld/ am 10.10.2026 (Dump Forge seit 19.12.2026 auf 0.7.0 wie die feste Fassung der Befehlszeile in
 #: ``werkzeug_updates``; sonst urteilte die Tabelle die Befehlszeile hier als "neuer als die Freigabe"). PoorDS4 ebenfalls seit
 #: 26.11.2026 mit den Namen der v0.2.0 - der Tabelleneintrag liest seitdem ``PoorDS4_v*.elf`` statt ``PoorDS4_rc*.elf``.
 HELLOWORLD = [
@@ -374,7 +375,7 @@ HELLOWORLD = [
     "gdbsrv-ps5_v0.9.elf", "klogsrv-ps5_v0.9.elf", "kraken-mount_v0.2.1.elf", "kstuff_lite_v1.11_Beta_EchoStretch.elf",
     "kstuff_v1.13-fpkg-dr-test5.elf", "lapy_jb_daemon-v1.2.elf", "nanodns_v0.4.elf", "neo-manager_v0.2.1.elf", "np-fake-signin-v1.3.elf",
     "patchdl_0.3.0.elf", "pkgmgr_v1.5.0.elf", "pldmgr_v0.6.0.elf", "ps4mount_v0.4.4.elf", "ps5-app-dumper_v2.10.elf", "ps5-backpork_v0.1.elf",
-    "ps5-dump-forge_v0.6.4.elf", "ps5-hwinfo-bench_v0.1.elf", "ps5-hwinfo-sysinfo_v0.1.elf", "ps5-self-pager-full-system_v1.2.elf",
+    "ps5-dump-forge_v0.7.0.elf", "ps5-hwinfo-bench_v0.1.elf", "ps5-hwinfo-sysinfo_v0.1.elf", "ps5-self-pager-full-system_v1.2.elf",
     "ps5-self-pager-game_v1.2.elf", "ps5-self-pager-shellcore_v1.2.elf", "ps5-self-pager-system-common-lib_v1.2.elf",
     "ps5-syslang-de-v0.3.elf", "ps5-unified-autoloader-v0.1.5-915a65e.elf", "ps5debug-NG_v1.3.2.elf",
     "ps5upload-6.7.3.elf", "shadowmountplus_v1.7beta4.elf", "shsrv-ps5_v0.20.elf", "unjail-ps5app-payload.elf",
@@ -745,19 +746,22 @@ class TabelleTests(unittest.TestCase):
 
 
 class FestTests(unittest.TestCase):
-    """Wo das Programm bei der mitgelieferten Datei bleibt: elfldr, ftpsrv und klogsrv."""
+    """Wo das Programm bei der mitgelieferten Datei bleibt: ftpsrv und klogsrv (elfldr seit 19.12.2026 nicht mehr)."""
 
     def test_welche_eintraege_fest_sind(self) -> None:
-        self.assertEqual({"elfldr", "ftpsrv", "klogsrv"}, {w.schluessel for w in wu.WERKZEUGE if w.fest})
+        self.assertEqual({"ftpsrv", "klogsrv"}, {w.schluessel for w in wu.WERKZEUGE if w.fest})
+        elfldr = wu.werkzeug("elfldr")
+        self.assertFalse(elfldr.fest, "elfldr: immer die neueste vorhandene Fassung")
+        self.assertEqual("", elfldr.hinweis, "Kein Hinweis auf die feste Datei mehr")
         for w in wu.WERKZEUGE:
             if w.fest:
                 self.assertEqual("updates.hinweis_fest", w.hinweis, "Der Hinweis erklaert, warum")
                 self.assertEqual(wu.ART_DATEI, w.art, "Nur Geladenes kann 'fest' sein")
 
     def test_ist_fest_trifft_die_muster_des_katalogs(self) -> None:
-        for muster in ("elfldr*.elf", "elfldr-ps5_v*.elf", "ftpsrv-ps5*.elf", "klogsrv*.elf", "KLOGSRV*.ELF"):
+        for muster in ("ftpsrv-ps5*.elf", "klogsrv*.elf", "KLOGSRV*.ELF"):
             self.assertTrue(wu.ist_fest(muster), muster)
-        for muster in ("", "pldmgr*.elf", "pkgmgr*.elf", "websrv-ps5*.elf", "ps5upload*.elf", "gdbsrv-ps5_v*.elf",
+        for muster in ("", "elfldr*.elf", "elfldr-ps5_v*.elf", "pldmgr*.elf", "pkgmgr*.elf", "websrv-ps5*.elf", "ps5upload*.elf", "gdbsrv-ps5_v*.elf",
                        "PS5_Cooling_System_Center_v*.elf", "garlic-savemgr*.elf", "zftpd-ps5-zhttp-v*.elf", "*.elf"):
             self.assertFalse(wu.ist_fest(muster), muster)
 

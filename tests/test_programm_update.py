@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Hinweis auf eine neuere Fassung dieses Programms auf GitHub, Download erst nach "Ja" (Nutzerwunsch 05.12.2026).
 
-Mit dem Nutzer entschieden: gemeint sind die Freigaben dieses Programms, gefragt wird beim Start hoechstens einmal am Tag (in den
-Einstellungen abschaltbar). Bewacht wird hier:
+Mit dem Nutzer entschieden: gemeint sind die Freigaben dieses Programms, gefragt wird bei jedem Programmstart (in den
+Einstellungen abschaltbar; bis v2.0.8 hoechstens einmal am Tag - siehe ``test_keine_tagesgrenze_mehr``). Bewacht wird hier:
 
 * das reine Modul ``programm_update`` (Fassungen vergleichen, Antwort von GitHub lesen, passenden Anhang waehlen, laden ueber
   ``.part`` mit Groesse und SHA-256 laut GitHub, nie das laufende Programm, nie eine fremde Adresse),
@@ -50,6 +50,8 @@ def _naechste(fassung: str, schritt: int = 1) -> str:
 
 NEU = _naechste(APP.APP_VERSION)
 INHALT = b"neue Fassung " * 1000
+#: Bis v2.0.8 schrieb der Start hierhin die Zeit der letzten Antwort ("einmal am Tag") - heute weder gelesen noch geschrieben.
+ALT_ZULETZT = "programm_update_zuletzt"
 
 
 def _freigabe_json(fassung: str = NEU, *, inhalt: bytes = INHALT, digest: bool = True, draft: bool = False,
@@ -126,14 +128,14 @@ class FassungTests(unittest.TestCase):
         self.assertTrue(pu.fassung_teile(APP.APP_VERSION), "sonst gaebe es nie einen Hinweis")
         self.assertTrue(pu.ist_neuer(NEU, APP.APP_VERSION))
 
-    def test_einmal_je_kalendertag(self) -> None:
-        jetzt = datetime.datetime(2026, 12, 5, 20, 0, 0)
-        self.assertTrue(pu.faellig("", jetzt))
-        self.assertFalse(pu.faellig(jetzt.replace(hour=0, minute=5).isoformat(), jetzt))
-        # Anwendermeldung 12.12.2026: v2.0.7 kam am 11.12. um 23:32; wer am 11.12. abends gesucht hatte, sah sie beim Start am
-        # 12.12. erst nach 21 Uhr - der Knopf sofort. Jetzt fragt der erste Start des neuen Tages.
-        self.assertTrue(pu.faellig("2026-12-11T21:00:00", datetime.datetime(2026, 12, 12, 8, 0, 0)))
-        self.assertTrue(pu.faellig((jetzt - datetime.timedelta(hours=21)).isoformat(), jetzt))
+    def test_keine_tagesgrenze_mehr(self) -> None:
+        # Anwendermeldungen 12.12. und 19.12.2026 ("v2.0.7 hat v2.0.8 nicht automatisch gefunden, ueber Manuell suchen schon"):
+        # Mit "einmal am Tag" - erst 24 Stunden seit der letzten Antwort, dann erster Start des Kalendertags - meldete der Start
+        # eine Freigabe, die nach der letzten Suche erschien, erst am naechsten Tag. Jetzt fragt jeder Start; die Regel und ihr
+        # Zeitstempel sind weg, damit sie niemand still wieder einbaut.
+        self.assertFalse(hasattr(pu, "faellig"))
+        self.assertFalse(hasattr(pu, "ZULETZT"))
+        self.assertNotIn("auto_faellig", Path(pu.__file__).read_text(encoding="utf-8"))
 
 
 class FreigabeLesenTests(unittest.TestCase):
@@ -347,20 +349,44 @@ class AblaufTests(unittest.TestCase):
 
     # --- Beim Start ---
 
-    def test_ab_werk_an_und_faellig_startet_die_suche(self) -> None:
+    def test_ab_werk_an_startet_die_suche(self) -> None:
         gui = self._gui(_freigabe_json())
         gui._programm_update_suchen = mock.Mock()
         gui._programm_update_automatisch_pruefen()
         gui._programm_update_suchen.assert_called_once_with(auto=True)
 
-    def test_abgeschaltet_oder_nicht_faellig_geht_nichts_ins_netz(self) -> None:
-        jetzt = datetime.datetime.now().isoformat(timespec="seconds")
-        for einstellungen in ({pu.EINSTELLUNG: False}, {pu.EINSTELLUNG: True, pu.ZULETZT: jetzt}):
-            with self.subTest(einstellungen=einstellungen):
-                gui = self._gui(_freigabe_json(), einstellungen)
+    def test_abgeschaltet_geht_nichts_ins_netz(self) -> None:
+        gui = self._gui(_freigabe_json(), {pu.EINSTELLUNG: False})
+        gui._programm_update_suchen = mock.Mock()
+        gui._programm_update_automatisch_pruefen()
+        gui._programm_update_suchen.assert_not_called()
+
+    def test_jeder_start_sucht_auch_wenn_heute_schon_gesucht_wurde(self) -> None:
+        # Der gemeldete Fall: morgens gesucht (nichts Neues), abends erscheint die Freigabe, der naechste Start am selben Tag
+        # muss sie finden. Der alte Zeitstempel aus v2.0.8 und frueher darf nichts mehr bremsen.
+        for alt in ((datetime.datetime.now() - datetime.timedelta(minutes=2)).isoformat(timespec="seconds"),
+                    (datetime.datetime.now() - datetime.timedelta(hours=13)).isoformat(timespec="seconds"),
+                    (datetime.datetime.now() + datetime.timedelta(days=3)).isoformat(timespec="seconds"), "kaputt"):
+            with self.subTest(zuletzt=alt):
+                gui = self._gui(_freigabe_json(), {pu.EINSTELLUNG: True, ALT_ZULETZT: alt})
                 gui._programm_update_suchen = mock.Mock()
                 gui._programm_update_automatisch_pruefen()
-                gui._programm_update_suchen.assert_not_called()
+                gui._programm_update_suchen.assert_called_once_with(auto=True)
+
+    def test_zwei_starts_hintereinander_fragen_zweimal_und_finden_die_neue_freigabe(self) -> None:
+        gui = self._gui(_freigabe_json(APP.APP_VERSION))
+        frage = self._suchen(gui, auto=True)                    # erster Start: aktuell
+        frage.assert_not_called()
+        self.assertEqual({}, self.einstellungen, "der Start merkt sich nichts, was den naechsten bremsen koennte")
+        gui._ampr_lade_adresse = lambda adresse: (self.anfragen.append(adresse), _freigabe_json())[1]
+        echt, gui._programm_update_suchen = gui._programm_update_suchen, mock.Mock()
+        gui._programm_update_automatisch_pruefen()              # zweiter Start, Minuten spaeter
+        gui._programm_update_suchen.assert_called_once_with(auto=True)
+        gui._programm_update_suchen = echt
+        frage = self._suchen(gui, auto=True)
+        self.assertEqual([pu.ADRESSE, pu.ADRESSE], self.anfragen)
+        frage.assert_called_once()
+        self.assertTrue(self.protokoll and self.protokoll[0].startswith("progupd.log_neu|"), self.protokoll)
 
     def test_eine_kaputte_einstellung_stoert_den_start_nicht(self) -> None:
         gui = self._gui(_freigabe_json())
@@ -380,17 +406,17 @@ class AblaufTests(unittest.TestCase):
                 self.assertEqual([pu.ADRESSE], self.anfragen)
                 self.assertEqual([], self.protokoll, "keine Zeile, keine Meldung")
                 frage.assert_not_called()
-                self.assertNotIn(pu.ZULETZT, self.einstellungen, "beim naechsten Start noch einmal")
+                self.assertNotIn(ALT_ZULETZT, self.einstellungen)
                 self.assertFalse(gui._programm_update_laeuft)
 
-    def test_aktuell_beim_start_vermerkt_die_zeit_ohne_zeile_und_ohne_frage(self) -> None:
+    def test_aktuell_beim_start_ohne_zeile_und_ohne_frage(self) -> None:
         for fassung in (APP.APP_VERSION, "v1.0.0"):
             with self.subTest(fassung=fassung):
                 gui = self._gui(_freigabe_json(fassung))
                 frage = self._suchen(gui, auto=True)
                 frage.assert_not_called()
                 self.assertEqual([], self.protokoll)
-                datetime.datetime.fromisoformat(self.einstellungen[pu.ZULETZT])
+                self.assertNotIn(ALT_ZULETZT, self.einstellungen, "keine Zeit mehr, die den naechsten Start bremst")
 
     def test_eine_neuere_fassung_steht_im_protokoll_und_wird_angeboten(self) -> None:
         gui = self._gui(_freigabe_json())
@@ -405,7 +431,7 @@ class AblaufTests(unittest.TestCase):
         self.assertEqual(NEU, freigabe.fassung)
         self.assertTrue(anhang.name.endswith(".exe"))
         self.assertEqual(os.path.join(self.downloads, anhang.name), ziel)
-        self.assertIn(pu.ZULETZT, self.einstellungen)
+        self.assertNotIn(ALT_ZULETZT, self.einstellungen)
 
     def test_nein_wird_gemerkt_und_der_start_fragt_nicht_wieder(self) -> None:
         gui = self._gui(_freigabe_json())
@@ -413,8 +439,7 @@ class AblaufTests(unittest.TestCase):
         gui._programm_update_ladefenster.assert_not_called()
         self.assertEqual(NEU, self.einstellungen[pu.ABGELEHNT])
         self.assertTrue(any(z.startswith("progupd.log_abgelehnt") for z in self.protokoll))
-        # Am naechsten Tag: die Zeile im Protokoll steht wieder da, gefragt wird nicht.
-        self.einstellungen.pop(pu.ZULETZT)
+        # Beim naechsten Start: die Zeile im Protokoll steht wieder da, gefragt wird nicht.
         self.protokoll.clear()
         frage = self._suchen(gui, auto=True)
         frage.assert_not_called()
@@ -441,14 +466,14 @@ class AblaufTests(unittest.TestCase):
         self._suchen(gui, rueckmeldung=zeilen.append)
         self.assertEqual(["progupd.log_fehler|fehler=kein Netz"], self.protokoll)
         self.assertEqual(self.protokoll, zeilen)
-        self.assertNotIn(pu.ZULETZT, self.einstellungen, "von Hand wird keine Zeit vermerkt")
+        self.assertNotIn(ALT_ZULETZT, self.einstellungen)
 
     def test_von_hand_aktuell_wird_gesagt(self) -> None:
         gui = self._gui(_freigabe_json(APP.APP_VERSION))
         zeilen: list[str] = []
         self._suchen(gui, rueckmeldung=zeilen.append)
         self.assertEqual(["progupd.log_aktuell|fassung=" + APP.APP_VERSION], zeilen)
-        self.assertNotIn(pu.ZULETZT, self.einstellungen)
+        self.assertNotIn(ALT_ZULETZT, self.einstellungen)
 
     def test_von_hand_unlesbare_antwort(self) -> None:
         gui = self._gui(b"{kaputt")
@@ -624,7 +649,7 @@ class QuelltextTests(unittest.TestCase):
 
     def test_ab_werk_an_mit_derselben_vorgabe(self) -> None:
         self.assertEqual("programm_update_pruefen", pu.EINSTELLUNG)
-        self.assertIs(pu.VORGABE, True, "mit dem Nutzer entschieden: beim Start einmal am Tag")
+        self.assertIs(pu.VORGABE, True, "ab Werk an (Nutzerwunsch 05.12.2026)")
         self.assertEqual(2, QUELLE.count("self._load_setting(programm_update.EINSTELLUNG, programm_update.VORGABE)"),
                          "Dialog und Start lesen die Einstellung mit derselben Vorgabe")
         self.assertNotIn("programm_update.EINSTELLUNG, False)", QUELLE)

@@ -3,7 +3,15 @@
 
 Nutzerwunsch 05.12.2026: "eine Info anzeigen lassen, wenn es eine neuere Version auf github bei den releases gegeben hat und diese
 Version, nach einer Bestaetigung, zum Downloaden anbieten". Mit dem Nutzer entschieden: gemeint sind die Freigaben dieses Programms
-(:data:`PROJEKT`), gefragt wird beim Start hoechstens einmal je Kalendertag (in den Einstellungen abschaltbar), geladen erst nach "Ja".
+(:data:`PROJEKT`), gefragt wird bei jedem Programmstart (in den Einstellungen abschaltbar), geladen erst nach "Ja".
+
+**Bei jedem Start, ohne Tagesgrenze** (seit 19.12.2026). Bis v2.0.7 hiess "einmal am Tag" 24 Stunden seit der letzten Antwort, in
+v2.0.8 "erster Start des Kalendertags". Beides liess dieselbe Luecke: Eine Freigabe, die nach der letzten Suche erschien, meldete
+der Start erst am naechsten Tag (v2.0.7: bis zu zwei Tage spaeter), der Knopf in den Einstellungen dagegen sofort - zwei
+Anwendermeldungen (12.12. und 19.12.2026: "v2.0.7 hat v2.0.8 nicht automatisch gefunden, ueber Manuell suchen schon"). Gemessen am
+19.12.2026: letzte Suche vor 13 Stunden -> v2.0.7 fragt nicht; letzte Suche am selben Tag vor 2 Stunden -> v2.0.8 fragt nicht.
+Eine Anfrage je Start ist wenig (GitHub erlaubt ohne Anmeldung 60 je Stunde und Anschluss); eine Zeit merkt sich das Programm
+dafuer nicht mehr.
 
 Rein: keine Oberflaeche, keine Sprachtexte und nie von selbst ins Netz - die Antwort von GitHub kommt als Text herein, das Laden bekommt
 seine Netzfunktion uebergeben (wie :mod:`ampr_updates`). Das laufende Programm wird nie ersetzt: Die Datei kommt unter ihrem eigenen
@@ -19,10 +27,7 @@ import platform
 import re
 import sys
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Callable
-
-from .ampr_updates import auto_faellig
 
 #: Das Repository dieses Programms (oeffentlich, Freigaben mit vier Anhaengen: Windows, Linux, macOS arm64 und x86_64).
 PROJEKT = "strongt1me/PS5-Dump-Image-Converter"
@@ -31,11 +36,11 @@ ADRESSE = "https://api.github.com/repos/%s/releases/latest" % PROJEKT
 #: Nur Anhaenge dieses Repositorys werden geladen - eine verbogene Antwort kann nicht auf einen fremden Server zeigen.
 ANHANG_ANFANG = "https://github.com/%s/releases/download/" % PROJEKT
 
-#: Einstellungen: die Suche beim Start (ab Werk an), wann GitHub zuletzt geantwortet hat (ISO-Zeit) und die Fassung, bei der der
-#: Anwender "Nein" gesagt hat - bei ihr fragt die Suche beim Start nicht noch einmal (der Knopf in den Einstellungen schon).
+#: Einstellungen: die Suche beim Start (ab Werk an) und die Fassung, bei der der Anwender "Nein" gesagt hat - bei ihr fragt die
+#: Suche beim Start nicht noch einmal (der Knopf in den Einstellungen schon). Aeltere Fassungen schrieben dazu
+#: ``programm_update_zuletzt`` (Zeit der letzten Antwort); der Wert wird nicht mehr gelesen und nicht mehr geschrieben.
 EINSTELLUNG = "programm_update_pruefen"
 VORGABE = True
-ZULETZT = "programm_update_zuletzt"
 ABGELEHNT = "programm_update_abgelehnt"
 #: Die Fassung, zu der beim Start schon einmal gefragt wurde, ob der Ordner mit der bereits geladenen Datei aufgehen soll -
 #: danach fragt nur noch der Knopf in den Einstellungen (Gesamtpruefung 08.12.2026: sonst jeden Tag dieselbe Frage).
@@ -113,11 +118,6 @@ def ist_neuer(fassung: str, eigene: str) -> bool:
     """Ist ``fassung`` neuer als ``eigene``? Zahlenweise (``v2.0.10`` ist neuer als ``v2.0.9``); ohne lesbare Fassung: nein."""
     neu, alt = fassung_teile(fassung), fassung_teile(eigene)
     return bool(neu and alt and neu > alt)
-
-
-def faellig(zuletzt: str, jetzt: datetime) -> bool:
-    """Ist die Suche beim Start wieder dran - erster Start eines neuen Kalendertags (:func:`ampr_updates.auto_faellig`)?"""
-    return auto_faellig(zuletzt, jetzt)
 
 
 def _anhang(roh) -> "Anhang | None":

@@ -145,7 +145,7 @@ footer{
     <p class="unter">Réponses courtes aux questions les plus fréquentes lors de l’utilisation du programme – du premier démarrage jusqu’à la conversion pour la PS5. Le manuel utilisateur traite tout en détail.</p>
     <div class="marken">
       <span class="marke">Version v2.0.8</span>
-      <span class="marke">État au 18 décembre 2026</span>
+      <span class="marke">État au 19 décembre 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -578,6 +578,7 @@ footer{
       <li>Seul ce qui ne tourne pas est envoyé, dans l’ordre du tableau. Un service « bloqué » (voir ci-dessous) n’est pas renvoyé.</li>
       <li>Le <strong>port 9021</strong> fait partie de chaque envoi : si l’ELF loader est fermé, le programme l’ouvre d’abord via le Payload Manager. Si cela échoue, les favoris ne sont pas envoyés et le journal l’indique. C’est pourquoi l’ELF loader ne porte pas d’étoile – pas plus que ShadowMount+ et DPI&nbsp;v2, que le programme ne démarre pas lui-même.</li>
       <li>La case <strong>Envoyer automatiquement au démarrage du programme</strong> (cochée par défaut) ne désactive que l’envoi au démarrage ; le bouton <strong>Envoyer les favoris</strong> reste à votre disposition.</li>
+      <li>Aucune connexion au démarrage : sans la case <strong>Se connecter à la PS5 au démarrage du programme</strong> (cochée par défaut), le programme ne recherche aucune PS5 au démarrage, ne charge aucun chargeur ELF et n’envoie rien – par exemple lorsqu’un jeu tourne sur la console. Le journal de la fenêtre principale l’indique. Le bouton 1 n’affiche alors lui aussi que la page, sans rechercher ; <strong>Vérifier la console</strong> et <strong>Envoyer les favoris</strong> fonctionnent toujours sur pression. Si un jeu tourne sur la PS5 au démarrage du programme, celui-ci n’envoie rien de lui-même, même avec la case cochée ; le journal indique son identifiant de titre. Le jeu est détecté par son dossier sous <code>/mnt/sandbox</code>, que montre le serveur FTP (ftpsrv) – sans serveur FTP actif, il ne peut pas être détecté. La réponse de recherche de la console ne le mentionne pas (mesuré avec le firmware 12.00).</li>
     </ul>
   </div>
 
@@ -628,7 +629,7 @@ footer{
       <li><strong>Nouvelle – à installer manuellement</strong> s’affiche pour les moteurs avec adaptations propres, pour les archives et pour les outils sans version dans le nom du fichier : la fenêtre se contente alors de donner le verdict et ouvre la page de la version publiée sur demande.</li>
       <li>GitHub autorise 60 requêtes par heure sans connexion ; une réponse « inchangé » compte aussi. Une vérification complète envoie une requête par source GitHub et utilise ainsi presque tout le quota. Le programme mémorise chaque réponse : une nouvelle vérification dans l’heure n’interroge pas à nouveau une source qui a déjà répondu, mais affiche son état enregistré et le signale dans le journal de la fenêtre. Sous Windows, chaque démarrage de l’hôte WebKit interroge aussi GitHub une fois. Lorsque la limite est atteinte, la fenêtre indique l’heure à partir de laquelle cela refonctionne.</li>
     </ul>
-    <p class="hinweis">Pour elfldr, ftpsrv et klogsrv, le programme continue d’utiliser le fichier fourni et testé dans le tableau, au démarrage (favoris compris) et dans ses propres procédures ; celui qui a été téléchargé est disponible pour l’envoi dans la sélection rapide.</p>
+    <p class="hinweis">Pour ftpsrv et klogsrv, le programme continue d’utiliser le fichier fourni et testé dans le tableau, au démarrage (favoris compris) et dans ses propres procédures ; celui qui a été téléchargé est disponible pour l’envoi dans la sélection rapide. Pour le chargeur ELF (elfldr), en revanche, le programme prend la version la plus récente disponible, y compris à la connexion et au rechargement.</p>
   </div>
 
   <div class="frage">
@@ -724,7 +725,7 @@ footer{
 
   <div class="frage">
     <h3>Le programme envoie-t-il des données sur Internet ?</h3>
-    <p>De lui-même, le programme n’interroge le réseau que trois fois. Premièrement pour des métadonnées manquantes : si le titre, l’éditeur ou la catégorie manquent, l’<strong>ID de titre</strong> du jeu est envoyé à store.playstation.com ainsi qu’à prosperopatches.com (PS5) ou orbispatches.com (PS4). Les détails récupérés sont conservés 30 jours. Par défaut, cette option est activée sous Windows et Linux et désactivée sur Mac ; vous pouvez la modifier dans les paramètres sous <em>Métadonnées en ligne</em>. Au démarrage, le programme recherche aussi la PS5 dans votre propre réseau – cela ne quitte pas votre réseau domestique. Deuxièmement, il cherche au démarrage, une fois par jour, sur GitHub une nouvelle version d’ampr-emu-ng (NG) et la télécharge aussitôt ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>AMPR EMU NG : NOUVELLES VERSIONS</em>. Troisièmement, il cherche au démarrage, une fois par jour, sur GitHub une version plus récente du programme lui-même ; elle ne se télécharge qu’après votre confirmation et arrive dans le dossier <em>Téléchargements</em> (<code>Downloads</code>), jamais à la place du programme en cours ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>NOUVELLE VERSION DE CE PROGRAMME</em>. Tous les autres téléchargements et mises à jour ne s’exécutent que lorsque vous appuyez sur le bouton.</p>
+    <p>De lui-même, le programme n’interroge le réseau que trois fois. Premièrement pour des métadonnées manquantes : si le titre, l’éditeur ou la catégorie manquent, l’<strong>ID de titre</strong> du jeu est envoyé à store.playstation.com ainsi qu’à prosperopatches.com (PS5) ou orbispatches.com (PS4). Les détails récupérés sont conservés 30 jours. Par défaut, cette option est activée sous Windows et Linux et désactivée sur Mac ; vous pouvez la modifier dans les paramètres sous <em>Métadonnées en ligne</em>. Au démarrage, le programme recherche aussi la PS5 dans votre propre réseau – cela ne quitte pas votre réseau domestique. Deuxièmement, il cherche au démarrage, une fois par jour, sur GitHub une nouvelle version d’ampr-emu-ng (NG) et la télécharge aussitôt ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>AMPR EMU NG : NOUVELLES VERSIONS</em>. Troisièmement, il cherche à chaque démarrage sur GitHub une version plus récente du programme lui-même ; elle ne se télécharge qu’après votre confirmation et arrive dans le dossier <em>Téléchargements</em> (<code>Downloads</code>), jamais à la place du programme en cours ; activé par défaut, désactivable sous <strong>PARAMÈTRES</strong> dans la section <em>NOUVELLE VERSION DE CE PROGRAMME</em>. Tous les autres téléchargements et mises à jour ne s’exécutent que lorsque vous appuyez sur le bouton.</p>
   </div>
 
   <div class="frage">
@@ -742,7 +743,7 @@ footer{
 
 <footer>
   <span>PS5 Dump &amp; Image Converter – Foire aux questions <strong>v2.0.8</strong></span>
-  <span>État au 18 décembre 2026 · Uniquement pour les contenus que vous possédez et avez acquis légalement</span>
+  <span>État au 19 décembre 2026 · Uniquement pour les contenus que vous possédez et avez acquis légalement</span>
 </footer>
 
 </body>

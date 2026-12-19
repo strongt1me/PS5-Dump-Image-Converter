@@ -386,6 +386,40 @@ class ProgrammendeTests(unittest.TestCase):
         aus.assert_not_called()
         self.assertEqual({}, dl._OFFEN)
 
+    def test_mehrere_laufwerke_gehen_gleichzeitig_und_mit_gemeinsamer_frist(self):
+        """19.12.2026: Nacheinander konnte jedes Laufwerk am Programmende bis 35 s kosten. Jetzt bekommt jedes zuerst sein
+        ``dokanctl /u``, ehe auf irgendeines gewartet wird - und ein haengendes wird nach der gemeinsamen Frist beendet."""
+        reihenfolge: list = []
+
+        class _Aufruf:
+            def __init__(self, befehl, **_k):
+                self.befehl = befehl
+                reihenfolge.append(("start", befehl[-1]))
+
+            def wait(self, timeout=None):
+                reihenfolge.append(("wait", self.befehl[-1]))
+                if self.befehl[-1] == "R":                    # dokanctl haengt an R:
+                    raise subprocess.TimeoutExpired(self.befehl, timeout)
+                return 0
+
+            def kill(self):
+                reihenfolge.append(("kill", self.befehl[-1]))
+
+        q, r = _Prozess(), _Prozess()
+        dl.merken("Q:", q)
+        dl.merken("R:", r)
+        with mock.patch.object(dl, "dokanctl_pfad", return_value="dokanctl.exe"), \
+                mock.patch.object(dl, "laufwerk_belegt", return_value=False), \
+                mock.patch.object(dl.subprocess, "Popen", _Aufruf), \
+                mock.patch.object(dl, "aushaengen", side_effect=AssertionError("einzeln ausgehaengt")):
+            beginn = time.monotonic()
+            self.assertEqual(2, dl.alle_aushaengen(frist_s=2.0))
+            dauer = time.monotonic() - beginn
+        self.assertEqual([("start", "Q"), ("start", "R"), ("wait", "Q"), ("wait", "R"), ("kill", "R")], reihenfolge)
+        self.assertEqual((["terminate", "wait"], ["terminate", "wait"]), (q.ereignisse, r.ereignisse))
+        self.assertEqual({}, dl._OFFEN)
+        self.assertLess(dauer, 2.0)
+
     def test_nach_dem_programmende_gibt_es_keinen_buchstaben_mehr(self):
         self.addCleanup(dl._programmende.clear)
         dl._programmende.set()

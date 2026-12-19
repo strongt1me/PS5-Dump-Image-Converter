@@ -13064,6 +13064,15 @@ class PS5ConverterGUI:
         fav_text.bind("<Configure>", lambda e: fav_text.configure(wraplength=max(200, e.width - 8)))
         # Wie es geht, steht im Hinweis zur Zeile - sie selbst bleibt kurz (eine Zeile statt vier).
         self._tooltip(fav_text, "dienste.fav_hilfe", delay_ms=600, wraplength=460)
+        # Ganz aus: Beim Start keine Suche, kein ELF-Loader, nichts gesendet (Forum 19.12.2026: Die PS5 fror ein, als das Programm
+        # sich beim Start verband, waehrend ein Spiel lief). Der Haken darunter hielt nur die Favoriten an, den Loader nicht.
+        self._konsole_start_verbinden_var = tk.BooleanVar(master=tafel, value=self._konsole_start_verbinden_an())
+        start_haken = self._runder_haken(fav_reihe, self._t("dienste.start_verbinden"), self._konsole_start_verbinden_var,
+                                         command=self._konsole_start_verbinden_geaendert)
+        self._register_translatable(start_haken, "dienste.start_verbinden")
+        self._tooltip(start_haken, "dienste.start_verbinden_hilfe", delay_ms=600, wraplength=460)
+        fav_reihe.hinzufuegen(start_haken, rechts=True)
+        self._konsole_start_verbinden_haken = start_haken
         self._konsole_fav_auto = tk.BooleanVar(
             master=tafel, value=bool(self._load_setting("konsole_favoriten_auto", True)))
         fav_auto = self._runder_haken(fav_reihe, self._t("dienste.fav_auto"), self._konsole_fav_auto,
@@ -13533,11 +13542,26 @@ class PS5ConverterGUI:
                         zustand=self._Uebersetzbar(konsole.status_schluessel))
                 stand.update(adresse=host, konsole=konsole, uebersicht=uebersicht,
                              geprueft=True)
+                # Nur beim Verbinden zum Programmstart (``favoriten``): Laeuft auf der Konsole ein Spiel, geht nichts von
+                # selbst hinaus - weder der ELF-Loader noch ein Favorit (Forum 19.12.2026: PS5 fror ein, waehrend ein
+                # Spiel lief). Die Suchantwort nennt es auf FW 12.00 nicht (gemessen), der Sandbox-Ordner ueber ftpsrv
+                # schon (_konsole_laufendes_spiel). Die Knoepfe der Seite senden weiter, das ist dann eine Entscheidung.
+                spiel = konsole.laufende_anwendung if favoriten and konsole is not None else ""
+                if favoriten and not spiel:
+                    spiel = self._konsole_laufendes_spiel(host, uebersicht)
+                if spiel:
+                    stand["spiel"] = spiel
+                    self._konsole_tafel_melden("dienste.log_spiel_laeuft", name=spiel)
+                    return
                 stand["uebersicht"] = self._konsole_elfldr_sicherstellen(
                     host, uebersicht, texte)
+                if favoriten and not uebersicht.laeuft("elfldr9021") and stand["uebersicht"].laeuft("elfldr9021"):
+                    # Den ELF-Loader hat erst dieser Start geladen - meist nach einem Neustart der Konsole. Dann laeuft
+                    # auch kein Favorit mehr, dessen Port vom PC aus zu blieb: Er darf wieder von selbst hinaus.
+                    self._konsole_favoriten_ohne_port_setzen(host, set())
                 if favoriten and self._konsole_favoriten_automatisch():
                     stand["uebersicht"] = self._konsole_favoriten_nachstarten(
-                        host, stand["uebersicht"])
+                        host, stand["uebersicht"], von_selbst=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("PS5-Suche gescheitert")
                 self._konsole_tafel_melden("log.fehler_zeile", text=self._ftp_fehler_text(exc))
@@ -13749,6 +13773,14 @@ class PS5ConverterGUI:
     def _konsole_fav_auto_geaendert(self) -> None:
         """Der Haken "Beim Programmstart automatisch senden" wurde bedient."""
         self._save_setting("konsole_favoriten_auto", bool(self._konsole_fav_auto.get()))
+
+    def _konsole_start_verbinden_an(self) -> bool:
+        """Sucht und verbindet das Programm beim Start die PS5 (Einstellung ``konsole_start_verbinden``, Vorgabe an)?"""
+        return bool(self._load_setting("konsole_start_verbinden", True))
+
+    def _konsole_start_verbinden_geaendert(self) -> None:
+        """Der Haken "Beim Programmstart mit der PS5 verbinden" wurde bedient."""
+        self._save_setting("konsole_start_verbinden", bool(self._konsole_start_verbinden_var.get()))
 
     def _konsole_tafel_klick(self, ereignis) -> None:
         """Ein Klick in die Sternspalte waehlt den Dienst der Zeile als Favorit - jede andere Spalte nur die Zeile."""
@@ -13963,6 +13995,8 @@ class PS5ConverterGUI:
                                     zustand=self._konsole_tafel_zustandstext(stand),
                                     status=self._konsole_tafel_statustext(stand, False))
                 self._append_to_log(zeile + "\n")
+                if stand.get("spiel"):
+                    self._append_to_log(self._t("dienste.log_spiel_laeuft", name=stand["spiel"]) + "\n")
 
     def _konsole_dienste_zeigen(self) -> None:
         """Knopf "1. Konsole & Payloads": rechts die Seite zeigen und die PS5 suchen.
@@ -13972,10 +14006,20 @@ class PS5ConverterGUI:
         verlegt in einem. Nicht separat." Jeder Druck sucht - dafuer drueckt
         man ihn (Wunsch vom selben Tag: "die PS5 automatisch suchen beim
         Druecken auf den Knopf").
+
+        Ausnahme seit dem 19.12.2026: Ist der Haken "Beim Programmstart mit der PS5 verbinden" aus, zeigt der Knopf
+        nur die Seite. Sonst verbaende sich das Programm genau auf dem Weg zu diesem Haken - die Suche laedt bei
+        geschlossenem Port 9021 den ELF-Loader nach (Forum: PS5 fror ein, waehrend ein Spiel lief). Gesucht wird
+        dann mit "Konsole pruefen"; eine Zeile im Protokoll der Seite sagt es.
         """
         self._konsole_seite_setzen("uebersicht")
         if getattr(self, "_konsole_tafel", None) is None:
             self._konsole_tafel_bauen()
+        if not self._konsole_start_verbinden_an():
+            if not self._konsole_tafel_beschaeftigt():
+                self._konsole_tafel_melden("dienste.log_suche_aus")
+                self._konsole_tafel_protokoll_nachtragen()
+            return
         self._konsole_tafel_suchen()
 
     def _konsole_bibliothek_umschalten(self) -> None:
@@ -14445,11 +14489,12 @@ class PS5ConverterGUI:
         nicht davor - der uebliche Fehler bei reiner Textsortierung. Seit dem Knopf "Updates" liegen
         neben den mitgelieferten auch geholte Dateien im Einstellungsordner
         (``Werkzeug-Updates/helloworld``); es gewinnt die hoechste Fassung,
-        bei gleichem Namen die mitgelieferte. **Ausnahme** elfldr, ftpsrv und
+        bei gleichem Namen die mitgelieferte. **Ausnahme** ftpsrv und
         klogsrv (``werkzeug_updates.ist_fest``): Hier bleibt das Programm bei
         der mitgelieferten, geprueften Datei - wie in seinen festen Ablaeufen
-        (elfldr nachladen, FTP-Angebot, KLOG-Fenster) -, damit Tabelle, Start
-        und diese Ablaeufe nie auseinanderlaufen.
+        (FTP-Angebot, KLOG-Fenster) -, damit Tabelle, Start und diese Ablaeufe
+        nie auseinanderlaufen. elfldr gehoert seit dem 19.12.2026 nicht mehr
+        dazu: Auch das Nachladen (``_elfldr_payload_path``) fragt hier.
         """
         if not muster:
             return ""
@@ -14547,12 +14592,13 @@ class PS5ConverterGUI:
 
         for host in kandidaten:
             melden("dienste.suche_pruefe", host=host)
-            uebersicht = konsole_dienste.pruefen(host)
             # Ein beliebiger offener Katalogport genuegt nicht (9100 ist auch der Druckerport, 8080/8888 haben viele Geraete):
             # Antwortet kein PS5-typischer Dienst, muss die Adresse auf die Konsolensuche antworten (Gesamtpruefung 28.11.2026:
-            # neue DHCP-Adresse der PS5, die alte hatte jetzt ein Drucker - er galt als Konsole).
-            if uebersicht.anzahl_laufend and (uebersicht.ps5_typisch or remoteplay.suchen_in([host], zeit=1.5)):
-                return host, uebersicht, None, ""
+            # neue DHCP-Adresse der PS5, die alte hatte jetzt ein Drucker - er galt als Konsole). Erst danach der ganze Katalog:
+            # Bis zum 19.12.2026 bekam die alte Adresse sofort alle Ports samt ``GET /`` an 9100 (ein Druckauftrag).
+            kennung = konsole_dienste.pruefen(host, dienste=konsole_dienste.PS5_KENNDIENSTE, mit_version=False)
+            if kennung.ps5_typisch or remoteplay.suchen_in([host], zeit=1.5):
+                return host, konsole_dienste.pruefen(host), None, ""
 
         melden("dienste.suche_rundruf")
         konsolen = remoteplay.suchen("", zeit=2.0)
@@ -14585,8 +14631,34 @@ class PS5ConverterGUI:
         melden("dienste.suche_pruefe", host=wahl.adresse)
         return wahl.adresse, konsole_dienste.pruefen(wahl.adresse), wahl, ""
 
+    def _konsole_dienst_antwortet(self, ip: str, eintrag) -> bool:
+        """Antwortet der Dienst jetzt - laufend oder haengend? Die Frage unmittelbar vor einer Sendung von selbst.
+
+        Die Uebersicht, nach der die Favoriten gesendet werden, ist dann schon Sekunden alt und stammt aus einer
+        Messung mit 0,6 s je Port: Ein verlorenes Paket oder eine Konsole unter Last sah dort wie "laeuft nicht" aus,
+        und der Dienst ging ein zweites Mal hinaus. Darum zweimal mit laengerer Zeitgrenze, und bei ftpsrv und klogsrv
+        am eingestellten Port (wie :meth:`_konsole_ftp_bereit`): Wer sie auf einem eigenen Port betreibt, bekam sie
+        sonst bei jedem Programmstart noch einmal.
+        """
+        ports = {"ftpsrv": self._ps5_ftp_port, "klogsrv": self._ps5_klog_port}
+        kandidaten = [eintrag]
+        holen = ports.get(eintrag.schluessel)
+        if holen is not None:
+            try:
+                port = int(holen())
+            except Exception:  # noqa: BLE001 - ohne lesbare Einstellung bleibt der Port des Katalogs
+                port = eintrag.port
+            if port != eintrag.port:
+                kandidaten.append(dataclasses.replace(eintrag, port=port))
+        for _versuch in range(2):
+            for kandidat in kandidaten:
+                laeuft, stumm = konsole_dienste.dienst_pruefen(ip, kandidat, zeit=2.0)
+                if laeuft or stumm:
+                    return True
+        return False
+
     def _konsole_dienst_starten(self, schluessel: str, ip: str, melden=None,
-                                muster: str = "") -> bool:
+                                muster: str = "", nur_wenn_aus: bool = False, ergebnis: "dict | None" = None) -> bool:
         """Schickt das Payload eines Dienstes und fragt danach seinen Port ab.
 
         Laeuft im Arbeitsfaden einer Seite; Meldungen gehen unuebersetzt ins
@@ -14601,31 +14673,46 @@ class PS5ConverterGUI:
         ``muster``: Muster der ELF-Datei, wenn der Katalog keines traegt
         (ShadowMount+ - dort bewusst nicht, damit "Ausgewaehltes starten" es
         nicht schickt; nur sein Knopf in der Seitenleiste tut es).
+
+        ``nur_wenn_aus``: vorher noch einmal fragen, ob der Dienst nicht doch antwortet
+        (:meth:`_konsole_dienst_antwortet`) - fuer Sendungen von selbst (Favoriten). Pruefen, Senden und das Warten
+        auf den Port laufen seit dem 19.12.2026 unter der Sendesperre, wie beim ELF-Loader: Sonst schickte ein
+        zweiter Faden (KLOG-Fenster, FTP-Angebot) denselben Dienst, waehrend der erste noch anlief.
+
+        ``ergebnis``: bekommt ``gesendet=True``, sobald die Datei beim ELF-Loader angekommen ist - auch wenn der Port
+        danach nicht antwortet (Rueckgabe ``False``). So unterscheiden die Favoriten "geschickt, Port bleibt zu" von
+        "gar nicht geschickt" (:meth:`_konsole_favoriten_nachstarten`).
         """
         melden = melden or self._konsole_tafel_melden
         eintrag = konsole_dienste.dienst(schluessel)
         if eintrag is None:
             return False
         name = self._Uebersetzbar(eintrag.name_schluessel)
-        pfad = self._konsole_payload_datei(muster or eintrag.payload_muster)
-        if not pfad:
-            melden("dienste.log_kein_payload", name=name)
-            return False
-        if konsole_dienste.port_gehoert_fremdem(ip, eintrag):
-            # Der Port liefert die Seite eines anderen (Web-Dateimanager: zftpd auf 8888) - senden hilft nicht, der Port ist
-            # belegt. Bis zum 01.12.2026 ging das ELF als Favorit bei jedem Verbinden erneut hinaus (Gesamtpruefung).
-            melden("library.dateimanager_port_fremd", port=eintrag.port)
-            return False
-        melden("dienste.log_sende", name=name, datei=os.path.basename(pfad))
-        ok, meldung = self._send_payload_to_ps5(
-            ip, pfad, lesezeit=konsole_dienste.LESEZEIT)
-        if not ok:
-            melden("dienste.log_fehlgeschlagen", name=name, grund=meldung)
-            return False
-        laeuft_jetzt = konsole_dienste.warten_bis_bereit(ip, eintrag)
-        melden("dienste.log_gestartet" if laeuft_jetzt else "dienste.log_kein_port",
-               name=name, port=eintrag.port)
-        return laeuft_jetzt
+        with self._ELF_VERSAND_SPERRE:
+            if nur_wenn_aus and self._konsole_dienst_antwortet(ip, eintrag):
+                melden("dienste.log_laeuft_schon", name=name)
+                return True
+            pfad = self._konsole_payload_datei(muster or eintrag.payload_muster)
+            if not pfad:
+                melden("dienste.log_kein_payload", name=name)
+                return False
+            if konsole_dienste.port_gehoert_fremdem(ip, eintrag):
+                # Der Port liefert die Seite eines anderen (Web-Dateimanager: zftpd auf 8888) - senden hilft nicht, der Port ist
+                # belegt. Bis zum 01.12.2026 ging das ELF als Favorit bei jedem Verbinden erneut hinaus (Gesamtpruefung).
+                melden("library.dateimanager_port_fremd", port=eintrag.port)
+                return False
+            melden("dienste.log_sende", name=name, datei=os.path.basename(pfad))
+            ok, meldung = self._send_payload_to_ps5(
+                ip, pfad, lesezeit=konsole_dienste.LESEZEIT)
+            if not ok:
+                melden("dienste.log_fehlgeschlagen", name=name, grund=meldung)
+                return False
+            if ergebnis is not None:
+                ergebnis["gesendet"] = True
+            laeuft_jetzt = konsole_dienste.warten_bis_bereit(ip, eintrag)
+            melden("dienste.log_gestartet" if laeuft_jetzt else "dienste.log_kein_port",
+                   name=name, port=eintrag.port)
+            return laeuft_jetzt
 
     def _konsole_elfldr_sicherstellen(self, ip: str, uebersicht, texte: dict, melden=None):
         """Laeuft elfldr nicht, ihn ueber den Payload Manager laden.
@@ -14878,7 +14965,45 @@ class PS5ConverterGUI:
 
         threading.Thread(target=_arbeit, daemon=True, name="konsole-" + kennung).start()
 
-    def _konsole_favoriten_nachstarten(self, ip: str, uebersicht, favoriten=None, laeuft_melden: bool = False):
+    def _konsole_laufendes_spiel(self, host: str, uebersicht) -> str:
+        """Die Title-IDs der Spiele, die auf der PS5 gerade laufen (kommagetrennt), sonst ``""`` - fuer den Programmstart.
+
+        Die Suchantwort der Konsole nennt auf FW 12.00 kein laufendes Spiel (gemessen am 19.12.2026), ihr Sandbox-Ordner
+        ueber ftpsrv schon (:func:`konsole_dienste.laufende_spiele`). Gefragt wird nur, wenn die Uebersicht ftpsrv schon
+        laufen sieht - oder der eingestellte FTP-Port ein anderer ist als der des Katalogs; gestartet wird dafuer nichts.
+        Laeuft kein ftpsrv, bleibt es bei ``""``: Dann laesst sich ein laufendes Spiel nicht erkennen.
+        """
+        port = self._ps5_ftp_port()
+        eintrag = konsole_dienste.dienst("ftpsrv")
+        if uebersicht is not None and not uebersicht.laeuft("ftpsrv") and (eintrag is None or port == eintrag.port):
+            return ""
+        try:
+            return ", ".join(konsole_dienste.laufende_spiele(host, port))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Laufendes Spiel nicht lesbar (%s)", exc)
+            return ""
+
+    def _konsole_favoriten_ohne_port(self, ip: str) -> set:
+        """Favoriten, die an diese Konsole geschickt wurden, deren Port danach aber vom PC aus zu blieb (``konsole_favoriten_ohne_port``)."""
+        roh = self._load_setting("konsole_favoriten_ohne_port", {})
+        eintraege = roh.get(str(ip or "").strip(), []) if isinstance(roh, dict) else []
+        return {str(s) for s in eintraege} if isinstance(eintraege, (list, tuple)) else set()
+
+    def _konsole_favoriten_ohne_port_setzen(self, ip: str, schluessel: set) -> None:
+        """Merkt sich :meth:`_konsole_favoriten_ohne_port` je Adresse (zwei Konsolen = zwei Listen); speichert nur bei Aenderung."""
+        ip = str(ip or "").strip()
+        if not ip or set(schluessel) == self._konsole_favoriten_ohne_port(ip):
+            return
+        roh = self._load_setting("konsole_favoriten_ohne_port", {})
+        alle = dict(roh) if isinstance(roh, dict) else {}
+        if schluessel:
+            alle[ip] = sorted(schluessel)
+        else:
+            alle.pop(ip, None)
+        self._save_setting("konsole_favoriten_ohne_port", alle)
+
+    def _konsole_favoriten_nachstarten(self, ip: str, uebersicht, favoriten=None, laeuft_melden: bool = False,
+                                       von_selbst: bool = False):
         """Sendet, was von den Favoriten fehlt - nur ueber den ELF-Loader.
 
         Fuer das Verbinden beim Programmstart ("FTP, 9021 usw., wenn
@@ -14897,25 +15022,40 @@ class PS5ConverterGUI:
             laeuft_melden: Fuer jeden Favoriten, der schon laeuft, eine Zeile
                 ins Protokoll ("Favoriten senden"); beim stillen Verbinden
                 zum Programmstart nicht.
+            von_selbst: Das Senden beim Programmstart. Ein Favorit, der beim
+                letzten Senden an diese Konsole ankam, dessen Port danach aber
+                vom PC aus zu blieb (:meth:`_konsole_favoriten_ohne_port`),
+                geht dann nicht noch einmal hinaus - eine Zeile sagt es. Bis
+                zum 19.12.2026 startete jeder Programmstart ihn erneut, obwohl
+                er vielleicht noch lief. "Favoriten senden" schickt ihn weiter.
         """
         if not uebersicht.laeuft("elfldr9021"):
             return uebersicht
         if favoriten is None:
             favoriten = self._konsole_favoriten()
         staende = {s.dienst.schluessel: s for s in uebersicht}
+        ohne_port = self._konsole_favoriten_ohne_port(ip)
         gestartet = False
         for schluessel in favoriten:
             stand = staende.get(schluessel)
             if stand is None or stand.stumm:
                 continue
+            name = self._Uebersetzbar(stand.dienst.name_schluessel)
             if stand.laeuft:
+                ohne_port.discard(schluessel)
                 if laeuft_melden:
-                    self._konsole_tafel_melden(
-                        "dienste.log_laeuft_schon",
-                        name=self._Uebersetzbar(stand.dienst.name_schluessel))
+                    self._konsole_tafel_melden("dienste.log_laeuft_schon", name=name)
                 continue
-            self._konsole_dienst_starten(schluessel, ip)
+            if von_selbst and schluessel in ohne_port:
+                self._konsole_tafel_melden("dienste.log_favorit_ohne_port", name=name, port=stand.dienst.port)
+                continue
+            ergebnis: dict = {}
+            if self._konsole_dienst_starten(schluessel, ip, nur_wenn_aus=True, ergebnis=ergebnis):
+                ohne_port.discard(schluessel)
+            elif ergebnis.get("gesendet"):
+                ohne_port.add(schluessel)
             gestartet = True
+        self._konsole_favoriten_ohne_port_setzen(ip, ohne_port)
         return konsole_dienste.pruefen(ip) if gestartet else uebersicht
 
     #: Schreibt der Takt das Ergebnis der laufenden Suche ins Hauptprotokoll?
@@ -14938,7 +15078,13 @@ class PS5ConverterGUI:
         Aufgerufen nur vom normalen Programmstart (vor ``mainloop``), nie aus
         dem Konstruktor: Tests, Diagnose und Kommandozeile bauen das Programm
         auch, ohne dass dabei etwas ins Netz gehen darf.
+
+        Abschaltbar mit dem Haken "Beim Programmstart mit der PS5 verbinden" (seit 19.12.2026): dann keine Suche, kein
+        ELF-Loader, keine Favoriten - nur eine Zeile im Hauptprotokoll, damit das Ausbleiben nicht still geschieht.
         """
+        if not self._konsole_start_verbinden_an():
+            self._append_to_log(self._t("konsole.start_aus") + "\n")
+            return
         if getattr(self, "_konsole_tafel", None) is None:
             self._konsole_tafel_bauen()
         if self._konsole_tafel_beschaeftigt():
@@ -45996,7 +46142,8 @@ class PS5ConverterGUI:
         (:meth:`_ng_automatisch_pruefen`) und seit 05.12.2026 die nach einer
         neueren Fassung des Programms (:meth:`_programm_update_automatisch_pruefen`):
         ab Werk an (der Nutzer wollte es so), in den Einstellungen abschaltbar,
-        hoechstens einmal am Tag, mit Zeilen im Protokoll.
+        mit Zeilen im Protokoll - die NG-Suche hoechstens einmal am Tag, die
+        nach dem Programm bei jedem Start.
 
         Der Ablauf steckt in einem eigenen Strang: Die Abfrage kann bis zu
         einer halben Minute dauern, und im Hauptstrang stuende das Fenster
@@ -46253,21 +46400,20 @@ class PS5ConverterGUI:
     _PROGRAMM_UPDATE_VERZOEGERUNG_MS = 12000
 
     def _programm_update_automatisch_pruefen(self) -> None:
-        """Sieht beim Programmstart nach, ob es auf GitHub eine neuere Fassung dieses Programms gibt - hoechstens einmal am Tag.
+        """Sieht bei jedem Programmstart nach, ob es auf GitHub eine neuere Fassung dieses Programms gibt.
 
         Nutzerwunsch 05.12.2026 ("eine Info anzeigen lassen, wenn es eine neuere Version auf github bei den releases gegeben hat und
-        diese Version, nach einer Bestaetigung, zum Downloaden anbieten"); mit ihm entschieden: die Freigaben dieses Programms, beim
-        Start einmal am Tag. Neben :meth:`_ng_automatisch_pruefen` die zweite Abfrage, die das Programm ungefragt macht - sonst gilt
-        seit v1.8.74 "Netz nur auf Knopfdruck". Ab Werk an (:data:`programm_update.VORGABE`), in den Einstellungen abschaltbar.
+        diese Version, nach einer Bestaetigung, zum Downloaden anbieten"): die Freigaben dieses Programms. Neben
+        :meth:`_ng_automatisch_pruefen` die zweite Abfrage, die das Programm ungefragt macht - sonst gilt seit v1.8.74 "Netz nur
+        auf Knopfdruck". Ab Werk an (:data:`programm_update.VORGABE`), in den Einstellungen abschaltbar.
         **Ohne Netz bleibt sie still** (nur ein Eintrag in der Protokolldatei), und der naechste Start fragt erneut. Gerufen aus
         ``main()``, nie aus dem Konstruktor: Tests, Diagnose und Kommandozeile bauen das Programm ebenfalls.
+
+        **Bei jedem Start, ohne Tagesgrenze** (seit 19.12.2026; Grund und Messung im Kopf von :mod:`programm_update`): Mit "einmal
+        am Tag" meldete der Start eine Freigabe, die nach der letzten Suche erschien, erst am naechsten Tag - der Knopf sofort.
         """
         try:
             if not bool(self._load_setting(programm_update.EINSTELLUNG, programm_update.VORGABE)):
-                return
-            if not programm_update.faellig(str(self._load_setting(programm_update.ZULETZT, "") or ""),
-                                           datetime.datetime.now()):
-                logger.info("Programm-Update: heute wurde beim Start schon gesucht")
                 return
         except Exception as exc:  # noqa: BLE001 - eine kaputte Einstellung darf den Start nie stoeren
             logger.debug("Suche nach einer neueren Programmfassung nicht entscheidbar: %s", exc)
@@ -46278,8 +46424,8 @@ class PS5ConverterGUI:
         """Fragt GitHub in einem eigenen Strang nach der neuesten Freigabe; das Ergebnis kommt im Hauptstrang an.
 
         Args:
-            auto: Die Suche beim Start - still ohne Netz, vermerkt die Zeit und fragt bei einer Fassung, die der Anwender schon
-                abgelehnt hat, nicht noch einmal (die Zeile im Protokoll steht trotzdem da).
+            auto: Die Suche beim Start - still ohne Netz, und bei einer Fassung, die der Anwender schon abgelehnt hat, fragt sie
+                nicht noch einmal (die Zeile im Protokoll steht trotzdem da).
             rueckmeldung: Bekommt im Hauptstrang das Ergebnis als Zeile (Einstellungen: die Zeile unter dem Knopf).
             fertig: Wird im Hauptstrang gerufen, wenn der Lauf zu Ende ist - auch nach einem Fehler.
             parent: Fenster, ueber dem die Rueckfrage erscheint (sonst das Hauptfenster).
@@ -46340,8 +46486,6 @@ class PS5ConverterGUI:
             if not auto:                    # beim Start ohne Netz: still - der Grund steht in der Protokolldatei
                 _melden(self._t("progupd.log_fehler", fehler=fehler or self._t("progupd.unlesbar")))
             return
-        if auto:
-            self._save_setting(programm_update.ZULETZT, datetime.datetime.now().isoformat(timespec="seconds"))
         if angebot is None:
             logger.info("Programm-Update: %s ist aktuell (GitHub nennt %s)", APP_VERSION, freigabe.fassung)
             if not auto:
@@ -75565,12 +75709,23 @@ class PS5ConverterGUI:
     _JS_LOGSERVER_PORT = 9099
 
     def _elfldr_payload_path(self) -> str:
-        """Pfad zum mitgelieferten elfldr (leer, wenn nicht vorhanden).
+        """Pfad zum neuesten vorhandenen elfldr (leer, wenn keiner da ist).
 
         Wird nur gebraucht, wenn Port 9021 zu ist: Dann startet der Payload
         Manager dieses ELF, und danach steht der Port wieder offen – auch für
         alles, was danach kommt.
+
+        Seit dem 19.12.2026 die hoechste Fassung aus dem mitgelieferten Ordner und den ueber "Updates" geholten
+        Dateien (``_konsole_payload_datei``) - dieselbe Datei, die die Tabelle zeigt. Bis dahin der feste Name
+        ``payload_versand.ELFLDR_NAME``; er bleibt der Rueckfall, wenn die Suche nichts findet.
         """
+        try:
+            pfad = self._konsole_payload_datei(payload_versand.ELFLDR_MUSTER)
+        except Exception as exc:  # noqa: BLE001 - ohne Liste bleibt der mitgelieferte Name
+            logger.debug("elfldr nicht ueber das Muster gefunden: %s", exc)
+            pfad = ""
+        if pfad and os.path.isfile(pfad):
+            return pfad
         return _bundled_resource("helloworld", payload_versand.ELFLDR_NAME)
 
     def _ftpsrv_payload_path(self) -> str:
@@ -78524,7 +78679,7 @@ class PS5ConverterGUI:
                  anchor="w", justify="left", wraplength=460).pack(anchor="w", fill="x", pady=(0, 10))
 
         # ── Neue Fassung dieses Programms ───────────────────────────────
-        # Nutzerwunsch 05.12.2026. Ab Werk an (``programm_update.VORGABE``): Beim Start fragt das Programm hoechstens einmal am Tag
+        # Nutzerwunsch 05.12.2026. Ab Werk an (``programm_update.VORGABE``): Bei jedem Start fragt das Programm
         # GitHub nach einer neueren Freigabe (``_programm_update_automatisch_pruefen``) - neben der NG-Suche die zweite ungefragte
         # Abfrage. Geladen wird nur nach "Ja". Hier abschaltbar; gespeichert wird sofort.
         tk.Frame(body, bg=c["border"], height=1).pack(fill="x", pady=(8, 14))
@@ -81975,8 +82130,9 @@ if __name__ == "__main__":
     # Zwei Sekunden Luft, damit die Startphase (700 ms) und das Herstellen
     # der zuletzt offenen Ansicht vorher fertig sind.
     root.after(2000, app._konsole_beim_start_verbinden)
-    # Die beiden ungefragten Abfragen, beide ab Werk an, in den Einstellungen abschaltbar und hoechstens einmal am Tag: neue
-    # NG-Fassungen und eine neuere Fassung dieses Programms (Nutzerwunsch 05.12.2026: Hinweis, Download erst nach "Ja").
+    # Die beiden ungefragten Abfragen, beide ab Werk an und in den Einstellungen abschaltbar: neue NG-Fassungen (hoechstens
+    # einmal am Tag) und eine neuere Fassung dieses Programms (bei jedem Start; Nutzerwunsch 05.12.2026: Hinweis, Download erst
+    # nach "Ja").
     root.after(app._NG_AUTO_VERZOEGERUNG_MS, app._ng_automatisch_pruefen)
     root.after(app._PROGRAMM_UPDATE_VERZOEGERUNG_MS, app._programm_update_automatisch_pruefen)
 

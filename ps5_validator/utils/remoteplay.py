@@ -47,6 +47,17 @@ class Konsole:
     felder: dict = field(default_factory=dict)
 
     @property
+    def laufende_anwendung(self) -> str:
+        """Was die Konsole als laufend meldet (Name, sonst Title-ID) - leer, wenn sie nichts nennt.
+
+        Die Antwort der Geraetesuche traegt dafuer ``running-app-name`` und ``running-app-titleid``. Fehlen die
+        Felder, beweist das nicht, dass nichts laeuft. Der Text kommt aus dem Netz: ohne Steuerzeichen, gekuerzt.
+        """
+        felder = self.felder if isinstance(self.felder, dict) else {}
+        roh = str(felder.get("running-app-name") or felder.get("running-app-titleid") or "")
+        return "".join(z for z in roh if z.isprintable()).strip()[:80]
+
+    @property
     def bereit(self) -> bool:
         """200 = eingeschaltet und ansprechbar."""
         return self.status == 200

@@ -84,11 +84,22 @@ def _bis(bedingung, grenze: float = 8.0) -> bool:
 class _Konsole:
     """Eine PS5 im Speicher: Welche Dienste laufen, was gesendet wurde, in welcher Reihenfolge."""
 
-    def __init__(self, laufend=("elfldr9021",), stumm=(), loader_oeffnet: bool = True) -> None:
+    def __init__(self, laufend=("elfldr9021",), stumm=(), loader_oeffnet: bool = True, ohne_port=()) -> None:
         self.laufend = set(laufend)
         self.stumm = set(stumm)
+        #: Kommen an, ihr Port bleibt aber vom PC aus zu (19.12.2026).
+        self.ohne_port = set(ohne_port)
         self.loader_oeffnet = loader_oeffnet
         self.aufrufe: list[str] = []
+        self.nur_wenn_aus: list[bool] = []
+        #: Was ``/mnt/sandbox`` ueber ftpsrv zeigen wuerde (19.12.2026) - und wer danach fragte.
+        self.spiele: list[str] = []
+        self.sandbox_gefragt: list[tuple] = []
+
+    def laufende_spiele(self, host, port=2121, zeit=2.0) -> "list[str]":
+        """Ersetzt ``konsole_dienste.laufende_spiele``."""
+        self.sandbox_gefragt.append((host, port))
+        return list(self.spiele)
 
     def pruefen(self, host, *_a, **_k) -> "kd.Uebersicht":
         return kd.Uebersicht(host, [kd.Stand(d, d.schluessel in self.laufend, d.schluessel in self.stumm)
@@ -101,9 +112,14 @@ class _Konsole:
             self.laufend.add("elfldr9021")
         return self.pruefen(ip)
 
-    def starten(self, schluessel, ip, melden=None, muster="") -> bool:
+    def starten(self, schluessel, ip, melden=None, muster="", nur_wenn_aus=False, ergebnis=None) -> bool:
         """Ersetzt ``_konsole_dienst_starten``."""
         self.aufrufe.append(schluessel)
+        self.nur_wenn_aus.append(nur_wenn_aus)
+        if ergebnis is not None:
+            ergebnis["gesendet"] = True
+        if schluessel in self.ohne_port:
+            return False
         self.laufend.add(schluessel)
         return True
 
@@ -177,6 +193,11 @@ class SeitenTests(unittest.TestCase):
         # null heisst "nie gewaehlt": favoriten_lesen(None) liefert wieder den Standard.
         self.app._save_setting("konsole_favoriten", None)
         self.app._save_setting("konsole_favoriten_auto", True)
+        self.app._save_setting("konsole_start_verbinden", True)
+        self.app._save_setting("konsole_favoriten_ohne_port", {})
+        haken = getattr(self.app, "_konsole_start_verbinden_var", None)
+        if haken is not None:
+            haken.set(True)
 
     def setUp(self) -> None:
         gc.collect()
@@ -197,6 +218,7 @@ class SeitenTests(unittest.TestCase):
             self.addCleanup(flicken.stop)
         self.konsole = _Konsole()
         for ziel, name, ersatz in ((kd, "pruefen", self.konsole.pruefen),
+                                   (kd, "laufende_spiele", self.konsole.laufende_spiele),
                                    (app, "_konsole_elfldr_sicherstellen", self.konsole.sicherstellen),
                                    (app, "_konsole_dienst_starten", self.konsole.starten)):
             flicken = mock.patch.object(ziel, name, ersatz)
@@ -279,6 +301,18 @@ class SeitenTests(unittest.TestCase):
         self.assertFalse(self.app._konsole_favoriten_automatisch(), "Die Wahl steht in der Einstellung")
         haken.invoke()
         self.assertTrue(self.app._konsole_favoriten_automatisch())
+
+    def test_der_haken_fuer_das_verbinden_beim_start(self) -> None:
+        haken = self.app._konsole_start_verbinden_haken
+        self.assertEqual("Beim Programmstart mit der PS5 verbinden", _text(haken))
+        self.assertTrue(self.app._konsole_start_verbinden_var.get(), "Vorgabe an - wie seit v1.9.45")
+        self.assertTrue(self.app._konsole_start_verbinden_an())
+        haken.invoke()
+        self.assertFalse(self.app._konsole_start_verbinden_var.get())
+        self.assertFalse(self.app._konsole_start_verbinden_an(), "Die Wahl steht in der Einstellung")
+        self.assertIs(False, self.app._load_setting("konsole_start_verbinden", None))
+        haken.invoke()
+        self.assertTrue(self.app._konsole_start_verbinden_an())
 
     # -- Waehlen ------------------------------------------------------------------
 
@@ -458,6 +492,193 @@ class SeitenTests(unittest.TestCase):
         self.assertEqual(["loader"], self.konsole.aufrufe,
                          "9021 wird auch ohne Favoriten geoeffnet - das war schon immer so")
 
+    def test_ist_das_verbinden_beim_start_aus_geschieht_nichts(self) -> None:
+        # Forum 19.12.2026: Die PS5 fror ein, als das Programm sich beim Start verband, waehrend ein Spiel lief. Aus heisst:
+        # keine Suche, kein Loader, keine Favoriten - und eine Zeile im Hauptprotokoll statt Stille.
+        self.app._save_setting("konsole_start_verbinden", False)
+        self.konsole.laufend.discard("elfldr9021")
+        finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), None, ""))
+        with mock.patch.object(self.app, "_konsole_ps5_finden", finder), \
+                mock.patch.object(self.app, "_konsole_tafel_suchen") as suchen:
+            self.app._konsole_beim_start_verbinden()
+            self._fertig()
+        finder.assert_not_called()
+        suchen.assert_not_called()
+        self.assertEqual([], self.konsole.aufrufe)
+        self.assertFalse(self.app._konsole_start_melden)
+        self.assertEqual([self.app._t("konsole.start_aus") + "\n"], self.hauptprotokoll)
+
+    def _spielende_konsole(self):
+        return remoteplay.Konsole(adresse="10.0.0.9", name="PS5-TEST", status=200,
+                                  felder={"host-type": "PS5", "running-app-name": "Ein Spiel",
+                                          "running-app-titleid": "PPSA01234"})
+
+    def _programmstart(self, konsole=None) -> None:
+        finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), konsole, ""))
+        with mock.patch.object(self.app, "_konsole_ps5_finden", finder):
+            self.app._konsole_beim_start_verbinden()
+            self._fertig()
+        finder.assert_called_once()
+
+    def test_laeuft_ein_spiel_sendet_der_programmstart_nichts(self) -> None:
+        # Forum 19.12.2026: Die PS5 fror ein, als sich das Programm verband, waehrend ein Spiel lief. Meldet die Konsole
+        # eine laufende Anwendung, geht beim Programmstart nichts hinaus - weder der ELF-Loader noch ein Favorit.
+        self.konsole.laufend.discard("elfldr9021")
+        self._programmstart(self._spielende_konsole())
+        self.assertEqual([], self.konsole.aufrufe)
+        zeile = self.app._t("dienste.log_spiel_laeuft", name="Ein Spiel")
+        self.assertIn(zeile, self._protokoll())
+        self.assertIn(zeile + "\n", self.hauptprotokoll, "Auch im Hauptprotokoll - die Seite sieht beim Start niemand")
+
+    def test_laeuft_ein_spiel_und_alles_laeuft_schon_aendert_sich_nichts_am_zustand(self) -> None:
+        self.konsole.laufend.update(("ftpsrv", "klogsrv"))
+        self._programmstart(self._spielende_konsole())
+        self.assertEqual([], self.konsole.aufrufe)
+        self.assertEqual("10.0.0.9", self.app._konsole_tafel_ip.get(), "Gefunden und gezeigt wird die Konsole trotzdem")
+
+    def test_ohne_gemeldetes_spiel_verbindet_der_programmstart_wie_bisher(self) -> None:
+        self.konsole.laufend.discard("elfldr9021")
+        ohne = remoteplay.Konsole(adresse="10.0.0.9", name="PS5-TEST", status=200, felder={"host-type": "PS5"})
+        self._programmstart(ohne)
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertNotIn("dienste.log_spiel_laeuft", [e[0] for e in self.app._konsole_tafel_puffer])
+
+    def test_ein_spiel_im_sandbox_ordner_sperrt_den_programmstart(self) -> None:
+        # Gemessen am 19.12.2026: Die Suchantwort nennt das laufende Spiel auf FW 12.00 nicht, ftpsrv zeigt aber
+        # /mnt/sandbox/PPSA01325_000. Laeuft ftpsrv, entscheidet dieser Ordner.
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.spiele = ["PPSA01325"]
+        ohne = remoteplay.Konsole(adresse="10.0.0.9", name="PS5-TEST", status=200, felder={"host-type": "PS5"})
+        self._programmstart(ohne)
+        self.assertEqual([], self.konsole.aufrufe, "weder der Loader noch ein Favorit")
+        self.assertEqual([("10.0.0.9", 2121)], self.konsole.sandbox_gefragt)
+        zeile = self.app._t("dienste.log_spiel_laeuft", name="PPSA01325")
+        self.assertIn(zeile, self._protokoll())
+        self.assertIn(zeile + "\n", self.hauptprotokoll)
+
+    def test_ohne_spiel_im_sandbox_ordner_verbindet_der_programmstart_wie_bisher(self) -> None:
+        self.konsole.laufend.add("ftpsrv")
+        self._programmstart()
+        self.assertEqual(["loader", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual([("10.0.0.9", 2121)], self.konsole.sandbox_gefragt)
+
+    def test_ohne_ftpsrv_wird_der_sandbox_ordner_nicht_gefragt(self) -> None:
+        # Der Port waere zu, und die PS5 schweigt auf geschlossene Ports: Das kostete nur die Zeitschranke.
+        self.konsole.spiele = ["PPSA01325"]
+        self._programmstart()
+        self.assertEqual([], self.konsole.sandbox_gefragt)
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+
+    def test_ein_eigener_ftp_port_wird_gefragt(self) -> None:
+        self.app._save_setting("ps5_ftp_port", 1337)
+        self.addCleanup(self.app._save_setting, "ps5_ftp_port", 2121)
+        self._programmstart()
+        self.assertEqual([("10.0.0.9", 1337)], self.konsole.sandbox_gefragt)
+
+    def test_die_knoepfe_fragen_den_sandbox_ordner_nicht(self) -> None:
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.spiele = ["PPSA01325"]
+        finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), None, ""))
+        with mock.patch.object(self.app, "_konsole_ps5_finden", finder):
+            self.app._konsole_dienste_zeigen()
+            self._fertig()
+        self.assertEqual([], self.konsole.sandbox_gefragt)
+        self.assertEqual(["loader"], self.konsole.aufrufe)
+
+    def test_die_knoepfe_senden_auch_waehrend_ein_spiel_laeuft(self) -> None:
+        # Ein Knopfdruck ist eine Entscheidung; die Sperre gilt nur fuer das Senden von selbst.
+        self.konsole.laufend.discard("elfldr9021")
+        finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), self._spielende_konsole(), ""))
+        with mock.patch.object(self.app, "_konsole_ps5_finden", finder):
+            self.app._konsole_dienste_zeigen()
+            self._fertig()
+        self.assertEqual(["loader"], self.konsole.aufrufe)
+
+    def test_favoriten_von_selbst_fragen_den_port_vorher_noch_einmal(self) -> None:
+        # Die Uebersicht ist beim Senden schon Sekunden alt: nur_wenn_aus laesst _konsole_dienst_starten erneut fragen.
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual([True, True], self.konsole.nur_wenn_aus)
+
+    # -- Favorit angekommen, Port vom PC aus zu (19.12.2026) ----------------------------
+
+    def test_ein_favorit_ohne_port_geht_beim_naechsten_start_nicht_noch_einmal(self) -> None:
+        """Bis zum 19.12.2026 schickte jeder Programmstart ihn erneut - er lief vielleicht noch, nur sah der PC den Port nicht."""
+        self.konsole.ohne_port.add("klogsrv")
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.konsole.aufrufe.clear()
+        self._programmstart()
+        self.assertEqual(["loader"], self.konsole.aufrufe, "klogsrv ging ein zweites Mal von selbst hinaus")
+        zeile = self.app._t("dienste.log_favorit_ohne_port", name=self._name("klogsrv"), port=kd.dienst("klogsrv").port)
+        self.assertIn(zeile, self._protokoll())
+
+    def test_der_knopf_schickt_ihn_trotzdem(self) -> None:
+        self.konsole.ohne_port.add("klogsrv")
+        self._programmstart()
+        self.konsole.aufrufe.clear()
+        self._senden()
+        self.assertIn("klogsrv", self.konsole.aufrufe)
+
+    def test_kommt_sein_port_hoch_gilt_er_wieder_als_normal(self) -> None:
+        self.konsole.ohne_port.add("klogsrv")
+        self._programmstart()
+        self.konsole.laufend.add("klogsrv")
+        self._programmstart()
+        self.assertEqual(set(), self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+
+    def test_nach_einem_neustart_der_konsole_geht_er_wieder_hinaus(self) -> None:
+        """Musste dieser Start den ELF-Loader erst laden, lief die Konsole frisch an - dann laeuft auch der Favorit nicht mehr."""
+        self.app._konsole_favoriten_ohne_port_setzen("10.0.0.9", {"klogsrv"})
+        self.konsole.laufend.discard("elfldr9021")
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+
+    def test_die_merkliste_gilt_je_konsole(self) -> None:
+        """Zwei Konsolen, zwei Listen: An einer anderen Adresse geht der Favorit wie gewohnt hinaus."""
+        self.app._konsole_favoriten_ohne_port_setzen("10.0.0.8", {"klogsrv"})
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.8"))
+
+    def test_der_text_zum_laufenden_spiel_steht_in_allen_sprachen(self) -> None:
+        for sprache, text in STRINGS["dienste.log_spiel_laeuft"].items():
+            self.assertIn("{name}", text, sprache)
+        self.assertEqual({"de", "en", "es", "it", "fr"}, set(STRINGS["dienste.log_spiel_laeuft"]))
+
+    def _knopf_1(self) -> mock.Mock:
+        finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), None, ""))
+        with mock.patch.object(self.app, "_konsole_ps5_finden", finder):
+            self.app._konsole_dienste_zeigen()
+            self._fertig()
+        return finder
+
+    def test_knopf_1_zeigt_nur_die_seite_wenn_das_verbinden_aus_ist(self) -> None:
+        # Sonst verbaende sich das Programm genau auf dem Weg zum Haken (die Suche laedt den ELF-Loader nach).
+        self.app._save_setting("konsole_start_verbinden", False)
+        self.konsole.laufend.discard("elfldr9021")
+        finder = self._knopf_1()
+        finder.assert_not_called()
+        self.assertEqual([], self.konsole.aufrufe)
+        self.assertEqual("uebersicht", self.app._konsole_seite)
+        self.assertIn(self.app._t("dienste.log_suche_aus"), self._protokoll())
+
+    def test_knopf_1_sucht_wie_bisher_wenn_das_verbinden_an_ist(self) -> None:
+        self.konsole.laufend.discard("elfldr9021")
+        finder = self._knopf_1()
+        finder.assert_called_once()
+        self.assertEqual(["loader"], self.konsole.aufrufe)
+        self.assertNotIn(self.app._t("dienste.log_suche_aus"), self._protokoll())
+
+    def test_konsole_pruefen_arbeitet_auch_bei_abgeschaltetem_verbinden(self) -> None:
+        self.app._save_setting("konsole_start_verbinden", False)
+        self.konsole.laufend.discard("elfldr9021")
+        self.app._konsole_tafel_ip.set("10.0.0.9")
+        self.knopf[self.app._t("tafel.check")].invoke()
+        self._fertig()
+        self.assertIn("loader", self.konsole.aufrufe, "Der Knopf der Seite bleibt ein Knopfdruck")
+
     def test_eine_selbst_angestossene_suche_sendet_nichts(self) -> None:
         self.app._konsole_favorit_umschalten("upload")
         finder = mock.Mock(return_value=("10.0.0.9", self.konsole.pruefen("10.0.0.9"), None, ""))
@@ -486,6 +707,19 @@ class QuelltextTests(unittest.TestCase):
         self.assertGreaterEqual(len(schluessel), 8)
         for s in schluessel:
             self.assertTrue(STRINGS.get(s, {}).get("de") and STRINGS.get(s, {}).get("en"), s)
+
+    def test_die_texte_des_startschalters_gibt_es_in_allen_sprachen(self) -> None:
+        for s in ("dienste.start_verbinden", "dienste.start_verbinden_hilfe", "konsole.start_aus", "dienste.log_suche_aus"):
+            self.assertIn(f'"{s}"', self.quelle, s)
+            for sprache in ("de", "en", "es", "it", "fr"):
+                with self.subTest(schluessel=s, sprache=sprache):
+                    self.assertTrue(STRINGS.get(s, {}).get(sprache))
+
+    def test_der_programmstart_fragt_den_schalter_zuerst(self) -> None:
+        methode = self._methode("_konsole_beim_start_verbinden")
+        erste = next(k for k in methode.body if not (isinstance(k, ast.Expr) and isinstance(k.value, ast.Constant)))
+        self.assertIsInstance(erste, ast.If)
+        self.assertIn("self._konsole_start_verbinden_an()", ast.unparse(erste.test))
 
     def test_die_alte_grundausstattung_ist_ersetzt(self) -> None:
         self.assertNotIn("_konsole_tafel_grundausstattung", self.quelle)

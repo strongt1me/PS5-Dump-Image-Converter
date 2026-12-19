@@ -278,8 +278,14 @@ class FindenTests(unittest.TestCase):
             einzeln_gefragt.append(list(adressen))
             return list(einzeln)
 
-        with mock.patch.object(kd, "pruefen",
-                               lambda host, *a, **k: _uebersicht(host, laufend.get(host, ()))), \
+        self.gefragt: list = []
+
+        def _pruefen(host, *_a, dienste=kd.KATALOG, **_k):
+            self.gefragt.append((host, tuple(d.schluessel for d in dienste)))
+            gesamt = _uebersicht(host, laufend.get(host, ()))
+            return kd.Uebersicht(host, [s for s in gesamt.staende if s.dienst in dienste])
+
+        with mock.patch.object(kd, "pruefen", _pruefen), \
                 mock.patch.object(remoteplay, "suchen",
                                   mock.Mock(return_value=list(rundruf))) as suchen, \
                 mock.patch.object(remoteplay, "suchen_in", _einzeln):
@@ -306,6 +312,11 @@ class FindenTests(unittest.TestCase):
         self.assertEqual("10.0.0.9", host, "der Drucker wurde fuer die PS5 gehalten")
         self.assertIs(ps5, konsole)
         self.assertEqual([["10.0.0.5"]], einzeln, "die Adresse wurde gezielt gefragt (UDP 9302)")
+        # 19.12.2026: An den Drucker gingen bis dahin alle Ports des Katalogs, ps5cleanup schickte "GET /" an 9100 (ein
+        # Druckauftrag). Jetzt bekommt die alte Adresse nur die PS5-typischen Dienste - ohne jede HTTP-Anfrage.
+        kenn = tuple(d.schluessel for d in kd.PS5_KENNDIENSTE)
+        self.assertEqual([kenn], [dienste for adresse, dienste in self.gefragt if adresse == "10.0.0.5"])
+        self.assertNotIn("ps5cleanup", kenn)
 
     def test_ein_untypischer_dienst_zaehlt_wenn_die_konsole_antwortet(self) -> None:
         gui = self._gui()
@@ -325,8 +336,21 @@ class FindenTests(unittest.TestCase):
         self.assertEqual("10.0.0.5", host)
         self.assertIs(ps5, konsole)
         self.assertEqual(0, uebersicht.anzahl_laufend)
-        self.assertEqual([], einzeln, "Der Rundruf kam durch - kein Einzelfragen noetig.")
+        # Die bekannte Adresse wird seit dem 19.12.2026 auch ohne laufenden Dienst gezielt gefragt (UDP 9302); die
+        # Netze einzeln nicht - der Rundruf kam durch.
+        self.assertEqual([["10.0.0.5"]], einzeln)
         self.assertIn(("dienste.suche_rundruf", {}), meldungen)
+
+    def test_die_bekannte_adresse_antwortet_der_konsolensuche(self) -> None:
+        """Frisch gestartete PS5 ohne Payload unter der bekannten Adresse: die gezielte Konsolensuche findet sie, danach
+        der ganze Katalog - ohne Rundruf."""
+        gui = self._gui()
+        ps5 = remoteplay.Konsole(adresse="10.0.0.5", name="PS5-TEST", status=200)
+        (host, uebersicht, _k, _g), _m, suchen, einzeln = self._finden(gui, "10.0.0.5", einzeln=[ps5])
+        self.assertEqual("10.0.0.5", host)
+        self.assertEqual(len(kd.KATALOG), len(uebersicht))
+        self.assertEqual([["10.0.0.5"]], einzeln)
+        suchen.assert_not_called()
 
     def test_ohne_rundruf_jede_adresse_einzeln(self) -> None:
         gui = self._gui()
@@ -705,10 +729,12 @@ class SeitenTests(unittest.TestCase):
         with mock.patch.object(kd, "pruefen",
                                lambda host, *a, **k: _uebersicht(host, ("elfldr9021",))), \
                 mock.patch.object(self.app, "_konsole_dienst_starten",
-                                  lambda schluessel, ip: gestartet.append((schluessel, ip))):
+                                  lambda schluessel, ip, **k: gestartet.append((schluessel, ip, k))):
             self.knopf[self.app._t("dienste.fav_button")].invoke()
             self.assertTrue(_bis(lambda: len(gestartet) == 2 and self._laeuft_nichts()))
-        self.assertEqual([("ftpsrv", "10.0.0.9"), ("klogsrv", "10.0.0.9")], gestartet)
+        # nur_wenn_aus (19.12.2026): vor dem Senden fragt der Dienststart den Port noch einmal.
+        fragt = {"nur_wenn_aus": True, "ergebnis": {}}
+        self.assertEqual([("ftpsrv", "10.0.0.9", fragt), ("klogsrv", "10.0.0.9", fragt)], gestartet)
         self.assertIn(self.app._t("dienste.log_laeuft_schon", name=self.app._t(
             kd.dienst("elfldr9021").name_schluessel)), self._text_protokoll())
 
@@ -879,8 +905,11 @@ class FavoritenNachstartenTests(unittest.TestCase):
     def _lauf(self, laufend=(), stumm=(), favoriten=None):
         gui = APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)
         gestartet: list = []
-        gui._konsole_dienst_starten = lambda schluessel, ip: gestartet.append(schluessel)
+        gui._konsole_dienst_starten = lambda schluessel, ip, **_k: gestartet.append(schluessel)
         gui._konsole_favoriten = lambda: list(kd.FAVORITEN_STANDARD)
+        einstellungen: dict = {}
+        gui._load_setting = lambda k, v=None: einstellungen.get(k, v)
+        gui._save_setting = einstellungen.__setitem__
         uebersicht = kd.Uebersicht("10.0.0.9", [
             kd.Stand(d, d.schluessel in laufend, d.schluessel in stumm) for d in kd.KATALOG])
         danach = _uebersicht("10.0.0.9", kd.GRUNDAUSSTATTUNG)
@@ -1017,6 +1046,99 @@ class Gesamtpruefung0112Tests(unittest.TestCase):
         self.assertFalse(ergebnis)
         gesendet.assert_not_called()
         self.assertEqual([("library.dateimanager_port_fremd", {"port": 8888})], zeilen)
+
+    # --- Haertung vom 19.12.2026: vor einer Sendung von selbst noch einmal fragen, alles unter der Sperre -------------
+
+    def _dienst_gui(self):
+        gui = self._gui()
+        gui._konsole_payload_datei = lambda _muster: str(self.elf)
+        gui._ps5_ftp_port = lambda: 2121
+        gui._ps5_klog_port = lambda: 3232
+        gui._send_payload_to_ps5 = mock.Mock(return_value=(True, "1 B"))
+        return gui
+
+    def test_antwortet_der_dienst_doch_wird_er_nicht_noch_einmal_geschickt(self) -> None:
+        gui = self._dienst_gui()
+        zeilen: list = []
+        with mock.patch.object(kd, "dienst_pruefen", return_value=(True, False)) as frage, \
+                mock.patch.object(kd, "port_gehoert_fremdem", return_value=False), \
+                mock.patch.object(kd, "warten_bis_bereit", return_value=True):
+            ergebnis = gui._konsole_dienst_starten("ftpsrv", "10.0.0.9", nur_wenn_aus=True,
+                                                   melden=lambda schluessel, **w: zeilen.append(schluessel))
+        self.assertTrue(ergebnis)
+        gui._send_payload_to_ps5.assert_not_called()
+        self.assertEqual(["dienste.log_laeuft_schon"], zeilen)
+        self.assertGreaterEqual(frage.call_args.kwargs.get("zeit", 0), 2.0, "laenger als die 0,6 s der Uebersicht")
+
+    def test_ein_haengender_dienst_wird_von_selbst_nicht_noch_einmal_geschickt(self) -> None:
+        gui = self._dienst_gui()
+        with mock.patch.object(kd, "dienst_pruefen", return_value=(False, True)), \
+                mock.patch.object(kd, "port_gehoert_fremdem", return_value=False):
+            self.assertTrue(gui._konsole_dienst_starten("klogsrv", "10.0.0.9", nur_wenn_aus=True, melden=lambda *_a, **_k: None))
+        gui._send_payload_to_ps5.assert_not_called()
+
+    def test_antwortet_er_zweimal_nicht_wird_gesendet(self) -> None:
+        gui = self._dienst_gui()
+        with mock.patch.object(kd, "dienst_pruefen", return_value=(False, False)) as frage, \
+                mock.patch.object(kd, "port_gehoert_fremdem", return_value=False), \
+                mock.patch.object(kd, "warten_bis_bereit", return_value=True):
+            self.assertTrue(gui._konsole_dienst_starten("ftpsrv", "10.0.0.9", nur_wenn_aus=True, melden=lambda *_a, **_k: None))
+        self.assertEqual(2, frage.call_count, "Ein verlorenes Paket allein entscheidet nicht")
+        gui._send_payload_to_ps5.assert_called_once()
+
+    def test_ohne_nur_wenn_aus_wird_nicht_gefragt(self) -> None:
+        # "Ausgewaehltes starten" und die Knoepfe der Seitenleiste: Der Druck ist die Entscheidung.
+        gui = self._dienst_gui()
+        with mock.patch.object(kd, "dienst_pruefen", side_effect=AssertionError("gefragt")), \
+                mock.patch.object(kd, "port_gehoert_fremdem", return_value=False), \
+                mock.patch.object(kd, "warten_bis_bereit", return_value=True):
+            self.assertTrue(gui._konsole_dienst_starten("ftpsrv", "10.0.0.9", melden=lambda *_a, **_k: None))
+        gui._send_payload_to_ps5.assert_called_once()
+
+    def test_ftpsrv_und_klogsrv_werden_auch_am_eingestellten_port_gefragt(self) -> None:
+        # Wer sie auf einem eigenen Port betreibt, bekam sie sonst bei jedem Programmstart noch einmal.
+        gui = self._dienst_gui()
+        gui._ps5_ftp_port = lambda: 2221
+        gefragt: list = []
+
+        def _pruefen(_ip, eintrag, zeit=0.6):
+            gefragt.append(eintrag.port)
+            return (eintrag.port == 2221, False)
+
+        with mock.patch.object(kd, "dienst_pruefen", _pruefen):
+            self.assertTrue(gui._konsole_dienst_antwortet("10.0.0.9", kd.dienst("ftpsrv")))
+            self.assertEqual([2121, 2221], gefragt)
+            gefragt.clear()
+            self.assertFalse(gui._konsole_dienst_antwortet("10.0.0.9", kd.dienst("klogsrv")))
+            self.assertEqual([3232, 3232], gefragt, "Gleicher Port: nur der des Katalogs, zweimal")
+
+    def test_pruefen_senden_und_warten_laufen_unter_der_sendesperre(self) -> None:
+        gui = self._dienst_gui()
+        gehalten: list = []
+        sperre = APP.PS5ConverterGUI._ELF_VERSAND_SPERRE
+
+        def _frei_fuer_andere() -> bool:
+            ergebnis: list = []
+
+            def _probe() -> None:
+                bekommen = sperre.acquire(blocking=False)
+                if bekommen:
+                    sperre.release()
+                ergebnis.append(bekommen)
+
+            faden = threading.Thread(target=_probe)
+            faden.start()
+            faden.join(5)
+            return bool(ergebnis and ergebnis[0])
+
+        def _warten(*_a, **_k):
+            gehalten.append(not _frei_fuer_andere())
+            return True
+
+        with mock.patch.object(kd, "port_gehoert_fremdem", return_value=False), \
+                mock.patch.object(kd, "warten_bis_bereit", _warten):
+            self.assertTrue(gui._konsole_dienst_starten("ftpsrv", "10.0.0.9", melden=lambda *_a, **_k: None))
+        self.assertEqual([True], gehalten, "Waehrend des Wartens auf den Port darf kein zweiter Faden senden")
 
     def test_die_gefundene_adresse_wird_in_einem_schritt_geholt(self) -> None:
         """N3: Lesen und Leeren getrennt verlor eine Adresse, die der Suchfaden dazwischen schrieb."""
@@ -1177,6 +1299,34 @@ class TexteTests(unittest.TestCase):
         # Die feste Grundausstattung gibt es nicht mehr (seit 10.10.2026 waehlt der Nutzer Favoriten).
         self.assertNotIn("Grundausstattung", abschnitt)
         self.assertNotIn("Der Zustand der Konsole (rechte Seite)", handbuch)
+
+
+class LaufendeAnwendungTests(unittest.TestCase):
+    """``Konsole.laufende_anwendung``: was die Antwort der Geraetesuche ueber ein laufendes Spiel sagt."""
+
+    def test_name_vor_title_id(self) -> None:
+        k = remoteplay.Konsole(adresse="10.0.0.9", felder={"running-app-name": " Ein Spiel ", "running-app-titleid": "PPSA01234"})
+        self.assertEqual("Ein Spiel", k.laufende_anwendung)
+        k = remoteplay.Konsole(adresse="10.0.0.9", felder={"running-app-titleid": "PPSA01234"})
+        self.assertEqual("PPSA01234", k.laufende_anwendung)
+
+    def test_ohne_felder_leer(self) -> None:
+        self.assertEqual("", remoteplay.Konsole(adresse="10.0.0.9").laufende_anwendung)
+        self.assertEqual("", remoteplay.Konsole(adresse="10.0.0.9", felder={"host-type": "PS5",
+                                                                             "running-app-name": ""}).laufende_anwendung)
+        self.assertEqual("", remoteplay.Konsole(adresse="10.0.0.9", felder=None).laufende_anwendung)
+
+    def test_der_text_aus_dem_netz_wird_gesaeubert_und_gekuerzt(self) -> None:
+        k = remoteplay.Konsole(adresse="10.0.0.9", felder={"running-app-name": "A\x00B\x1b[31m" + "x" * 300})
+        self.assertTrue(k.laufende_anwendung.startswith("AB[31m"))
+        self.assertEqual(80, len(k.laufende_anwendung))
+
+    def test_die_antwort_der_suche_traegt_die_felder_kleingeschrieben(self) -> None:
+        antwort = ("HTTP/1.1 200 Ok\nhost-id:AABBCC\nhost-type:PS5\nhost-name:PS5-TEST\n"
+                   "Running-App-Name:Ein Spiel\nrunning-app-titleid:PPSA01234\nsystem-version:12000000\n")
+        konsole = remoteplay._antwort_lesen(antwort.encode("utf-8"), "10.0.0.9")
+        self.assertIsNotNone(konsole)
+        self.assertEqual("Ein Spiel", konsole.laufende_anwendung)
 
 
 if __name__ == "__main__":

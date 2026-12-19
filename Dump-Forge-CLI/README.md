@@ -17,26 +17,45 @@ Der Fortschritt kommt als eine JSON-Zeile je Ereignis auf stdout (`stages`, `pro
 
 ## Fassung und Herkunft
 
-**Dump Forge v0.6.4**, Freigabe vom 12.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.6.4>).
+**Dump Forge v0.7.0**, Freigabe vom 19.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.7.0>).
 Seit 0.6.0 liefert der Autor keine Archive mehr, sondern je Betriebssystem und Architektur eine blanke Datei
 (`ps5-dump-forge-cli-<Fassung>-…`). Die Dateien hier sind diese Anhänge, unverändert und nur umbenannt. Bei allen sechs stimmt
-die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (12.12.2026).
+die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (19.12.2026).
 
 | Ordner | Datei | SHA-256 der Datei | Anhang der Freigabe |
 |---|---|---|---|
-| `win-x64/` | `ps5-dump-forge.exe` | `416c0168347130b8684b206452658de930842718db1d8a8fe3e680ac916fce31` | `ps5-dump-forge-cli-0.6.4-windows-x86-64.exe` |
-| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `f7afbb1f51bc5cf4106549ddf000978217c4172a56fe3eef7c880378eede85fb` | `ps5-dump-forge-cli-0.6.4-macos-arm64` |
-| `macos-x64/` | `ps5-dump-forge` (Intel) | `036208f4e07f09567c62c21d8666e196c274f6a3f94a312fc7259b51bfdb4eac` | `ps5-dump-forge-cli-0.6.4-macos-x86-64` |
-| `linux-x64/` | `ps5-dump-forge` (statisch) | `cc3cd6d3e42ed4b78306100ba5ceeff9ef9f9149b8ba1d56ddb539570c603b1f` | `ps5-dump-forge-cli-0.6.4-linux-x86-64` |
-| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `c8aaec1925b768c53bf37bedd6abe2e750c96bfe4b03838ae174494b0279e063` | `ps5-dump-forge-cli-0.6.4-windows-arm64.exe` |
-| `linux-arm64/` | `ps5-dump-forge` (statisch) | `83c233dc4ba82d0e28513b567e39130d0bfef78e3244282690e25a8c3221b1f2` | `ps5-dump-forge-cli-0.6.4-linux-arm64` |
+| `win-x64/` | `ps5-dump-forge.exe` | `191c2f8955ebd57e05a188acd2fa3a6adc84b4cecb914bd2d1a007ecd8656e24` | `ps5-dump-forge-cli-0.7.0-windows-x86-64.exe` |
+| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `874df2bc605383e3365ad5b9e45d8d38f1f8250b1fd5dd5eebeec4f8732184c7` | `ps5-dump-forge-cli-0.7.0-macos-arm64` |
+| `macos-x64/` | `ps5-dump-forge` (Intel) | `4d0f65ed8a887068badeeba6cf74f37a2d646f68cc3bf6a45f59490bf1679d99` | `ps5-dump-forge-cli-0.7.0-macos-x86-64` |
+| `linux-x64/` | `ps5-dump-forge` (statisch) | `ff2b0df9e98e1da7e608c2e9c1c82d722eb569fd2565714e6f7af7a050d63a71` | `ps5-dump-forge-cli-0.7.0-linux-x86-64` |
+| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `095d7f77d0f3b063dc0fa6021e6017684fadc488dc0559f829411cb21b727755` | `ps5-dump-forge-cli-0.7.0-windows-arm64.exe` |
+| `linux-arm64/` | `ps5-dump-forge` (statisch) | `2bfdce80d0378f2bb2efe890d0f4b3f63d4ff5a4f6f225a0b9be2e7867238644` | `ps5-dump-forge-cli-0.7.0-linux-arm64` |
 
 `LICENSE` (GPL-3.0) und `THIRD-PARTY-NOTICES.md` (die Hinweise zu den in Forge enthaltenen Fremdteilen: ps5upload-Engine,
-ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.6.4`
-und sind seit `v0.6.0` unverändert (zwischen `v0.6.3` und `v0.6.4` nicht unter den geänderten Dateien). Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
+ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.7.0`
+und sind seit `v0.6.0` unverändert (dieselben Git-Blobs in `v0.6.4` und `v0.7.0`). Gegenüber 0.5.7 nennen die Hinweise ps5upload v12.6.30 und nur noch
 ampr-emu-ng v0.5.1 (das früher beiliegende ampr_emu 0.4.2.1 ist entfallen). Mit 0.6.2 gemessen (05.12.2026): Beim Umwandeln in
-einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3 und
-0.6.4 bringen laut Quelltext dieselbe mit (`crates/ps5-dump-forge-lz4/src/runtime.rs` ist zwischen den Marken unverändert).
+einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3,
+0.6.4 und 0.7.0 bringen laut Quelltext dieselbe mit (`crates/ps5-dump-forge-lz4/src/runtime.rs` ist zwischen den Marken
+unverändert).
+
+**Was 0.7.0 ändert** (19.12.2026): In den Hilfetexten kommt nur hinzu: `convert … --patch-base <Basis.pkg> [--patch-rebuild]`
+und `--entitlement-key <32 Hex-Ziffern>`; nichts entfällt. Mit einem Ordner als Quelle und `--to pkg` baut `--patch-base` jetzt
+ein Update-Paket (LIH), das nur die geänderten und neuen Dateien trägt; mit einem PS4-Update als Quelle arbeitet es das Update
+in das PS4-Spiel ein. `--entitlement-key` schreibt den Schlüssel eines Zusatzinhalts in dessen Paket (sonst aus
+`entitlement_key.dat` oder `entitlements.txt`). Das Programm ruft keinen der neuen Schalter auf.
+Gemessen alt gegen neu: `inspect --json` nennt zwei Felder mehr (`ps4_kind`, `entitlement_key`), alle übrigen Werte sind an vier
+echten Quellen gleich (Spielordner 236, `.exfat` 248, `.pkg` 227, `.ffpfsc` 135 Felder). Am kleinen Testspiel sind Ordner →
+`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc` und `.pkg` byte-gleich groß wie mit 0.6.4, mit denselben JSON-Ereignissen und
+Protokollzeilen; `edit --add <Datei>:fakelib/libSceAmpr.sprx` (bei `.ffpfs`/`.ffpfsc` mit `--rebuild`) arbeitet unverändert, und
+0.6.4 liest die Abbilder der 0.7.0.
+**PS4:** Forge liest jetzt auch PS4-Pakete (`\x7fCNT`); mit 0.6.4 scheiterte `inspect` daran („not a PS5 package“). Einen
+PS4-Ordner und ein PS4-Abbild mit `param.json` las schon 0.6.4. Das Programm führt PS4-Pakete weiter über OrbisPkgTool und
+PS4 FFPFSC (`pkg_quelle.py`); `forge_cli.quellfakten_lesen` gibt für ein PS4-Paket wie bisher nichts zurück
+(`forge_cli.ist_ps4_paket`) – sonst meldete der Quellbericht dort „PlayGo fehlt“ (gemessen an einem echten PS4-Paket).
+Laut Release-Notizen außerdem, alles in Forges eigener Oberfläche: ein Reiter „Install“ für mehrere Pakete, die Desktop-App
+aktualisiert sich selbst, eine anhaltbare Warteschlange, und auf der PS5 kommen gelöschte Aufträge nach dem Neuladen nicht
+zurück.
 
 **Was 0.6.4 ändert** (12.12.2026): Die Hilfetexte unterscheiden sich nur bei `edit … --metadata-url`, das jetzt auch eine Datei
 auf dem Rechner annimmt; `inspect --json` liefert an zwei echten Paketen (243 und 669 Felder) dieselben Werte wie 0.6.3. Ein Paket

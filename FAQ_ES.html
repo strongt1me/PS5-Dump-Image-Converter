@@ -145,7 +145,7 @@ footer{
     <p class="unter">Respuestas breves a las preguntas que surgen con más frecuencia al trabajar con el programa: desde el primer inicio hasta la conversión para la PS5. El manual de usuario lo explica todo con detalle.</p>
     <div class="marken">
       <span class="marke">Versión v2.0.8</span>
-      <span class="marke">Actualizado el 18 de diciembre de 2026</span>
+      <span class="marke">Actualizado el 19 de diciembre de 2026</span>
       <span class="marke grau">Windows · Linux · macOS</span>
     </div>
   </div>
@@ -578,6 +578,7 @@ footer{
       <li>Solo se envía lo que no está en ejecución, en el orden de la tabla. Un servicio que está «colgado» (véase abajo) no se vuelve a enviar.</li>
       <li>El <strong>puerto 9021</strong> forma parte de cada envío: si el cargador de ELF está cerrado, el programa lo abre primero mediante el Gestor de payloads. Si eso falla, los favoritos no se envían y el registro lo indica. Por eso el cargador de ELF no lleva estrella, ni tampoco ShadowMount+ y DPI&nbsp;v2, que el programa no inicia por sí mismo.</li>
       <li>La casilla <strong>Enviar automáticamente al iniciar el programa</strong> (activada de forma predeterminada) solo desactiva el envío al inicio; el botón <strong>Enviar favoritos</strong> sigue a disposición.</li>
+      <li>Sin ninguna conexión al inicio: sin la casilla <strong>Conectar con la PS5 al iniciar el programa</strong> (activada de forma predeterminada) el programa no busca ninguna PS5 al iniciarse, no carga ningún ELF-Loader y no envía nada; por ejemplo, mientras se ejecuta un juego en la consola. El registro de la ventana principal lo indica. El botón 1 también muestra entonces solo la página, sin buscar; <strong>Comprobar consola</strong> y <strong>Enviar favoritos</strong> siguen funcionando al pulsarlos. Si al iniciar el programa hay un juego en ejecución en la PS5, el programa no envía nada por sí solo aunque la casilla esté marcada; el registro indica su ID de título. El juego se detecta por su carpeta en <code>/mnt/sandbox</code>, que muestra el servidor FTP (ftpsrv) – sin un servidor FTP en ejecución no se puede detectar. La respuesta de búsqueda de la consola no lo indica (medido con el firmware 12.00).</li>
     </ul>
   </div>
 
@@ -628,7 +629,7 @@ footer{
       <li><strong>Nueva – instalar manualmente</strong> se muestra para motores con ajustes propios, para archivos comprimidos y para herramientas sin versión en el nombre del archivo: la ventana entonces solo da el veredicto y, si se pide, abre la página de la release.</li>
       <li>GitHub permite 60 consultas por hora sin iniciar sesión; también cuenta una respuesta «sin cambios». Una comprobación completa hace una consulta por cada fuente de GitHub y gasta así casi todo el cupo. El programa recuerda cada respuesta: otra comprobación dentro de una hora no vuelve a preguntar a una fuente que ya respondió, sino que muestra su estado guardado y lo indica en el registro de la ventana. En Windows, cada inicio del host de WebKit también consulta una vez a GitHub. Al alcanzarse el límite, la ventana indica la hora a partir de la cual vuelve a funcionar.</li>
     </ul>
-    <p class="hinweis">Para elfldr, ftpsrv y klogsrv el programa sigue usando el archivo incluido y probado de la tabla, al iniciar (favoritos incluidos) y en sus propios procedimientos; el descargado está disponible para enviar en la selección rápida.</p>
+    <p class="hinweis">Para ftpsrv y klogsrv el programa sigue usando el archivo incluido y probado de la tabla, al iniciar (favoritos incluidos) y en sus propios procedimientos; el descargado está disponible para enviar en la selección rápida. En cambio, para el ELF-Loader (elfldr) el programa toma la versión más reciente disponible también al conectar y al volver a cargarlo.</p>
   </div>
 
   <div class="frage">
@@ -724,7 +725,7 @@ footer{
 
   <div class="frage">
     <h3>¿Envía el programa datos a Internet?</h3>
-    <p>Por iniciativa propia el programa solo consulta tres veces en la red. En primer lugar, los metadatos que faltan: si faltan el título, el editor o la categoría, el <strong>Title ID</strong> del juego se envía a store.playstation.com y a prosperopatches.com (PS5) u orbispatches.com (PS4). Los detalles obtenidos se conservan 30 días. De forma predeterminada esto está activado en Windows y Linux y desactivado en Mac; puede cambiarse en la configuración, en <em>Metadatos de Internet</em>. Al iniciarse, el programa también busca la PS5 en la red propia; eso no sale de la red doméstica. En segundo lugar, al iniciar busca una vez al día en GitHub una versión nueva de ampr-emu-ng (NG) y la descarga de inmediato; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>AMPR EMU NG: NUEVAS VERSIONES</em>. En tercer lugar, al iniciar busca una vez al día en GitHub una versión más reciente del propio programa; solo se puede descargar después de confirmarlo, y va a la carpeta <em>Descargas</em> (<code>Downloads</code>), nunca al lugar del programa en ejecución; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>NUEVA VERSIÓN DE ESTE PROGRAMA</em>. Todas las demás descargas y actualizaciones solo se ejecutan cuando se pulsa el botón.</p>
+    <p>Por iniciativa propia el programa solo consulta tres veces en la red. En primer lugar, los metadatos que faltan: si faltan el título, el editor o la categoría, el <strong>Title ID</strong> del juego se envía a store.playstation.com y a prosperopatches.com (PS5) u orbispatches.com (PS4). Los detalles obtenidos se conservan 30 días. De forma predeterminada esto está activado en Windows y Linux y desactivado en Mac; puede cambiarse en la configuración, en <em>Metadatos de Internet</em>. Al iniciarse, el programa también busca la PS5 en la red propia; eso no sale de la red doméstica. En segundo lugar, al iniciar busca una vez al día en GitHub una versión nueva de ampr-emu-ng (NG) y la descarga de inmediato; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>AMPR EMU NG: NUEVAS VERSIONES</em>. En tercer lugar, cada vez que se inicia busca en GitHub una versión más reciente del propio programa; solo se puede descargar después de confirmarlo, y va a la carpeta <em>Descargas</em> (<code>Downloads</code>), nunca al lugar del programa en ejecución; activado de fábrica, se puede desactivar en <strong>CONFIGURACIÓN</strong>, en la sección <em>NUEVA VERSIÓN DE ESTE PROGRAMA</em>. Todas las demás descargas y actualizaciones solo se ejecutan cuando se pulsa el botón.</p>
   </div>
 
   <div class="frage">
@@ -742,7 +743,7 @@ footer{
 
 <footer>
   <span>PS5 Dump &amp; Image Converter – Preguntas frecuentes <strong>v2.0.8</strong></span>
-  <span>Actualizado el 18 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
+  <span>Actualizado el 19 de diciembre de 2026 · Solo para contenido que se posee y se ha adquirido legalmente</span>
 </footer>
 
 </body>

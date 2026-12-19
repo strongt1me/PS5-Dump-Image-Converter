@@ -529,6 +529,9 @@ class Werkzeug:
     #: Das Programm bleibt bei der mitgelieferten, geprueften Datei - in seinen festen Abläufen (Namen in
     #: ``payload_versand``/``_FTPSRV_PAYLOAD_NAME``/``_KLOG_PAYLOAD``), in der Dienstetabelle und bei "Ausgewaehltes
     #: starten". Eine geholte neuere Fassung liegt nur in der Schnellauswahl zum Senden bereit (:func:`ist_fest`).
+    #: Gilt fuer ftpsrv und klogsrv. elfldr gehoert seit dem 19.12.2026 nicht mehr dazu (Nutzer: "Es soll bitte immer
+    #: die aktuellste version genutzt werden"): Tabelle, Start und Nachladen nehmen die neueste vorhandene Datei,
+    #: mitgeliefert oder geholt (``_elfldr_payload_path`` im Hauptmodul) - weiter alle dieselbe.
     fest: bool = False
 
 
@@ -554,7 +557,7 @@ def _ohne(schluessel: str, name: str, muster: str, hinweis: str, **opt: Any) -> 
 WERKZEUGE: tuple[Werkzeug, ...] = (
     # --- Payloads: je Eintrag eine Quelle, der Anhang ersetzt sich 1:1 -----------------------------------------
     _p("elfldr", "elfldr", "ps5-payload-dev/elfldr", "elfldr-ps5_v*.elf",
-       _d("elfldr-ps5.elf", "elfldr-ps5_v{f}.elf"), hinweis="updates.hinweis_fest", fest=True),
+       _d("elfldr-ps5.elf", "elfldr-ps5_v{f}.elf")),
     _p("ftpsrv", "ftpsrv", "ps5-payload-dev/ftpsrv", "ftpsrv-ps5_v*.elf",
        _d("ftpsrv-ps5.elf", "ftpsrv-ps5_v{f}.elf"), ausschluss="-ng", hinweis="updates.hinweis_fest", fest=True),
     _p("klogsrv", "klogsrv", "ps5-payload-dev/klogsrv", "klogsrv-ps5_v*.elf",
@@ -744,7 +747,7 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     # Dieselbe Freigabe wie die ELF "dump-forge" oben (die Konsolenfassung); hier die Fassung der mitgelieferten Befehlszeile,
     # Dump-Forge-CLI/README.md haelt sie samt Pruefsummen fest.
     Werkzeug("dump-forge-cli", "Dump Forge (Befehlszeile, baut Pakete)", GRUPPE_WERKZEUG, "quer3q/ps5-dump-forge",
-             ordner="Dump-Forge-CLI", art=ART_HINWEIS, hinweis="updates.hinweis_buendel", lokal="fest:0.6.4"),
+             ordner="Dump-Forge-CLI", art=ART_HINWEIS, hinweis="updates.hinweis_buendel", lokal="fest:0.7.0"),
     Werkzeug("wee-tools", "PS5 Wee Tools", GRUPPE_WERKZEUG, "andy-man/ps5-wee-tools", ordner="PS5-Wee-Tools-*",
              art=ART_HINWEIS, hinweis="updates.hinweis_festgelegt", lokal="ordnername"),
     Werkzeug("7zip", "7-Zip", GRUPPE_WERKZEUG, "ip7z/7zip", ordner="7-Zip-*", art=ART_HINWEIS,
@@ -818,7 +821,7 @@ def ist_fest(muster: str) -> bool:
     bei der mitgelieferten Datei bleibt (:attr:`Werkzeug.fest`)?
 
     Geprueft wird, ob das Muster einen Dateinamen aus der Vorlage eines solchen Eintrags trifft (``{f}`` = ``0``)
-    und keinen eines anderen Eintrags: ``elfldr*.elf`` trifft ``elfldr-ps5_v0.elf``, ``klogsrv*.elf`` trifft
+    und keinen eines anderen Eintrags: ``ftpsrv-ps5*.elf`` trifft ``ftpsrv-ps5_v0.elf``, ``klogsrv*.elf`` trifft
     ``klogsrv-ps5_v0.elf``; ein Fangnetz wie ``*.elf`` trifft auch Anderes und gilt deshalb nicht als fest.
     """
     if not muster:

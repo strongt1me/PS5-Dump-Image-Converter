@@ -37,6 +37,12 @@ from dataclasses import dataclass, field
 #: sofort. Der Wert greift nur bei stillen Paketverlusten.
 ZEITSCHRANKE = 0.6
 
+#: So viele Dienste fragt :func:`pruefen` hoechstens gleichzeitig - mehr, als der Katalog hat: alle auf einmal. Gemessen am
+#: 19.12.2026 an der PS5 (FW 12.00, 3 Laeufe je Weise): Sie weist einen geschlossenen Port nicht ab, sondern schweigt - jeder
+#: kostet die volle Zeitschranke. Mit 8 gleichzeitig dauerte die Abfrage 2,5 s statt 0,6 s, die Antworten waren bei 38
+#: gleichzeitigen Verbindungen dieselben. Eine Begrenzung bringt dort nichts und kostet bei jedem Verbinden zwei Sekunden.
+GLEICHZEITIG = 64
+
 #: Wie lange nach dem Senden eines Dienst-Payloads dessen Ausgabe mitgelesen
 #: wird (Sekunden Stille). Ein Dienst laeuft dauerhaft und schliesst die
 #: Verbindung zu elfldr nie; mit der allgemeinen Vorgabe von 30 s wartete
@@ -433,6 +439,11 @@ class Uebersicht:
 #: und der Kernel-Protokolldienst.
 PS5_TYPISCH = frozenset({"elfldr9021", "elfldr9020", "pldmgr", "ftpsrv", "klogsrv"})
 
+#: Die Eintraege von :data:`PS5_TYPISCH` - die Frage an eine Adresse, von der noch nicht feststeht, dass dort die PS5 steht.
+#: Erst wenn eine davon antwortet (oder die Konsolensuche), folgt der ganze Katalog: Bis zum 19.12.2026 bekam eine alte
+#: Adresse sofort alle Ports, und ps5cleanup (9100) schickte ``GET /`` - an einen Drucker auf 9100 ein Druckauftrag.
+PS5_KENNDIENSTE: tuple[Dienst, ...] = tuple(d for d in KATALOG if d.schluessel in PS5_TYPISCH)
+
 
 def dienst(schluessel: str) -> "Dienst | None":
     return _NACH_SCHLUESSEL.get(schluessel)
@@ -497,6 +508,7 @@ def dienst_pruefen(adresse: str, eintrag: Dienst,
                 except OSError:
                     gruss = b""
                 if gruss:
+                    _ftp_abmelden(verbindung, gruss, zeit)
                     return (True, False)
                 return (False, True)
     except OSError:
@@ -586,7 +598,77 @@ def _gruss_lesen(adresse: str, port: int, muster: "re.Pattern[str]",
             text = gelesen.decode("utf-8", "replace")
             if muster.search(text) or re.search(r"(?:^|\n)\d{3} ", text):
                 break
+        _ftp_abmelden(verbindung, gelesen, zeit)
     return gelesen.decode("utf-8", "replace")
+
+
+def _ftp_abmelden(verbindung: socket.socket, gruss: bytes, zeit: float) -> None:
+    """Meldet sich nach einem FTP-Gruss ("220") mit ``QUIT`` ab und liest bis zur Antwort "221" oder bis die Gegenseite schliesst.
+
+    Bis zum 19.12.2026 schloss die Probe die Verbindung mitten im Gruss: Der ftpsrv sah bei jeder Abfrage (Programmstart,
+    "Konsole pruefen", vor jedem Favoriten) einen abgerissenen Zugang, und ungelesene Bytes machten unter Windows aus dem
+    Schliessen einen Abbruch (RST). Wer nicht mit "220" gruesst, bekommt nichts geschickt. Fehler bleiben folgenlos - die
+    Antwort "laeuft" steht vorher fest. An der PS5 gemessen am 19.12.2026 (ftpsrv 1.16-ng-stable): "221 Goodbye", danach
+    schliesst die Konsole.
+    """
+    if not gruss.startswith(b"220"):
+        return
+    try:
+        verbindung.settimeout(min(max(zeit, 0.3), 0.5))
+        verbindung.sendall(b"QUIT\r\n")
+        rest = b""
+        while len(rest) < 8192:
+            stueck = verbindung.recv(1024)
+            if not stueck:
+                break
+            rest += stueck
+            if re.search(rb"(?:^|\n)221[ -]", rest):
+                break
+    except OSError:
+        pass
+
+
+#: Ein Ordner unter ``/mnt/sandbox``, den die PS5 fuer eine laufende Anwendung anlegt: ``<Title-ID>_<Nummer>``. Nur die
+#: Kennungen von Spielen zaehlen (dieselben wie ``_AMPR_GEN_SPIELKENNUNGEN`` im Hauptmodul); Systemanwendungen heissen
+#: ``NPXS…``.
+_SANDBOX_SPIEL = re.compile(r"^((?:CUSA|PUSA|PPSA|PPSS|PPUS|PPJP)\d{5})_\d{3}$", re.IGNORECASE)
+
+#: Wo die Sandbox-Ordner liegen.
+SANDBOX_ORDNER = "/mnt/sandbox"
+
+
+def laufende_spiele(adresse: str, port: int = 2121, zeit: float = 2.0) -> "list[str]":
+    """Die Title-IDs der Spiele, fuer die die PS5 gerade einen Sandbox-Ordner fuehrt - ueber ftpsrv, nur gelesen.
+
+    Die Suchantwort der Konsole (``remoteplay.Konsole.laufende_anwendung``) nennt auf FW 12.00 kein laufendes Spiel:
+    gemessen am 19.12.2026 mit ASTRO's PLAYROOM (PPSA01325, laut klog ``createApp``), viermal ueber 60 Sekunden, in beiden
+    Protokollfassungen nur sechs Felder ohne ``running-app-*``. ftpsrv zeigt dagegen ``/mnt/sandbox/PPSA01325_000``
+    neben den Ordnern der Systemanwendungen (``NPXS40000_000`` …); kein anderer der 41 Titel der Konsole stand dort.
+    Gegenrichtung, gleich danach: Spiel an der Konsole geschlossen - der Ordner war weg, die Funktion lieferte ``[]``.
+
+    Eine Anmeldung ohne Zugangsdaten, ein ``NLST``, ein ``QUIT`` - nichts wird geschrieben oder geladen. Laeuft kein
+    ftpsrv auf ``port`` oder antwortet er nicht wie erwartet: ``[]`` (das beweist nicht, dass kein Spiel laeuft).
+    """
+    import ftplib  # erst hier: braucht nur der Programmstart
+
+    ftp = ftplib.FTP()
+    try:
+        ftp.connect(adresse, port, timeout=zeit)
+        ftp.login()
+        namen = ftp.nlst(SANDBOX_ORDNER)
+    except ftplib.all_errors + (UnicodeError,):
+        namen = []
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors + (AttributeError,):
+            ftp.close()
+    gefunden: list[str] = []
+    for name in namen:
+        treffer = _SANDBOX_SPIEL.match(str(name).rstrip("/").rsplit("/", 1)[-1])
+        if treffer and treffer.group(1).upper() not in gefunden:
+            gefunden.append(treffer.group(1).upper())
+    return sorted(gefunden)
 
 
 def _seite_lesen(adresse: str, port: int, pfad: str, zeit: float,
@@ -654,16 +736,20 @@ def warten_bis_bereit(adresse: str, eintrag: Dienst, grenze: "float | None" = No
 
 
 def pruefen(adresse: str, zeit: float = ZEITSCHRANKE,
-            dienste: "tuple[Dienst, ...]" = KATALOG) -> Uebersicht:
-    """Fragt alle Dienste gleichzeitig ab.
+            dienste: "tuple[Dienst, ...]" = KATALOG, mit_version: bool = True) -> Uebersicht:
+    """Fragt die Dienste nebenlaeufig ab - hoechstens :data:`GLEICHZEITIG` auf einmal (heute: alle).
 
     Nacheinander gefragt kostete das bei zehn Diensten und einer stillen
-    Konsole das Zehnfache der Zeitschranke - nebenlaeufig kostet es einmal
-    die Zeitschranke.
+    Konsole das Zehnfache der Zeitschranke - nebenlaeufig kostet es eine
+    Zeitschranke je :data:`GLEICHZEITIG` Dienste.
 
     Laufende Dienste, die ihre Version nennen, werden danach noch nach ihr
-    gefragt (:func:`laufende_version`). Der Zustand steht vorher fest: Kommt
-    die Version zu spaet, fehlt nur sie.
+    gefragt (:func:`laufende_version`), in einer zweiten Runde: Eine langsame
+    Versionsantwort haelt so keine Zustandsfrage auf. Der Zustand steht
+    vorher fest: Kommt die Version zu spaet, fehlt nur sie.
+
+    ``mit_version=False``: keine Versionsfragen - fuer eine Adresse, von der noch nicht feststeht, dass dort die PS5 steht
+    (:data:`PS5_KENNDIENSTE`): Die Version des Payload-Managers ist ``GET /version`` an 8084.
     """
     ziel = (adresse or "").strip()
     if not ziel:
@@ -672,28 +758,54 @@ def pruefen(adresse: str, zeit: float = ZEITSCHRANKE,
     ergebnisse: "dict[str, tuple[bool, bool, str]]" = {}
     sperre = threading.Lock()
 
-    def fragen(eintrag: Dienst) -> None:
+    def zustand(eintrag: Dienst) -> None:
         laeuft, stumm = dienst_pruefen(ziel, eintrag, zeit)
         with sperre:
             ergebnisse[eintrag.schluessel] = (laeuft, stumm, "")
-        if laeuft and eintrag.version_muster:
-            version = laufende_version(ziel, eintrag, zeit)
-            with sperre:
-                ergebnisse[eintrag.schluessel] = (laeuft, stumm, version)
 
-    faeden = [threading.Thread(target=fragen, args=(d,), daemon=True)
-              for d in dienste]
-    for faden in faeden:
-        faden.start()
-    # Etwas Luft ueber der Zeitschranke, damit ein knapp verspaeteter Faden
-    # noch zaehlt statt als "aus" zu gelten.
-    for faden in faeden:
-        faden.join(timeout=zeit + 1.0)
+    def version(eintrag: Dienst) -> None:
+        gelesen = laufende_version(ziel, eintrag, zeit)
+        with sperre:
+            laeuft, stumm, _alt = ergebnisse[eintrag.schluessel]
+            ergebnisse[eintrag.schluessel] = (laeuft, stumm, gelesen)
+
+    _nebenlaeufig(zustand, list(dienste), zeit)
+    with sperre:
+        zu_fragen = [d for d in dienste if d.version_muster and ergebnisse.get(d.schluessel, (False,))[0]]
+    if mit_version and zu_fragen:
+        _nebenlaeufig(version, zu_fragen, zeit)
 
     with sperre:
         staende = [Stand(d, *ergebnisse.get(d.schluessel, (False, False, "")))
                    for d in dienste]
     return Uebersicht(adresse=ziel, staende=staende)
+
+
+def _nebenlaeufig(arbeit, eintraege: "list[Dienst]", zeit: float) -> None:
+    """Fuehrt ``arbeit`` fuer jeden Eintrag aus - mit hoechstens :data:`GLEICHZEITIG` Faeden, gemeinsame Frist.
+
+    Die Frist ist eine Zeitschranke je Runde und etwas Luft, damit ein knapp verspaeteter Faden noch zaehlt. Was danach
+    noch laeuft, fehlt im Ergebnis (die Faeden sind Daemons und enden mit ihrer Zeitschranke).
+    """
+    offen = list(eintraege)
+    schloss = threading.Lock()
+
+    def arbeiter() -> None:
+        while True:
+            with schloss:
+                if not offen:
+                    return
+                eintrag = offen.pop(0)
+            arbeit(eintrag)
+
+    anzahl = max(1, min(GLEICHZEITIG, len(eintraege)))
+    faeden = [threading.Thread(target=arbeiter, daemon=True) for _ in range(anzahl)]
+    for faden in faeden:
+        faden.start()
+    runden = -(-len(eintraege) // anzahl)
+    ende = time.monotonic() + runden * zeit + 1.5
+    for faden in faeden:
+        faden.join(timeout=max(0.0, ende - time.monotonic()))
 
 
 def web_adresse(eintrag: Dienst, adresse: str) -> str:

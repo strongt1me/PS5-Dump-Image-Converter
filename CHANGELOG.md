@@ -6,6 +6,22 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.9 – in Vorbereitung
+
+- **Neu:** Haken „Beim Programmstart mit der PS5 verbinden“ auf „Konsole & Payloads“: Ohne ihn sucht das Programm von selbst keine PS5, lädt keinen ELF-Loader und sendet nichts – weder beim Start noch auf Knopf 1. Sinnvoll, wenn auf der Konsole gerade ein Spiel läuft.
+- **Geändert:** Beim Verbinden nimmt das Programm immer den neuesten vorhandenen ELF-Loader – auch eine über „Updates“ geholte neuere Fassung, nicht mehr nur die mitgelieferte.
+- **Geändert:** Läuft beim Programmstart ein Spiel auf der PS5, sendet das Programm nichts von selbst – weder ELF-Loader noch Favoriten. Erkannt wird es an seinem Ordner unter `/mnt/sandbox`, den der FTP-Server zeigt (die Suchantwort der PS5 nennt es nicht). Die Knöpfe der Seite senden weiter.
+- **Geändert:** Die Suche nach einer neueren Fassung des Programms läuft jetzt bei jedem Programmstart statt höchstens einmal am Tag. Eine Freigabe, die nach der letzten Suche erschien, meldete der Start sonst erst am nächsten Tag – der Knopf in den Einstellungen fand sie sofort.
+- **Aktualisiert:** Dump Forge 0.6.4 → 0.7.0, die Konsolen-ELF wieder mit der neuesten AMPR EMU NG (0.5.4). Forge liest jetzt auch PS4-Pakete; das Programm führt sie weiter über seine eigenen PS4-Werkzeuge.
+- **Aktualisiert:** AMPR EMU NG 0.5.3 → 0.5.4 (Ghost of Tsushima Director's Cut blieb als FPKG schwarz). Abbilder, die das Programm mit Dump Forge baut, bekommen jetzt die 0.5.4 statt der 0.5.1, die Forge mitbringt – am PC wie in der Konsolen-ELF; sie ist auch die Vorgabe für zstd.
+- **Aktualisiert:** ps5upload 13.1.40 → 13.1.45 (Änderungen in den Apps am Rechner und Telefon; Helfer auf der PS5 mit derselben Bedienung).
+- **Geändert:** Eine früher gespeicherte Adresse der PS5 bekommt beim Verbinden zuerst nur die PS5-typischen Ports; erst wenn dort die PS5 antwortet, folgen die übrigen (vorher ging an Port 9100 einer alten Adresse eine Webanfrage – steht dort inzwischen ein Netzdrucker, kann er sie ausdrucken). Die Probe des FTP-Dienstes meldet sich mit QUIT ab, statt die Verbindung abzureißen.
+- **Geändert:** Ein Favorit, der beim Programmstart an die PS5 ging, dessen Port danach aber vom PC aus zu blieb, geht beim nächsten Start nicht noch einmal von selbst hinaus (er läuft vielleicht noch); das Protokoll sagt es. „Favoriten senden“ schickt ihn weiter, nach einem Neustart der Konsole geht er wieder von selbst.
+- **Geändert:** Beim Beenden hängt das Programm mehrere eingehängte `.ffpkg` gleichzeitig aus, zusammen höchstens etwa 25 Sekunden; bisher nacheinander, bis zu 35 Sekunden je Laufwerk, wenn das Aushängen hakte.
+- **Behoben:** Mit Administratorrechten konnte das Programm beim Schließen eines Fensters ohne Meldung verschwinden – ein harter Abbruch in der Dateiablage per Ziehen. Die Ablage ruft die Oberfläche jetzt nur noch im Takt des Hauptfensters.
+- **Behoben:** Stockte die Leitung beim Senden eines Dienstes 3 Sekunden, brach der Versand ab und der Loader bekam ein halbes Payload. Gesendet wird jetzt mit 30 Sekunden Geduld je Schritt.
+- **Behoben:** Vor dem Senden eines Favoriten von selbst fragt das Programm dessen Port noch einmal, bei ftpsrv und klogsrv auch den eingestellten. Ein laufender Dienst geht so nicht doppelt hinaus.
+
 ## v2.0.8 – 18.12.2026
 
 - **Neu:** Knopf 13 „Orbit-Play-PS5“ unter KONSOLE: schickt den Orbit-Play-Helfer an die PS5, zeigt den Vertrauenscode und lädt die Desktop-App für dein System herunter, geprüft und mit Fortschrittsanzeige auch beim Einrichten; dazu eine eigene Anleitung in fünf Sprachen.

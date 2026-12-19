@@ -48,18 +48,75 @@ def merken(laufwerk: str, mount_proc: "subprocess.Popen") -> None:
         _OFFEN[str(laufwerk or "")[:1].upper()] = mount_proc
 
 
-def alle_aushaengen(warte_s: float = 5.0) -> int:
+def alle_aushaengen(warte_s: float = 5.0, frist_s: float = 15.0) -> int:
     """Haengt alles aus, was noch vermerkt ist; Rueckgabe = Anzahl. Wartet nicht auf :data:`SPERRE` - die haelt der Faden, der gerade endet.
 
     Nur, wo der eigene Einhaengeprozess noch lebt: Ist er schon von selbst beendet (Buchstabe abgelehnt, zweiter Versuch auf einem
     anderen), kann unter dem alten Buchstaben inzwischen ein USB-Stick stecken - den fasst hier nichts an.
+
+    Ein Laufwerk geht wie bisher ueber :func:`aushaengen`. Mehrere gehen gleichzeitig (:func:`_gemeinsam_aushaengen`) und
+    zusammen hoechstens ``frist_s`` Sekunden: Nacheinander konnte das bis zum 19.12.2026 je Laufwerk bis 35 s dauern (dokanctl 15 s,
+    Prozess 5 s, Buchstabe 5 s, mountvol 10 s), waehrend das Programm am Ende stand.
     """
     with _OFFEN_SCHLOSS:
         offen = [(b, p) for b, p in _OFFEN.items() if p.poll() is None]
         _OFFEN.clear()
-    for buchstabe, prozess in offen:
-        aushaengen(buchstabe, prozess, warte_s=warte_s)
+    if len(offen) == 1:
+        aushaengen(offen[0][0], offen[0][1], warte_s=warte_s)
+    elif offen:
+        _gemeinsam_aushaengen(offen, frist_s)
     return len(offen)
+
+
+def _gemeinsam_aushaengen(offen: "list[tuple[str, subprocess.Popen]]", frist_s: float) -> None:
+    """Wie :func:`aushaengen`, aber fuer alle Laufwerke zugleich: erst jedes ``dokanctl /u``, dann jeden Prozess, dann warten.
+
+    Nur ``Popen`` ohne gesammelte Ausgabe und ``wait`` - beides startet keinen Faden, das geht auch am Programmende. Was die Frist
+    ueberschreitet, wird beendet (``kill``); ein Buchstabe, der danach noch steht, bekommt wie bisher ``mountvol /D``.
+    """
+    ende = time.monotonic() + max(1.0, frist_s)
+
+    def rest() -> float:
+        return max(0.0, ende - time.monotonic())
+
+    def starten(befehl: "list[str]") -> "subprocess.Popen | None":
+        try:
+            return subprocess.Popen(befehl, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_kein_fenster())
+        except OSError:
+            return None
+
+    def abwarten(prozesse) -> None:
+        for prozess in prozesse:
+            if prozess is None:
+                continue
+            try:
+                prozess.wait(timeout=rest())
+            except Exception:  # noqa: BLE001 - ein nicht beendbarer Prozess darf das Aufraeumen nicht aufhalten
+                try:
+                    prozess.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    ctl = dokanctl_pfad() if IST_WINDOWS else ""
+    if ctl:
+        abwarten([starten([ctl, "/u", b]) for b, _p in offen])
+    for _b, prozess in offen:
+        try:
+            if prozess.poll() is None:
+                prozess.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    abwarten([p for _b, p in offen])
+    if not IST_WINDOWS:
+        return
+    belegt = [b for b, _p in offen]
+    while belegt and rest() > 0:
+        belegt = [b for b in belegt if laufwerk_belegt(b)]
+        if belegt:
+            time.sleep(0.25)
+    if belegt:
+        ende = time.monotonic() + 10.0
+        abwarten([starten(["mountvol", b + ":\\", "/D"]) for b in belegt])
 
 
 def _am_programmende() -> None:
