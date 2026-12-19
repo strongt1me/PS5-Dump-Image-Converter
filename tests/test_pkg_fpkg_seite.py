@@ -245,7 +245,14 @@ class PkgFpkgUnterseitenTests(unittest.TestCase):
         """Was eine zerstoerte Seite im Prozess zurueckliesse: Tk-Bilder, Seitenbilder, Bindungen am Hauptfenster."""
         import gc
         from ps5_validator.ui.seitenbild import Seitenbild
-        gc.collect()
+        # Als Administrator reiht ablegen_admin die Finalizer ein; geloescht wird erst im naechsten Abholtakt (100 ms).
+        # Ohne Abholen hier zaehlten eingereihte, gleich geloeschte Bilder mit (Volllauf als Administrator 19.12.2026:
+        # vorher 588, nachher 245 Bilder).
+        ablegen_admin = sys.modules.get("ps5_validator.utils.ablegen_admin")
+        for _ in range(2):
+            gc.collect()
+            if ablegen_admin is not None:
+                ablegen_admin.aufgeschobenes_abholen()
         bilder = len(_WURZEL.tk.splitlist(_WURZEL.tk.call("image", "names")))
         seitenbilder = sum(1 for o in gc.get_objects() if isinstance(o, Seitenbild))
         oben = _WURZEL.winfo_toplevel()

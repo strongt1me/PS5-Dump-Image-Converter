@@ -128,5 +128,52 @@ class CZeitgeberEinesKindesTests(unittest.TestCase):
                          "Ein Zeitgeber des Kindes lief weiter.")
 
 
+@unittest.skipUnless(sys.platform == "win32", "nur Windows")
+class DAblageAlsAdministratorTests(unittest.TestCase):
+    """Das Zuruecksetzen nimmt die Ablage als Administrator mit - samt Aufschub der Finalizer.
+
+    Volllauf als Administrator, 19.12.2026: Das Zuruecksetzen brach den Abholtakt von ``ablegen_admin`` ab (er plant sich mit
+    neuer Kennung neu), die Wurzel blieb aber zum Aufschub angemeldet. Danach wartete jeder Finalizer von Bild, Variable und
+    Schrift fuer immer; nach rund 6000 Tests waren die 10.000 GDI-Objekte verbraucht, Tk brach mit 0x80000003 ab.
+    """
+
+    def setUp(self) -> None:
+        if not _unter_pytest_mit_conftest():
+            self.skipTest("nur unter pytest - dort liegt conftest.py")
+        if not TK_DA:
+            self.skipTest("keine Anzeige")
+
+    def _prozedur(self) -> int:
+        import ctypes
+        from ps5_validator.utils import ablegen_admin as ab
+        user32 = ctypes.windll.user32
+        user32.GetWindowLongPtrW.restype = ctypes.c_void_p
+        user32.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetAncestor.restype = ctypes.c_void_p
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        _WURZEL.update_idletasks()
+        innen = _WURZEL.winfo_id()
+        return user32.GetWindowLongPtrW(user32.GetAncestor(innen, ab.GA_ROOT) or innen, ab.GWL_WNDPROC)
+
+    def test_das_zuruecksetzen_nimmt_die_ablage_samt_aufschub_mit(self) -> None:
+        from ps5_validator.utils import ablegen_admin as ab
+        conftest = sys.modules["conftest"]
+        conftest._ablage_abbauen(_WURZEL)                    # was eine fruehere Klasse hinterliess
+        prozedur_vorher = self._prozedur()
+        vorher = conftest._tk_stand(_WURZEL)
+        feld = tk.Entry(_WURZEL)
+        self.assertTrue(ab.installieren(_WURZEL, [(feld, lambda _e: None)]))
+        self.assertIn(id(_WURZEL), ab._Aufschub.wurzeln, "Anker: die Wurzel ist zum Aufschub angemeldet")
+        conftest._wurzel_zuruecksetzen(_WURZEL, vorher)
+        self.assertNotIn(id(_WURZEL), ab._Aufschub.wurzeln, "Der Aufschub blieb ohne Abholtakt stehen.")
+        self.assertIsNone(getattr(_WURZEL, "_ablegen_admin_zustand", None))
+        self.assertEqual(prozedur_vorher, self._prozedur(), "Die Fensterprozedur der Ablage haengt noch.")
+        bild = tk.PhotoImage(master=_WURZEL, width=2, height=2)
+        name = str(bild)
+        del bild
+        self.assertNotIn(name, _WURZEL.tk.splitlist(_WURZEL.tk.call("image", "names")),
+                         "Ein Bild wartet nach dem Zuruecksetzen noch auf den Abholtakt.")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

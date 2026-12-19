@@ -411,10 +411,11 @@ class ProgrammendeTests(unittest.TestCase):
         with mock.patch.object(dl, "dokanctl_pfad", return_value="dokanctl.exe"), \
                 mock.patch.object(dl, "laufwerk_belegt", return_value=False), \
                 mock.patch.object(dl.subprocess, "Popen", _Aufruf), \
-                mock.patch.object(dl, "aushaengen", side_effect=AssertionError("einzeln ausgehaengt")):
+                mock.patch.object(dl, "aushaengen", side_effect=AssertionError("einzeln ausgehaengt")) as einzeln:
             beginn = time.monotonic()
             self.assertEqual(2, dl.alle_aushaengen(frist_s=2.0))
             dauer = time.monotonic() - beginn
+        einzeln.assert_not_called()
         self.assertEqual([("start", "Q"), ("start", "R"), ("wait", "Q"), ("wait", "R"), ("kill", "R")], reihenfolge)
         self.assertEqual((["terminate", "wait"], ["terminate", "wait"]), (q.ereignisse, r.ereignisse))
         self.assertEqual({}, dl._OFFEN)

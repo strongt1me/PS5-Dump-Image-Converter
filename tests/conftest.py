@@ -159,8 +159,36 @@ def _tk_stand(wurzel) -> dict:
     }
 
 
+def _ablage_abbauen(wurzel) -> None:
+    """Nimmt die Ablage als Administrator (``ablegen_admin``) von der Wurzel: Fensterprozeduren zurueck, Aufschub beenden.
+
+    Volllauf als Administrator, 19.12.2026: Das Zuruecksetzen bricht alle neuen Zeitgeber ab, auch den Abholtakt der Ablage
+    (er plant sich alle 100 ms mit neuer Kennung neu). Blieb die Wurzel trotzdem zum Aufschub angemeldet, wartete danach jeder
+    Finalizer von Bild, Variable und Schrift fuer immer - nach rund 6000 Tests waren die 10.000 GDI-Objekte von Windows
+    verbraucht, Tk brach in ``create_image`` mit 0x80000003 ab (``test_gp5_runde11``), und ``test_fenster_leck`` schlug
+    vorher dreimal fehl. Ohne Adminrechte haengt die Ablage nicht ein, dort aendert sich nichts.
+    """
+    ablegen_admin = sys.modules.get("ps5_validator.utils.ablegen_admin")
+    if ablegen_admin is None:
+        return
+    zustand = getattr(wurzel, "_ablegen_admin_zustand", None)
+    if zustand is not None and sys.platform == "win32":
+        # Erst die alten Prozeduren zurueck - danach darf ein Finalizer wieder ueberall Tcl rufen.
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+        user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        for hwnd, alt in zustand["alte"].items():
+            user32.SetWindowLongPtrW(hwnd, ablegen_admin.GWL_WNDPROC, alt)
+        del wurzel._ablegen_admin_zustand
+    if id(wurzel) in ablegen_admin._Aufschub.wurzeln:
+        ablegen_admin.aufschub_beenden(wurzel)          # fuehrt das Wartende aus, danach gilt wieder der sofortige Weg
+    ablegen_admin._Aufschub.gebunden.discard(id(wurzel))   # die <Destroy>-Bindung nimmt das Zuruecksetzen unten mit
+
+
 def _wurzel_zuruecksetzen(wurzel, vorher: dict) -> None:
     """Nimmt zurueck, was seit ``vorher`` an der Wurzel dazukam."""
+    _ablage_abbauen(wurzel)
     # Nur den Zeitgeber abbrechen (``after cancel``), den Tcl-Befehl dahinter NICHT loeschen: ``Misc.after_cancel`` loescht ihn
     # auch dann, wenn er einem Kind-Widget gehoert (``widget.after``) - dessen ``destroy()`` loescht ihn danach ein zweites Mal
     # und wirft "can't delete Tcl command", der Abbau bricht mitten im Baum ab, ein Canvas samt Rueckruf bleibt stehen und haelt

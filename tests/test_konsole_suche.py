@@ -1089,10 +1089,11 @@ class Gesamtpruefung0112Tests(unittest.TestCase):
     def test_ohne_nur_wenn_aus_wird_nicht_gefragt(self) -> None:
         # "Ausgewaehltes starten" und die Knoepfe der Seitenleiste: Der Druck ist die Entscheidung.
         gui = self._dienst_gui()
-        with mock.patch.object(kd, "dienst_pruefen", side_effect=AssertionError("gefragt")), \
+        with mock.patch.object(kd, "dienst_pruefen", side_effect=AssertionError("gefragt")) as frage, \
                 mock.patch.object(kd, "port_gehoert_fremdem", return_value=False), \
                 mock.patch.object(kd, "warten_bis_bereit", return_value=True):
             self.assertTrue(gui._konsole_dienst_starten("ftpsrv", "10.0.0.9", melden=lambda *_a, **_k: None))
+        frage.assert_not_called()
         gui._send_payload_to_ps5.assert_called_once()
 
     def test_ftpsrv_und_klogsrv_werden_auch_am_eingestellten_port_gefragt(self) -> None:
