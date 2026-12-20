@@ -584,11 +584,25 @@ class ProtokollDerAufgabenTests(unittest.TestCase):
                     self.assertEqual([erwartet] if erwartet else [], [z for z in g._log if z.startswith("bericht.einbau")])
 
     def test_die_sammelkonvertierung_und_aufgaben_ohne_zielformat_schreiben_nichts(self) -> None:
+        """Die Sammelkonvertierung schreibt den Bericht je Spiel aus ihrer Schleife (``SchleifenTests`` in
+        ``test_archiv_quelle_sammel.py``) - der Aufruf fuer den ganzen Auftrag bleibt stumm."""
         for modus in ("batch_convert", "inspect", "ampr_manager", "dump_validator"):
             with self.subTest(modus=modus):
                 g = self._gui(fc.QuellFakten())
                 g._quellbericht_ins_protokoll(modus, "C:/x")
                 self.assertEqual([], g._log)
+
+    def test_der_bericht_je_spiel_nennt_ein_spiel_fuer_eine_neuere_firmware(self) -> None:
+        """Forum 20.12.2026 (GT7, Witcher 3 als FPKG auf FW 12.00): Aufgabe 5 ruft ``_quellbericht_schreiben`` je Spiel - auch beim
+        Ziel ``.pkg`` steht dann die BACKPORT-Zeile da, wie in Aufgabe 6 und auf der Seite PKG / FPKG."""
+        for ziel in ("pkg", "ffpkg"):
+            with self.subTest(ziel=ziel):
+                g = self._gui(fc.QuellFakten(sdk="13.00", firmware="13.00", eboot_sdk="13.00"), konsole="12.00")
+                g._lauf_zielformat = ziel
+                g._quellbericht_schreiben("C:/Spiel")
+                self.assertEqual("bericht.titel", g._log[0])
+                self.assertIn("[FEHLT] bericht.backport_fehlt|konsole=12.00,spiel=13.00", g._log)
+                self.assertEqual("bericht.einbau_nichts", g._log[-1])
 
     def test_nach_einem_abbruch_wird_nichts_mehr_geschrieben(self) -> None:
         g = self._gui(fc.QuellFakten(), laeuft=False)

@@ -203,6 +203,8 @@ class SchleifenTests(unittest.TestCase):
         (self.t / "arbeit").mkdir()
         (self.t / "ziel").mkdir()
         self.gesehen: list[tuple[str, bool]] = []     # (Quelle, existierte der Ordner beim Umwandeln)
+        # Ein gemeinsames Ereignisprotokoll (Art, Wert): Protokollzeile, Bericht zur Quelle, Umwandeln - fuer die Reihenfolge.
+        self.ereignisse: list[tuple[str, str]] = []
         app = self.app
         app.is_running = True
         app.root = None                                # kein Fenster: keine Rueckfragen der Vorpruefung
@@ -211,7 +213,9 @@ class SchleifenTests(unittest.TestCase):
             mock.patch.object(app, "_get_selected_target_type", return_value="ffpfsc"),
             mock.patch.object(app, "_batch_spiel_zeigen"),
             mock.patch.object(app, "_batch_cover_vorladen"),
-            mock.patch.object(app, "_append_to_log"),
+            mock.patch.object(app, "_append_to_log", side_effect=lambda text, *a, **k: self.ereignisse.append(("log", str(text)))),
+            # Der Bericht liest sonst ueber die mitgelieferte Befehlszeile von Dump Forge - hier zaehlt nur, wann und fuer was.
+            mock.patch.object(app, "_quellbericht_schreiben", side_effect=lambda src: self.ereignisse.append(("bericht", src))),
             mock.patch.object(app, "_conversion_block_reason", return_value=""),
             mock.patch.object(app, "_batch_ueberschreiben_klaeren", return_value=True),
             mock.patch.object(app, "_batch_arbeitskopien_raeumen"),
@@ -223,6 +227,7 @@ class SchleifenTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def _umwandeln(self, source_type, target_type, src, dst):
+        self.ereignisse.append(("umwandeln", src))
         self.gesehen.append((src, os.path.isfile(os.path.join(src, "sce_sys", "param.json"))))
         self.app.task_final_output_path = os.path.join(dst, os.path.basename(src) + ".ffpfsc")
         return True
@@ -315,6 +320,48 @@ class SchleifenTests(unittest.TestCase):
         with mock.patch.object(self.app, "_archiv_blockierend_entpacken", side_effect=echt) as entpacken:
             self._lauf([archiv])
         self.assertEqual("geheim", entpacken.call_args.kwargs["passwort"])
+
+    def _ordner_spiel(self, name: str) -> Path:
+        ordner = self.t / name
+        (ordner / "sce_sys").mkdir(parents=True)
+        (ordner / "sce_sys" / "param.json").write_text("{}")
+        (ordner / "eboot.bin").write_bytes(b"ELF" + bytes(100))
+        return ordner
+
+    def _berichte_und_arbeit(self) -> list[tuple[str, str]]:
+        return [(art, wert) for art, wert in self.ereignisse if art in ("bericht", "umwandeln")]
+
+    def test_jedes_spiel_bekommt_seinen_bericht_vor_seiner_arbeit(self) -> None:
+        """Forum 20.12.2026 (GT7, Witcher 3 auf FW 12.00): Aufgabe 5 schreibt je Spiel den Bericht mit der BACKPORT-Zeile wie
+        Aufgabe 6 - unter der Kopfzeile des Spiels, vor dem Umwandeln, fuer die Quelle der Liste (ein Archiv als Archiv, wie dort)."""
+        archiv = _zip_mit_spiel(self.t, "Archivspiel.zip")
+        ordner = self._ordner_spiel("Ordnerspiel")
+        ok, _ergebnisse = self._lauf([archiv, ordner])
+        self.assertTrue(ok)
+        folge = self._berichte_und_arbeit()
+        self.assertEqual(["bericht", "umwandeln", "bericht", "umwandeln"], [art for art, _wert in folge])
+        self.assertEqual([str(archiv), str(ordner)], [wert for art, wert in folge if art == "bericht"])
+        for quelle in (archiv, ordner):
+            kopf = [i for i, (art, wert) in enumerate(self.ereignisse) if art == "log" and quelle.name in wert]
+            self.assertGreaterEqual(len(kopf), 1, "die Kopfzeile des Spiels steht im Protokoll")
+            self.assertLess(kopf[0], self.ereignisse.index(("bericht", str(quelle))), "der Bericht steht unter ihr")
+
+    def test_beim_ziel_paket_steht_der_bericht_auch(self) -> None:
+        """Beim Ziel .pkg fragt die Sammelkonvertierung nichts (``_batch_emulatoren_klaeren`` bekommt keine Quelle) - genau dort
+        fehlte jede Angabe zu BACKPORT."""
+        ordner = self._ordner_spiel("Paketspiel")
+        with mock.patch.object(self.app, "_get_selected_target_type", return_value="pkg"):
+            ok, _ergebnisse = self._lauf([ordner])
+        self.assertTrue(ok)
+        self.assertEqual([("bericht", str(ordner)), ("umwandeln", str(ordner))], self._berichte_und_arbeit())
+
+    def test_eine_uebersprungene_quelle_bekommt_keinen_bericht(self) -> None:
+        """Bleibt das vorhandene Ergebnis stehen (``_batch_ueberschreiben_klaeren``: nein), wird nichts gebaut - also kein Bericht."""
+        erstes = self._ordner_spiel("Erstes")
+        zweites = self._ordner_spiel("Zweites")
+        with mock.patch.object(self.app, "_batch_ueberschreiben_klaeren", side_effect=lambda quelle, *rest: quelle != str(erstes)):
+            self._lauf([erstes, zweites])
+        self.assertEqual([("bericht", str(zweites)), ("umwandeln", str(zweites))], self._berichte_und_arbeit())
 
 
 class KommandozeileTests(unittest.TestCase):

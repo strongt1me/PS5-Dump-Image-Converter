@@ -37125,6 +37125,12 @@ class PS5ConverterGUI:
                         "detail": self._t("batch.uebersprungen_vorhanden"),
                     })
                     continue
+                # Was Dump Forge in diesem Spiel gefunden hat (AMPR EMU, Packs, PlayGo, DLC, BACKPORT) und was eingebaut wird - je
+                # Spiel, vor seiner Arbeit, wie in Aufgabe 6 (Forum 20.12.2026: GT7 und Witcher 3 als FPKG starteten auf FW 12.00 nicht;
+                # Aufgabe 5 nannte keine BACKPORT-Zeile, beim Ziel .pkg auch keine Rueckfrage). Gelesen wird die Quelle der Liste wie
+                # in Aufgabe 6 - ein Archiv ist dort "nicht pruefbar". Forges Antwort merkt sich der Lauf (_quellfakten_der_quelle):
+                # Die Sammelfrage hat sie meist schon gelesen; sonst nimmt der Bau (etwa _mode_zu_paket) die hier gelesene.
+                self._quellbericht_schreiben(anzeige)
                 # Jede Datei ist ihre eigene Quelle - siehe _bauziel_neben_quelle.
                 self._ampr_weglassen_herstellen()
                 self._lauf_quelle = candidate
@@ -42233,12 +42239,22 @@ class PS5ConverterGUI:
 
         Nutzerwunsch 17.11.2026: Der Anwender soll sehen, ob das Programm selbst erkannt hat, was im Spiel liegt und was
         fehlt - nicht nur, wenn eine Rueckfrage kommt. Steht nach den Rueckfragen (``*_vor_dem_lauf_klaeren``), vor der
-        Arbeit; die Antwort von Forge ist dann schon im Zwischenspeicher (``_quellfakten_zwischen``). Nicht pruefbar
-        (Archiv, keine Befehlszeile, Quelle nicht lesbar) steht als eigene Zeile da. Die Sammelkonvertierung fragt gesammelt
-        und schreibt ihre eigenen Zeilen.
+        Arbeit; die Antwort von Forge ist dann schon im Zwischenspeicher (``_quellfakten_zwischen``). Der Bericht selbst:
+        :meth:`_quellbericht_schreiben`.
+
+        Die Sammelkonvertierung schreibt ihn je Spiel aus ihrer Schleife (``_run_flexible_conversion``, seit 20.12.2026) - hier
+        kaeme nur die eine Quelle des Auftrags an.
         """
         if mode not in self._MODE_TARGET_OPTIONS or mode == "batch_convert":
             return
+        self._quellbericht_schreiben(src)
+
+    def _quellbericht_schreiben(self, src: str) -> None:
+        """Der Bericht zu einer Quelle: Forges Befund in Worten (``quellbericht.zeilen``), danach was dieser Lauf einbaut.
+
+        Nicht pruefbar (Archiv, keine Befehlszeile, Quelle nicht lesbar) steht als eigene Zeile da. Die Firmware der Konsole wird
+        nur gelesen, nie erfragt - der Bericht ist eine Auskunft.
+        """
         try:
             fakten = self._quellfakten_der_quelle(src)
             if not getattr(self, "is_running", True):
