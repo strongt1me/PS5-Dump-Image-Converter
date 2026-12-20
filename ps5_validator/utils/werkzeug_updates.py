@@ -533,6 +533,14 @@ class Werkzeug:
     #: die aktuellste version genutzt werden"): Tabelle, Start und Nachladen nehmen die neueste vorhandene Datei,
     #: mitgeliefert oder geholt (``_elfldr_payload_path`` im Hauptmodul) - weiter alle dieselbe.
     fest: bool = False
+    #: Text, der vor dem Lesen der Fassung aus der Marke gestrichen wird (seit 20.12.2026 fuer kstuff-ng-p2k: Marke
+    #: ``v1.05-p2k.2``, Anhang ``kstuff-ng-p2k-1.05.2.elf`` - ohne ``-p2k`` liest der Modus ``zahl`` ``1.05.2``).
+    marke_ohne: str = ""
+
+
+def _marke(w: Werkzeug, freigabe: "Freigabe") -> str:
+    """Die Marke einer Freigabe, wie sie fuer dieses Werkzeug gelesen wird (:attr:`Werkzeug.marke_ohne`)."""
+    return freigabe.tag.replace(w.marke_ohne, "") if w.marke_ohne else freigabe.tag
 
 
 def _d(anhang: str, ziel: str = "", *orte: str) -> Datei:
@@ -588,6 +596,9 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _p("zftpd", "zftpd", "seregonwar/zftpd", "zftpd-ps5-v*.elf",
        _d("zftpd-ps5-v{f}.elf"), _d("zftpd-ps5-zhttp-v{f}.elf")),
     _p("ps5debug", "ps5debug-NG", "Pharaoh2k/ps5debug-NG", "ps5debug-NG_v*.elf", _d("ps5debug-NG_v{f}.elf")),
+    # Seit 20.12.2026 (Nutzer): gehaerteter Fork von EchoStretch/kstuff-ng. Marke ``v1.05-p2k.2``, Anhang ``kstuff-ng-p2k-1.05.2.elf``.
+    _p("kstuff-ng-p2k", "kstuff-ng-p2k", "Pharaoh2k/kstuff-ng-p2k", "kstuff-ng-p2k_v*.elf",
+       _d("kstuff-ng-p2k-{f}.elf", "kstuff-ng-p2k_v{f}.elf"), marke_ohne="-p2k"),
     _p("prosperomgr", "Prospero Manager", "notmaj0r/ProsperoMgr", "ProsperoMgr_v*.elf",
        _d("ProsperoMgr.elf", "ProsperoMgr_v{f}.elf")),
     _p("cheatrunner", "CheatRunner", "notmaj0r/CheatRunner", "CheatRunner_v*.elf",
@@ -1036,8 +1047,8 @@ def _kandidat(w: Werkzeug, freigaben: Sequence[Freigabe]) -> "tuple[Freigabe, st
     benoetigter Anhang fehlt, wird uebergangen.
     """
     for freigabe in _reihenfolge(w, freigaben):
-        fassung = fassung_aus_tag(freigabe.tag, w.modus, freigabe.datum)
-        if not fassung or not _SICHER.fullmatch(fassung) or _marken_rest(freigabe.tag, fassung, w.modus):
+        fassung = fassung_aus_tag(_marke(w, freigabe), w.modus, freigabe.datum)
+        if not fassung or not _SICHER.fullmatch(fassung) or _marken_rest(_marke(w, freigabe), fassung, w.modus):
             continue
         teile: tuple[Teil, ...] = ()
         if w.art == ART_DATEI:
@@ -1088,8 +1099,8 @@ def _uebergangen(w: Werkzeug, freigaben: Sequence[Freigabe], gewaehlt: Freigabe)
 def _uebergangen_ist_neuer(w: Werkzeug, freigabe: Freigabe, lokal: str) -> bool:
     """Ist die uebergangene Freigabe womoeglich neuer als das, was vorliegt? Nein, wenn ihre Fassung lesbar ist (ohne Rest) und nicht
     ueber der lokalen liegt - etwa, wenn jemand sie schon von Hand geholt hat (ps5-syslang 0.3, Gesamtpruefung 27.11.2026)."""
-    fassung = fassung_aus_tag(freigabe.tag, w.modus, freigabe.datum)
-    if not fassung or _marken_rest(freigabe.tag, fassung, w.modus):
+    fassung = fassung_aus_tag(_marke(w, freigabe), w.modus, freigabe.datum)
+    if not fassung or _marken_rest(_marke(w, freigabe), fassung, w.modus):
         return True
     return vergleichen(lokal, fassung, w.modus) not in ("aktuell", "neuer")
 

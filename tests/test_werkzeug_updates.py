@@ -132,6 +132,13 @@ RELEASES = {
         ('1.3.2', False, '2026-09-23', ['ps5debug-NG_v1.3.2.elf']),
         ('1.3.0', False, '2026-06-21', ['ps5debug-NG_v1.3.0.elf']),
     ],
+    # Seit 20.12.2026: Marke "v1.05-p2k.2", Anhang mit Punktzahl; die aelteste Freigabe trug noch kstuff.elf.
+    'Pharaoh2k/kstuff-ng-p2k': [
+        ('v1.05-p2k.2', False, '2026-12-17', ['kstuff-ng-p2k-1.05.2.elf']),
+        ('v1.05-p2k.1', False, '2026-12-17', ['kstuff-ng-p2k-1.05.1.elf']),
+        ('v1.03-p2k', False, '2026-12-03', ['kstuff-ng-p2k-1.03.elf']),
+        ('v1.02-p2k', False, '2026-12-02', ['kstuff.elf']),
+    ],
     'EchoStretch/kstuff-lite': [
         ('v1.11', False, '2026-09-20', ['kstuff.elf']),
         ('v1.10', False, '2026-08-12', ['kstuff.elf']),
@@ -388,6 +395,8 @@ HELLOWORLD = [
     "orbit-play-ps5_v0.8.1.elf", "LiveShell_v1.7.0.elf", "ps5-web-browser-fullscreen_v0.1b.elf", "ps5-smbd_v0.3.0.elf",
     "WelcomeHubActivator_v1.2.0.elf", "ps5-homeassistant_v0.3.0.elf", "ps5-exporter_v0.3.1.elf",
     "ps-patch-system_38108724867.elf", "etaHEN-2.5B.elf",
+    # seit 20.12.2026
+    "kstuff-ng-p2k_v1.05.2.elf",
 ]
 #: Der Ordner „PS5 WebKit Autoloader“ am 10.10.2026: fuenf Fassungen, je drei Dateien.
 WEBKIT = sorted("webkit-autoloader-%s_v%s.%s" % (art, fassung, endung)
@@ -1487,6 +1496,33 @@ def befund_fuer(schluessel: str, neu_roh: list, bestand=None) -> "wu.Befund":
     befund = wu.beurteilen(w, wu.lokale_fassung(w, bestand or bestand_aus()), freigaben)
     assert befund.ladbar, (schluessel, befund)
     return befund
+
+
+class KstuffNgP2kTests(unittest.TestCase):
+    """kstuff-ng-p2k (seit 20.12.2026): Die Marke ``v1.05-p2k.2`` wird ohne ``-p2k`` gelesen und passt so zum Anhang."""
+
+    def setUp(self) -> None:
+        self.w = wu.werkzeug("kstuff-ng-p2k")
+
+    def test_die_naechste_p2k_fassung_ist_neu_und_ladbar(self) -> None:
+        bestand = bestand_aus([n for n in HELLOWORLD if "p2k" not in n] + ["kstuff-ng-p2k_v1.05.1.elf"])
+        befund = wu.beurteilen(self.w, wu.lokale_fassung(self.w, bestand), freigaben_von(self.w.quelle))
+        self.assertEqual((wu.STATUS_NEU, "1.05.1", "1.05.2"), (befund.status, befund.lokal, befund.neu))
+        (teil,) = befund.teile
+        self.assertEqual(("kstuff-ng-p2k-1.05.2.elf", "kstuff-ng-p2k_v1.05.2.elf"), (teil.anhang, teil.ziel))
+
+    def test_gleiche_fassung_ist_aktuell_und_kstuff_ng_bleibt_getrennt(self) -> None:
+        bestand = bestand_aus()
+        befund = wu.beurteilen(self.w, wu.lokale_fassung(self.w, bestand), freigaben_von(self.w.quelle))
+        self.assertEqual(wu.STATUS_AKTUELL, befund.status)
+        # Das Muster von kstuff-ng trifft die p2k-Datei nicht (und umgekehrt).
+        self.assertNotIn("kstuff-ng-p2k_v1.05.2.elf", wu.lokale_fassung(wu.werkzeug("kstuff-ng"), bestand).dateien)
+        self.assertEqual(("kstuff-ng-p2k_v1.05.2.elf",), wu.lokale_fassung(self.w, bestand).dateien)
+
+    def test_eine_neue_basis_ohne_nummer_zaehlt_auch(self) -> None:
+        roh = [('v1.06-p2k', False, '2026-12-30', ['kstuff-ng-p2k-1.06.elf'])] + RELEASES[self.w.quelle]
+        befund = wu.beurteilen(self.w, wu.Lokal("1.05.2"), wu.freigaben_lesen(github_roh(self.w.quelle, roh)))
+        self.assertEqual((wu.STATUS_NEU, "1.06"), (befund.status, befund.neu))
 
 
 class HolenTests(unittest.TestCase):
