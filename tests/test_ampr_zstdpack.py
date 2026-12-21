@@ -131,7 +131,7 @@ class FormatTests(unittest.TestCase):
     def test_auswahl_laesst_unerreichbare_pfade_lose(self) -> None:
         dateien = [("data/a.bin", 10), ("data/B.bin", 10), ("data/b.bin", 10), ("data/tab\t.bin", 10),
                    ("lang/" + "n" * 256, 10), ("eboot.bin", 10)]
-        auswahl = z.auswahl_aus_liste(dateien)
+        auswahl = z.auswahl_aus_liste(dateien, starter=frozenset())
         self.assertEqual([("data/a.bin", 10)], auswahl.gepackt, "Gegenprobe: die gewoehnliche Datei wird gepackt")
         self.assertEqual({"data/B.bin", "data/b.bin", "data/tab\t.bin", "lang/" + "n" * 256}, set(auswahl.ungueltig))
         self.assertEqual({rel for rel, _g in dateien} - {"data/a.bin"}, {rel for rel, _g in auswahl.lose})
@@ -1185,6 +1185,45 @@ class RegelTests(_Ordner):
         self.assertNotIn("eboot.bin", gepackt2)
         self.assertNotIn("fakelib/libSceAmpr.sprx", gepackt2)
         self.assertNotIn("data/leer.bin", gepackt2)
+
+    def test_eine_zweite_startdatei_bleibt_lose_auch_gegen_die_regeln(self) -> None:
+        """Uncharted: Legacy of Thieves startet seine zweite Haelfte ueber ``tllr-boot.bin`` (21.12.2026; ps5-dump-forge, Issue #103).
+
+        Die Konsole liest eine solche Datei selbst. Ihr Name verraet sie nicht, es zaehlt die Kennung - deshalb wird die gewoehnliche
+        ``daten.bin`` daneben weiter gepackt, ebenso ein Programm in einem Unterordner (dorthin springt kein Start).
+        """
+        programme = {"tllr-boot.bin": b"\x54\x14\xf5\xee", "alt.BIN": b"\x4f\x15\x3d\x1d", "roh.bin": b"\x7fELF"}
+        for name, kennung in programme.items():
+            with open(os.path.join(self.spiel, name), "wb") as fh:
+                fh.write(kennung + bytes(500))
+        for name, daten in (("daten.bin", b"ABCD" * 500), ("kurz.bin", b"\x7fE"), ("data/tief.bin", b"\x7fELF" + bytes(500)),
+                            ("anders.dat", b"\x7fELF" + bytes(500))):
+            with open(os.path.join(self.spiel, *name.split("/")), "wb") as fh:
+                fh.write(daten)
+        self.assertEqual(frozenset(programme), z.startdateien_im_ordner(self.spiel))
+        for regeln in (None, self._regeln('[[rule]]\ninclude="**"\n')):
+            with self.subTest(regeln=regeln is not None):
+                a = z.dateien_auswaehlen(self.spiel, regeln=regeln)
+                gepackt = {p for p, _g in a.gepackt}
+                self.assertEqual(sorted(programme), sorted(a.startdateien))
+                self.assertFalse(set(programme) & gepackt)
+                self.assertLessEqual(set(programme), {p for p, _g in a.lose})
+                self.assertLessEqual({"daten.bin", "kurz.bin", "data/tief.bin", "anders.dat"}, gepackt)
+        self.assertEqual(frozenset(), z.startdateien_im_ordner(os.path.join(self.spiel, "gibt_es_nicht")))
+
+    def test_ordner_und_baum_finden_dieselben_startdateien(self) -> None:
+        from ps5_validator.utils import spielbaum as sb
+
+        self.assertEqual([], z.dateien_auswaehlen(self.spiel).startdateien, "Gegenprobe: ein Spiel ohne zweite Startdatei")
+        for name in ("tllr-boot.bin", "zweite.bin"):
+            with open(os.path.join(self.spiel, name), "wb") as fh:
+                fh.write(b"\x54\x14\xf5\xee" + bytes(500))
+        baum = sb.OrdnerBaum(self.spiel)
+        self.assertEqual({"tllr-boot.bin", "zweite.bin"}, set(z.startdateien_im_baum(baum)))
+        aus_baum = z.auswahl_aus_liste(sb.einordnen(baum), starter=z.startdateien_im_baum(baum))
+        aus_ordner = z.dateien_auswaehlen(self.spiel)
+        self.assertEqual((aus_ordner.gepackt, aus_ordner.lose, aus_ordner.startdateien),
+                         (aus_baum.gepackt, aus_baum.lose, aus_baum.startdateien))
 
     def test_ohne_regeln_bleibt_alles_wie_bisher(self) -> None:
         self.assertEqual(z.dateien_auswaehlen(self.spiel).gepackt, z.dateien_auswaehlen(self.spiel, regeln=None).gepackt)

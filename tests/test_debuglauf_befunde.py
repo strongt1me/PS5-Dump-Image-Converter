@@ -535,6 +535,55 @@ class AbgeschnitteneAbbilderTests(unittest.TestCase):
                     self.assertEqual(ergebnis.status, "CORRUPTED", ergebnis.errors)
                     self.assertIn("abgeschnitten", " ".join(ergebnis.errors))
 
+    def _letztes_datenbyte(self) -> int:
+        """Das Ende der letzten gespeicherten Datei - aus den Inodes gerechnet, nicht am Inhalt geraten."""
+        from ps5_validator.utils import pfs_bearbeiten as pb
+
+        with open(self.ffpfs, "rb") as fh:
+            kopf = pb._kopf_lesen(fh)
+            return max(i.erster * kopf.bs + i.groesse for i in pb._inodes_lesen(fh, kopf) if i.bloecke)
+
+    def test_ein_nicht_aufgefuellter_letzter_block_ist_kein_abschneiden(self) -> None:
+        """Fremde Werkzeuge sparen die Nullen hinter dem letzten Datenbyte (21.12.2026; ps5-dump-forge, Issue #65/PR #68).
+
+        MkPFS entpackt und prueft ein solches Abbild fehlerfrei, Aufgabe 8 nannte es "abgeschnitten". Gegenprobe im selben Test:
+        ein einziges Datenbyte weniger, und es bleibt beschaedigt.
+        """
+        if self.baufehler:
+            self.skipTest("mkpfs konnte nichts bauen: %s" % self.baufehler[:200])
+        ende, voll = self._letztes_datenbyte(), os.path.getsize(self.ffpfs)
+        self.assertTrue(0 < voll - ende < 65536, "das Testabbild hat keine Auffuellung im letzten Block")
+        ergebnis = self._pruefen(self._kopie(self.ffpfs, ende))
+        self.assertNotIn(ergebnis.status, ("CORRUPTED", "FAILED"), ergebnis.errors)
+        self.assertIn("last_block", ergebnis.summary)
+        self.assertNotIn("missing_bytes", ergebnis.summary)
+        self.assertNotIn("last_block", self._pruefen(self.ffpfs).summary, "ein volles Abbild bekommt den Vermerk nicht")
+        for weniger in (1, 5000):
+            with self.subTest(weniger=weniger):
+                kurz = self._pruefen(self._kopie(self.ffpfs, ende - weniger))
+                self.assertEqual("CORRUPTED", kurz.status, kurz.errors)
+                self.assertIn("abgeschnitten", " ".join(kurz.errors))
+
+    def test_was_sich_nicht_nachrechnen_laesst_bleibt_abgeschnitten(self) -> None:
+        """Signierte, verschluesselte und 64-Bit-Abbilder liest ``pfs_bearbeiten`` nicht - dort gilt weiter nur die Laenge."""
+        from ps5_validator.utils import pfs_bearbeiten as pb
+
+        if self.baufehler:
+            self.skipTest("mkpfs konnte nichts bauen: %s" % self.baufehler[:200])
+        kurz = self._kopie(self.ffpfs, self._letztes_datenbyte())
+        self.assertTrue(pb.nur_auffuellung_fehlt(kurz))
+        with open(kurz, "rb") as fh:
+            fh.seek(0x1C)
+            modus = int.from_bytes(fh.read(2), "little")
+        for merkmal in (pb.MODE_SIGNIERT, pb.MODE_VERSCHLUESSELT, pb.MODE_64BIT):
+            with self.subTest(merkmal=merkmal):
+                with open(kurz, "r+b") as fh:
+                    fh.seek(0x1C)
+                    fh.write((modus | merkmal).to_bytes(2, "little"))
+                self.assertFalse(pb.nur_auffuellung_fehlt(kurz))
+        self.assertFalse(pb.nur_auffuellung_fehlt(self.exfat), "kein PFS")
+        self.assertFalse(pb.nur_auffuellung_fehlt(os.path.join(self.arbeit, "gibt_es_nicht")))
+
     def test_ungueltige_boot_signatur_wird_nie_ok(self) -> None:
         """Bis v1.9.24 setzte das Ende der Pruefung den Stand wieder auf OK.
 

@@ -23,6 +23,7 @@ from typing import Callable
 from ps5_validator.core.validator_base import (
     GEMEINSAME_MELDUNGEN, BaseValidator, ValidationResult,
 )
+from ps5_validator.utils import pfs_bearbeiten
 from ps5_validator.utils.hashing import sha256_stream
 from ps5_validator.utils.file_io import fmt_bytes
 from ps5_validator.utils.logger import get_logger
@@ -76,6 +77,8 @@ MELDUNGEN: dict[str, str] = {
     "pfs_abgeschnitten": ("Abbild abgeschnitten: Der PFS-Kopf nennt {soll} ({bloecke} Blöcke "
                           "zu je {blockgroesse}), die Datei hat nur {ist} (es fehlen "
                           "{fehlend}). " + _ERNEUT),
+    "pfs_letzter_block_kurz": ("nicht aufgefüllt, aber vollständig (das Werkzeug, mit dem das Abbild "
+                               "entstand, spart die Nullen am Ende)"),
     "pfs_empfohlen_fehlt": "Empfohlene Datei fehlt im Container: {dateien}",
     "pfs_kritisch_vollstaendig": "vollstaendig",
     "pfs_kritisch_unvollstaendig": "unvollständig ({anzahl} fehlen)",
@@ -361,7 +364,9 @@ class FfpfsValidator(BaseValidator):
         Bytes gross - am 17.09.2026 an 9 von 9 frisch gebauten .ffpfs und
         .ffpfsc (komprimiert und unkomprimiert) gemessen. Ist die Datei
         kleiner, fehlen Bloecke am Ende. Groesser ist kein Fehler (angehaengte
-        Bytes liest niemand) und wird nur vermerkt.
+        Bytes liest niemand) und wird nur vermerkt. Ebenfalls kein Fehler: Ein
+        fremdes Werkzeug hat nur die Nullen hinter dem letzten Datenbyte
+        gespart (``pfs_bearbeiten.nur_auffuellung_fehlt``).
 
         Returns:
             False, wenn das Abbild abgeschnitten ist (Ergebnis ist dann gesetzt).
@@ -384,6 +389,10 @@ class FfpfsValidator(BaseValidator):
         if file_size >= soll:
             if file_size > soll:
                 result.summary["trailing_bytes"] = file_size - soll
+            return True
+
+        if pfs_bearbeiten.nur_auffuellung_fehlt(str(fpath)):
+            result.summary["last_block"] = self._text("pfs_letzter_block_kurz")
             return True
 
         fehlend = soll - file_size

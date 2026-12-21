@@ -500,7 +500,7 @@ class SchattenTests(unittest.TestCase):
 
     def test_abbild_eintraege_und_pruefung(self) -> None:
         with sb.ExfatBaum(self.abbild) as baum:
-            auswahl = z.auswahl_aus_liste(sb.einordnen(baum))
+            auswahl = z.auswahl_aus_liste(sb.einordnen(baum), starter=z.startdateien_im_baum(baum))
             messung = z.messen(baum, auswahl, stufe=1, archiv_id=z.archiv_id_ableiten(auswahl, 1))
             erwartet = ast.abbild_eintraege(baum, auswahl, messung)
             ziel = os.path.join(self.tmp, "neu.exfat")

@@ -39,7 +39,7 @@ import threading
 import sys
 from typing import Any, Callable, Iterable
 
-from ps5_validator.utils import file_io
+from ps5_validator.utils import ampr_zstdpack, file_io
 from ps5_validator.utils.nahtstellen import (Melder, Textquelle,
                                              schluessel_zeigen, stumm)
 from ps5_validator.utils.prozess_beenden import baum_beenden
@@ -1073,7 +1073,7 @@ def profil_schreiben(ziel: str, arbeiter: int = 0, app0: str = "",
         ziel, arbeiter, stufe, lambda: profil_integriert_fuer(app0),
         lambda: ((*filmordner_muster(app0), *systemdateien_muster(app0), *lose_endungen_muster(app0))
                  if app0 else ()),
-        dateien)
+        dateien, startdateien=lambda: ampr_zstdpack.startdateien_im_ordner(str(app0)) if app0 else ())
 
 
 def profil_schreiben_aus_baum(ziel: str, baum: Any, arbeiter: int = 0, stufe: Any = LZ4_STUFE_VORGABE,
@@ -1095,22 +1095,51 @@ def profil_schreiben_aus_baum(ziel: str, baum: Any, arbeiter: int = 0, stufe: An
                 *lose_endungen_aus_dateien(dateien))
 
     return _profil_ablegen(ziel, arbeiter, stufe, lambda: profil_integriert_aus_baum(baum), zusatz,
-                           lambda: list(_baum_merkmale(baum)[0]), ng=ng)
+                           lambda: list(_baum_merkmale(baum)[0]), ng=ng,
+                           startdateien=lambda: ampr_zstdpack.startdateien_im_baum(baum))
+
+
+def startdateien_lose_halten(profil: str, startdateien: "Iterable[str]") -> bool:
+    """Haengt an ein Profil **des Anwenders** eine letzte Regel, die weitere Startdateien des Spiels lose haelt.
+
+    Die Profile dieses Programms haben das schon in ihrem Schlussblock (:func:`profil_schreiben`). Eigene Regeln wissen von einer
+    ``tllr-boot.bin`` in der Regel nichts; gepackt faende die Konsole sie nicht (``ampr_zstdpack.startdateien_im_ordner``). Gerufen
+    wird das mit der **Kopie** neben den Baendern, nie mit der Datei des Anwenders. Steht die Regel schon da, bleibt sie allein.
+
+    Returns:
+        ``True``, wenn die Regel im Profil steht (auch von einem frueheren Lauf).
+    """
+    import glob
+
+    namen = sorted(glob.escape(rel) for rel in startdateien)
+    if not namen:
+        return False
+    block = "\n".join(["", STARTDATEI_KENNZEILE, "[[rule]]", 'action = "loose"', "include = %s" % json.dumps(namen), ""])
+    with open(profil, "r", encoding="utf-8", errors="replace") as datei:
+        inhalt = datei.read()                                      # nur fuer das Ende; Unlesbares meldet das Packwerkzeug
+    if inhalt.endswith(block):
+        return True
+    with open(profil, "a", encoding="utf-8", newline="\n") as datei:
+        datei.write(("" if inhalt.endswith("\n") else "\n") + block)
+    return True
 
 
 def _profil_ablegen(ziel: str, arbeiter: int, stufe: Any, integriert: "Callable[[], tuple[str, str]]",
                     zusatz_ausschluss: "Callable[[], tuple[str, ...]]", dateien: "Callable[[], Iterable[str]]",
-                    ng: bool = False) -> str:
+                    ng: bool = False, startdateien: "Callable[[], Iterable[str]]" = tuple) -> str:
     """Schreibt das Profil: das mitgelieferte, wenn ``integriert()`` eines nennt, sonst das Standardprofil.
 
-    Beide enden mit :func:`sicherheitsregel_text` (``dateien()`` liefert die relativen Pfade des Spiels fuer die Schreibweisen).
+    Beide enden mit :func:`sicherheitsregel_text` (``dateien()`` liefert die relativen Pfade des Spiels fuer die Schreibweisen,
+    ``startdateien()`` seine weiteren Startdateien im Hauptordner).
     """
+    import glob
+
     ordner = os.path.dirname(os.path.abspath(ziel))
     if ordner:
         os.makedirs(ordner, exist_ok=True)
     # Mitgeliefertes Profil (Title-ID oder Engine-Erkennung)?
     bezeichnung, quell_pfad = integriert()
-    schreibweisen = sicherheit_schreibweisen(dateien())
+    schreibweisen = (*sicherheit_schreibweisen(dateien()), *sorted(glob.escape(rel) for rel in startdateien()))
     if quell_pfad:
         try:
             with open(quell_pfad, "r", encoding="utf-8") as quelle:
@@ -1561,6 +1590,9 @@ SICHERHEIT_LOSE: tuple[str, ...] = (
 
 #: Kennzeile des Sicherheitsblocks im Profil.
 SICHERHEIT_KENNZEILE = "# PS5 Dump & Image Converter: immer lose (letzte Regel gewinnt)"
+
+#: Kennzeile der Regel, die :func:`startdateien_lose_halten` an ein Profil des Anwenders haengt.
+STARTDATEI_KENNZEILE = "# PS5 Dump & Image Converter: weitere Startdatei des Spiels, die Konsole liest sie selbst"
 
 
 def sicherheit_schreibweisen(dateien_rels: "Iterable[str]") -> tuple[str, ...]:

@@ -229,6 +229,24 @@ class StromWegTests(_Grundlage):
         erwartet.add(("/app0/sce_sys/param.json.alt", groessen["sce_sys/param.json.alt"]))
         self.assertEqual(erwartet, {(p, g_) for g_, p in zeilen})
 
+    def test_eine_zweite_startdatei_bleibt_lose_und_steht_im_protokoll(self) -> None:
+        """21.12.2026 (ps5-dump-forge, Issue #103): Im Strom fehlte ``tllr-boot.bin`` danach ganz - die Originale fallen dort weg."""
+        inhalt = b"\x54\x14\xf5\xee" + bytes(range(256)) * 80
+        Path(self.spiel, "tllr-boot.bin").write_bytes(inhalt)
+        Path(self.spiel, "daten.bin").write_bytes(bytes(range(256)) * 80)
+        with open(self.quelle, "wb") as fh:
+            for stueck in iter_exfat_image(Path(self.spiel)):
+                fh.write(stueck)
+        g, ok = self.lauf()
+        self.assertTrue(ok, "\n".join(g._log_lines))
+        self.assertIn(GUI._t(g, "ampr_zstd.startdatei_lose", path="tllr-boot.bin"), g._log_lines)
+        with sb.ExfatBaum(os.path.join(self.ziel, "spiel.exfat")) as neu:
+            dateien = neu.suchen()
+            self.assertEqual(inhalt, b"".join(dateien["tllr-boot.bin"].lesen()))
+            self.assertNotIn("daten.bin", dateien, "Gegenprobe: eine .bin mit Spieldaten steckt nur noch im Pack")
+            index = z.index_lesen(b"".join(dateien[z.INDEX_NAME].lesen()))
+        self.assertNotIn("tllr-boot.bin", {d.pfad for d in index.dateien})
+
     def test_mit_dem_echten_einbau(self) -> None:
         """Wie ``test_ganzer_weg``, aber mit dem echten ``_integration_anwenden`` -> ``_integration_ampr`` statt der Nachbildung."""
         g = _gui(self.tmp)

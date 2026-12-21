@@ -240,6 +240,19 @@ class KrakenBausteineTests(unittest.TestCase):
             except pe.PaketFehler as exc:
                 self.assertNotIn("Leerbereiche", str(exc))
 
+    def test_die_beschreibung_eines_400_gb_pakets_wird_gelesen(self) -> None:
+        """NBA 2K27 (398 GiB) traegt 51.048.936 Bytes Beschreibung (ps5-dump-forge, Issue #72) - bis 21.12.2026 ueber der Grenze."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        def lesen(groesse: int):
+            welt = SimpleNamespace(kind=lambda _ordner, _name: 0, knoten=[SimpleNamespace(groesse=groesse)], aussen=None)
+            with mock.patch.object(pe, "_AussenDatei", lambda _aussen, dinode, _name: dinode.groesse):
+                return pe._beschreibungsdatei(welt)
+        self.assertEqual(51_048_936, lesen(51_048_936))
+        with self.assertRaises(pe.PaketFehler):
+            lesen(pe._MAX_BESCHREIBUNG + 1)
+
     def test_die_form_der_beschreibung(self) -> None:
         """``mount.rs shape``: ``00 00 04`` vor den Saetzen heisst Kraken; sonst entscheidet die Laenge zwischen Kraken, flach und beidem."""
         dateien, ublocks, saetze = 3, 7, 4                  # 7 Einhaengebloecke: die flache Laenge ist kleiner als die Kraken-Laenge + Rest

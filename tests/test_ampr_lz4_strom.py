@@ -36,6 +36,7 @@ from mkpfs.exfat_writer import iter_exfat_image              # noqa: E402
 from ps5_validator.utils import abbild_strom                 # noqa: E402
 from ps5_validator.utils import ampr_assetpakete as ap       # noqa: E402
 from ps5_validator.utils import ampr_lz4pack as l4           # noqa: E402
+from ps5_validator.utils import ampr_zstdpack as z            # noqa: E402
 from ps5_validator.utils import spielbaum as sb              # noqa: E402
 from ps5_validator.utils.param_manifest import create_default_param   # noqa: E402
 from ps5_validator.utils.i18n import STRINGS as I18N_STRINGS     # noqa: E402
@@ -244,6 +245,45 @@ class AuswahlTests(_Grundlage):
         self.assertNotIn("cache/playgo.pgm", gepackt)
         self.assertIn("Media/zufall.bin", gepackt)
         self.assertEqual((), ap.systemdateien_aus_dateien(gepackt))
+
+    def _mit_zweiter_startdatei(self) -> None:
+        """``tllr-boot.bin`` wie in Uncharted: Legacy of Thieves (21.12.2026; ps5-dump-forge, Issue #103), dazu eine gewoehnliche .bin."""
+        _schreiben(self.spiel, {"tllr-boot.bin": b"\x54\x14\xf5\xee" + _zufall(90_000, 21), "daten[1].bin": _zufall(90_000, 22),
+                                "zwei[1].bin": b"\x7fELF" + _zufall(90_000, 23)})
+        self.index_bauen(Path(self.spiel), Path(self.index), False)
+
+    def test_eine_zweite_startdatei_bleibt_lose(self) -> None:
+        self._mit_zweiter_startdatei()
+        profil = os.path.join(self.tmp, "p.toml")
+        ap.profil_schreiben_aus_baum(profil, sb.OrdnerBaum(self.spiel), arbeiter=2)
+        gepackt = {rel for rel, _g in l4.auswaehlen(sb.OrdnerBaum(self.spiel), self.index, profil).gepackt}
+        self.assertFalse({"tllr-boot.bin", "zwei[1].bin"} & gepackt)
+        self.assertIn("daten[1].bin", gepackt, "Gegenprobe: eine .bin mit Spieldaten wird weiter gepackt")
+
+    def test_eine_zweite_startdatei_bleibt_lose_auch_im_echten_werkzeug(self) -> None:
+        """Beide Profile des Ordnerwegs: das des Programms und ein eigenes, dem die Regel erst angehaengt wird."""
+        self._mit_zweiter_startdatei()
+        eigenes = os.path.join(self.tmp, "eigenes.toml")
+        Path(eigenes).write_bytes(_profil_einspurig().split("\n", 1)[1].rstrip("\n").encode("utf-8"))      # ohne Kennzeile, ohne Umbruch
+        self.assertFalse(ap.profil_ist_eigenes(eigenes))
+        self.assertIn("tllr-boot.bin", self._gepackt_vom_werkzeug(eigenes), "Gegenprobe: ohne die Regel wandert sie ins Band")
+        startdateien = z.startdateien_im_ordner(self.spiel)
+        self.assertTrue(ap.startdateien_lose_halten(eigenes, startdateien))
+        einmal = Path(eigenes).read_bytes()
+        self.assertTrue(ap.startdateien_lose_halten(eigenes, startdateien))
+        self.assertEqual(einmal, Path(eigenes).read_bytes(), "ein zweiter Lauf haengt nichts mehr an")
+        self.assertFalse(ap.startdateien_lose_halten(eigenes, ()))
+        unseres = ap.profil_schreiben(os.path.join(self.tmp, "unseres.toml"), arbeiter=2, app0=self.spiel)
+        for name, profil in (("eigenes", eigenes), ("unseres", unseres)):
+            with self.subTest(profil=name):
+                gepackt = self._gepackt_vom_werkzeug(profil)
+                self.assertFalse({"tllr-boot.bin", "zwei[1].bin"} & gepackt)
+                self.assertIn("daten[1].bin", gepackt)
+
+    def _gepackt_vom_werkzeug(self, profil: str) -> "set[str]":
+        self.werkzeug(profil)
+        zeilen = ap.liste(os.path.join(self.tmp, "werkzeug", ap.MANIFEST_NAME), melden=lambda _z: None)
+        return {zeile["path"].removeprefix("/app0/") for zeile in zeilen if zeile.get("packed")}
 
     def test_leere_und_ausgeschlossene_dateien_stehen_als_lose_im_manifest(self) -> None:
         baum, auswahl, messung = self.messen()
@@ -682,6 +722,41 @@ class _HauptGrundlage(unittest.TestCase):
 
 
 class StromWegTests(_HauptGrundlage):
+    def test_eine_zweite_startdatei_bleibt_lose_und_steht_im_protokoll(self) -> None:
+        """Aus der ``.exfat`` im Strom und im Ordner mit einem eigenen Profil daneben, das von ``tllr-boot.bin`` nichts weiss."""
+        inhalt = b"\x54\x14\xf5\xee" + _zufall(90_000, 21)
+        _schreiben(self.spiel, {"tllr-boot.bin": inhalt, "daten.bin": _zufall(90_000, 22)})
+        with open(self.quelle, "wb") as fh:
+            for stueck in iter_exfat_image(Path(self.spiel)):
+                fh.write(stueck)
+        zeile = APP.PS5ConverterGUI._t
+        with self.subTest(weg="strom"):
+            g, ok = self.lauf(lib=b"drakmor-ampr-emu-lib" * 30)
+            self.assertTrue(ok, "\n".join(g._log_lines))
+            self.assertIn(zeile(g, "ampr_pack.startdatei_lose", path="tllr-boot.bin"), g._log_lines)
+            with sb.ExfatBaum(os.path.join(self.ziel, "spiel.exfat")) as neu:
+                dateien = neu.suchen()
+                self.assertEqual(inhalt, b"".join(dateien["tllr-boot.bin"].lesen()))
+                self._nur_die_daten_im_band(self.packs_ausgelesen(dateien))
+        with self.subTest(weg="ordner, eigenes Profil"):
+            eigenes = self.spiel + GUI._EIGENES_PROFIL_ENDUNG
+            text = _profil_einspurig().split("\n", 1)[1]
+            Path(eigenes).write_text(text, encoding="utf-8", newline="\n")
+            g = _gui(self.tmp)
+            g._ampr_quelle_original = self.spiel
+            index = os.path.join(self.spiel, "ampr_emu.index")
+            g._build_ampr_index_local(Path(self.spiel), Path(index))
+            self.assertTrue(g._ampr_assetpakete_bauen(self.spiel, index, {"variant": ""}), "\n".join(g._log_lines))
+            self.assertIn(zeile(g, "ampr_pack.startdatei_lose", path="tllr-boot.bin"), g._log_lines)
+            self._nur_die_daten_im_band(self.spiel)
+            self.assertEqual(text, Path(eigenes).read_text(encoding="utf-8"), "die Datei des Anwenders bleibt unberuehrt")
+
+    def _nur_die_daten_im_band(self, ordner: str) -> None:
+        zeilen = ap.liste(os.path.join(ordner, ap.MANIFEST_NAME), melden=lambda _z: None)
+        gepackt = {zeile["path"].removeprefix("/app0/") for zeile in zeilen if zeile.get("packed")}
+        self.assertNotIn("tllr-boot.bin", gepackt)
+        self.assertIn("daten.bin", gepackt)
+
     def test_ganzer_weg_aus_exfat(self) -> None:
         g, ok = self.lauf(lib=b"drakmor-ampr-emu-lib" * 30)
         self.assertTrue(ok, "\n".join(g._log_lines))

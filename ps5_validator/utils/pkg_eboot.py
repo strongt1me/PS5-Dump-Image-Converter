@@ -60,8 +60,9 @@ _EINTRAG_PUNKT = 4
 _EINTRAG_PUNKTPUNKT = 5
 #: So viel von der Beschreibung (``naps_pkg_layout.dat``) wird gelesen: die groessten bekannten Titel haben 10-34 MB (Spider-Man 2: 10 MB,
 #: Final Fantasy VII Rebirth: 34 MB). Gemessen: 450.835 Bloecke (LEGO Batman) brauchen ~150 MB, die Spitze liegt bei ~175 MB; 48 MiB halten
-#: die Spitze unter etwa 1 GB.
-_MAX_BESCHREIBUNG = 48 << 20
+#: die Spitze unter etwa 1 GB. Seit 21.12.2026 64 MiB: Ein Paket von rund 400 GB traegt 51 MB (NBA 2K27, 398 GiB: 51.048.936 Bytes,
+#: ps5-dump-forge Issue #72) und blieb sonst ohne lesbares SDK; die obere Schranke der Spitze waechst damit auf rechnerisch 1,3 GB.
+_MAX_BESCHREIBUNG = 64 << 20
 #: Leerbereiche (Dateien ohne gespeicherte Daten, Art 0x40) in der Beschreibung: echte Pakete haben eine Handvoll (LEGO Batman: 1 von 176
 #: Eintraegen). Jeder wird zu eigenen Bloecken - die Grenze haelt eine gebaute Beschreibung mit Millionen davon fern.
 _MAX_LEERBEREICHE = 100_000

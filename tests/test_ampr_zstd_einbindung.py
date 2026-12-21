@@ -167,6 +167,19 @@ class BauenTests(unittest.TestCase):
         self.assertFalse(z.ist_gepackt(self.spiel), "nichts gepackt")
         self.assertFalse(os.path.exists(os.path.join(self.ausgabe, z.bandname(0))))
 
+    def test_eine_zweite_startdatei_bleibt_lose_und_steht_im_protokoll(self) -> None:
+        """21.12.2026 (ps5-dump-forge, Issue #103): ``tllr-boot.bin`` wanderte ins Pack und fehlte der Konsole beim Start."""
+        inhalt = b"\x54\x14\xf5\xee" + os.urandom(20_000)
+        Path(self.spiel, "tllr-boot.bin").write_bytes(inhalt)
+        APP.PS5ConverterGUI.__new__(APP.PS5ConverterGUI)._build_ampr_index_local(Path(self.spiel), Path(self.index))
+        s = _Stub()
+        self.assertTrue(s._ampr_zstdpakete_bauen(self.spiel, self.index, {"variant": "ng"}), s.text())
+        self.assertIn("ampr_zstd.startdatei_lose [('path', 'tllr-boot.bin')]", s.text())
+        self.assertEqual(inhalt, Path(self.spiel, "tllr-boot.bin").read_bytes())
+        gepackt = {d.pfad for d in z.index_lesen(Path(self.spiel, z.INDEX_NAME).read_bytes()).dateien}
+        self.assertNotIn("tllr-boot.bin", gepackt)
+        self.assertIn("Daten/b.bin", gepackt)
+
     def test_index_lesen_passt_zum_schreiber_des_programms(self) -> None:
         daten = Path(self.index).read_bytes()
         gelesen = z.ampr_index_lesen(daten)

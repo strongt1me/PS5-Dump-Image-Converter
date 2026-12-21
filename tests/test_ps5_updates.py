@@ -130,6 +130,23 @@ class LesenTests(unittest.TestCase):
         f = pu.fassungen_lesen('<title_patch><package version="01.50" system_ver="0x5050000"/></title_patch>')
         self.assertEqual("01.50", f[0].inhalt)
 
+    def test_zusatzinhalte_sind_keine_updates_des_spiels(self):
+        """Sonys Liste nennt neben dem Spiel (``app_tag``) auch seine DLC (``ac_tag``).
+
+        Gemessen am 21.12.2026 an PPSA01903: ein Paket des Spiels, elf fuer DLC - alle zwoelf standen als Updates des Spiels da.
+        """
+        dlc = ('<ac_tag content_id="UP0082-PPSA01903_00-%016d"><package content_ver="%s" system_ver="38797320" '
+               'manifest_url="https://sgst.prod.dl.playstation.net/dlc.json"/></ac_tag>')
+        xml = ('<title_patch nptitleid="PPSA01903_00">' + dlc % (1, "01.000.000")
+               + '<app_tag content_id="UP0082-PPSA01903_00-7462776201452750"><package content_ver="01.005.000" '
+                 'system_ver="308281350" manifest_url="https://sgst.prod.dl.playstation.net/spiel.json"/></app_tag>'
+               + dlc % (2, "09.000.000") + '</title_patch>')
+        f = pu.fassungen_lesen(xml)
+        self.assertEqual(["01.005.000"], [x.inhalt for x in f])
+        self.assertTrue(pu.neueste(f).manifest_url.endswith("spiel.json"))
+        # Nur Zusatzinhalte: das Spiel selbst hat kein Update.
+        self.assertEqual([], pu.fassungen_lesen('<title_patch>' + dlc % (1, "01.000.000") + '</title_patch>'))
+
     def test_doctype_und_entity_werden_abgelehnt(self):
         for xml in ('<!DOCTYPE x [<!ENTITY a "b">]><title_patch/>',
                     '<title_patch><!ENTITY a "b"></title_patch>'):

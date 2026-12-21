@@ -44380,6 +44380,13 @@ class PS5ConverterGUI:
             self._append_to_log(self._t(
                 "ampr_pack.profil" if eigenes_profil else "ampr_pack.profil_anwender",
                 path=profil))
+            # Eine zweite Startdatei im Hauptordner (tllr-boot.bin) liest die Konsole selbst: sie bleibt immer lose. Die Profile
+            # dieses Programms sagen es schon, an die Kopie eines eigenen Profils kommt die Regel hier.
+            startdateien = ampr_zstdpack.startdateien_im_ordner(ordner)
+            if not eigenes_profil:
+                ampr_assetpakete.startdateien_lose_halten(profil, startdateien)
+            for pfad in sorted(startdateien):
+                self._append_to_log(self._t("ampr_pack.startdatei_lose", path=pfad))
             if eigenes_profil:
                 # Ein Profil des Anwenders bringt seine eigene Stufe mit.
                 self._append_to_log(self._t(
@@ -44686,6 +44693,8 @@ class PS5ConverterGUI:
             except ampr_lz4pack.Lz4NichtImStrom as exc:
                 self._strom_alter_weg = str(exc)
                 return False
+            for pfad in sorted(ampr_zstdpack.startdateien_im_baum(baum)):
+                self._append_to_log(self._t("ampr_pack.startdatei_lose", path=pfad))
             gepackt_bytes = gewaehlt.gepackte_bytes
             self._append_to_log(self._t(
                 "ampr_pack.strom_auswahl", packed=len(gewaehlt.gepackt), loose=len(gewaehlt.lose),
@@ -44810,10 +44819,13 @@ class PS5ConverterGUI:
             ansicht = self._strom_ansicht
             baum = ansicht.baum()
             gewaehlt = ampr_zstdpack.auswahl_aus_liste(
-                spielbaum.einordnen(baum), abbruch=lambda: not self.is_running, regeln=regeln)
+                spielbaum.einordnen(baum), abbruch=lambda: not self.is_running, regeln=regeln,
+                starter=ampr_zstdpack.startdateien_im_baum(baum))
             self._append_to_log(self._t(
                 "ampr_zstd.auswahl", packed=len(gewaehlt.gepackt), loose=len(gewaehlt.lose),
                 size=self._fmt_bytes(gewaehlt.gepackte_bytes)))
+            for pfad in gewaehlt.startdateien:
+                self._append_to_log(self._t("ampr_zstd.startdatei_lose", path=pfad))
             if regeln is not None:
                 self._append_to_log(self._t("ampr_zstd.regeln_lose", count=gewaehlt.nach_regeln_lose))
             for pfad in gewaehlt.ungueltig[:10]:
@@ -45000,6 +45012,8 @@ class PS5ConverterGUI:
             self._append_to_log(self._t(
                 "ampr_zstd.auswahl", packed=len(gewaehlt.gepackt), loose=len(gewaehlt.lose),
                 size=self._fmt_bytes(gewaehlt.gepackte_bytes)))
+            for pfad in gewaehlt.startdateien:
+                self._append_to_log(self._t("ampr_zstd.startdatei_lose", path=pfad))
             if regeln is not None:
                 self._append_to_log(self._t("ampr_zstd.regeln_lose", count=gewaehlt.nach_regeln_lose))
             for pfad in gewaehlt.ungueltig[:10]:
@@ -45203,6 +45217,8 @@ class PS5ConverterGUI:
             melden=lambda pfad: melden(self._t("ampr_zstd.suche", path=pfad)))
         melden(self._t("ampr_zstd.auswahl", packed=len(auswahl.gepackt), loose=len(auswahl.lose),
                        size=self._fmt_bytes(auswahl.gepackte_bytes)))
+        for pfad in auswahl.startdateien:
+            melden(self._t("ampr_zstd.startdatei_lose", path=pfad))
         if regeln is not None:
             melden(self._t("ampr_zstd.regeln_lose", count=auswahl.nach_regeln_lose))
         for pfad in auswahl.ungueltig[:10]:

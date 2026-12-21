@@ -41,6 +41,15 @@ class ErkennungTests(unittest.TestCase):
             with self.subTest(zeile=zeile):
                 self.assertEqual("fehlende_funktion", klog_hinweise.hinweis_kennung(zeile))
 
+    def test_paket_abgelehnt_weil_der_platz_fehlt(self) -> None:
+        """``0x80B21104``/``CE-107872-5``: gemessen von ps5-dump-forge (PR #115) - sonst sucht man den Fehler im Paket."""
+        for zeile in ("[AppInstUtil] install failed: 0x80B21104", "ret = 80b21104", "error CE-107872-5 displayed"):
+            with self.subTest(zeile=zeile):
+                self.assertEqual("paket_kein_platz", klog_hinweise.hinweis_kennung(zeile))
+        for zeile in ("0x80B21105", "0x180B211040", "CE-107872-55", "80551618"):
+            with self.subTest(zeile=zeile):
+                self.assertIsNone(klog_hinweise.hinweis_kennung(zeile))
+
     def test_gewoehnliche_zeilen_loesen_nichts_aus(self) -> None:
         for zeile in ("[KERNEL] INFO: SDK vesion: PS4:09040001 PPR:04000031",
                       "createApp PPSA01234",

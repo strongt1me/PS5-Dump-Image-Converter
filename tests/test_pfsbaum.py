@@ -336,7 +336,7 @@ class ZstdPackTests(_Grundlage):
     """Der Weg bis zum Pack: Byte-Gleichheit mit dem Pack aus dem Ordner."""
 
     def _pack(self, baum, name: str) -> dict[str, bytes]:
-        auswahl = z.auswahl_aus_liste(sb.einordnen(baum))
+        auswahl = z.auswahl_aus_liste(sb.einordnen(baum), starter=z.startdateien_im_baum(baum))
         archiv = z.archiv_id_ableiten(auswahl, 3)
         messung = z.messen(baum, auswahl, stufe=3, arbeiter=2, archiv_id=archiv)
         ziel = os.path.join(self.tmp, name)

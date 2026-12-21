@@ -14,8 +14,9 @@ Aufbau in Kuerze (alles little-endian, CRC-32 IEEE, Pfadhash FNV-1a 64 ueber den
   naechste Band. Die Kopfzeilen der Baender werden zuletzt geschrieben, dann der Index.
 
 Was lose bleibt, bestimmt :func:`bleibt_lose` (Systemdateien: ``eboot.bin``, Module, ``sce_sys``, ``sce_module``,
-``fakelib*``, jede ``.ini`` und die eigenen Dateien der Laufzeit). Alles andere, was nicht leer ist, wird gepackt - die
-NG-Laufzeit bedient ein vollstaendig gepacktes Spiel.
+``fakelib*``, jede ``.ini`` und die eigenen Dateien der Laufzeit), dazu eine zweite Startdatei im Hauptordner
+(:func:`startdateien_im_ordner`). Alles andere, was nicht leer ist, wird gepackt - die NG-Laufzeit bedient ein vollstaendig
+gepacktes Spiel.
 """
 
 from __future__ import annotations
@@ -304,6 +305,59 @@ def bleibt_lose(rel: str) -> bool:
     return ist_packname(rel)
 
 
+#: Womit ein Programm beginnt: ELF, PS4-SELF, PS5-SELF.
+PROGRAMM_KENNUNGEN: tuple[bytes, ...] = (b"\x7fELF", b"\x4f\x15\x3d\x1d", b"\x54\x14\xf5\xee")
+
+
+def _startdatei_moeglich(rel: str) -> bool:
+    """Eine ``.bin`` direkt im Hauptordner, die nicht schon ihres Namens wegen lose bleibt."""
+    return "/" not in rel and rel.lower().endswith(".bin") and not bleibt_lose(rel)
+
+
+def startdateien_im_ordner(app0: str) -> frozenset[str]:
+    """Weitere Startdateien neben der ``eboot.bin``: jede ``.bin`` im Hauptordner mit der Kennung eines ELF oder SELF.
+
+    Uncharted: Legacy of Thieves startet seine zweite Haelfte ueber ``tllr-boot.bin``. Die Konsole liest eine solche Datei selbst
+    vom Datentraeger, bevor die AMPR-Laufzeit sie aus einem Pack bedienen koennte: Gepackt startet das Spiel nicht
+    (ps5-dump-forge, Issue #103/PR #107). Der Name verraet sie nicht, deshalb zaehlen die ersten vier Bytes; eine gewoehnliche
+    ``.bin`` mit Spieldaten wird weiter gepackt. Sie bleibt lose, auch wenn eigene Packregeln sie nennen.
+    """
+    gefunden: list[str] = []
+    try:
+        with os.scandir(app0) as eintraege:
+            for eintrag in eintraege:
+                if not _startdatei_moeglich(eintrag.name) or eintrag.is_symlink() or not eintrag.is_file():
+                    continue
+                try:
+                    with open(eintrag.path, "rb") as fh:
+                        kopf = fh.read(4)
+                except OSError:
+                    continue                                       # unlesbar: das meldet das Packen selbst
+                if kopf in PROGRAMM_KENNUNGEN:
+                    gefunden.append(eintrag.name)
+    except OSError:
+        return frozenset()
+    return frozenset(gefunden)
+
+
+def startdateien_im_baum(baum: Any) -> frozenset[str]:
+    """Wie :func:`startdateien_im_ordner`, aber fuer einen Lesebaum (``spielbaum``)."""
+    gefunden: list[str] = []
+    for datei in baum.dateien():
+        if datei.groesse < 4 or not _startdatei_moeglich(datei.rel):
+            continue
+        stuecke = datei.lesen(4)
+        try:
+            kopf = next(stuecke, b"")[:4]
+        except (OSError, BaumFehler):
+            continue                                               # unlesbar: das meldet das Packen selbst
+        finally:
+            stuecke.close()
+        if kopf in PROGRAMM_KENNUNGEN:
+            gefunden.append(datei.rel)
+    return frozenset(gefunden)
+
+
 @dataclass
 class Auswahl:
     """Was ein Lauf packt und was lose bleibt."""
@@ -314,6 +368,8 @@ class Auswahl:
     ungueltig: list[str] = field(default_factory=list)
     #: Wie viele Dateien nur wegen der eigenen Regeln lose bleiben.
     nach_regeln_lose: int = 0
+    #: Weitere Startdateien im Hauptordner (:func:`startdateien_im_ordner`) - sie stehen auch in ``lose``.
+    startdateien: list[str] = field(default_factory=list)
 
     @property
     def gepackte_bytes(self) -> int:
@@ -492,7 +548,8 @@ def dateien_auswaehlen(app0: str, abbruch: Callable[[], bool] = lambda: False,
     (5.103 Dateien auf einem Laufwerk: 0,65 s warm, 7 s kalt; Ghost of Yotei mit 84.218 Dateien rund 20 s kalt).
 
     Ohne ``regeln`` wird alles gepackt, was nicht Systemdatei oder leer ist. Mit ``regeln`` entscheiden diese
-    ueber die uebrigen Dateien; Systemdateien, Laufzeitdateien, Packdateien und leere Dateien bleiben immer lose.
+    ueber die uebrigen Dateien; Systemdateien, weitere Startdateien, Laufzeitdateien, Packdateien und leere Dateien bleiben
+    immer lose.
     """
     wurzel = os.path.abspath(app0)
     ergebnis = Auswahl()
@@ -511,16 +568,18 @@ def dateien_auswaehlen(app0: str, abbruch: Callable[[], bool] = lambda: False,
             else:
                 gefunden.append((rel, os.path.getsize(voll), True))
     doppelt = schreibung_doppelt(rel for rel, _g, normal in gefunden if normal)
+    starter = startdateien_im_ordner(wurzel)
     for rel, groesse, normal in gefunden:
         if normal:
-            _einordnen(ergebnis, rel, groesse, regeln, doppelt)
+            _einordnen(ergebnis, rel, groesse, regeln, doppelt, starter)
         else:
             ergebnis.lose.append((rel, 0))
     # Ein Dateipfad darf nicht der Ordner einer anderen sein - im Dateisystem ausgeschlossen, hier nur zur Sicherheit.
     return ergebnis
 
 
-def _einordnen(ergebnis: Auswahl, rel: str, groesse: int, regeln: "Regeln | None", doppelt: "set[str]") -> None:
+def _einordnen(ergebnis: Auswahl, rel: str, groesse: int, regeln: "Regeln | None", doppelt: "set[str]",
+               starter: "frozenset[str]" = frozenset()) -> None:
     """Sortiert eine Datei in ``gepackt`` oder ``lose`` (und ``leer``/``ungueltig``); die Regeln der Auswahl in einer Stelle.
 
     ``ungueltig``: Pfade, die das Format nicht erlaubt (:func:`pfad_gueltig`) oder die NG gepackt nicht faende
@@ -528,6 +587,9 @@ def _einordnen(ergebnis: Auswahl, rel: str, groesse: int, regeln: "Regeln | None
     """
     if bleibt_lose(rel):
         ergebnis.lose.append((rel, groesse))
+    elif rel in starter:
+        ergebnis.lose.append((rel, groesse))
+        ergebnis.startdateien.append(rel)
     elif groesse == 0:
         ergebnis.leer.append(rel)
         ergebnis.lose.append((rel, 0))
@@ -542,11 +604,12 @@ def _einordnen(ergebnis: Auswahl, rel: str, groesse: int, regeln: "Regeln | None
 
 
 def auswahl_aus_liste(dateien: "Sequence[tuple[str, int]]", abbruch: Callable[[], bool] = lambda: False,
-                      regeln: "Regeln | None" = None) -> Auswahl:
+                      regeln: "Regeln | None" = None, *, starter: "frozenset[str]") -> Auswahl:
     """Wie :func:`dateien_auswaehlen`, aber aus einer Liste ``(Pfad, Groesse)`` - etwa der eines Lesebaums (``spielbaum``).
 
     Die Liste wird so geordnet wie der Gang durch einen Ordner (je Ordner erst die Dateien, dann die Unterordner, jeweils nach
-    Namen), damit beide Wege dieselbe Auswahl in derselben Reihenfolge liefern.
+    Namen), damit beide Wege dieselbe Auswahl in derselben Reihenfolge liefern. ``starter`` sind die weiteren Startdateien des Spiels
+    (:func:`startdateien_im_baum`); die Liste allein verraet sie nicht, deshalb muss der Aufrufer sie nennen.
     """
     def schluessel(eintrag: "tuple[str, int]") -> "tuple[tuple[str, ...], str]":
         teile = eintrag[0].split("/")
@@ -557,7 +620,7 @@ def auswahl_aus_liste(dateien: "Sequence[tuple[str, int]]", abbruch: Callable[[]
     for rel, groesse in _ordner_reihenfolge(dateien, schluessel):
         if abbruch():
             raise ZstdPackFehler("ampr_pack.abgebrochen")
-        _einordnen(ergebnis, rel, groesse, regeln, doppelt)
+        _einordnen(ergebnis, rel, groesse, regeln, doppelt, starter)
     return ergebnis
 
 

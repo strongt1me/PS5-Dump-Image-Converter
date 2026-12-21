@@ -6,6 +6,17 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.10 – in Vorbereitung
+
+- **Behoben:** Eine zweite Startdatei im Hauptordner des Spiels (etwa `tllr-boot.bin` bei Uncharted: Legacy of Thieves) wanderte beim Packen für AMPR EMU in die Packs, obwohl die PS5 sie selbst vom Datenträger liest. Sie bleibt jetzt immer lose, auch mit eigenen Packregeln.
+- **Behoben:** Die Liste der PS5-Updates zeigte auch Zusatzinhalte (DLC) als Updates des Spiels, bei Final Fantasy VII Remake elf von zwölf Einträgen. Jetzt stehen dort nur noch die Updates des Spiels.
+- **Behoben:** Aufgabe 8 nannte ein vollständiges Abbild „abgeschnitten“, wenn ein fremdes Werkzeug die Nullen am Dateiende eingespart hatte. Fehlen wirklich Daten, meldet sie es weiterhin.
+- **Behoben:** Bei sehr großen PS5-Paketen (rund 400 GB) blieb das SDK der Programme unbekannt, weil deren Beschreibung über der bisherigen Lesegrenze lag.
+- **Neu:** KLOG erklärt jetzt auch den Fehler `0x80B21104` (`CE-107872-5`): Auf dem Ziellaufwerk ist zu wenig Platz für das Paket frei. Die FAQ nennt ihn ebenfalls, mit dem Platzbedarf.
+- **Neu:** Aufgabe 5 schreibt den Prüfbericht je Spiel jetzt wie Aufgabe 6, auch beim Ziel `.pkg`.
+- **Neu:** kstuff-ng-p2k 1.05.2 von Pharaoh2k liegt bei und wird über „Updates“ aktuell gehalten.
+- **Aktualisiert:** Kraken Mount 0.5.1 → 0.6.0, Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (Stand 18.12.2026), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
+
 ## v2.0.9 – 19.12.2026
 
 - **Neu:** Haken „Beim Programmstart mit der PS5 verbinden“ auf „Konsole & Payloads“: Ohne ihn sucht das Programm von selbst keine PS5, lädt keinen ELF-Loader und sendet nichts – weder beim Start noch auf Knopf 1. Sinnvoll, wenn auf der Konsole gerade ein Spiel läuft.

@@ -259,6 +259,32 @@ def _laenge_pruefen(fh: BinaryIO, kopf: _Kopf) -> None:
         raise _fehler("abgeschnitten", laenge=laenge, soll=kopf.ndblock * kopf.bs, bloecke=kopf.ndblock)
 
 
+def nur_auffuellung_fehlt(pfad: str) -> bool:
+    """Endet das Abbild an seinem letzten Datenbyte, statt den letzten Block aufzufuellen?
+
+    Manche fremden Werkzeuge sparen die Nullen am Ende: Die Datei ist kuerzer als ``ndblock`` Bloecke, aber vollstaendig (Beispiel aus
+    ps5-dump-forge, Issue #65: 1546 Bloecke im Kopf, die Datei endet 20.114 Byte weit im letzten; Forge liest sie seit PR #68). MkPFS
+    entpackt und prueft ein solches Abbild fehlerfrei (gemessen am 21.12.2026). ``True`` nur, wenn weniger als ein Block fehlt und die
+    gespeicherten Bytes **jeder** Datei vor dem Dateiende liegen; bei signierten, verschluesselten und fremd angelegten Abbildern, deren
+    Lage hier niemand nachrechnet, ``False``.
+
+    Der Editor (:class:`PfsAbbild`) lehnt ein solches Abbild weiter ab: Er rechnet mit ganzen Bloecken.
+    """
+    try:
+        with open(pfad, "rb") as fh:
+            kopf = _kopf_lesen(fh)
+            if kopf.modus & (MODE_SIGNIERT | MODE_VERSCHLUESSELT | MODE_64BIT):
+                return False
+            laenge = os.fstat(fh.fileno()).st_size
+            if not 0 < kopf.ndblock * kopf.bs - laenge < kopf.bs:
+                return False
+            return all(not _lage_pruefen(inode, kopf)[0]
+                       and (inode.bloecke == 0 or inode.erster * kopf.bs + inode.groesse <= laenge)
+                       for inode in _inodes_lesen(fh, kopf))
+    except (OSError, PfsBearbeitenFehler, struct.error):
+        return False
+
+
 def _inodes_lesen(fh: BinaryIO, kopf: _Kopf, basis: int = 0) -> "list[_Inode]":
     je_block = kopf.bs // INODE_GROESSE
     if kopf.inode_anzahl > kopf.inode_bloecke * je_block:

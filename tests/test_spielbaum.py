@@ -344,16 +344,18 @@ class AuswahlAusListeTests(_Grundlage):
     def _wie_ordner(self, regeln=None) -> None:
         aus_ordner = z.dateien_auswaehlen(self.ordner, regeln=regeln)
         with sb.ExfatBaum(self.abbild) as baum:
-            aus_liste = z.auswahl_aus_liste(sb.einordnen(baum), regeln=regeln)
+            aus_liste = z.auswahl_aus_liste(sb.einordnen(baum), regeln=regeln, starter=z.startdateien_im_baum(baum))
         self.assertEqual(aus_liste.gepackt, aus_ordner.gepackt)
         self.assertEqual(aus_liste.lose, aus_ordner.lose)
         self.assertEqual(aus_liste.leer, aus_ordner.leer)
         self.assertEqual(aus_liste.ungueltig, aus_ordner.ungueltig)
         self.assertEqual(aus_liste.nach_regeln_lose, aus_ordner.nach_regeln_lose)
+        self.assertEqual(aus_liste.startdateien, aus_ordner.startdateien)
 
     def test_ohne_regeln(self) -> None:
         self._wie_ordner()
-        self.assertTrue(z.auswahl_aus_liste([("a/b.bin", 5), ("eboot.bin", 9), ("leer", 0)]).gepackt == [("a/b.bin", 5)])
+        self.assertTrue(z.auswahl_aus_liste([("a/b.bin", 5), ("eboot.bin", 9), ("leer", 0)], starter=frozenset()).gepackt
+                        == [("a/b.bin", 5)])
 
     def test_mit_regeln(self) -> None:
         toml = os.path.join(self.tmp, "regeln.toml")
@@ -363,13 +365,13 @@ class AuswahlAusListeTests(_Grundlage):
 
     def test_reihenfolge_wie_os_walk(self) -> None:
         liste = [("b/z.bin", 1), ("a.bin", 2), ("b/a/x.bin", 3), ("c.bin", 4), ("b/a.bin", 5), ("a/q.bin", 6)]
-        erwartet = z.auswahl_aus_liste(liste).gepackt
+        erwartet = z.auswahl_aus_liste(liste, starter=frozenset()).gepackt
         # os.walk: Wurzel zuerst (a.bin, c.bin), dann a/, dann b/ (a.bin, z.bin), dann b/a/
         self.assertEqual([p for p, _g in erwartet], ["a.bin", "c.bin", "a/q.bin", "b/a.bin", "b/z.bin", "b/a/x.bin"])
 
     def test_abbruch(self) -> None:
         with self.assertRaises(z.ZstdPackFehler):
-            z.auswahl_aus_liste([("a.bin", 1)], abbruch=lambda: True)
+            z.auswahl_aus_liste([("a.bin", 1)], abbruch=lambda: True, starter=frozenset())
 
 
 if __name__ == "__main__":

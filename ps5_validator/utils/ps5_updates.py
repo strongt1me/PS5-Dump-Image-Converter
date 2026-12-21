@@ -289,6 +289,12 @@ def ps4_verxml_url(title_id: str) -> str:
 def fassungen_lesen(xml_text: str | bytes) -> list[Fassung]:
     """Liest die ``<package>``-Eintraege einer ``version.xml``.
 
+    Nur die des Spiels: Sonys Liste fuehrt neben dem Spiel (``app_tag``) auch
+    seine Zusatzinhalte, je einen ``ac_tag``. Gemessen am 21.12.2026 an
+    PPSA01903 (Final Fantasy VII Remake): ein Paket des Spiels, elf fuer DLC -
+    bis dahin standen alle zwoelf als Updates des Spiels in der Tabelle, und
+    "Laden" holte ein DLC-Paket. (Anlass: ps5-dump-forge, Issue #99/PR #101.)
+
     Eine ``DOCTYPE``/``ENTITY``-Angabe wird abgelehnt (Entity-Bomben): eine
     ``version.xml`` hat so etwas nie.
     """
@@ -301,7 +307,10 @@ def fassungen_lesen(xml_text: str | bytes) -> list[Fassung]:
     except ET.ParseError as exc:
         raise UpdateFehler("ps5upd.xml_kaputt") from exc
     fassungen: list[Fassung] = []
+    zusatzinhalte = {id(paket) for bereich in wurzel.iter("ac_tag") for paket in bereich.iter("package")}
     for paket in wurzel.iter("package"):
+        if id(paket) in zusatzinhalte:
+            continue
         inhalt = paket.get("content_ver") or paket.get("version") or ""
         if not inhalt:
             continue
