@@ -70,6 +70,19 @@ class Antwort(NamedTuple):
     grund: str
 
 
+def _oeffner_ohne_proxy() -> urllib.request.OpenerDirector:
+    """Der Oeffner fuer Aufrufe an die Konsole - nie ueber einen Proxy.
+
+    ``urllib.request.urlopen`` nimmt den Proxy des Systems (unter Windows den aus den Internetoptionen, sonst
+    ``http_proxy``). Der kennt die Konsole im Heimnetz nicht: Die Frage an ``http://<Konsole>:10101`` ging an den Proxy,
+    und die Antwort hiess "HTTP 503" statt der Fassung von ShadowMount+ (Gesamtpruefung 22.12.2026: gemessen mit zwei
+    Attrappen auf 127.0.0.1 - die Anfrage kam beim Proxy an, nicht bei der Konsole). Wie in ``payload_versand``.
+
+    Der Name traegt ``oeffner``: ``test_netz_kaputte_antworten`` erkennt ``_oeffner_ohne_proxy().open(...)`` als Netzaufruf.
+    """
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _fragen(pfad: str, nutzlast: dict | None = None, *,
             host: str = STANDARD_HOST, port: int = STANDARD_PORT,
             zeitgrenze: float = ZEITGRENZE) -> Antwort:
@@ -103,7 +116,7 @@ def _fragen(pfad: str, nutzlast: dict | None = None, *,
         data=koerper, method="POST",
         headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(anfrage, timeout=zeitgrenze) as verbindung:
+        with _oeffner_ohne_proxy().open(anfrage, timeout=zeitgrenze) as verbindung:
             roh = verbindung.read(GROESSTE_ANTWORT + 1)
     except urllib.error.HTTPError as fehler:
         # Auch ein Fehlerschlag traegt einen JSON-Koerper mit "error".

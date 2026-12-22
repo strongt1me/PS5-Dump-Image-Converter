@@ -259,6 +259,12 @@ def einsatzordner(werkzeugordner: str, arbeitsordner: str,
             logger.warning("Merkzettel nicht schreibbar: %s", fehler)
         if not taugt:
             return werkzeugordner
+        # Frisch gespiegelt und tauglich: Ab hier gilt der neue Merkzettel.
+        # Bis 22.12.2026 urteilte die Abfrage unten noch nach dem alten - wer
+        # eine untaugliche Bibliothek gegen eine taugliche tauschte, bekam im
+        # ersten Lauf danach trotzdem das mitgelieferte Werkzeug, obwohl der
+        # Befund schon geloescht war (Gesamtpruefung 22.12.2026, gemessen).
+        ist = soll
 
     # Auch beim zweiten Lauf: Was einmal als untauglich erkannt wurde,
     # wird nicht stillschweigend doch benutzt.
@@ -401,9 +407,16 @@ def letzter_befund(arbeitsordner: str = "") -> str:
     try:
         with open(os.path.join(arbeitsordner, KOPIE_NAME, MERKZETTEL),
                   "r", encoding="utf-8") as datei:
-            return str(json.load(datei).get("_untauglich", "") or "")
+            daten = json.load(datei)
     except (OSError, ValueError):
         return ""
+    # Ein Merkzettel, der kein JSON-Objekt ist (``[]``, ``null``), ist kein
+    # Befund. Bis 22.12.2026 kam hier ein AttributeError heraus - mitten im
+    # Diagnosebericht, der diese Funktion ohne Fangnetz ruft
+    # (Gesamtpruefung 22.12.2026, gemessen).
+    if not isinstance(daten, dict):
+        return ""
+    return str(daten.get("_untauglich", "") or "")
 
 
 def stand(ordner: str = "") -> "list[dict]":

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
@@ -72,6 +73,64 @@ def datei_entfernen(pfad: str) -> None:
             except OSError:
                 pass
             raise
+
+
+#: Endung der eigenen Zwischendateien neben dem Ziel - so benannt, dass keine Datei des Anwenders gemeint sein kann (eine
+#: ``<name>.teil`` von ihm bliebe sonst nicht heil). Endet auf ``.teil``: Der BACKPORT haelt sie nie fuer ein Programm.
+ZWISCHEN_ENDUNG = ".ps5conv.teil"
+
+
+def datei_einsetzen(zwischen: str, ziel: str) -> None:
+    """Setzt die fertige Zwischendatei an den Platz von ``ziel`` - wie :func:`datei_ersetzen`, und auch auf ein Ziel, das ein anderes
+    Programm gerade offen haelt.
+
+    ``os.replace`` braucht unter Windows die Loeschfreigabe des anderen Programms; hineinschreiben darf man oft trotzdem, und so ging
+    es bis zum 22.12.2026 auch (``copy2``/``open("w")`` direkt auf das Ziel). Diese zweite Moeglichkeit bleibt (Gegenlesen 22.12.2026).
+
+    Raises:
+        OSError: beides scheiterte; es kommt der Fehler des Ersetzens.
+    """
+    try:
+        datei_ersetzen(zwischen, ziel)
+    except PermissionError as fehler:
+        if not os.path.isfile(ziel):
+            raise
+        try:
+            shutil.copyfile(zwischen, ziel)
+        except OSError:
+            raise fehler from None
+        shutil.copystat(zwischen, ziel)
+        datei_entfernen(zwischen)
+
+
+def datei_kopieren(quelle: "str | os.PathLike[str]", ziel: "str | os.PathLike[str]") -> None:
+    """``shutil.copy2`` - ganz oder gar nicht, und auch auf eine schreibgeschuetzte Zieldatei.
+
+    Die Kopie entsteht neben dem Ziel (:data:`ZWISCHEN_ENDUNG`) und nimmt seinen Platz erst ein, wenn sie vollstaendig ist
+    (:func:`datei_einsetzen`). ``shutil.copy2`` direkt auf das Ziel scheitert unter Windows an einer Datei mit
+    Schreibschutz-Attribut, und die Kopie einer solchen Datei traegt das Attribut weiter: Der Einbau von DLC EMU brach an einer
+    ``fakelib/*.sprx`` aus einem kopierten Dump mitten zwischen den drei Bibliotheken ab, der Backport-Ordner beim zweiten Lauf
+    an seiner eigenen Kopie (Gesamtpruefung 22.12.2026, gemessen: ``PermissionError``). Zeitstempel und Attribute kommen wie bei
+    ``copy2`` von der Quelle.
+
+    Raises:
+        OSError: Lesen, Schreiben oder Ersetzen scheiterte. Das Ziel ist dann, wie es war - Inhalt und Schreibschutz -, und die
+            Zwischendatei ist entfernt.
+    """
+    quelle, ziel = os.fspath(quelle), os.fspath(ziel)
+    zwischen = ziel + ZWISCHEN_ENDUNG
+    try:
+        if os.path.lexists(zwischen):
+            datei_entfernen(zwischen)               # Rest eines abgebrochenen Laufs - er kann selbst Schreibschutz tragen
+        shutil.copy2(quelle, zwischen)
+        datei_einsetzen(zwischen, ziel)
+    except BaseException:
+        try:
+            if os.path.lexists(zwischen):
+                datei_entfernen(zwischen)
+        except OSError:
+            pass
+        raise
 
 
 def schreibschutz_aufheben(ordner: str) -> int:

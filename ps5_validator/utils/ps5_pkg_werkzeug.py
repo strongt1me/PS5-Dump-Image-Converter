@@ -490,22 +490,29 @@ def lesen(werkzeug: str, paket: str, arbeitsordner: str | None = None, *, passco
     try:
         rc, _aus = laufen(werkzeug, ["extract-inner", paket, os.path.join(ordner, "teile"), "--members", liste]
                           + _passcode_args(passcode), popen_extra=popen_extra)
+        teile = os.path.join(ordner, "teile", "sce_sys")
+        param_pfad = os.path.join(teile, "param.json")
+        if os.path.isfile(param_pfad):
+            try:
+                param = json.loads(Path(param_pfad).read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError, RecursionError):
+                param = None
+            # Nur ein Objekt ist eine param.json - wie in ``ordner_lesen`` und ``forge_cli.lesen`` (Gesamtpruefung 22.12.2026: ``[]``,
+            # ``123``, ``"x"``, ``null`` und ``true`` sind gueltiges JSON; ``titel_aus_param`` warf damit AttributeError, das Paket fehlte
+            # in der Liste, und sein Cover-Ordner blieb liegen. Sehr tief geschachteltes JSON endet in RecursionError - das ist kein
+            # ValueError - und zaehlt hier wie jedes andere unlesbare param.json).
+            if isinstance(param, dict):
+                info.param = param
+                info.titel = titel_aus_param(param)
+        icon = os.path.join(teile, "icon0.png")
+        if os.path.isfile(icon):
+            info.icon = icon
     except BaseException:
         # Ohne Rueckgabe kennt niemand den Ordner (das Fenster merkt sich ``info.arbeit`` erst danach) - er bliebe bis zur
-        # Startpflege liegen (Vor-Release-Pruefung 14.12.2026: vier ``ps5conv_pkgcover_*`` mit nur ``teile.txt``).
+        # Startpflege liegen (Vor-Release-Pruefung 14.12.2026: vier ``ps5conv_pkgcover_*`` mit nur ``teile.txt``). Das gilt fuer jede
+        # Ausnahme nach dem Anlegen, nicht nur fuer den Lauf des Werkzeugs (Gesamtpruefung 22.12.2026).
         shutil.rmtree(ordner, ignore_errors=True)
         raise
-    teile = os.path.join(ordner, "teile", "sce_sys")
-    param_pfad = os.path.join(teile, "param.json")
-    if os.path.isfile(param_pfad):
-        try:
-            info.param = json.loads(Path(param_pfad).read_text(encoding="utf-8-sig"))
-            info.titel = titel_aus_param(info.param)
-        except (OSError, ValueError):
-            pass
-    icon = os.path.join(teile, "icon0.png")
-    if os.path.isfile(icon):
-        info.icon = icon
     return info
 
 

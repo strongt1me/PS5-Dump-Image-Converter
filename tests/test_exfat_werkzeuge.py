@@ -25,9 +25,20 @@ _VBR = 12 * _SEKTOR
 
 
 def _gueltig_vbr() -> bytes:
+    """Eine gueltige Boot-Region: OEM-Name, 0x55AA, 512-Byte-Sektoren und die Pruefsumme in Sektor 11.
+
+    Seit der Gesamtpruefung 22.12.2026 misst die Reparatur beide Regionen an der Pruefsumme, nicht mehr nur an Name
+    und Signatur (Sektoren 0 bis 10 rotierend addiert, ohne VolumeFlags 106/107 und PercentInUse 112).
+    """
     vbr = bytearray(_VBR)
     vbr[3:11] = b"EXFAT   "
+    vbr[0x6C] = 9
     vbr[510:512] = b"\x55\xAA"
+    summe = 0
+    for i in range(11 * _SEKTOR):
+        if i not in (106, 107, 112):
+            summe = (((summe & 1) << 31) + (summe >> 1) + vbr[i]) & 0xFFFFFFFF
+    vbr[11 * _SEKTOR:] = summe.to_bytes(4, "little") * (_SEKTOR // 4)
     return bytes(vbr)
 
 

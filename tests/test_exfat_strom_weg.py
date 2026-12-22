@@ -1708,6 +1708,18 @@ class DurchsichtBefundeTests(_Grundlage):
         text = "\n".join(g._log_lines)
         self.assertIn("T[ampr_zstd.fehlgeschlagen] error=T[ampr_zstd.ausgabe_belegt]", text)
 
+    def test_namensgleiche_systemdateien_haben_einen_eigenen_satz(self) -> None:
+        # Gesamtpruefung 22.12.2026: nicht als "[AMPR-ZSTD] Fehlgeschlagen: Zwei Dateien des Packs ..." - ohne AMPR und zstd
+        g = self.gui()
+        g._t = lambda schluessel, **k: "T[%s]" % schluessel + "".join(" %s=%s" % kv for kv in sorted(k.items()))
+        fehler = APP.abbild_strom.NamensgleichFehler("sce_sys/Icon0.png", "sce_sys/icon0.png")
+        with mock.patch.object(APP.abbild_strom, "schatten_fuellen", side_effect=fehler):
+            self.assertFalse(g._mode_exfat_umpacken_strom(self.quelle, self.ziel))
+        text = "\n".join(g._log_lines)
+        self.assertIn("T[log.exfat_strom_namensgleich] first=sce_sys/Icon0.png second=sce_sys/icon0.png", text)
+        self.assertNotIn("ampr_zstd.fehlgeschlagen", text)
+        self.assertEqual([], os.listdir(os.path.join(self.tmp, "temp")))
+
     def test_ein_lesefehler_der_quelle_wird_gemeldet_statt_durchzuschlagen(self) -> None:
         g = self.gui()
         with mock.patch.object(APP.abbild_strom, "schatten_fuellen", side_effect=sb.BaumFehler("Block kaputt")):

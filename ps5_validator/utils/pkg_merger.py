@@ -50,6 +50,7 @@ MERGED_SUFFIX = "-merged.pkg"
 MELDUNGEN = {
     "kein_muster": "[warn] '{name}' entspricht nicht dem Split-Namensschema; uebersprungen.",
     "unbekanntes_token": "[warn] '{name}' hat ein unbekanntes Teil-Token; uebersprungen.",
+    "ohne_kopfteil": "[warn] '{name}': Der Teil '_sc' fehlt - ohne ihn ist das Ergebnis unvollstaendig.",
     "haengt_an": "[work] fuege '{name}' an...",
     "fertig_einer": "[done] Zusammenfuegen abgeschlossen.",
     "kein_wurzelteil": "[warn] kein Wurzelteil (_0) fuer '{name}'; uebersprungen.",
@@ -363,6 +364,10 @@ def merge_split_set(
     ordered = list(numbered_pieces)
     if meta_piece is not None:
         ordered.append(meta_piece)
+    else:
+        # Bestanden heisst hier: Die nummerierten Teile enden genau dort, wo der Kopfteil (CNT) beginnen soll. Ohne ``_sc`` fehlt er also
+        # immer - gebaut wurde bis zum 22.12.2026 trotzdem ohne ein Wort (Gesamtpruefung).
+        _melde(log, texte, "ohne_kopfteil", name=os.path.basename(numbered_pieces[0]))
 
     out_dir = os.path.dirname(os.path.abspath(output_path))
     if out_dir:

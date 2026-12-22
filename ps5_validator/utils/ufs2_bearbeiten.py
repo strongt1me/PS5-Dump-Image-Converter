@@ -55,6 +55,8 @@ from ps5_validator.utils.ufs2_dateisystem import (
 
 SUPERBLOCK_GROESSE = 8192
 CG_MAGIC = 0x090255
+#: Die festen Felder des Gruppenkopfs (``struct cg`` bis ``cg_space``, FreeBSD ``fs.h``): Die Karten liegen dahinter.
+CG_KOPF_GROESSE = 168
 DIRBLKSIZ = 512
 DT_DIR = 4
 DT_REG = 8
@@ -92,6 +94,7 @@ MELDUNGEN: "dict[str, str]" = {
     "wurzel_fehlt": "Das Wurzelverzeichnis fehlt",
     "cg_ausserhalb": "Zylindergruppe {cg} außerhalb des Dateisystems",
     "cg_beschaedigt": "Zylindergruppe {cg} beschädigt (Magic oder Nummer)",
+    "cg_unplausibel": "Zylindergruppe {cg} beschädigt (unplausibler Wert in {feld})",
     "inode_ausserhalb": "Inode {nummer} außerhalb des Dateisystems",
     "keine_inode": "Keine freie Inode mehr im Abbild",
     "dreifach_indirekt": "nicht unterstützt: dreifach indirekte Blöcke",
@@ -105,6 +108,13 @@ MELDUNGEN: "dict[str, str]" = {
     "ordner_fragmentiert": "Der Ordner {pfad} liegt in Fragmenten und kann hier nicht wachsen; bitte neu bauen",
     "ordner_zu_gross": "Der Ordner {pfad} ist zu groß",
     "weder_datei_noch_ordner": "nicht unterstützt: {pfad} ist weder Datei noch Ordner",
+    "fragment_doppelt": "Das Abbild widerspricht sich: Fragment {fragment} gehört zu zwei Dateien (bemerkt bei {pfad}). Nichts "
+                        "wurde geschrieben – Speichern könnte Dateien beschädigen; bitte das Abbild neu bauen.",
+    "fragment_frei_benutzt": "Das Abbild widerspricht sich: Fragment {fragment} gehört zu einer Datei, steht in der Bitmap der "
+                             "Zylindergruppe {cg} aber als frei. Nichts wurde geschrieben – Speichern könnte Dateien "
+                             "beschädigen; bitte das Abbild neu bauen.",
+    "inode_frei_benutzt": "Das Abbild widerspricht sich: Inode {nummer} ist in Gebrauch ({pfad}), steht in der Bitmap aber als "
+                          "frei. Nichts wurde geschrieben – Speichern könnte Dateien beschädigen; bitte das Abbild neu bauen.",
 }
 
 
@@ -157,12 +167,15 @@ class _Plan:
     def __init__(self) -> None:
         self.bloecke: "dict[int, bytes]" = {}
         self.daten: "list[tuple[list[int], str, int]]" = []      # (Bloecke, Quelle, Groesse)
+        self.leer: "dict[int, str]" = {}                         # Inode -> Quelle eines geplanten LEEREN Inhalts (ohne Bloecke)
 
 
 class Ufs2Abbild:
     """Ein UFS2-Abbild zum Aendern in place. ``with Ufs2Abbild(pfad) as a: a.umbenennen(...); a.speichern()``."""
 
     art = "ufs2"
+    #: Der letzte Lauf hat alles geschrieben und uebernommen, nur sein Journal liess sich nicht entfernen (siehe ``speichern``).
+    _journal_haengt = False
 
     def __init__(self, pfad: str) -> None:
         self.pfad = pfad
@@ -239,6 +252,17 @@ class Ufs2Abbild:
             raise _fehler("nicht_sauber")
         if self.contig < 0 or self.contig > 16:
             raise _fehler("contig_unplausibel", wert=self.contig)
+        # Gesamtpruefung 22.12.2026: Was fuer jedes gueltige UFS2 gilt und worauf der Editor ungeprueft rechnete - der Gruppenkopf
+        # passt in einen Block; das Summenfeld hat einen Satz (16 Bytes) je Gruppe, ist hoechstens auf einen Block gerundet und liegt
+        # im Datenbereich; die Groesse passt zur Zahl der Gruppen. Gemessen mit je einem verfaelschten Feld: ``freie_bytes`` und die
+        # erste Aenderung endeten in ``struct.error``/``IndexError``; mit ``fs_cssize`` = 1 MiB schrieb ``speichern`` 1 MiB alten
+        # Stand ueber eben geschriebene Dateidaten (Inhalt danach falsch), mit ``fs_csaddr`` = 0 das Summenfeld an den Dateianfang.
+        # Negative Werte in ``fs_cssize``/``fs_csaddr`` weist wie bisher ``_lesen`` gleich darunter ab (L4 vom 01.12.2026).
+        summen = -(-self.ncg * 16 // self.bs) * self.bs
+        if (self.cgsize < CG_KOPF_GROESSE or self.cgsize > self.bs or 0 <= self.cssize < self.ncg * 16 or self.cssize > summen
+                or 0 <= self.csaddr < self.dblkno
+                or not (self.ncg - 1) * self.fpg < self.groesse_frags <= self.ncg * self.fpg):
+            raise _fehler("superblock_unplausibel")
         self.nindir = self.bs // 8
         self.inopb = self.bs // INODE_GROESSE
         self.sb = sb
@@ -254,6 +278,22 @@ class Ufs2Abbild:
         self._beruehrt: "set[int]" = set()                         # Gruppen, deren Zaehler neu gerechnet werden muessen
         self._frei_geworden: "set[int]" = set()                    # Bloecke, die in dieser Sitzung frei wurden (auf der Platte belegt)
         self._daten_bloecke: "set[int]" = set()                    # Bloecke, in die Dateidaten kommen
+        # Jeder Gruppenkopf wird schon hier geprueft (gelesen, nicht behalten): Ein unbrauchbarer soll beim Oeffnen auffallen und
+        # nicht erst, wenn eine Aenderung seine Gruppe trifft (Gesamtpruefung 22.12.2026).
+        # Dabei auch: Hinter dem Ende der Datei darf kein belegtes Fragment liegen. Gemessen: Ein mitten in den Dateidaten
+        # abgeschnittenes Abbild liess sich oeffnen (die Verwaltung liegt davor). Kam eine Datei dazu, schrieb ``speichern`` hinter
+        # das Ende, die Luecke fuellte sich mit Nullen, und die abgeschnittene Datei las sich danach "vollstaendig" (81.997 Nullbytes
+        # am Ende) - kein Leser meldete den Schnitt mehr. Wie bei exFAT (03.12.2026): Fehlt nur freier Platz, wird nichts abgelehnt.
+        ganz = self._ende // self.fs                                  # so viele Fragmente liegen vollstaendig in der Datei
+        for cg in range(self.ncg):
+            roh = self._lesen((cg * self.fpg + self.cblkno) * self.fs, self.cgsize)
+            self._cg_pruefen(cg, roh)
+            von, bis = max(ganz - cg * self.fpg, 0), min(self.fpg, self.groesse_frags - cg * self.fpg)
+            if von < bis:
+                off = self._cg_feld(roh, 0x60)
+                alle = (1 << (bis - von)) - 1
+                if (int.from_bytes(roh[off:off + (self.fpg + 7) // 8], "little") >> von) & alle != alle:
+                    raise _fehler("abgeschnitten", offset=self._ende)
         wurzel = self._inode(WURZEL_INODE)
         if self._modus(wurzel) & S_IFMT != S_IFDIR:
             raise _fehler("wurzel_fehlt")
@@ -265,12 +305,51 @@ class Ufs2Abbild:
             if not 0 <= cg < self.ncg:
                 raise _fehler("cg_ausserhalb", cg=cg)
             roh = self._lesen((cg * self.fpg + self.cblkno) * self.fs, self.cgsize)
-            if struct.unpack_from("<i", roh, 4)[0] != CG_MAGIC or struct.unpack_from("<i", roh, 0x0C)[0] != cg:
-                raise _fehler("cg_beschaedigt", cg=cg)
+            self._cg_pruefen(cg, roh)
             kopf = bytearray(roh)
             self._cg[cg] = kopf
             self._cg_platte[cg] = roh
         return kopf
+
+    def _cg_pruefen(self, cg: int, roh: "bytes | bytearray") -> None:
+        """Magic, Nummer und die Grenzen eines Gruppenkopfs - nur, was fuer jedes gueltige UFS2 gilt.
+
+        Gesamtpruefung 22.12.2026, gemessen an einem Abbild mit je einem verfaelschten Feld: ``_gruppe_neu_zaehlen`` nahm Offsets
+        und Zaehler ungeprueft. ``cg_nclusterblks`` = 0x7FFFFFFF liess die erste Aenderung haengen (> 25 s), das 64fache liess den
+        Kopf ueber seine Laenge wachsen - das Abbild war nach dem Speichern unlesbar ("Inode 2 ist kein Verzeichnis"), das Journal
+        schon weg. Lagen die Karten uebereinander (``cg_iusedoff`` = ``cg_freeoff``), waren danach alte Dateien beschaedigt.
+
+        Geprueft wird: ``cg_ndblk`` bleibt in Gruppe und Dateisystem, die Zaehler bleiben in der Gruppe; die Inode-Karte (``ipg``
+        Bits), die Fragment-Karte (``fpg`` Bits) und - nur mit Cluster-Summen - deren Felder und die Cluster-Karte liegen hinter
+        den festen Feldern, ganz im Kopf und nicht uebereinander. Das erste Summenfeld zaehlt nicht mit: ``cg_clustersumoff`` zeigt
+        vier Bytes vor das erste benutzte Feld, mitten ins Ende der Fragment-Karte. ``cg_initediblk`` wird NICHT geprueft (siehe
+        ``_inode_zuteilen``).
+
+        Raises:
+            Ufs2BearbeitenFehler: ``cg_beschaedigt`` (Magic, Nummer) oder ``cg_unplausibel`` mit dem Namen des Feldes.
+        """
+        if struct.unpack_from("<i", roh, 4)[0] != CG_MAGIC or struct.unpack_from("<i", roh, 0x0C)[0] != cg:
+            raise _fehler("cg_beschaedigt", cg=cg)
+        if not 0 <= self._cg_feld(roh, 0x14) <= min(self.fpg, self.groesse_frags - cg * self.fpg):
+            raise _fehler("cg_unplausibel", cg=cg, feld="cg_ndblk")
+        verz, frei_bloecke, frei_inodes, frei_rest = struct.unpack_from("<4i", roh, 0x18)
+        if not (0 <= verz <= self.ipg and 0 <= frei_bloecke <= self.fpg // self.fpb and 0 <= frei_inodes <= self.ipg
+                and 0 <= frei_rest <= self.fpg):
+            raise _fehler("cg_unplausibel", cg=cg, feld="cg_cs")
+        bereiche = [("cg_iusedoff", self._cg_feld(roh, 0x5C), (self.ipg + 7) // 8),
+                    ("cg_freeoff", self._cg_feld(roh, 0x60), (self.fpg + 7) // 8)]
+        if self.contig > 0:
+            cluster_bloecke = self._cg_feld(roh, 0x70)
+            if not 0 <= cluster_bloecke <= self.fpg // self.fpb:
+                raise _fehler("cg_unplausibel", cg=cg, feld="cg_nclusterblks")
+            if cluster_bloecke:
+                bereiche.append(("cg_clustersumoff", self._cg_feld(roh, 0x68) + 4, 4 * self.contig))
+                bereiche.append(("cg_clusteroff", self._cg_feld(roh, 0x6C), (cluster_bloecke + 7) // 8))
+        belegt: "list[tuple[int, int]]" = []
+        for name, von, laenge in bereiche:
+            if von < CG_KOPF_GROESSE or von + laenge > len(roh) or any(von < bis and ab < von + laenge for ab, bis in belegt):
+                raise _fehler("cg_unplausibel", cg=cg, feld=name)
+            belegt.append((von, von + laenge))
 
     def _cg_feld(self, kopf: "bytes | bytearray", offset: int) -> int:
         return struct.unpack_from("<i", kopf, offset)[0]
@@ -430,14 +509,28 @@ class Ufs2Abbild:
                 if cg == 0 and index < 3:
                     continue                                      # 0, 1 und die Wurzel gehoeren dem System
                 if not kopf[off + (index >> 3)] & (1 << (index & 7)):
+                    initediblk = struct.unpack_from("<I", kopf, 0x78)[0]   # vorzeichenlos wie in ``struct cg``
+                    # Nie einen Inode vergeben, der noch einen Typ traegt (Gesamtpruefung 22.12.2026, Runde 2, gemessen): Fuehrte die
+                    # Karte den Inode einer Datei oder eines Ordners als frei, bekam ihn die naechste neue Datei - die alte war weg,
+                    # ohne Meldung, und ``_belegung_pruefen`` hielt die zwei Namen fuer einen harten Verweis. In jedem gueltigen
+                    # UFS2 ist ein freier, schon angelegter Inode leer (``di_mode`` 0; der Kern haelt sonst mit "dup alloc" an), und
+                    # was dieser Editor freigibt, schreibt er leer. Der Inode bleibt hier unberuehrt; haengt er noch im Baum,
+                    # lehnt ``speichern`` mit ``inode_frei_benutzt`` und seinem Pfad ab.
+                    if index < initediblk and self._modus(self._inode(cg * self.ipg + index)):
+                        continue
                     kopf[off + (index >> 3)] |= 1 << (index & 7)
-                    initediblk = self._cg_feld(kopf, 0x78)
                     if index >= initediblk:
                         # UFS2 legt Inodes erst beim Gebrauch an: Die Gruppe kennt nur die ersten ``cg_initediblk``. Wer dahinter
                         # zuteilt, muss die Grenze nachziehen (in Schritten von INOPB) und die neuen Plaetze leer schreiben.
                         neu = min(self.ipg, ((index // self.inopb) + 1) * self.inopb)
                         struct.pack_into("<i", kopf, 0x78, neu)
                         for frisch in range(initediblk, neu):
+                            # Nie einen Inode leer schreiben, den die Karte als benutzt fuehrt (Gesamtpruefung 22.12.2026, gemessen:
+                            # mit ``cg_initediblk`` = 0 loeschte die erste neue Datei alle Inodes der Gruppe samt Wurzel - das
+                            # Abbild war zerstoert). In einem gueltigen UFS2 liegt hinter der Grenze kein benutzter Inode; ein
+                            # Abbild, das die Grenze nicht pflegt, wird so nicht abgelehnt und nicht beschaedigt.
+                            if frisch != index and kopf[off + (frisch >> 3)] & (1 << (frisch & 7)):
+                                continue
                             leer = bytearray(INODE_GROESSE)
                             struct.pack_into("<i", leer, 0x50, int.from_bytes(os.urandom(4), "little") & 0x7FFFFFFF or 1)
                             nummer = cg * self.ipg + frisch
@@ -461,6 +554,7 @@ class Ufs2Abbild:
         roh[:] = bytes(INODE_GROESSE)
         struct.pack_into("<i", roh, 0x50, (gen + 1) & 0x7FFFFFFF or 1)   # wie der Kern: di_gen bleibt (eins weiter)
         self._beruehrt.add(cg)
+        self._plan.leer.pop(ino, None)
 
     def _neuer_inode(self, ino: int, *, ordner: bool, nlink: int, tiefe: int = 0) -> bytearray:
         roh = self._inode(ino)
@@ -571,6 +665,11 @@ class Ufs2Abbild:
                     if (kopf[off + (f >> 3)] >> (f & 7)) & maske != maske:
                         continue
                     adresse = basis + f
+                    if not adresse:
+                        # Ein Zeiger 0 ist ein Loch (Gesamtpruefung 22.12.2026, Runde 2, gemessen): Fuehrte die Karte den Anfang
+                        # des Abbilds (Bootbereich) als frei, bekam eine neue Datei den Block 0 - ihre Daten standen am Dateianfang,
+                        # sie selbst las sich als Nullen, ohne Meldung. So bleibt er frei, und ``_belegung_pruefen`` lehnt ab.
+                        continue
                     if durchgang == 0 and adresse in self._frei_geworden:
                         continue
                     if adresse in schon:
@@ -820,11 +919,12 @@ class Ufs2Abbild:
         return ergebnis
 
     def freie_bytes(self) -> int:
-        frei = 0
-        for cg in range(self.ncg):
-            _verz, bloecke, _inodes, frags = struct.unpack_from("<4i", self.cs, cg * 16)
-            frei += bloecke * self.bs + frags * self.fs
-        return frei
+        """Freier Platz fuer neue Dateidaten: die ganzen freien Bloecke.
+
+        Lose Fragmente zaehlen nicht mit (Gesamtpruefung 22.12.2026, gemessen): ``_bloecke_zuteilen`` vergibt nur ganze Bloecke.
+        Nach 1502 kleinen Dateien (32 KiB/4 KiB) meldete das Fenster 43.155.456 Bytes frei, und die naechste Datei scheiterte mit
+        "1 gebraucht, 0 frei". Bei 64 KiB/64 KiB (Fragment = Block) aendert sich nichts."""
+        return sum(struct.unpack_from("<i", self.cs, cg * 16 + 4)[0] for cg in range(self.ncg)) * self.bs
 
     # -- Oeffentlich: Aendern -------------------------------------------------------------------------------------------
     @contextlib.contextmanager
@@ -836,7 +936,7 @@ class Ufs2Abbild:
             {i: bytes(r) for i, r in self._inodes.items()}, dict(self._inodes_platte),
             {i: (v.rel, bytes(v.roh), list(v.bloecke), list(v.meta), set(v.geaendert)) for i, v in self._verz.items()},
             dict(self._plan.bloecke), list(self._plan.daten), set(self._beruehrt), set(self._frei_geworden),
-            set(self._daten_bloecke),
+            set(self._daten_bloecke), dict(self._plan.leer),
         )
         try:
             yield
@@ -852,6 +952,7 @@ class Ufs2Abbild:
             self._plan.bloecke = stand[7]
             self._plan.daten = stand[8]
             self._beruehrt, self._frei_geworden, self._daten_bloecke = stand[9], stand[10], stand[11]
+            self._plan.leer = stand[12]
             raise
 
     def _ziel(self, rel: str) -> "tuple[_Verzeichnis, str]":
@@ -896,8 +997,13 @@ class Ufs2Abbild:
             return self._frei_jetzt() - vorher
 
     def _frei_jetzt(self) -> int:
+        """Alles Freie samt loser Fragmente - fuer die Rueckgabe von ``loeschen`` (``freie_bytes`` zaehlt nur ganze Bloecke)."""
         self._zaehler_auffrischen()
-        return self.freie_bytes()
+        frei = 0
+        for cg in range(self.ncg):
+            _verz, bloecke, _inodes, frags = struct.unpack_from("<4i", self.cs, cg * 16)
+            frei += bloecke * self.bs + frags * self.fs
+        return frei
 
     def _baum_loeschen(self, ino: int, rel: str) -> None:
         roh = self._inode(ino)
@@ -953,7 +1059,7 @@ class Ufs2Abbild:
             groesse = os.path.getsize(quelle)
             ino = self._inode_zuteilen(v.ino // self.ipg, False)
             roh = self._neuer_inode(ino, ordner=False, nlink=1)
-            self._inhalt_einplanen(roh, quelle, groesse, ino // self.ipg)
+            self._inhalt_einplanen(roh, quelle, groesse, ino)
             self._eintrag_einfuegen(v, name, ino, DT_REG)
             self._verzeichnis_planen(v)
 
@@ -967,16 +1073,23 @@ class Ufs2Abbild:
                 raise _fehler("nur_datei_ersetzen", pfad=rel)
             groesse = os.path.getsize(quelle)
             self._inhalt_freigeben(roh)
-            self._inhalt_einplanen(roh, quelle, groesse, e.ino // self.ipg)
+            self._inhalt_einplanen(roh, quelle, groesse, e.ino)
             jetzt = int(time.time())
             struct.pack_into("<qq", roh, 0x28, jetzt, jetzt)           # mtime, ctime
 
-    def _inhalt_einplanen(self, roh: bytearray, quelle: str, groesse: int, bevorzugt: int) -> None:
-        daten, zeigerbloecke, ib0, ib1 = self._zuteilen_fuer(groesse, bevorzugt)
+    def _inhalt_einplanen(self, roh: bytearray, quelle: str, groesse: int, ino: int) -> None:
+        daten, zeigerbloecke, ib0, ib1 = self._zuteilen_fuer(groesse, ino // self.ipg)
         self._zeiger_eintragen(roh, groesse, daten, zeigerbloecke, ib0, ib1)
         if daten:
             self._daten_bloecke.update(daten)
             self._plan.daten.append((daten, quelle, groesse))
+            self._plan.leer.pop(ino, None)
+        else:
+            # Ein leerer Inhalt hat keine Bloecke und damit keinen Eintrag in ``_plan.daten`` - ``_daten_schreiben`` pruefte seine
+            # Quelle nie nach (Gesamtpruefung 22.12.2026, gemessen: Quelle beim Vormerken leer, beim Speichern 50.000 Bytes - es
+            # entstand ohne Meldung eine Datei mit 0 Bytes; exFAT und PFS lehnen das ab). Am Inode gemerkt, damit Loeschen und
+            # erneutes Ersetzen die Vormerkung wieder aufheben.
+            self._plan.leer[ino] = quelle
 
     # -- Speichern ------------------------------------------------------------------------------------------------------
     def _stellen(self) -> "list[tuple[int, bytes]]":
@@ -998,7 +1111,20 @@ class Ufs2Abbild:
         """Schreibt alle geplanten Aenderungen: Journal, Dateidaten, Bloecke, Verwaltungsdaten. Ohne Aenderungen geschieht nichts."""
         self._zaehler_auffrischen()
         stellen = self._stellen()
+        # Eine leer vorgemerkte Quelle muss noch leer sein (Gesamtpruefung 22.12.2026) - geprueft, ehe gefragt wird, ob es etwas
+        # zu schreiben gibt: Ersetzt eine leere Quelle eine schon leere Datei in derselben Sekunde wie deren letzte Aenderung,
+        # aendert sich im Abbild kein Byte (gemessen).
+        for quelle in self._plan.leer.values():
+            if os.path.getsize(quelle) != 0:
+                raise _fehler("quelle_geaendert", pfad=quelle)
         if not stellen and not self._plan.bloecke and not self._plan.daten:
+            self._plan.leer.clear()                                  # das Abbild ist schon, wie geplant
+            if self._journal_haengt:
+                # Der letzte Lauf hat alles geschrieben, nur sein Journal blieb liegen (siehe unten). Noch einmal "Anwenden" raeumt
+                # es weg oder meldet den Fehler erneut - ohne das meldete dieser Aufruf Erfolg, und das naechste Oeffnen naehme den
+                # Lauf zurueck (Gesamtpruefung 22.12.2026, Runde 2, gemessen).
+                journal_entfernen(journal_pfad(self.pfad))
+                self._journal_haengt = False
             return
         alte: "list[tuple[int, bytes]]" = []
         # Auf der Platte belegte Bloecke, die neu beschrieben werden: ihr alter Inhalt geht ins Journal. Gezaehlt wird vor dem Lesen
@@ -1007,6 +1133,8 @@ class Ufs2Abbild:
         gesichert = len(zu_sichern) * self.bs
         if gesichert > JOURNAL_DATEN_MAX:
             raise _fehler("journal_zu_gross", Ufs2PlatzFehlt, mib=gesichert >> 20)
+        # Vor Journal und erstem Schreiben (Gesamtpruefung 22.12.2026) - und erst hinter der Journalgrenze, die nichts liest.
+        self._belegung_pruefen()
         # Mit den neuen Bytes jeder Stelle - Verwaltung (Bloecke von Ordnern und Zeigern, Inodes, Gruppenkoepfe, Superblock) und
         # Dateidaten: Daran erkennt das Zurueckspielen, ob das Journal zu diesem Abbild gehoert (Gesamtpruefung 14.11.2026, E3, R2-J2).
         # Gesichert wird genau so viel, wie geschrieben wird: Ein Ordner in Fragmenten ist kuerzer als ein Block - mit einem ganzen Block
@@ -1022,6 +1150,7 @@ class Ufs2Abbild:
         for offset, neu in stellen:
             alte.append((offset, self._lesen(offset, len(neu)), neu))
         journal_schreiben(journal_pfad(self.pfad), alte)
+        self._journal_haengt = False                                  # ein liegengebliebenes, erledigtes hat ``journal_schreiben`` entfernt
         try:
             for daten, quelle, groesse in self._plan.daten:
                 self._daten_schreiben(daten, quelle, groesse)
@@ -1033,6 +1162,9 @@ class Ufs2Abbild:
                 self._fh.write(neu)
             self._fh.flush()
             os.fsync(self._fh.fileno())
+            # Solange das Journal liegt, laesst sich alles zuruecknehmen: erst pruefen, ob sich das Geschriebene wieder oeffnen
+            # laesst (Gesamtpruefung 22.12.2026; bis dahin ging das Journal vor dem Neuladen weg).
+            self._lesbar_pruefen()
         except BaseException:
             try:
                 self._fh.flush()
@@ -1041,8 +1173,172 @@ class Ufs2Abbild:
             self._griff_erneuern()                                   # Puffer nie mehr schreiben (P6)
             journal_zurueckspielen(self.pfad, eigen=True)              # ein Fehler mitten im Schreiben: sofort zurueck
             raise
-        journal_entfernen(journal_pfad(self.pfad))
+        # Erst den geschriebenen Stand uebernehmen, dann das Journal entfernen (Gesamtpruefung 22.12.2026, Runde 2, gemessen):
+        # Scheiterte nur das Entfernen (Virenscanner, Sync-Dienst), stand alles schon im Abbild, der Editor verglich aber weiter
+        # mit dem Stand von vorher (``_cg_platte``, ``_cs_platte``, ``_inodes_platte``). Nahm der Anwender die Aenderung zurueck
+        # und speicherte erneut, fehlten Stellen: Fragmente und Inodes blieben belegt, Verweiszahlen falsch; nach "grosse Datei
+        # geloescht, neue dazu" fuehrte die Karte benutzte Fragmente als frei, und die naechste Sitzung ueberschrieb die Datei.
+        # Liegt das Journal danach noch (``_journal_haengt``), raeumt es das naechste ``speichern`` weg - mit neuen Aenderungen
+        # ``journal_schreiben`` (erledigt), ohne der Zweig oben. Wird ohne weiteres Speichern geschlossen, nimmt das naechste
+        # Oeffnen den als gescheitert gemeldeten Lauf zurueck (wie bisher).
         self._laden()
+        self._journal_haengt = True
+        journal_entfernen(journal_pfad(self.pfad))
+        self._journal_haengt = False
+
+    def _lesbar_pruefen(self) -> None:
+        """Oeffnet das eben geschriebene Abbild zur Probe (Superblock, Summenfeld, alle Gruppenkoepfe, Wurzelverzeichnis) - an einem
+        zweiten Objekt mit demselben Griff, der Stand dieses Editors bleibt, wie er ist. Scheitert es, kommt die Ablehnung, und
+        ``speichern`` spielt das Journal zurueck."""
+        probe = type(self).__new__(type(self))
+        probe.pfad, probe._fh = self.pfad, self._fh
+        probe._laden()
+        probe._eintraege(probe._verzeichnis_laden(WURZEL_INODE, ""))
+
+    def _belegung_pruefen(self) -> None:
+        """Vor dem ersten Schreiben: Stimmt die Belegung, mit der dieser Lauf gerechnet hat (Stand im Speicher, also samt Plan)?
+
+        Gesamtpruefung 22.12.2026: Die Editoren vertrauten den Karten des Abbilds; ``pruefen`` lief nur in den Tests. Geprueft wird
+        hier nur, was Schreiben zerstoererisch macht und fuer jedes gueltige UFS2 gilt:
+
+        * ein Fragment, das zwei Dateien benutzen (wird eine geloescht oder ersetzt, gehoert ihr Platz noch der anderen);
+        * ein Fragment oder ein Inode in Gebrauch, den die Karte der Gruppe als frei fuehrt (er wird noch einmal vergeben).
+
+        Als benutzt gilt vorab der Verwaltungsbereich jeder Gruppe (Superblock-Kopie, Gruppenkopf, Inode-Tabelle - in Gruppe 0 ab
+        dem Anfang) und das Summenfeld, wie in ``pruefen``. Runde 2, gemessen: Fuehrte die Karte einen dieser Bloecke als frei,
+        bekam ihn eine neue Datei - Inode-Tabelle, Gruppenkopf oder Summenfeld waren ueberschrieben, und das Journal half nicht,
+        weil ein "freier" Block nicht gesichert wird. Zeigte eine Datei in die Verwaltung, gab ihr Loeschen den Block frei.
+
+        Nicht geprueft, weil es beim Aendern nicht schadet oder nur fuer den eigenen Schreiber gilt: die Zaehler (jede beruehrte
+        Gruppe wird ohnehin neu gezaehlt), belegt ohne Besitzer, Verweiszahlen, ``di_blocks``, ``cg_initediblk``. Ein Inode mit
+        mehreren Namen (harter Verweis) zaehlt einmal; was weder Datei noch Ordner ist (Verweis, Geraet), und eine Datei mit
+        dreifach indirekten Bloecken wird uebergangen - ihre Fragmente bleiben ungeprueft, das Abbild wird deshalb nicht abgelehnt.
+        Gezaehlt wird in Bitmaps (ein Bit je Fragment und Inode); ``pruefen`` braucht rund 70 Bytes je benutztem Fragment (gemessen
+        21,8 MiB bei 376.832 Fragmenten). Was dabei von der Platte kommt, wird gelesen, aber nicht behalten - sonst kopierte jede
+        spaetere Aenderung (``_transaktion``) alle Inodes und Ordner mit.
+
+        Dazu die Grenzen jedes geaenderten Gruppenkopfs (``_cg_pruefen``): Mit einem zu kleinen Zaehler ``cs_ndir`` im Abbild fiel
+        er beim Loeschen eines Ordners unter 0 - das soll vor dem Schreiben auffallen, nicht erst an der Leseprobe danach.
+
+        Raises:
+            Ufs2BearbeitenFehler: ``fragment_doppelt``, ``fragment_frei_benutzt``, ``inode_frei_benutzt`` oder ``cg_unplausibel``;
+                ein Zeiger hinter dem Dateisystem (``hinter_ende``) und ein unlesbarer Ordner kommen mit ihrer eigenen Ablehnung.
+                Geschrieben ist dann nichts.
+        """
+        for cg, kopf in self._cg.items():                              # was gleich geschrieben wird, muss sich wieder oeffnen lassen
+            self._cg_pruefen(cg, kopf)
+        fpb = self.fpb
+        ganz = (1 << fpb) - 1
+        grenze = self.groesse_frags                                    # <= ncg * fpg (in ``_laden`` geprueft)
+        soll = bytearray((self.ncg * self.fpg + 7) // 8)
+        gesehen = bytearray((self.ncg * self.ipg + 7) // 8)
+
+        def vergeben(von: int, bis: int) -> None:
+            """Die Fragmente ``von`` bis vor ``bis`` als benutzt - hoechstens bis zum Ende des Dateisystems (eine letzte Gruppe,
+            die kleiner ist als ihr Verwaltungsteil, hat ihn zum Teil oder ganz dahinter)."""
+            bis = min(bis, grenze)
+            if von < bis:
+                a, b = von >> 3, (bis + 7) >> 3
+                soll[a:b] = (int.from_bytes(soll[a:b], "little") | ((1 << (bis - von)) - 1) << (von & 7)).to_bytes(b - a, "little")
+
+        for cg in range(self.ncg):
+            anfang = cg * self.fpg
+            vergeben(anfang + (min(max(self.sblkno, 0), self.dblkno) if cg else 0), anfang + min(self.dblkno, self.fpg))
+        vergeben(self.csaddr, self.csaddr + -(-self.cssize // self.fs))
+        # Je Gruppe bleiben nur die beiden Karten (Inodes, Fragmente), nicht der ganze Kopf: Mit 64-KiB-Fragmenten ist er 64 KiB
+        # gross, die Karten darin wenige hundert Bytes - bei 3522 Gruppen (107 GiB) lagen sonst 203 MiB im Speicher, jetzt 1,2 MiB
+        # (Gesamtpruefung 22.12.2026, Runde 2, gemessen).
+        karten: "dict[int, tuple[bytes, bytes]]" = {}
+
+        def karten_von(cg: int) -> "tuple[bytes, bytes]":
+            karte = karten.get(cg)
+            if karte is None:
+                kopf = self._cg.get(cg)
+                if kopf is None:                                        # unberuehrt: von der Platte, ohne ihn zu behalten
+                    kopf = self._lesen((cg * self.fpg + self.cblkno) * self.fs, self.cgsize)
+                    self._cg_pruefen(cg, kopf)                          # die geladenen sind oben schon geprueft
+                inode_off, frag_off = self._cg_feld(kopf, 0x5C), self._cg_feld(kopf, 0x60)
+                karte = karten[cg] = (bytes(kopf[inode_off:inode_off + (self.ipg + 7) // 8]),
+                                      bytes(kopf[frag_off:frag_off + (self.fpg + 7) // 8]))
+            return karte
+
+        stueck: "list" = [-1, b""]                                     # das zuletzt gelesene Stueck einer Inode-Tabelle
+
+        def inode_von_platte(ino: int) -> bytes:
+            """Ungeaendert: von der Platte, ohne ihn zu behalten - blockweise, die Inodes eines Ordners liegen meist beieinander."""
+            if not 0 <= ino < self.ncg * self.ipg:
+                raise _fehler("inode_ausserhalb", nummer=ino)
+            offset = self._inode_offset(ino)
+            anfang = offset - offset % self.bs
+            if stueck[0] != anfang:
+                stueck[0], stueck[1] = anfang, self._lesen(anfang, min(self.bs, self._ende - anfang))
+            if offset - anfang + INODE_GROESSE > len(stueck[1]):
+                return self._lesen(offset, INODE_GROESSE)                # ueber die Stueckgrenze: einzeln, mit dessen Ablehnungen
+            return stueck[1][offset - anfang:offset - anfang + INODE_GROESSE]
+
+        def belegen(frag: int, anzahl: int, wer: str) -> None:
+            """Fragment fuer Fragment, mit der genauen Meldung: fuer das Endstueck einer kleinen Datei und fuer alles Auffaellige."""
+            if frag < 0 or frag + anzahl > grenze:
+                raise _fehler("hinter_ende", offset=frag * self.fs, laenge=anzahl * self.fs)
+            for f in range(frag, frag + anzahl):
+                if soll[f >> 3] & (1 << (f & 7)):
+                    raise _fehler("fragment_doppelt", fragment=f, pfad=wer)
+                soll[f >> 3] |= 1 << (f & 7)
+
+        verz_vorher, inodes_vorher, platte_vorher = dict(self._verz), dict(self._inodes), dict(self._inodes_platte)
+        try:
+            offen: "list[tuple[int, str]]" = [(WURZEL_INODE, "")]
+            while offen:
+                ino, rel = offen.pop()
+                roh: "bytes | bytearray | None" = self._inodes.get(ino)
+                if roh is None:
+                    roh = inode_von_platte(ino)
+                if gesehen[ino >> 3] & (1 << (ino & 7)):
+                    continue                                            # harter Verweis (oder ein Ordner im Kreis): nur einmal
+                gesehen[ino >> 3] |= 1 << (ino & 7)
+                cg, index = divmod(ino, self.ipg)
+                if not karten_von(cg)[0][index >> 3] & (1 << (index & 7)):
+                    raise _fehler("inode_frei_benutzt", nummer=ino, pfad=rel or "/")
+                modus = self._modus(roh) & S_IFMT
+                if modus not in (S_IFDIR, S_IFREG):
+                    continue
+                try:
+                    daten, meta = self._bloecke(roh)
+                except Ufs2BearbeitenFehler as exc:
+                    if exc.schluessel != PRAEFIX + "dreifach_indirekt":
+                        raise
+                    continue
+                wer = rel or "/"
+                if daten and daten[-1]:                                 # der letzte Block einer kleinen Datei: nur seine Fragmente
+                    rest = self._frags_im_block(self._groesse(roh), len(daten) - 1, len(daten))
+                    if rest != fpb:
+                        belegen(daten.pop(), rest, wer)
+                # Ganze Bloecke ohne Aufruf je Block (die Adresse eines Blocks ist ein Vielfaches von ``fpb``, die Maske bleibt in
+                # einem Byte); ein Loch hat die Adresse 0. Alles andere geht den genauen Weg.
+                for frag in daten + meta:
+                    if frag > 0 and frag + fpb <= grenze:
+                        maske = ganz << (frag & 7)
+                        if maske <= 255 and not soll[frag >> 3] & maske:
+                            soll[frag >> 3] |= maske
+                            continue
+                    if frag:
+                        belegen(frag, fpb, wer)
+                if modus == S_IFDIR:
+                    for e in self._eintraege(self._verzeichnis_laden(ino, rel)):
+                        if e.name not in (".", ".."):
+                            offen.append((e.ino, (rel + "/" + e.name) if rel else e.name))
+        finally:
+            # Was die Ordner dabei in die Zwischenspeicher gelegt haben, wieder heraus; die Objekte von vorher bleiben dieselben.
+            self._verz, self._inodes, self._inodes_platte = verz_vorher, inodes_vorher, platte_vorher
+        for cg in range(self.ncg):
+            von = cg * self.fpg
+            benutzt = (int.from_bytes(soll[von >> 3:(von + self.fpg + 7) >> 3], "little") >> (von & 7)) & ((1 << self.fpg) - 1)
+            if not benutzt:
+                continue
+            falsch = benutzt & int.from_bytes(karten_von(cg)[1], "little")
+            karten.pop(cg, None)                                        # wird nicht mehr gebraucht
+            if falsch:
+                raise _fehler("fragment_frei_benutzt", fragment=von + (falsch & -falsch).bit_length() - 1, cg=cg)
 
     def _daten_herkunft(self) -> "dict[int, tuple[str, int, int]]":
         """Je geplantem Datenblock: ``(Quelldatei, Offset darin, Groesse der Datei)``."""

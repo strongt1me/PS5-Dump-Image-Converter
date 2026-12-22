@@ -219,7 +219,7 @@ def angebote_lesen(rohtext: str) -> list[Angebot]:
     """
     try:
         daten = json.loads(rohtext)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):                  # RecursionError: "[[[[..." tiefer als der Stapel
         return []
     if isinstance(daten, dict):        # eine einzelne Veroeffentlichung
         daten = [daten]
@@ -231,7 +231,7 @@ def angebote_lesen(rohtext: str) -> list[Angebot]:
     for veroeffentlichung in daten:
         if not isinstance(veroeffentlichung, dict):
             continue
-        for anhang in (veroeffentlichung.get("assets") or []):
+        for anhang in _anhaenge(veroeffentlichung):
             if not isinstance(anhang, dict):
                 continue
             name = str(anhang.get("name") or "")
@@ -252,6 +252,17 @@ def angebote_lesen(rohtext: str) -> list[Angebot]:
 
     _sortieren(raus)
     return raus
+
+
+def _anhaenge(veroeffentlichung: dict) -> list:
+    """Die Anhaenge einer Veroeffentlichung - leer, wenn ``assets`` fehlt oder keine Liste ist.
+
+    (Gesamtpruefung 22.12.2026: ``"assets": 5`` oder ``true`` warf TypeError. ``_ampr_updates_arbeiten`` im Hauptmodul liest
+    die Antwort ausserhalb seines ``try``; der Suchfaden endete damit ohne Meldung, die zweite Quelle wurde nicht mehr
+    gefragt.)
+    """
+    anhaenge = veroeffentlichung.get("assets") or []
+    return list(anhaenge) if isinstance(anhaenge, (list, tuple)) else []
 
 
 def _groesse(anhang: dict) -> int:
@@ -276,7 +287,7 @@ def ng_angebote_lesen(rohtext: str) -> list[Angebot]:
     """
     try:
         daten = json.loads(rohtext)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     if isinstance(daten, dict):
         daten = [daten]
@@ -293,7 +304,7 @@ def ng_angebote_lesen(rohtext: str) -> list[Angebot]:
         fassung = fassung_aus_anhang(str(veroeffentlichung.get("tag_name") or ""))
         if not fassung:
             continue
-        for anhang in (veroeffentlichung.get("assets") or []):
+        for anhang in _anhaenge(veroeffentlichung):
             if not isinstance(anhang, dict):
                 continue
             name = str(anhang.get("name") or "")

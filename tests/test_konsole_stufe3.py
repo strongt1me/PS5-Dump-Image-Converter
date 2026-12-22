@@ -590,8 +590,9 @@ class WindowsNamenTests(unittest.TestCase):
                 self.retr: list = []
                 self.timeout = 10.0
 
-            def retrbinary(self, befehl, *_a, **_k):
+            def retrbinary(self, befehl, rueckruf, *_a, **_k):
                 self.retr.append(befehl)
+                rueckruf(b"12345")                      # so viel, wie die Liste nennt - sonst "unvollstaendig" (22.12.2026)
 
         verbindung = _Verbindung()
         eintraege = [("/dump/ok.bin", kf.Eintrag("ok.bin", False, 5)),

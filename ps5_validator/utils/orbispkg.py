@@ -230,19 +230,24 @@ def liste_auswerten(text: str) -> list[ListenEintrag]:
     return eintraege
 
 
+# Die letzte Gruppe der drei Muster ``_ENTPACK_FORTSCHRITT``, ``_SCHRITT`` und ``_STUFE`` war ``(.*?)`` vor ``\s*$``: In einem
+# Leerraumlauf mitten im Text probierte das an jeder Stelle den ganzen Rest - quadratisch (Gesamtpruefung 22.12.2026: eine Zeile mit
+# 12.000 Leerzeichen mitten im Text brauchte rund 2 s, mit 40.000 rund 27 s). ``(|\S|\S.*\S)`` - nichts, ein Zeichen oder von
+# Zeichen bis Zeichen - trifft dasselbe (am Differenzlauf gemessen) in linearer Zeit.
+
 #: ``  [ 83%] 31/37  Image0/eboot.bin`` - der Fortschritt von ``extract -v``.
 _ENTPACK_FORTSCHRITT = re.compile(
-    r"^\s*\[\s*(\d+)%\]\s+(\d+)/(\d+)\s+(.*?)\s*$")
+    r"^\s*\[\s*(\d+)%\]\s+(\d+)/(\d+)\s+(|\S|\S.*\S)\s*$")
 
 #: ``  [ 12%] Compressing (34/160 MB)`` - der Fortschritt von ``build``.
 _BAU_FORTSCHRITT = re.compile(
     r"^\s*\[\s*(\d+)%\]\s+(.*?)\s*\((\d+)/(\d+)\s*MB\)\s*$")
 
 #: ``[3/5] Generating GP4 project...`` - die Schritte von ``repack``.
-_SCHRITT = re.compile(r"^\s*\[(\d+)/(\d+)\]\s+(.*?)\s*$")
+_SCHRITT = re.compile(r"^\s*\[(\d+)/(\d+)\]\s+(|\S|\S.*\S)\s*$")
 
 #: ``[Extracting base] 12%`` - die Stufen von ``merge``.
-_STUFE = re.compile(r"^\[([^\]]+)\]\s*(.*?)\s*$")
+_STUFE = re.compile(r"^\[([^\]]+)\]\s*(|\S|\S.*\S)\s*$")
 
 _ENTPACKT = re.compile(r"Extracted\s+([0-9]{1,18})/([0-9]{1,18})\s+files\s+in\s+([\d.,]+)s")      # hoechstens 18 Ziffern: ``int`` wirft ab 4300 (Runde 7, N3)
 
@@ -299,7 +304,12 @@ def validate_auswerten(text: str) -> Pruefergebnis:
         if re.match(r"^\[\d+/\d+\]", roh):
             stufen.append(roh)
         elif roh.lower().startswith("validation:"):
-            bestanden = "pass" in roh.lower()
+            # Das Urteil als Wort, und ``fail`` geht vor (Gesamtpruefung 22.12.2026: ``"pass" in ...`` traf auch ``passcode`` und
+            # ``bypass`` - "Validation: FAILED (passcode mismatch)" galt als bestanden; solche Zeilen schreibt 1.0.0 nicht, der Grund
+            # steht dort in einer eigenen Zeile). Die gemessenen Zeilen des Werkzeugs - ``PASS``, ``PASS (with 2 warning(s))`` und
+            # ``FAIL`` - zaehlen wie bisher.
+            urteil = re.sub(r"\b0 fail\w*", "", roh.split(":", 1)[1].lower())        # "PASS (0 failed)" ist bestanden
+            bestanden = bool(re.search(r"\bpass(ed)?\b", urteil)) and not re.search(r"\bfail", urteil)
         elif roh.lower().startswith("reason:"):
             grund = roh.split(":", 1)[1].strip()
     return Pruefergebnis(bool(bestanden), grund, stufen)

@@ -295,7 +295,7 @@ class SprachenTests(unittest.TestCase):
                         self.assertEqual(_platzhalter(deutsch), _platzhalter(text), sprache)
                         if sprache != "de":
                             self.assertNotEqual(deutsch, text, "%s nicht uebersetzt" % sprache)
-        self.assertEqual(88, anzahl)
+        self.assertEqual(94, anzahl)
 
     def test_die_praefixe_sind_getrennt(self) -> None:
         self.assertEqual(4, len({p for _m, p in self.TABELLEN}))

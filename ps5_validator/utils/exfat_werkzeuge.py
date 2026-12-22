@@ -8,6 +8,7 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import struct
 import subprocess
 import sys
 import threading
@@ -80,28 +81,63 @@ def exfat_vbr_gueltig(vbr: bytes) -> bool:
     )
 
 
-def exfat_boot_sektor_reparieren(pfad: str, t: "Callable[..., str] | None" = None) -> tuple[bool, str]:
-    """Stellt den primaeren VBR (Sektoren 0-11) aus dem Backup-VBR (12-23) wieder her.
+#: Die Sektorgroessen, die exFAT erlaubt (BytesPerSectorShift 9 bis 12, Offset 0x6C).
+_SEKTORGROESSEN = (512, 1024, 2048, 4096)
 
-    Gibt ``(True, MARKER_PRIMAER_OK)`` zurueck, wenn der primaere VBR bereits gueltig ist.
-    Gibt ``(True, MARKER_REPARIERT)`` zurueck, wenn der Backup erfolgreich eingespielt wurde.
+
+def exfat_boot_region_gueltig(region: bytes) -> bool:
+    """True, wenn eine exFAT-Boot-Region (12 Sektoren ab ihrem Boot-Sektor) unversehrt ist: OEM-Name, Boot-Signatur, eine erlaubte
+    Sektorgroesse und die Pruefsumme.
+
+    Die Sektoren 0 bis 10 ergeben eine 32-Bit-Summe (rotieren, addieren), Sektor 11 wiederholt sie; VolumeFlags (Offset 106, 107)
+    und PercentInUse (112) zaehlen nicht mit, weil sie sich im Betrieb aendern - dieselbe Rechnung wie in
+    ``ExtfatValidator._boot_region_defekt`` (Aufgabe 8). ``region`` darf laenger sein als die Region.
+    """
+    if not exfat_vbr_gueltig(region) or not 9 <= region[0x6C] <= 12:
+        return False
+    sektor = 1 << region[0x6C]
+    if len(region) < _VBR_SEKTOREN * sektor:
+        return False
+    summe = 0
+    for i, byte in enumerate(region[:11 * sektor]):
+        if i in (106, 107, 112):
+            continue
+        summe = ((((summe & 1) << 31) | (summe >> 1)) + byte) & 0xFFFFFFFF
+    return all(wert == summe for wert in struct.unpack_from("<%dI" % (sektor // 4), region, 11 * sektor))
+
+
+def exfat_boot_sektor_reparieren(pfad: str, t: "Callable[..., str] | None" = None) -> tuple[bool, str]:
+    """Stellt die primaere Boot-Region (Sektoren 0-11) aus der Sicherung (12-23) wieder her.
+
+    Gibt ``(True, MARKER_PRIMAER_OK)`` zurueck, wenn die primaere Region unversehrt ist.
+    Gibt ``(True, MARKER_REPARIERT)`` zurueck, wenn die Sicherung erfolgreich eingespielt wurde.
     Gibt ``(False, Fehlermeldung)`` zurueck, wenn die Reparatur nicht moeglich ist (mit ``t`` uebersetzt, R3S-1).
+
+    Beide Regionen werden an ihrer Pruefsumme gemessen (:func:`exfat_boot_region_gueltig`). Bis zur Gesamtpruefung 22.12.2026
+    zaehlten nur OEM-Name und 0x55AA: Sechs von sechs Schaeden am Boot-Sektor (FatOffset, ClusterHeapOffset, Wurzelcluster,
+    Sektor- und Clustergroesse, Pruefsummen-Sektor) meldeten "bereits in Ordnung" und blieben stehen, obwohl die Sicherung heil
+    war - und eine beschaedigte Sicherung wurde ueber den primaeren Bereich geschrieben und als Erfolg gemeldet. Die Sicherung
+    liegt 12 Sektoren hinter dem Anfang; bei beschaedigter Sektorgroesse im Boot-Sektor wird sie an allen vier Stellen gesucht.
     """
     try:
         with open(pfad, "rb") as fh:
-            primaer = fh.read(_VBR_BYTES)
-            backup = fh.read(_VBR_BYTES)
+            anfang = fh.read(2 * _VBR_SEKTOREN * _SEKTORGROESSEN[-1])
     except OSError as exc:
         return False, str(exc)
 
-    if len(primaer) < _VBR_BYTES:
+    if len(anfang) < _VBR_BYTES:
         return False, _satz(t, "vbr_zu_klein")
-    if len(backup) < _VBR_BYTES:
+    if len(anfang) < 2 * _VBR_BYTES:
         return False, _satz(t, "kein_backup")
 
-    if exfat_vbr_gueltig(primaer):
+    if exfat_boot_region_gueltig(anfang):
         return True, MARKER_PRIMAER_OK
-    if not exfat_vbr_gueltig(backup):
+    for sektor in _SEKTORGROESSEN:
+        backup = anfang[_VBR_SEKTOREN * sektor:2 * _VBR_SEKTOREN * sektor]
+        # Die Sicherung muss ihre eigene Lage bestaetigen (ihre Sektorgroesse = die, mit der sie gefunden wurde).
+        if len(backup) > 0x6C and 1 << backup[0x6C] == sektor and exfat_boot_region_gueltig(backup):
+            break
+    else:
         return False, _satz(t, "vbr_ungueltig")
 
     try:

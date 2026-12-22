@@ -27,6 +27,7 @@ import re
 import struct
 from typing import Callable, Iterable, NamedTuple
 
+from ps5_validator.utils import file_io
 from ps5_validator.utils import ps5_backport as bp
 
 # --------------------------------------------------------------------------
@@ -1101,16 +1102,20 @@ class Bericht:
 
 def _atomar_schreiben(pfad: str, daten: bytes) -> None:
     zwischen = pfad + ".neu"
-    with open(zwischen, "wb") as fh:
-        fh.write(daten)
     try:
-        os.replace(zwischen, pfad)
-    except PermissionError:
-        import stat
-        if not os.path.isfile(pfad):
-            raise
-        os.chmod(pfad, stat.S_IWRITE | stat.S_IREAD)
-        os.replace(zwischen, pfad)
+        with open(zwischen, "wb") as fh:
+            fh.write(daten)
+        file_io.datei_ersetzen(zwischen, pfad)      # auch auf eine schreibgeschuetzte Datei, wie bisher
+    except OSError:
+        # Nichts liegen lassen: Scheiterte das Ersetzen (Datei gerade geoeffnet), blieb bis 22.12.2026 die ``.neu`` mit einer
+        # vollstaendigen Programmdatei neben dem Original, und ein Schreibschutz war danach weg (Gesamtpruefung 22.12.2026,
+        # gemessen). Die anderen Schreiber des BACKPORT raeumen genauso auf.
+        try:
+            if os.path.isfile(zwischen):
+                os.remove(zwischen)
+        except OSError:
+            pass
+        raise
 
 
 def korrekturen_anwenden(ordner: str, dateien: "Iterable[str]", *,

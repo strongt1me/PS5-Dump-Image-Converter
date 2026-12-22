@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import konsole_ftp
+from . import param_check
 from . import playgo_paketbau
 from . import programm_sdk
 from . import ps5_pkg_werkzeug as wz
@@ -648,6 +649,21 @@ def gepackt_im_ordner(ordner: str) -> str:
     return ""
 
 
+def content_id_aus_sfo(ordner: str) -> str:
+    """Die ``CONTENT_ID`` aus ``sce_sys/param.sfo`` eines PS4-Spielordners - leer, wenn sie dort nicht (lesbar) steht.
+
+    ``inspect`` nennt bis Dump Forge 0.7.0 fuer einen PS4-Ordner keine Content ID: Die ``param.json``, die Forge dafuer erzeugt,
+    traegt keine (dort #122, behoben mit #123 nach 0.7.0). Der Bau war nie betroffen - das Paket bekam sie aus der ``param.sfo``
+    (gemessen 22.12.2026) -, aber die Seite "PKG / FPKG" zeigte keine, und ``{region}`` im Ausgabenamen blieb leer.
+    """
+    try:
+        with open(os.path.join(ordner, "sce_sys", "param.sfo"), "rb") as fh:
+            wert = param_check.sfo_werte(fh.read(1 << 20)).get("CONTENT_ID")
+    except OSError:
+        return ""
+    return wert.strip() if isinstance(wert, str) else ""
+
+
 def lesen(werkzeug: str, pfad: str, arbeitsordner: "str | None" = None, *, abbruch: "_Abbruch | None" = None,
           popen_extra: "dict | None" = None, vorspann: "tuple[str, ...]" = ()) -> "wz.PaketInfo":
     """Liest ein Abbild (oder einen Spielordner) fuer die Anzeige: ``inspect --json`` und das Cover.
@@ -666,7 +682,7 @@ def lesen(werkzeug: str, pfad: str, arbeitsordner: "str | None" = None, *, abbru
         pfad=pfad,
         groesse=os.path.getsize(pfad) if os.path.isfile(pfad) else int(daten.get("total_bytes", 0) or 0),
         typ=wz.TYP_ORDNER if art == "folder" else wz.TYP_ABBILD,
-        content_id=str(daten.get("content_id", "") or ""),
+        content_id=str(daten.get("content_id", "") or "") or (content_id_aus_sfo(pfad) if art == "folder" else ""),
         title_id=str(daten.get("title_id", "") or ""),
         titel=str(daten.get("title_name", "") or "") or wz.titel_aus_param(param),
         param=param,
@@ -961,6 +977,19 @@ def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     return "\n".join(erg)
 
 
+def _ganzzahl(wert) -> int:
+    """Eine Zahl aus Forges JSON - was keine ist, zaehlt als 0.
+
+    Fortschritt und die Zahlen des Ergebnisses sind Anzeige: Ein Feld in falscher Form darf den Lauf nicht beenden
+    (Gesamtpruefung 22.12.2026: ``"total": "viel"`` warf ValueError, ``"stages": 5`` TypeError aus dem Zeilen-Rueckruf - zugesagt
+    ist ``wz.Fehler``, die Aufgaben 5 und 6 fangen nur den). Was bisher eine Zahl ergab, ergibt dieselbe.
+    """
+    try:
+        return int(wert or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 class _Strom:
     """Liest Forges Zeilen: Ereignisse (JSON) nach dem Fenster, den Rest verwerfen oder als Fehlertext merken."""
 
@@ -985,10 +1014,11 @@ class _Strom:
             return
         art = e.get("kind")
         if art == "stages":
-            self.stufen = list(e.get("stages") or [])
+            stufen = e.get("stages")
+            self.stufen = list(stufen) if isinstance(stufen, list) else []
         elif art == "progress" and self.fortschritt:
-            gesamt = int(e.get("total", 0) or 0)
-            prozent = min(99, int(int(e.get("done", 0) or 0) * 100 / gesamt)) if gesamt > 0 else 0
+            gesamt = _ganzzahl(e.get("total"))
+            prozent = min(99, int(_ganzzahl(e.get("done")) * 100 / gesamt)) if gesamt > 0 else 0
             self.fortschritt(prozent, str(e.get("stage", "") or ""))
         elif art == "log":
             zeile = str(e.get("line", "") or "")
@@ -1093,10 +1123,11 @@ def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Ze
     if not os.path.isfile(pfad):
         raise wz.Fehler(EIGENE_SAETZE["ausgabe_fehlt"].format(pfad=pfad))
     return ForgeBau(
-        pfad=pfad, bytes=int(ok.get("bytes", 0) or 0), dateien=int(ok.get("files", 0) or 0),
-        pruefungen=[str(z) for z in (ok.get("checks") or [])], modus=str(pruef.get("mode", "fast") or "fast"),
-        geprueft_bytes=int(pruef.get("checked_bytes", 0) or 0), gesamt_bytes=int(pruef.get("total_bytes", 0) or 0),
-        proben=int(pruef.get("samples", 0) or 0), playgo_zu_wenig=strom.playgo_zu_wenig, metadaten=strom.metadaten,
+        pfad=pfad, bytes=_ganzzahl(ok.get("bytes")), dateien=_ganzzahl(ok.get("files")),
+        pruefungen=[str(z) for z in ok["checks"]] if isinstance(ok.get("checks"), list) else [],
+        modus=str(pruef.get("mode", "fast") or "fast"),
+        geprueft_bytes=_ganzzahl(pruef.get("checked_bytes")), gesamt_bytes=_ganzzahl(pruef.get("total_bytes")),
+        proben=_ganzzahl(pruef.get("samples")), playgo_zu_wenig=strom.playgo_zu_wenig, metadaten=strom.metadaten,
         metadaten_playgo=strom.metadaten_playgo, metadaten_grund=strom.metadaten_grund)
 
 

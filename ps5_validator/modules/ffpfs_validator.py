@@ -15,13 +15,14 @@ PFSC-Block-Header (innerhalb des PFS-Images):
 """
 from __future__ import annotations
 
+import re
 import struct
 import sys
 from pathlib import Path
 from typing import Callable
 
 from ps5_validator.core.validator_base import (
-    GEMEINSAME_MELDUNGEN, BaseValidator, ValidationResult,
+    GEMEINSAME_MELDUNGEN, BaseValidator, ValidationResult, vorlage_fuellen,
 )
 from ps5_validator.utils import pfs_bearbeiten
 from ps5_validator.utils.hashing import sha256_stream
@@ -60,6 +61,39 @@ UFS2_MAGIC_OFFSET_IN_SB = 1372
 # Dateiendungen, die auf der innersten Ebene nichts zu suchen haben: Wer dort
 # ein weiteres Abbild findet, hat einen falsch verschachtelten Container.
 NESTED_IMAGE_SUFFIXES = (".exfat", ".pfs", ".ffpfs", ".ffpfsc", ".ffpkg", ".img")
+
+# ── Befunde von MkPFS, die ein Schaden sind ─────────────────────────────────
+# ``inspect_pfs_image`` mischt in ``errors`` zweierlei: Befunde, an denen das Lesen des Inhaltsverzeichnisses selbst
+# scheitert (Inode-Tabelle, Superroot, Pfadtabelle, Verzeichnisse - die Meldungen aus ``parse_superroot_and_indexes``
+# und ``build_tree_from_uroot``, bei denen auch der Lesebaum des Programms aufgibt), und Vergleiche, nach denen der
+# Baum ganz lesbar bleibt (Inode-Zahl im Kopf, Ueberlappungen, erwartete Hashwerte, verwaiste Inodes). Nur die ersten
+# stehen hier - am Anfang der Meldung, woertlich wie MkPFS 1.1.0 sie schreibt. Kennt eine spaetere Fassung einen
+# Wortlaut nicht mehr, bleibt es fuer ihn beim Hinweis (test_gesamtpruefung_2212_validatoren haelt die Wortlaute fest).
+# Nicht dabei, mit Absicht: "non-ascii dirent name" (eine Namensfrage, kein Schaden) und "unsupported dirent type".
+_BAUM_BEFUND = re.compile(
+    r"failed to (?:parse inode table|parse superroot and indexes|build filesystem tree)\b"
+    r"|superroot(?:: | missing ')"
+    r"|flat_path_table (?:size is not divisible by 8|has duplicate hash |has collision entries but no collision_resolver)"
+    r"|collision_resolver (?:offset|hash) "
+    r"|directory inode \d+ is (?:out of range|reachable from multiple paths)"
+    r"|inode \d+ referenced as directory but mode "
+    r"|inode \d+: (?:invalid dirent |dirent at offset )"
+    r"|directory '.*' (?:must contain exactly one |missing '\.\.?' entry|has '\.\.?' |has duplicate entry |has invalid entry name )"
+    r"|entry '.*' (?:references out-of-range inode |typed (?:directory|file) but inode mode )"
+    r"|directory cycle detected ")
+# Zwei Befunde sind trotz ihres Wortlauts kein Schaden am Aufbau (Gesamtpruefung 22.12.2026, Runde 2):
+# * MkPFS verpackt auch einen Lesefehler des Datentraegers in "failed to ...: [Errno 5] ..." (unter Windows auch
+#   "[WinError 59] ...") - gemessen: ein einziger OSError beim Lesen der Inode-Tabelle ergab "beschaedigt". Den Lesefehler
+#   meldet der Durchgang ueber die Nutzdaten.
+# * Namen ausserhalb von ASCII ersetzt MkPFS durch U+FFFD; fallen zwei solche Namen dabei zusammen, meldet es
+#   "has duplicate entry" - der einzige Befund, der aus dem Ersetzen folgt. Alle anderen Befunde desselben Abbilds zaehlen
+#   (gemessen: Zufallsbytes in einem Verzeichnis ergaben "non-ascii" neben "invalid dirent size", Urteil WARNING).
+_KEIN_SCHADEN = re.compile(r"failed to [a-z ]+: \[(?:Errno|WinError) |.* has duplicate entry '.*\ufffd")
+# Ein Inode, dessen Inhalt nicht im Abbild liegt - ein Schaden nur, wenn er wirklich hinter dem Dateiende liegt
+# (``ndblock`` im Kopf allein kann zu klein sein, waehrend alle Daten da sind).
+_LAGE_BEFUND = re.compile(r"inode (\d+) (?:has negative db\[0\]|range \[)")
+# Bauweisen, deren Aufbau MkPFS ohne Schluessel nicht nachrechnen kann (wie im Editor, ``pfs_bearbeiten``).
+_MODUS_FREMD = pfs_bearbeiten.MODE_SIGNIERT | pfs_bearbeiten.MODE_VERSCHLUESSELT | pfs_bearbeiten.MODE_64BIT
 
 _ERNEUT = "Typisch für eine abgebrochene Kopie oder Übertragung – die Datei neu kopieren oder neu erzeugen."
 _FFPFS_KEIN_CONTAINER = (
@@ -482,11 +516,22 @@ class FfpfsValidator(BaseValidator):
             view:   Logische Sicht von mkpfs auf das innere Abbild.
             result: Ergebnisobjekt, das ergaenzt wird.
         """
+        from ps5_validator.modules import extfat_validator as flach     # erst hier: Das Modul bindet dieses hier ein
+
         try:
             from mkpfs.exfat import ExfatReader
 
             view.seek(0)
-            eintraege = list(ExfatReader(view).iter_files())
+            # Dieselbe Durchsicht wie bei einer ``.exfat`` (Gesamtpruefung 22.12.2026): Der Leser uebergeht ungueltige Eintraege, ein
+            # zerstoerter Unterordner fehlte nur still.
+            leser = flach._durchsicht(ExfatReader)(view)
+            eintraege = list(leser.iter_files())
+            verwaist = leser.verwaist()
+        except flach._Verzeichnisschaden as exc:
+            satz = vorlage_fuellen(flach.MELDUNGEN, self._texte, exc.kennung, **exc.werte)
+            result.summary["inner_files"] = self._text("pfs_innen_dateien_unlesbar", fehler=satz)
+            result.set_corrupted(satz)
+            return
         except Exception as exc:
             result.summary["inner_files"] = self._text("pfs_innen_dateien_unlesbar", fehler=exc)
             self._log.info(f"exFAT-Innenebene nicht lesbar: {exc}")
@@ -500,8 +545,78 @@ class FfpfsValidator(BaseValidator):
             result.summary["nesting"] = self._text("pfs_nesting_exfat_leer")
             result.set_failed(self._text("pfs_exfat_leer"))
             return
+        if verwaist:
+            result.add_error(vorlage_fuellen(flach.MELDUNGEN, self._texte, "exfat_inhalt_verwaist", anzahl=verwaist,
+                                             groesse=fmt_bytes(verwaist * leser.geometry.cluster_size)))
 
         self._check_critical_files({e.rel_path: e for e in eintraege}, result)
+
+    @staticmethod
+    def _aufbau_beurteilbar(kopf, inodes, groesse: "int | None" = None) -> bool:
+        """Kann MkPFS den Aufbau dieses Abbilds sicher beurteilen? Nur dann ist ein Befund am Baum ein Schaden.
+
+        MkPFS liest jeden Inode am Stueck ab ``db[0]`` (die Bauweise von MkPFS, Dump Forge und dem Editor dieses
+        Programms). Ein signiertes oder verschluesseltes Abbild oder eines mit verstreuten Bloecken (weitere direkte oder
+        indirekte Blockzeiger, etwa von Game Compressor) liest es anders, als es gemeint ist - was es dort beanstandet,
+        ist kein Schaden, und es bleibt beim Hinweis wie bisher.
+
+        Als verstreut zaehlt ein Inode nur, wenn seine Zeiger auch im Abbild liegen (Gesamtpruefung 22.12.2026, Runde 2):
+        Zufallsbytes in der Inode-Tabelle haben fast immer irgendeinen weiteren Zeiger ungleich -1 - der Schaden selbst
+        schaltete das Urteil ab, und ein unlesbares Abbild galt als bestanden. Ein Abbild, das wirklich verstreut
+        gespeichert ist, hat alle seine Zeiger im Abbild.
+
+        Args:
+            groesse: Groesse des Abbilds dieser Ebene in Bytes; ohne Angabe gilt ``ndblock`` aus dem Kopf.
+        """
+        if kopf is None or kopf.magic != PFS_MAGIC_VALUE or kopf.mode & _MODUS_FREMD:
+            return False
+        bloecke = kopf.ndblock if groesse is None or kopf.block_size <= 0 else -(-groesse // kopf.block_size)
+
+        def verstreut(inode) -> bool:
+            weitere = [zeiger for zeiger in inode.db[1:] if zeiger != -1] if inode.blocks > 1 else []
+            weitere += [zeiger for zeiger in inode.ib if zeiger not in (0, -1)]
+            return bool(weitere) and inode.blocks <= bloecke and all(
+                0 <= zeiger < bloecke for zeiger in (inode.db[0], *weitere))
+
+        return not any(verstreut(inode) for inode in inodes)
+
+    def _baum_beschaedigt(self, result: ValidationResult, kennung: str, kopf, inodes, befunde,
+                          dateigroesse: "int | None" = None) -> bool:
+        """Setzt ``CORRUPTED``, wenn unter ``befunde`` einer ist, an dem das Lesen des Inhaltsverzeichnisses scheitert.
+
+        Gesamtpruefung 22.12.2026: Solche Befunde waren nur Hinweise, das Urteil blieb "BESTANDEN: WARNING" - gemessen
+        an gezielt beschaedigten Abbildern (Unterordner genullt, Pfadtabelle genullt, Verzeichniseintrag zeigt ins
+        Leere, Inode hinter dem Dateiende ...), die weder der Lesebaum des Programms noch ``mkpfs unpack`` mehr lesen.
+        Heile Abbilder haben keinen Befund (129 Abbilder aller Bauformen, eigene, bearbeitete und fremde); was ein
+        Schaden ist, steht bei ``_BAUM_BEFUND``.
+
+        Args:
+            kennung:      ``pfs_aussen_befund`` oder ``pfs_innen_befund``.
+            kopf, inodes: Kopf und Inode-Tabelle der Ebene; ohne lesbaren Kopf (``None``) faellt hier kein Urteil.
+            befunde:      Die Meldungen von MkPFS zu dieser Ebene.
+            dateigroesse: Groesse des Abbilds dieser Ebene - fuer Inodes hinter dem Ende (die meldet MkPFS nur fuer die
+                          aeussere Ebene) und fuer die Frage, ob ein Inode verstreut gespeichert ist.
+
+        Returns:
+            True, wenn das Urteil gefallen ist; der Aufrufer prueft dann nicht weiter.
+        """
+        hart: list[str] = []
+        if self._aufbau_beurteilbar(kopf, inodes, dateigroesse):
+            for befund in befunde:
+                lage = _LAGE_BEFUND.match(befund)
+                if lage is None:
+                    if _BAUM_BEFUND.match(befund) and not _KEIN_SCHADEN.match(befund):
+                        hart.append(befund)
+                elif dateigroesse is not None and int(lage.group(1)) < len(inodes):
+                    inode = inodes[int(lage.group(1))]
+                    if inode.db[0] < 0 or inode.db[0] * kopf.block_size + inode.stored_size > dateigroesse:
+                        hart.append(befund)
+        if not hart:
+            return False
+        satz = self._text(kennung, befund=hart[0])
+        result.summary["nesting"] = self._text("pfs_nesting_nicht_pruefbar", fehler=hart[0])
+        result.set_corrupted(None if satz in result.errors else satz)
+        return True
 
     def _check_nesting(self, fpath: Path, result: ValidationResult) -> None:
         """Prüft die innere Verschachtelung des Containers (Tiefenprüfung).
@@ -561,6 +676,9 @@ class FfpfsValidator(BaseValidator):
         ist_container = endung == ".ffpfsc"
         ist_abbildspiel = endung == ".ffpfs"
         handle = None
+        innen_kopf = None                       # gesetzt, solange der Baum der inneren Ebene gelesen wird
+        innen_inodes: list = []
+        innen_groesse: "int | None" = None
         try:
             # Aeussere Ebene zuerst: Wie viele Eintraege liegen im Container?
             # verify_payloads=False laesst die teuren Nutzdaten-Durchlaeufe weg.
@@ -575,6 +693,11 @@ class FfpfsValidator(BaseValidator):
                 result.add_error(self._text("pfs_aussen_weitere", anzahl=len(aussen.errors) - 5))
             aussen_dateien = len(aussen.file_inodes)
             result.summary["outer_files"] = aussen_dateien
+            # Vor allem Weiteren: Aus einem Baum, der sich nicht lesen laesst, folgt kein Urteil ueber Bauform und
+            # Pflichtdateien - "Pflichtdateien fehlen" (FAILED) ueberschriebe sonst den eigentlichen Befund.
+            if self._baum_beschaedigt(result, "pfs_aussen_befund", aussen.header, aussen.inodes, aussen.errors,
+                                      aussen.size_bytes):
+                return
 
             if aussen_dateien != 1:
                 if ist_abbildspiel:
@@ -660,7 +783,10 @@ class FfpfsValidator(BaseValidator):
                 return
             result.summary["inner_kind"] = "pfs"
 
+            innen_kopf = inner_header
+            innen_groesse = aussen.inodes[next(iter(aussen.file_inodes.values()))].logical_size
             inodes = mkpfs_pfs.parse_image_inodes(view, inner_header)
+            innen_inodes = inodes
             parse_errors: list[str] = []
             uroot, _fpt, _dirents, _special = mkpfs_pfs.parse_superroot_and_indexes(
                 view, inner_header, inodes, parse_errors
@@ -668,12 +794,15 @@ class FfpfsValidator(BaseValidator):
             files, dirs, _ = mkpfs_pfs.build_tree_from_uroot(
                 view, inner_header, inodes, uroot, parse_errors
             )
+            innen_kopf = None                   # der Baum ist gelesen
             file_count = len(files)
             dir_count = max(0, len(dirs) - 1)   # der Wurzeleintrag "" zaehlt nicht mit
             result.summary["inner_files"] = file_count
             result.summary["inner_dirs"] = dir_count
             for parse_error in parse_errors[:5]:
                 result.add_error(self._text("pfs_innen_befund", befund=parse_error))
+            if self._baum_beschaedigt(result, "pfs_innen_befund", inner_header, inodes, parse_errors, innen_groesse):
+                return
 
             if file_count == 0:
                 result.summary["nesting"] = self._text("pfs_nesting_innen_leer")
@@ -716,6 +845,14 @@ class FfpfsValidator(BaseValidator):
             # scheitern lassen - sie wird als Hinweis vermerkt.
             result.summary["nesting"] = self._text("pfs_nesting_nicht_pruefbar", fehler=exc)
             self._log.info(f"Verschachtelungsprüfung fehlgeschlagen: {exc}")
+            # Ausnahme davon: Der Baum der inneren Ebene liess sich nicht lesen, weil er hinter das Ende des inneren
+            # Abbilds zeigt oder die Inode-Tabelle nicht passt (MkPFS: ValueError, "truncated read ..."; auf der
+            # aeusseren Ebene meldet inspect_pfs_image dasselbe als "failed to ..."). Gesamtpruefung 22.12.2026:
+            # Ordner-Inode der inneren Ebene hinter dem Ende, Urteil "OK". Ein Lesefehler des Datentraegers (OSError)
+            # ist kein Urteil ueber den Aufbau - den meldet der Durchgang danach.
+            if (innen_kopf is not None and isinstance(exc, ValueError) and not isinstance(exc, UnicodeError)
+                    and self._aufbau_beurteilbar(innen_kopf, innen_inodes, innen_groesse)):
+                result.set_corrupted(self._text("pfs_innen_befund", befund=exc))
         finally:
             if handle is not None:
                 try:

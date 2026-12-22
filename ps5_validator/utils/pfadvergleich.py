@@ -22,6 +22,23 @@ des Programms selbst verglichen werden oder die Oberflaeche wartet, gibt es :fun
 from __future__ import annotations
 
 import os
+import sys
+import unicodedata
+
+
+def zielschluessel(relativ: str) -> str:
+    """Unter welchem Namen das Dateisystem dieses Rechners den Pfad ``relativ`` (mit "/" getrennt) fuehrt.
+
+    Zwei Pfade mit gleichem Schluessel sind dort EINE Datei: Windows unterscheidet keine Gross- und Kleinschreibung (auch nicht bei
+    Umlauten) und laesst Punkt und Leerzeichen am Ende eines Namens fallen; macOS faltet die Schreibung in der Voreinstellung
+    ebenfalls. Linux fuehrt jeden Namen, wie er ist. Fuer Baeume aus fremder Hand (FTP von der Konsole, Asset-Pack aus einem
+    UFS2-Abbild), die ``Data.bin`` neben ``data.bin`` tragen duerfen (Gesamtpruefung 22.12.2026).
+    """
+    if os.name == "nt":
+        return "/".join(os.path.normcase(teil).rstrip(" .") for teil in relativ.split("/"))
+    if sys.platform == "darwin":
+        return unicodedata.normalize("NFD", relativ).casefold()
+    return relativ
 
 
 def _norm(pfad: str) -> str:

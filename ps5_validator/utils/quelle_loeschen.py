@@ -23,7 +23,17 @@ from ps5_validator.utils import pfadvergleich
 #: Ordner, die nie als Quelle geloescht werden (zusaetzlich zu Laufwerkswurzeln und dem Benutzerordner selbst). Verglichen wird
 #: klein geschrieben - ``normcase`` faltet nur unter Windows, ``~/Documents`` auf Linux/macOS waere sonst ungeschuetzt.
 _GESCHUETZTE_NAMEN = ("documents", "dokumente", "desktop", "downloads", "pictures", "bilder", "music", "videos", "appdata",
-                      "windows", "program files", "program files (x86)", "users", "benutzer")
+                      "windows", "program files", "program files (x86)", "users", "benutzer",
+                      # Namen anderer Sprachen und Systeme (Gesamtpruefung 22.12.2026)
+                      "musik", "schreibtisch", "arbeitsplatz", "movies", "public", "library", "applications", "templates", "vorlagen",
+                      "\u00f6ffentlich", "escritorio", "documentos", "descargas", "im\u00e1genes", "m\u00fasica", "v\u00eddeos",
+                      "scrivania", "documenti", "scaricati", "immagini", "musica", "video", "bureau", "t\u00e9l\u00e9chargements",
+                      "images", "musique", "vid\u00e9os")
+
+
+def _onedrive(name: str) -> bool:
+    """``OneDrive`` und ``OneDrive - Firma``: Windows legt Desktop, Dokumente und Bilder oft dorthin."""
+    return name.lower() == "onedrive" or name.lower().startswith("onedrive -")
 
 
 def _norm(pfad: str) -> str:
@@ -107,8 +117,14 @@ def _gefaehrlich(pfad: str) -> bool:
     if len(teile) < 2 and not os.path.isfile(voll):
         return True
     eltern = os.path.dirname(voll)
-    return (os.path.basename(voll).lower() in _GESCHUETZTE_NAMEN
-            and (pfadvergleich.gleicher_ort(eltern, heim) or pfadvergleich.gleicher_ort(eltern, os.path.dirname(heim))))
+    name = os.path.basename(voll).lower()
+    if _onedrive(name) and pfadvergleich.gleicher_ort(eltern, heim):
+        return True
+    if name not in _GESCHUETZTE_NAMEN:
+        return False
+    if _onedrive(os.path.basename(eltern)) and pfadvergleich.gleicher_ort(os.path.dirname(eltern), heim):
+        return True
+    return pfadvergleich.gleicher_ort(eltern, heim) or pfadvergleich.gleicher_ort(eltern, os.path.dirname(heim))
 
 
 def _ineinander(aussen: str, innen: str) -> bool:

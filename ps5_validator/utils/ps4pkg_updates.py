@@ -255,13 +255,23 @@ def verzeichnis_auswerten(text: "str | bytes") -> "UpdateVerzeichnis | None":
         return None
     if not isinstance(roh, dict):
         return None
+    stuecke = roh.get("pieces") or []
+    # Unlesbar heisst ``None`` (Gesamtpruefung 22.12.2026: ``"pieces": 5`` warf TypeError; ein Stueck mit negativer Groesse oder
+    # negativem Versatz wurde uebernommen - ``herunterladen`` setzt den Versatz ungeprueft in ``seek`` und vergleicht die Groesse erst
+    # nach dem Laden). Ein Verzeichnis mit einem solchen Stueck gilt als ganzes nicht: Einzelne Stuecke wegzulassen ergaebe ein Paket
+    # mit Loch.
+    if not isinstance(stuecke, list):
+        return None
     teile = []
-    for stueck in roh.get("pieces") or []:
+    for stueck in stuecke:
         if not isinstance(stueck, dict) or not stueck.get("url"):
             continue
-        teile.append(UpdateTeil(url=str(stueck["url"]), versatz=_zahl(str(stueck.get("fileOffset", 0))),
-                                groesse=_zahl(str(stueck.get("fileSize", 0))),
-                                hash=str(stueck.get("hashValue", "")).lower()))
+        teil = UpdateTeil(url=str(stueck["url"]), versatz=_zahl(str(stueck.get("fileOffset", 0))),
+                          groesse=_zahl(str(stueck.get("fileSize", 0))),
+                          hash=str(stueck.get("hashValue", "")).lower())
+        if teil.versatz < 0 or teil.groesse < 0:
+            return None
+        teile.append(teil)
     teile.sort(key=lambda t: t.versatz)
     return UpdateVerzeichnis(gesamtgroesse=_zahl(str(roh.get("originalFileSize", 0))),
                              digest=str(roh.get("packageDigest", "")),

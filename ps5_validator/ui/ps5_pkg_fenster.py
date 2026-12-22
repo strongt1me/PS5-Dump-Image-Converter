@@ -40,6 +40,7 @@ from typing import Callable
 
 from ps5_validator.utils import ausgabename
 from ps5_validator.utils import bibliothek_raster as raster
+from ps5_validator.utils import file_io
 from ps5_validator.utils import forge_cli as forge
 from ps5_validator.utils import i18n
 from ps5_validator.utils import konsole_ftp as ftp
@@ -51,6 +52,7 @@ from ps5_validator.utils import ps5_pkg_optionen as opt
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
 from ps5_validator.utils import quelle_loeschen
 from ps5_validator.utils import quellbericht as qb
+from ps5_validator.utils import temp_instanzen
 from ps5_validator.ui import hauptknoepfe
 from ps5_validator.ui import pkg_einbau_karte as einbau_ui
 from ps5_validator.ui import ps5_pkg_optionen as optionen_ui
@@ -1549,6 +1551,12 @@ class Ps5PkgFenster:
                 alle.extend(self._quellen_in(p))
             elif os.path.isfile(p) and self._ist_quelldatei(p):
                 alle.append(p)
+        # Jeden Ort nur einmal, die erste Schreibweise bleibt (Gesamtpruefung 22.12.2026: Ordner + Datei darin, Ordner + Unterordner oder
+        # dieselbe Datei zweimal ergaben dasselbe Paket doppelt - zweimal gelesen, zweimal in der Liste und in der gemerkten Bibliothek).
+        einmal: dict = {}
+        for p in alle:
+            einmal.setdefault(os.path.normcase(os.path.abspath(p)), p)
+        alle = list(einmal.values())
         # Ein Abbild liest Dump Forge, alles andere ffpfsc-pkg-tool: Es fehlt nur das Werkzeug, das die Quelle braucht.
         if (not alle or any(not forge.abbild_art(p) for p in alle)) and not self._werkzeug():
             self._fehler(self.t("ps5pkg.err_no_tool"))
@@ -1681,6 +1689,11 @@ class Ps5PkgFenster:
                 self.pakete[self.pakete.index(alt)] = info
             else:
                 self.pakete.append(info)
+            # Auch das eben Eingetragene ist vorhanden: Derselbe Pfad zweimal in einem Stapel (eine gemerkte Bibliothek mit doppeltem
+            # Eintrag) stand sonst zweimal in ``self.pakete`` - die Liste nimmt eine ``iid`` nur einmal an, ``_liste_fuellen`` endete in
+            # TclError; stand der Pfad schon in der Liste, warf ``index`` beim zweiten Mal ValueError (Gesamtpruefung 22.12.2026).
+            # Der Pfad zaehlt wie er ist: Er ist die ``iid`` der Liste.
+            vorhanden[info.pfad] = info
         self._bibliothek_speichern()
         self._liste_fuellen(auswaehlen=waehlen)
         if waehlen:
@@ -1907,6 +1920,9 @@ class Ps5PkgFenster:
             gemerkt = self._einstellung(EINST_BIBLIOTHEK, [])
             pfade = [p for p in gemerkt if isinstance(p, str) and os.path.exists(p)] \
                 if isinstance(gemerkt, list) else []
+        # Jeden Pfad nur einmal lesen (Gesamtpruefung 22.12.2026: Bis dahin konnte derselbe Pfad zweimal in der gemerkten Bibliothek
+        # stehen - er wurde dann auch zweimal gelesen).
+        pfade = list(dict.fromkeys(pfade))
         if pfade and self._werkzeug():
             # Das gewaehlte Spiel zuerst zaehlen (``_lesen_starten``): STARTEN wartet auf seine Groesse, nicht auf die der Liste davor.
             gewaehlt = self.aktuell.pfad if self.aktuell is not None and self.aktuell.pfad in pfade else ""
@@ -2565,6 +2581,7 @@ class Ps5PkgFenster:
         arbeit = self._arbeitsordner()
         if not self._platz_reicht(arbeit, int(info.groesse * ENTPACKT_FAKTOR)):
             return
+        temp_instanzen.anmelden(arbeit)         # ein zweites Programmfenster laesst den Ordner beim Aufraeumen stehen
         # Der Ordner heisst wie das Ergebnis nach {name} (Spieltitel ohne Kennung): Aufgabe 1 nennt das Abbild nach ihm.
         staging = os.path.join(plattform.temp_ordner_anlegen("ps5conv_ps5pkg_", arbeit), quellname(info))
         self._staging.append(os.path.dirname(staging))
@@ -2665,6 +2682,7 @@ class Ps5PkgFenster:
             temp = plattform.temp_ordner_anlegen("ps5conv_forge_", ziel)
         except OSError:
             temp = plattform.temp_ordner_anlegen("ps5conv_forge_", self._arbeitsordner())
+            temp_instanzen.anmelden(os.path.dirname(temp))
         self._staging.append(temp)
         self._bau = {"temp": temp, "forge": True, "format": abbild or "pkg", "name": name,
                      "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get()),
@@ -3611,8 +3629,20 @@ class Ps5PkgFenster:
             return
         try:
             self._takt_arbeiten()
-        except tk.TclError:
-            return
+            self._takt_tcl = ""
+        except tk.TclError as fehler:
+            # Nur ein geschlossenes Fenster beendet den Takt (Gesamtpruefung 22.12.2026: Ein TclError bei lebendem Fenster - eine doppelte
+            # ``iid`` in der Liste - beendete ihn fuer immer: kein Protokoll, kein Fortschritt, kein Auftragsende mehr bis zum Neustart).
+            try:
+                lebt = not self._schliesst and bool(self.win.winfo_exists())
+            except tk.TclError:
+                lebt = False
+            if not lebt:
+                return
+            if str(fehler) != getattr(self, "_takt_tcl", ""):
+                # Derselbe Fehler in jedem Takt (vier je Sekunde) soll das Protokoll nicht fuellen: gemeldet wird er einmal.
+                self._takt_tcl = str(fehler)
+                logger.exception("Takt des PS5-PKG-Fensters (Tk)")
         except Exception:  # noqa: BLE001
             logger.exception("Takt des PS5-PKG-Fensters")
         try:
@@ -3648,8 +3678,9 @@ class Ps5PkgFenster:
             zeilen, self._z["zeilen"] = self._z["zeilen"], []
             prozent = self._z["prozent"]
             datei = self._z["schritt_text"]
+            # Nur ansehen - geleert wird ``fertig`` erst unten, unmittelbar vor ``_job_beendet`` (Gesamtpruefung 22.12.2026: Hier schon
+            # geleert, verlor eine Ausnahme in diesem Takt das Ende des Auftrags; ``_job`` blieb gesetzt und STARTEN gesperrt).
             fertig = self._z["fertig"]
-            self._z["fertig"] = None
             if fertig is not None:
                 # Fuer programmende: Holt der Takt das Ende ab, waehrend das Programm schliesst, steht es noch hier
                 # (Runde 2, 28.11.2026 - sonst sah programmende "kein Ende" und raeumte einen fertigen Spielordner weg).
@@ -3722,6 +3753,10 @@ class Ps5PkgFenster:
                 if _PFADARTIG.match(erster):
                     kurz = erster.replace("\\", "/").rsplit("/", 1)[-1] or erster
                 self.datei_var.set(kurz + (" \u00b7 " + rest if rest else ""))
+        if fertig is not None:
+            with self._sperre:
+                if self._z["fertig"] is fertig:        # abgeholt (siehe oben); ein neueres Ende bliebe stehen
+                    self._z["fertig"] = None
         if fertig is not None and self._job is not None:
             self.datei_var.set("")
             self._job_beendet(fertig)
@@ -4073,8 +4108,10 @@ class Ps5PkgFenster:
             else:
                 self._melden(g._t("log.quelle_wird_geloescht", pfad=quelle))
                 haupt = _haupt(g)
-                fehler = quelle_loeschen.loeschen(quelle, ordner_loeschen=lambda p: bool(haupt._rmtree_force(p)),
-                                                  datei_loeschen=os.remove)
+                fehler = quelle_loeschen.loeschen(quelle, ordner_loeschen=lambda p: haupt._rmtree_force(p, ignore_errors=False),
+                                                  datei_loeschen=file_io.datei_entfernen)
+                if fehler == "bleibt":
+                    fehler = g._t("quelle_loeschen.grund.bleibt")
                 self._melden(g._t("log.quelle_loeschen_fehler", pfad=quelle, fehler=fehler) if fehler
                              else g._t("log.quelle_geloescht", pfad=quelle))
         except Exception as exc:  # noqa: BLE001 - im Zweifel bleibt die Quelle

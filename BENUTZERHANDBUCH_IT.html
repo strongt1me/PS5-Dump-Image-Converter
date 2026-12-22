@@ -1695,6 +1695,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   eseguibile restano file ordinari. Il loader della
   console li legge prima ancora che l’AMPR EMU sia caricato –
   se fossero in un volume, il gioco non si avvierebbe più.
+  Lo stesso vale per un altro file di avvio nella cartella principale (ad esempio
+  <code>tllr-boot.bin</code>): resta sciolto anche con regole di impacchettamento proprie.
   Dalla v1.9.31 ne fanno parte anche <code>cache_ps5/playgo.pgm</code>,
   <code>*.packman</code>, i <code>pgc_*_dummy_file</code> e la cartella
   <code>movies/</code>: <strong>PlayGo legge i propri file aggirando
@@ -2402,7 +2404,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p>Ci vuole tanto tempo quanto per l’estrazione, per un titolo grande alcuni minuti. La barra mostra a questo scopo la prima metà, la lettura successiva per la somma SHA-256 la seconda; ANNULLA ha effetto immediato in entrambe le parti.</p>
   <p><strong>Limite:</strong> Un file <code>.ffpfs</code>, un <code>.exFAT</code> e un <code>.ffpkg</code> non hanno somme di controllo per i propri dati utili, e nemmeno un blocco che il motore ha memorizzato non compresso ne ha una. Un bit danneggiato in mezzo ai dati del gioco, in questi casi, l’attività 8 non lo nota. Struttura, dimensione e file system vengono comunque controllati; chi vuole essere sicuro confronta la somma di controllo (SHA-256) della copia con quella dell’originale.</p>
-  <p>Per un <code>.exFAT</code> l’attività 8 controlla inoltre l’inizio dell’immagine: il nome “EXFAT” nel settore di avvio e la somma di controllo della regione di avvio. Se il nome manca o la somma non corrisponde, il file è <strong>danneggiato</strong> (non più soltanto un avviso); lo stesso vale per un <code>.ffpfs</code>/<code>.ffpfsc</code> con intestazione sconosciuta.</p>
+  <p>Per un <code>.exFAT</code> l’attività 8 controlla inoltre l’inizio dell’immagine: il nome “EXFAT” nel settore di avvio e la somma di controllo della regione di avvio. Se il nome manca o la somma non corrisponde, il file è <strong>danneggiato</strong> (non più soltanto un avviso); lo stesso vale per un <code>.ffpfs</code>/<code>.ffpfsc</code> con intestazione sconosciuta. Poi l’attività 8 percorre una volta la struttura delle cartelle dell’immagine: se non è leggibile, anche il file è <strong>danneggiato</strong>.</p>
   <p>Le origini delle attività da 1 a 6 vengono controllate dal programma prima dell’avvio alla ricerca di un identificatore plausibile all’inizio del file: un <code>.exfat</code> o un <code>.ffpkg</code> vuoto, con nome errato o troncato viene respinto con un messaggio, invece di fornire “con successo” un piccolo risultato inutilizzabile.</p>
   <div class="kasten">
     <span class="titel">Non verificato non è un giudizio</span>
@@ -3092,6 +3094,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     accanto all'immagine (<code>&lt;immagine&gt;.undo</code>), poi i nuovi contenuti, infine le strutture di gestione
     del file system. Se la scrittura si interrompe (crash, mancanza di corrente), alla successiva apertura il programma la annulla
     in base al journal e lo segnala. Una modifica applicata per intero non si può annullare in questo modo.
+    Prima della prima scrittura il programma controlla per <code>.exfat</code> e <code>.ffpkg</code> se l'immagine è coerente;
+    se si contraddice, non cambia nulla e ne indica il motivo.
     Se si chiude la finestra con modifiche annotate, il programma lo chiede e le scarta.</li>
   </ol>
   <ul>

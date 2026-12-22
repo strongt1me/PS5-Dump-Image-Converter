@@ -1686,6 +1686,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   ce qui est exécutable restent des fichiers ordinaires. Le chargeur de la
   console les lit avant même que l'AMPR EMU ne soit chargé &ndash;
   s'ils se trouvaient dans un volume, le jeu ne démarrerait plus.
+  Il en va de même pour un autre fichier de démarrage du dossier principal (par exemple
+  <code>tllr-boot.bin</code>) : il reste séparé, même avec vos propres règles.
   Depuis la v1.9.31, <code>cache_ps5/playgo.pgm</code>,
   <code>*.packman</code>, les <code>pgc_*_dummy_file</code> et le dossier
   <code>movies/</code> en font aussi partie : <strong>PlayGo lit ses fichiers en
@@ -2394,7 +2396,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p>Cela prend autant de temps que la décompression, soit quelques minutes pour un gros titre. La barre de progression en représente la première moitié ; la lecture qui suit pour la somme SHA-256 en représente la seconde&nbsp;; ANNULER agit immédiatement dans les deux parties.</p>
   <p><strong>Limite&nbsp;:</strong> un fichier <code>.ffpfs</code>, un <code>.exFAT</code> et un <code>.ffpkg</code> ne portent pas de sommes de contrôle pour leurs données utiles, et un bloc que le moteur a stocké sans compression n'en a pas non plus. Un bit endommagé au milieu des données du jeu échappe donc à la tâche 8 dans ces cas. La structure, la taille et le système de fichiers restent vérifiés&nbsp;; pour être certain, comparer la somme de contrôle (SHA-256) de la copie avec celle de l'original.</p>
-  <p>Pour un <code>.exFAT</code>, la tâche 8 vérifie en outre le début de l'image&nbsp;: le nom «&nbsp;EXFAT&nbsp;» dans le secteur de démarrage et la somme de contrôle de la région de démarrage. Si le nom est absent ou si la somme ne correspond pas, le fichier est <strong>endommagé</strong> (et non plus un simple avertissement)&nbsp;; il en va de même pour un <code>.ffpfs</code>/<code>.ffpfsc</code> dont l'en-tête est inconnu.</p>
+  <p>Pour un <code>.exFAT</code>, la tâche 8 vérifie en outre le début de l'image&nbsp;: le nom «&nbsp;EXFAT&nbsp;» dans le secteur de démarrage et la somme de contrôle de la région de démarrage. Si le nom est absent ou si la somme ne correspond pas, le fichier est <strong>endommagé</strong> (et non plus un simple avertissement)&nbsp;; il en va de même pour un <code>.ffpfs</code>/<code>.ffpfsc</code> dont l'en-tête est inconnu. La tâche 8 parcourt ensuite une fois l'arborescence de l'image&nbsp;: si elle est illisible, le fichier est lui aussi <strong>endommagé</strong>.</p>
   <p>Avant le démarrage, le programme vérifie que les sources des tâches 1 à 6 portent un identifiant plausible au début du fichier&nbsp;: un <code>.exfat</code> ou un <code>.ffpkg</code> vide, mal nommé ou tronqué est refusé avec un message, au lieu de fournir « avec succès » un petit résultat inutilisable.</p>
   <div class="kasten">
     <span class="titel">Non vérifié ne vaut pas verdict</span>
@@ -3085,7 +3087,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     les anciens octets de chaque emplacement dans un journal d'annulation à côté de l'image (<code>&lt;image&gt;.undo</code>), puis
     les nouveaux contenus, enfin les structures de gestion du système de fichiers. Si l'écriture s'interrompt (plantage, coupure
     de courant), le programme l'annule à la prochaine ouverture à l'aide du journal d'annulation et le signale. Une modification
-    entièrement appliquée ne peut pas être annulée de cette façon. Si vous fermez la fenêtre avec des modifications en attente,
+    entièrement appliquée ne peut pas être annulée de cette façon. Avant la première écriture, le programme vérifie pour
+    <code>.exfat</code> et <code>.ffpkg</code> que l'image est cohérente ; si elle se contredit, il ne modifie rien et en donne la
+    raison. Si vous fermez la fenêtre avec des modifications en attente,
     le programme demande confirmation et les abandonne.</li>
   </ol>
   <ul>

@@ -271,38 +271,50 @@ class _Datei:
     def text(self) -> str:
         return self.bom + self.eol.join(self.zeilen) + self.eol
 
-    def _abschnitt(self, name: str) -> "tuple[int, int] | None":
-        """``(Kopfzeile, Ende)`` des ersten aktiven Abschnitts ``name`` (ohne Beachtung der Gross-/Kleinschreibung)."""
+    def _abschnitte(self, name: str) -> "list[tuple[int, int]]":
+        """``(Kopfzeile, Ende)`` jedes aktiven Abschnitts ``name`` in Dateireihenfolge (ohne Beachtung der Gross-/Kleinschreibung).
+
+        Meist genau einer. Steht derselbe Kopf mehrfach in der Datei, liest ``eintraege`` die Schluessel aller dieser
+        Abschnitte in die Ansicht; geschrieben wurde bis zum 22.12.2026 nur im ersten (Gesamtpruefung, gemessen an
+        ``[scan]`` / ``[mount]`` / ``[scan]``: Ein Suchpfad aus dem zweiten ``[scan]`` liess sich in der Ansicht nicht
+        entfernen und nicht aendern - er stand nach dem Schreiben weiter in der Datei, ein geaenderter zusaetzlich).
+        """
+        bereiche: "list[tuple[int, int]]" = []
         start = None
         for i, zeile in enumerate(self.zeilen):
             kopf = _KOPF.match(zeile)
             if not kopf or zeile.lstrip()[:1] in "#;":
                 continue
             if start is not None:
-                return start, i
+                bereiche.append((start, i))
+                start = None
             if kopf.group(1).strip().lower() == name.lower():
                 start = i
-        return (start, len(self.zeilen)) if start is not None else None
+        if start is not None:
+            bereiche.append((start, len(self.zeilen)))
+        return bereiche
 
     def _zeilen_des(self, name: str, schluessel: str) -> "tuple[list[int], int | None, tuple[int, int] | None]":
-        """Aktive Zeilen des Schluessels, eine auskommentierte Mustervorlage und der Abschnittsbereich."""
-        bereich = self._abschnitt(name)
-        if bereich is None:
+        """Aktive Zeilen des Schluessels (aus allen Abschnitten dieses Namens), eine auskommentierte Mustervorlage und der
+        Bereich des ersten Abschnitts - dort wird eingefuegt, wenn es noch keine aktive Zeile gibt."""
+        bereiche = self._abschnitte(name)
+        if not bereiche:
             return [], None, None
         aktiv: list[int] = []
         muster: "int | None" = None
-        for i in range(bereich[0] + 1, bereich[1]):
-            zeile = self.zeilen[i]
-            s = zeile.strip()
-            if s[:1] in "#;":
-                m = re.match(r"^\s*[#;]\s*([A-Za-z0-9_.-]+)\s*=", zeile)
+        for nummer, bereich in enumerate(bereiche):
+            for i in range(bereich[0] + 1, bereich[1]):
+                zeile = self.zeilen[i]
+                s = zeile.strip()
+                if s[:1] in "#;":
+                    m = re.match(r"^\s*[#;]\s*([A-Za-z0-9_.-]+)\s*=", zeile)
+                    if nummer == 0 and m and m.group(1).lower() == schluessel.lower():
+                        muster = i
+                    continue
+                m = _SCHLUESSELZEILE.match(zeile)
                 if m and m.group(1).lower() == schluessel.lower():
-                    muster = i
-                continue
-            m = _SCHLUESSELZEILE.match(zeile)
-            if m and m.group(1).lower() == schluessel.lower():
-                aktiv.append(i)
-        return aktiv, muster, bereich
+                    aktiv.append(i)
+        return aktiv, muster, bereiche[0]
 
     def setzen(self, abschnitt: str, schluessel: str, werte: list[str]) -> None:
         """Setzt die aktiven Zeilen des Schluessels auf ``werte``; leer heisst auskommentieren."""
@@ -313,7 +325,13 @@ class _Datei:
                 self.zeilen[i] = "# " + self.zeilen[i].lstrip()
             return
         neu = ["%s = %s" % (schluessel, _wert_schreiben(w)) for w in werte]
-        for i, zeile in zip(aktiv, neu):
+        for i, wert, zeile in zip(aktiv, werte, neu):
+            # Eine Zeile, die an ihrer Stelle genau diesen Wert schon traegt, bleibt Byte fuer Byte stehen
+            # (Gesamtpruefung 22.12.2026: Wer von drei ``[scan] path``-Zeilen eine aenderte, verlor an den beiden anderen
+            # Anfuehrungszeichen, Abstaende und den Kommentar am Zeilenende - sie wurden mit demselben Wert neu geschrieben).
+            vorhanden = _SCHLUESSELZEILE.match(self.zeilen[i])
+            if vorhanden and _wert_lesen(vorhanden.group(2)) == wert:
+                continue
             self.zeilen[i] = zeile
         for i in aktiv[len(neu):]:
             self.zeilen[i] = "# " + self.zeilen[i].lstrip()
@@ -361,15 +379,22 @@ def zurueckschreiben(neue_ansicht: str, alte_config: str, alte_profile: str = ""
         ``(config_text, profiles_text, nicht_uebernommen)`` - ``nicht_uebernommen`` nennt die Schluessel der Ansicht,
         die es im Format 2 nicht gibt (z. B. ``kstuff_delay``): Sie wurden nicht geschrieben.
     """
-    alt = _mehrfach(ansicht(alte_config, alte_profile))
+    alte_ansicht = ansicht(alte_config, alte_profile)
+    alt = _mehrfach(alte_ansicht)
     neu = _mehrfach(neue_ansicht)
     config = _Datei(alte_config)
     profile = _Datei(alte_profile)
     uebergangen: list[str] = []
     abbild_modi = False
+    fakelib_modi = False
     for schluessel in sorted(set(alt) | set(neu)):
         vorher, nachher = alt.get(schluessel, []), neu.get(schluessel, [])
         if vorher == nachher:
+            continue
+        if schluessel in ("fakelib_mode", "fakelib_exclude"):
+            if not fakelib_modi:          # beide Schluessel teilen ``[game:ID] fakelib``: einmal gemeinsam abarbeiten
+                fakelib_modi = True
+                _fakelib_modi_anwenden(profile, alte_ansicht, neue_ansicht)
             continue
         if schluessel in ("image_ro", "image_rw"):
             if not abbild_modi:           # beide Schluessel teilen ``mount_mode``: einmal gemeinsam abarbeiten
@@ -391,6 +416,47 @@ def zurueckschreiben(neue_ansicht: str, alte_config: str, alte_profile: str = ""
             uebergangen.append(schluessel)
     return (config.text() if config.geaendert else alte_config,
             profile.text() if profile.geaendert else alte_profile, uebergangen)
+
+
+def _fakelib_modi_anwenden(profile: _Datei, alte_ansicht: str, neue_ansicht: str) -> None:
+    """Uebertraegt ``fakelib_mode``/``fakelib_exclude`` der Ansicht auf ``[game:ID] fakelib``.
+
+    Beide Schluessel der Ansicht sind ein und derselbe Schluessel in ``profiles.ini``; ``fakelib_exclude=<ID>`` ist der
+    alte Name fuer ``fakelib_mode=<ID>:disabled``, und der letzte Eintrag eines Titels gilt, gleich welcher der beiden
+    Schluessel (``shadowmount_generation.FAKELIB_MODUS``). Getrennt abgearbeitet, kommentierte ``fakelib_mode`` (Eintrag
+    verschwindet) die Zeile wieder aus, die ``fakelib_exclude`` (Eintrag kommt hinzu) gerade geschrieben hatte - derselbe
+    Fehler wie bei ``image_ro``/``image_rw`` (Gesamtpruefung 22.12.2026, gemessen: Wer in der Ansicht
+    ``fakelib_mode=PPSA01234:disabled`` oder ``:full`` durch ``fakelib_exclude=PPSA01234`` ersetzte, bekam
+    ``# fakelib = disabled`` - der Titel hatte danach gar keinen Eintrag mehr). Darum wie dort: erst die Karte
+    Titel -> Modus vor und nach der Aenderung bilden, dann nur den Unterschied schreiben.
+
+    Die Karte entsteht aus dem Text der Ansicht, nicht aus ``_mehrfach``: Dort stehen die beiden Schluessel getrennt, und
+    welche Zeile eines Titels die letzte war, ist nicht mehr zu sehen. Gelesen wird wie in ``parse_flat_ini_multi``.
+    """
+    def karte(ansicht_text: str) -> "dict[str, tuple[str, str]]":
+        # Schluessel gross geschrieben: ``[game:ID]`` findet die Datei ohne Beachtung der Schreibung, ``ppsa00001`` und ``PPSA00001``
+        # sind also derselbe Titel, und der letzte Eintrag gilt auch dann (Gegenlesen 22.12.2026). Geschrieben wird, was dasteht.
+        ergebnis: "dict[str, tuple[str, str]]" = {}
+        for rohzeile in ohne_bom(ansicht_text or "").splitlines():
+            zeile = rohzeile.strip()
+            if not zeile or zeile.startswith(("#", ";")) or "=" not in zeile:
+                continue
+            schluessel, _, wert = zeile.partition("=")
+            schluessel = schluessel.strip()
+            if schluessel == "fakelib_mode":
+                titel, modus = _profil_schluessel(wert)
+                ergebnis[titel.upper()] = (titel, modus.lower())
+            elif schluessel == "fakelib_exclude":
+                ergebnis[wert.strip().upper()] = (wert.strip(), "disabled")
+        return ergebnis
+
+    vorher, nachher = karte(alte_ansicht), karte(neue_ansicht)
+    for kennung, (titel, _modus) in vorher.items():
+        if kennung not in nachher:
+            profile.setzen("game:%s" % titel, "fakelib", [])
+    for kennung, (titel, modus) in nachher.items():
+        if kennung and (kennung not in vorher or vorher[kennung][1] != modus):
+            profile.setzen("game:%s" % titel, "fakelib", [modus])
 
 
 def _abbild_modi_anwenden(profile: _Datei, alt: "dict[str, list[str]]", neu: "dict[str, list[str]]") -> None:

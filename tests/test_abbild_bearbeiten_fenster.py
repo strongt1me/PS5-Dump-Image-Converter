@@ -19,6 +19,7 @@ if str(PROJEKT) not in sys.path:
     sys.path.insert(0, str(PROJEKT))
 
 from ps5_validator.ui import abbild_bearbeiten_fenster as fz   # noqa: E402
+from ps5_validator.utils import temp_instanzen                  # noqa: E402
 
 try:
     import tkinter as tk
@@ -398,20 +399,24 @@ class FensterTests(unittest.TestCase):
         self.f._arbeitsordner_leeren()
         self.assertNotIn(arbeit, self.app._temp_in_gebrauch())
 
+    def _arbeitsordner(self) -> "list[str]":
+        """Was im Arbeitsordner liegt - ohne die Kennung dieses Programmfensters (``temp_instanzen``, sie geht am Programmende)."""
+        return [n for n in os.listdir(self.t / "arbeit") if not n.startswith(temp_instanzen.ANFANG)]
+
     def test_misslungenes_entpacken_raeumt_auf_und_meldet(self) -> None:
         self.f.bild_var.set(str(self.bild))
         with self._falsche_aufgabe(erfolg=False), mock.patch.object(self.haupt.messagebox, "showerror") as fehler:
             self.f._entpacken()
         fehler.assert_called_once()
         self.assertEqual("", self.f.ordner)
-        self.assertEqual([], os.listdir(self.t / "arbeit"), "kein Arbeitsordner bleibt liegen")
+        self.assertEqual([], self._arbeitsordner(), "kein Arbeitsordner bleibt liegen")
         self.assertEqual("disabled", str(self.f.speichern_knopf["state"]))
 
     def test_abgelehnte_aufgabe_raeumt_auf(self) -> None:
         self.f.bild_var.set(str(self.bild))
         with mock.patch.object(self.haupt.abbild_bearbeiten_fenster, "aufgabe_starten", return_value=False):
             self.f._entpacken()
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], self._arbeitsordner())
         self.assertFalse(self.f.beschaeftigt)
         self.assertNotEqual("disabled", str(self.f.entpacken_knopf["state"]))
 
@@ -536,9 +541,9 @@ class FensterTests(unittest.TestCase):
     # ---- Schliessen ------------------------------------------------------------------------------------------
     def test_schliessen_raeumt_den_arbeitsordner_weg(self) -> None:
         self._entpacken()
-        self.assertTrue(os.listdir(self.t / "arbeit"))
+        self.assertTrue(self._arbeitsordner())
         self.win.destroy()
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], self._arbeitsordner())
 
     def test_schliessen_mit_ungespeichertem_fragt_und_kann_abbrechen(self) -> None:
         self._entpacken()

@@ -1681,6 +1681,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   executable stay ordinary files. The console&rsquo;s loader
   reads them before the AMPR EMU is even loaded &ndash;
   if they were in a volume, the game would no longer start.
+  The same applies to another launch file in the main folder (such as
+  <code>tllr-boot.bin</code>) &ndash; it stays loose even with your own pack rules.
   Since v1.9.31 this also includes <code>cache_ps5/playgo.pgm</code>,
   <code>*.packman</code>, the <code>pgc_*_dummy_file</code> files and the folder
   <code>movies/</code>: <strong>PlayGo reads its files bypassing the
@@ -2389,7 +2391,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p>This takes as long as unpacking does – several minutes for a large title. The bar shows the first half for this, and the subsequent reading for the SHA-256 checksum the second; CANCEL takes effect immediately in both parts.</p>
   <p><strong>Limit:</strong> An <code>.ffpfs</code>, an <code>.exFAT</code> and an <code>.ffpkg</code> carry no checksums for their payload data, and neither does a block that the engine stored uncompressed. Task 8 does not notice a corrupted bit in the middle of the game data there. Structure, size and file system are still checked; anyone who wants to be sure compares the checksum (SHA-256) of the copy with that of the original.</p>
-  <p>For an <code>.exFAT</code>, Task 8 additionally checks the beginning of the image: the name “EXFAT” in the boot sector and the checksum of the boot region. If the name is missing or the checksum does not match, the file is <strong>damaged</strong> (no longer just a note); the same applies to an <code>.ffpfs</code>/<code>.ffpfsc</code> with an unknown header.</p>
+  <p>For an <code>.exFAT</code>, Task 8 additionally checks the beginning of the image: the name “EXFAT” in the boot sector and the checksum of the boot region. If the name is missing or the checksum does not match, the file is <strong>damaged</strong> (no longer just a note); the same applies to an <code>.ffpfs</code>/<code>.ffpfsc</code> with an unknown header. Task 8 then goes through the directory structure of the image once: if it cannot be read, the file is also <strong>damaged</strong>.</p>
   <p>Before starting, the program checks the sources of Tasks 1 to 6 for a plausible signature at the start of the file: an empty, wrongly named or truncated <code>.exfat</code> or <code>.ffpkg</code> is rejected with a message instead of “successfully” producing a small, unusable result.</p>
   <div class="kasten">
     <span class="titel">Unchecked is not a verdict</span>
@@ -3077,7 +3079,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     affected spot into a journal next to the image (<code>&lt;image&gt;.undo</code>), then the new content, and finally the
     file system's management data. If writing is interrupted (crash, power loss), the program reverses it the next time
     the image is opened, using the journal, and tells you so. A change that has been applied completely cannot be taken
-    back this way. If you close the window with queued changes, the program asks and discards them.</li>
+    back this way. Before the first write, the program checks for <code>.exfat</code> and <code>.ffpkg</code> whether the image is
+    consistent; if it contradicts itself, nothing is changed and the reason is given. If you close the window with queued changes,
+    the program asks and discards them.</li>
   </ol>
   <ul>
     <li><strong><code>.exfat</code></strong> never grows. Images made by this program have no free cluster; room is

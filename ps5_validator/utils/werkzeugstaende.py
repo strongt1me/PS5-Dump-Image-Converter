@@ -209,8 +209,17 @@ def vergleiche(unsere: str, ihre: str) -> str:
             return "aelter" if links < rechts else "neuer"
         return "unklar"
     laenger, kuerzer_ist_unsere = (b, True) if len(a) < len(b) else (a, False)
+    rest = laenger[min(len(a), len(b)):]
+    # Angehaengte Nullen sind keine andere Fassung: 1.0 = 1.0.0 (Gesamtpruefung 22.12.2026: ``vergleiche("1.0", "1.0.0")``
+    # sagte "aelter", und ``rueckstaende`` meldete fuer ``tool_v1.0.elf`` gegen einen Listeneintrag "1.0.0" einen
+    # Rueckstand, den es nicht gibt; ``werkzeug_updates.vergleichen`` nennt dasselbe Paar "aktuell"). Erst was nach den
+    # Nullen kommt, entscheidet - 1.0 gegen 1.0.0.1 bleibt "aelter", 1.0 gegen 1.0.0-beta3 folgt 1.0.0 gegen 1.0.0-beta3.
+    while rest and rest[0] == 0:
+        rest = rest[1:]
+    if not rest:
+        return "gleich"
     # gp5: Was nach gleicher Nummer mit einer Vorabkennung weitergeht, ist aelter (1.0.0-beta3 vor 1.0.0).
-    if laenger[min(len(a), len(b))] in _VORAB_WORTE:
+    if rest[0] in _VORAB_WORTE:
         return "neuer" if kuerzer_ist_unsere else "aelter"
     return "aelter" if kuerzer_ist_unsere else "neuer"
 

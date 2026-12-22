@@ -12,6 +12,27 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** The list of PS5 updates also showed add-ons (DLC) as updates of the game, for Final Fantasy VII Remake eleven of twelve entries. Now it lists only the updates of the game itself.
 - **Fixed:** Task 8 called a complete image “truncated” when another tool had left out the zeros at the end of the file. If data is really missing, it still says so.
 - **Fixed:** For very large PS5 packages (around 400 GB) the SDK of the programs stayed unknown because their description was above the previous read limit.
+- **Fixed:** “Edit image” could damage an image: an `.exfat` if a second “Apply” followed a failed one (for example because a source file had changed in the meantime); an `.ffpkg` or `.ffpfs` if a virus scanner held on to the `.undo` backup file. For `.exfat` and `.ffpkg` the program now also checks before the first write whether the image is consistent – if it contradicts itself, nothing is changed.
+- **Fixed:** Task 8 let images with a destroyed directory structure pass (only with a note, for `.exfat` without any). It now reports “damaged”.
+- **Fixed:** The repair of the exFAT boot area took a damaged area for “already fine” and also restored a damaged backup. Now the checksum decides.
+- **Fixed:** BACKPORT treated the program's own backups (`eboot.bin.orig` and similar) like programs of the game and lowered them too – the unchanged original was then gone.
+- **Fixed:** Adding BACKPORT, DLC EMU and AMPR EMU stopped halfway when the game folder contained write-protected files (dump from a write-protected drive). The `param.json` is now also written completely or not at all.
+- **Fixed:** A second open program window could delete the working folders of the first one while cleaning up.
+- **Fixed:** After an error, tasks with an `.exfat` as source left a half-filled target folder without any mark; it is now named `.unvollstaendig`. If the copy tool did not run at all, that counted as success.
+- **Fixed:** Several errors with zstd asset packs: very long file names could not be unpacked, half-finished folders or volumes stayed behind after cancelling, empty folders were missing, and the check said “checksums match” even for parts that carry none.
+- **Fixed:** Two files whose names differ only in upper and lower case silently overwrote each other on Windows – when fetching from the console, when unpacking zstd packs and when converting without an intermediate folder. The run now ends with a message.
+- **Fixed:** When fetching whole folders from the console, the connection broke if the PS5 took longer than ten seconds to answer, and a file that arrived incompletely went unnoticed.
+- **Fixed:** View of the ShadowMount+ settings: a title changed from `fakelib_mode` to `fakelib_exclude` lost its entry; search paths from a second section of the same name could not be changed; comments next to unchanged lines were lost.
+- **Fixed:** With a proxy set in the system, the program could not reach the Payload Manager, ShadowMount+ and PatchDL on the console.
+- **Fixed:** “PKG / FPKG” page: adding a folder together with a file from it listed the package twice, and the display then stopped updating.
+- **Fixed:** “PKG / FPKG” page: for a PS4 game folder the content ID and `{region}` in the output name were missing. The built package always had it.
+- **Fixed:** A favourite without an open port was not sent on its own again after a restart of the console, and a running game was not detected if a different FTP port was set.
+- **Fixed:** Library, “Rename”: the parts of a split package (`_0`, `_1`, `_sc`) stay together, your own pack profile next to the game moves along, and whatever the running task uses is not renamed. A title with unusual characters stopped the run halfway – without a log for undoing it.
+- **Fixed:** Library, scan: a single title with a damaged character left the list empty for good. Folders named `Media` were skipped silently, games in nested scan folders were shown twice, and an image that was locked for a moment stayed without its cover for up to 90 days.
+- **Fixed:** A newly created `param.json` could get the content ID of another game from the online lookup. And a wrongly written field (`conceptId` as a number) no longer leads to the whole file being replaced.
+- **Fixed:** “Delete source after success” now also protects user folders in OneDrive and with names in other languages. If a source cannot be removed completely, the log states the reason.
+- **Fixed:** Command line: `--source ""` silently worked in the current folder and is now rejected, as is an unusable template for `--ausgabename`. `--temp` now applies to that one run only.
+- **New:** If the settings cannot be saved, the log says so once. “Merge PKG” warns when the `_sc` part is missing.
 - **New:** KLOG now also explains the error `0x80B21104` (`CE-107872-5`): the target drive has too little free space for the package. The FAQ lists it too, with the space needed.
 - **New:** Task 5 now writes the check report for each game like task 6, also with the target `.pkg`.
 - **New:** kstuff-ng-p2k 1.05.2 by Pharaoh2k is included and kept up to date via “Updates”.

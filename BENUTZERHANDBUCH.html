@@ -1702,6 +1702,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   Ausf&uuml;hrbare bleiben gew&ouml;hnliche Dateien. Das Ladeprogramm der
   Konsole liest sie, bevor der AMPR EMU &uuml;berhaupt geladen ist &ndash;
   l&auml;gen sie in einem Band, w&uuml;rde das Spiel nicht mehr starten.
+  Dasselbe gilt f&uuml;r eine weitere Startdatei im Hauptordner (etwa
+  <code>tllr-boot.bin</code>) &ndash; sie bleibt auch mit eigenen Packregeln lose.
   Seit v1.9.31 geh&ouml;ren auch <code>cache_ps5/playgo.pgm</code>,
   <code>*.packman</code>, die <code>pgc_*_dummy_file</code> und der Ordner
   <code>movies/</code> dazu: <strong>PlayGo liest seine Dateien an der
@@ -2412,7 +2414,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p>Das dauert so lange wie das Entpacken, bei einem großen Titel einige Minuten. Der Balken zeigt dafür die erste Hälfte, das anschließende Lesen für die SHA-256-Summe die zweite; ABBRECHEN wirkt in beiden Teilen sofort.</p>
   <p><strong>Grenze:</strong> Eine <code>.ffpfs</code>, eine <code>.exFAT</code> und eine <code>.ffpkg</code> tragen keine Prüfsummen für ihre Nutzdaten, und auch ein Block, den die Engine unkomprimiert abgelegt hat, hat keine. Ein beschädigtes Bit mitten in den Spieldaten bemerkt Aufgabe 8 dort nicht. Aufbau, Größe und Dateisystem werden weiter geprüft; wer sichergehen will, vergleicht die Prüfsumme (SHA-256) der Kopie mit der des Originals.</p>
-  <p>Bei einer <code>.exFAT</code> prüft Aufgabe 8 außerdem den Anfang des Abbilds: den Namen „EXFAT“ im Bootsektor und die Prüfsumme der Boot-Region. Fehlt der Name oder stimmt die Summe nicht, ist die Datei <strong>beschädigt</strong> (nicht mehr nur ein Hinweis); ebenso eine <code>.ffpfs</code>/<code>.ffpfsc</code> mit unbekanntem Kopf.</p>
+  <p>Bei einer <code>.exFAT</code> prüft Aufgabe 8 außerdem den Anfang des Abbilds: den Namen „EXFAT“ im Bootsektor und die Prüfsumme der Boot-Region. Fehlt der Name oder stimmt die Summe nicht, ist die Datei <strong>beschädigt</strong> (nicht mehr nur ein Hinweis); ebenso eine <code>.ffpfs</code>/<code>.ffpfsc</code> mit unbekanntem Kopf. Danach geht Aufgabe 8 das Inhaltsverzeichnis des Abbilds einmal durch: Lässt es sich nicht lesen, ist die Datei ebenfalls <strong>beschädigt</strong>.</p>
   <p>Die Quellen der Aufgaben 1 bis 6 prüft das Programm vor dem Start auf eine plausible Kennung am Dateianfang: Eine leere, falsch benannte oder abgeschnittene <code>.exfat</code> oder <code>.ffpkg</code> wird mit einer Meldung abgewiesen, statt „erfolgreich“ ein kleines, unbrauchbares Ergebnis zu liefern.</p>
   <div class="kasten">
     <span class="titel">Ungeprüft ist kein Urteil</span>
@@ -3105,6 +3107,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     Stelle in ein Journal neben dem Abbild (<code>&lt;Abbild&gt;.undo</code>), dann die neuen Inhalte, zuletzt die Verwaltung
     des Dateisystems. Bricht das Schreiben ab (Absturz, Strom weg), macht das Programm es beim n&auml;chsten &Ouml;ffnen anhand
     des Journals r&uuml;ckg&auml;ngig und sagt es. Eine fertig angewendete &Auml;nderung l&auml;sst sich so nicht zur&uuml;cknehmen.
+    Vor dem ersten Schreiben pr&uuml;ft das Programm bei <code>.exfat</code> und <code>.ffpkg</code>, ob das Abbild in sich stimmt;
+    widerspricht es sich, &auml;ndert es nichts und nennt den Grund.
     Schlie&szlig;en Sie das Fenster mit vorgemerkten &Auml;nderungen, fragt das Programm und verwirft sie.</li>
   </ol>
   <ul>

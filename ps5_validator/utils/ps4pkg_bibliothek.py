@@ -404,8 +404,11 @@ class Zwischenspeicher:
             try:
                 with open(pfad, "r", encoding="utf-8") as datei:
                     inhalt = json.load(datei)
-                if isinstance(inhalt, dict) and inhalt.get("fassung") == self.FASSUNG:
-                    self._daten = dict(inhalt.get("pakete", {}))
+                pakete = inhalt.get("pakete") if isinstance(inhalt, dict) and inhalt.get("fassung") == self.FASSUNG else None
+                # Nur ein Verzeichnis ist die Sammlung (Gesamtpruefung 22.12.2026: ``"pakete": 5`` oder eine Liste warfen TypeError - das
+                # Fenster arbeitete dann ohne Datei weiter, und nichts wurde je wieder gemerkt).
+                if isinstance(pakete, dict):
+                    self._daten = dict(pakete)
             except (OSError, ValueError):
                 self._daten = {}
 
@@ -415,11 +418,17 @@ class Zwischenspeicher:
 
     def holen(self, pfad: str, groesse: int, geaendert: float) -> "PkgEintrag | None":
         roh = self._daten.get(self._schluessel(pfad))
-        if not roh or roh.get("groesse") != groesse or abs(roh.get("geaendert", 0) - geaendert) > 1e-3:
+        # Ein Eintrag in falscher Form gilt als "nicht gemerkt": Das Paket wird neu gelesen, ``merken`` ersetzt den Eintrag, und
+        # ``speichern`` schreibt die Datei wieder richtig (Gesamtpruefung 22.12.2026: ein Eintrag als Zahl oder Liste, ohne ``"eintrag"``
+        # oder mit Text als Zeit warf AttributeError/KeyError/TypeError - das Einlesen scheiterte bei jedem Oeffnen, und geheilt wurde nie).
+        if not isinstance(roh, dict):
             return None
         try:
+            # ``not ... <= 1e-3`` statt ``> 1e-3``: Auch eine Zeit ``NaN`` stimmt mit keiner Datei ueberein.
+            if roh.get("groesse") != groesse or not abs(roh.get("geaendert", 0) - geaendert) <= 1e-3:
+                return None
             return PkgEintrag(**roh["eintrag"])
-        except TypeError:
+        except (KeyError, TypeError, OverflowError):
             return None
 
     def merken(self, eintrag: PkgEintrag) -> None:

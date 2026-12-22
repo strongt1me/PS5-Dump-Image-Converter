@@ -682,8 +682,11 @@ def arbeit_entpacken(a: Aufgabe, paket: str, ziel: str, t: Uebersetzer, *, dump_
     if dump_form:
         a.melden(t("ps4ota.status_ordnen"), 90)
         try:
-            dump_ordner_machen(teil, lambda n: a.melden(t("ps4ota.status_ordnen_n", anzahl=n), 90))
-        except AufgabeFehler:
+            dump_ordner_machen(teil, lambda n: a.melden(t("ps4ota.status_ordnen_n", anzahl=n), 90),
+                               pruefen=a.pruefen_abbruch)
+        except (AufgabeFehler, AufgabeAbgebrochen, OSError):
+            # Auch ein Abbruch und ein Fehler des Dateisystems beim Ordnen raeumen den Teil weg (Gesamtpruefung 22.12.2026: nach einem
+            # OSError blieb ``<Ziel>.partial`` liegen, und ABBRECHEN wurde beim Ordnen nicht beachtet - ``pruefen`` fehlte).
             aufraeumen(teil)
             raise
     os.replace(_lang(teil), _lang(ziel))

@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from ps5_validator.utils import file_io
 from ps5_validator.utils.sicherung import sicherung_anlegen
 
 logger = logging.getLogger("PS5Converter")
@@ -127,7 +128,10 @@ def bibliotheken_einbauen(quelle: str, fakelib: Path, protokoll: Callable[[str],
         if ziel.is_file() and not sicherung.is_file() and not _ist_eigene_fassung(ziel, quelle):
             sicherung_anlegen(ziel, sicherung)      # ganz oder gar nicht: eine halbe .orig galt sonst als Sicherung
             protokoll(sicherung.name)
-        shutil.copy2(os.path.join(quelle, name), ziel)
+        # Ueber eine Zwischendatei und auch auf ein schreibgeschuetztes Ziel: Eine ``fakelib/*.sprx`` aus einem kopierten Dump
+        # traegt oft Schreibschutz; ``shutil.copy2`` brach daran ab - die Sicherung war angelegt, die Bibliotheken davor
+        # ersetzt, die danach fehlten, und jeder weitere Lauf endete gleich (Gesamtpruefung 22.12.2026, gemessen).
+        file_io.datei_kopieren(os.path.join(quelle, name), str(ziel))
         fertig.append(name)
     return fertig
 
@@ -228,7 +232,8 @@ def nachbarn_einbauen(ordner: str, nachbarn: list[tuple[str, str]],
 
     Returns:
         ``[(Content-ID, N), ...]`` der kopierten Ordner. Wirft ``OSError``, wenn das Kopieren scheitert. Ein schon
-        vorhandener ``addcont<N>``-Ordner wird nicht angefasst, die naechste freie Nummer genommen.
+        vorhandener ``addcont<N>``-Ordner wird nicht angefasst, die naechste freie Nummer genommen. Nach einem Fehler ist
+        keiner der Ordner mehr da, die dieser Aufruf angelegt hat.
     """
     fertig: list[tuple[str, int]] = []
     nummer = 0
@@ -240,7 +245,19 @@ def nachbarn_einbauen(ordner: str, nachbarn: list[tuple[str, str]],
         ziel = os.path.join(ordner, "addcont%d" % nummer)
         if melden_beginn is not None:
             melden_beginn(os.path.basename(quelle), "addcont%d" % nummer, nummer)
-        shutil.copytree(quelle, ziel)
+        try:
+            shutil.copytree(quelle, ziel)
+        except BaseException:
+            # Ganz oder gar nicht: ``copytree`` kopiert nach einem Fehler den Rest weiter und meldet erst am Ende. Der halbe
+            # Ordner blieb liegen - und mit ihm die fertigen Ordner dieses Aufrufs -, der naechste Lauf nahm die naechsten
+            # freien Nummern, und die Reste lagen ohne Eintrag in der dlc_emu.ini im Spielordner, aus dem das Abbild entsteht
+            # (Gesamtpruefung 22.12.2026, gemessen: nach zwei Laeufen addcont0 bis addcont3 fuer zwei DLC). Was hier geht, gab
+            # es vor diesem Aufruf nicht (Schleife oben); den mitkopierten Schreibschutz vorher nehmen, sonst bleiben unter
+            # Windows genau diese Dateien stehen.
+            for rest in [ziel] + [os.path.join(ordner, "addcont%d" % n) for _id, n in fertig]:
+                file_io.schreibschutz_aufheben(rest)
+                shutil.rmtree(rest, ignore_errors=True)
+            raise
         protokoll(os.path.basename(quelle), "addcont%d" % nummer, nummer)
         fertig.append((content_id, nummer))
         nummer += 1

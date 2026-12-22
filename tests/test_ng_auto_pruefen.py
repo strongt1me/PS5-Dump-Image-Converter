@@ -113,7 +113,7 @@ class AnfrageTests(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
-            def read(self):
+            def read(self, _menge=-1):
                 return b"[]"
 
         def _oeffnen(anfrage, timeout=None):

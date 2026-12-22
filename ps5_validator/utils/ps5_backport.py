@@ -332,7 +332,17 @@ def _hat_programmkennung(pfad: str) -> bool:
 #: SELF-Fassung); welches Werkzeug sie anlegt, ist NICHT geklaert - der PS5-App-Dumper v2.10 jedenfalls
 #: nicht (sein Quelltext und die ELF kennen die Endung nicht, er legt Kopien in einen Ordner ``decrypted``).
 #: Ohne diese Ausnahme patchte und signierte der Backport sie als zweite, ueberfluessige Kopie mit.
-SICHERUNGS_ENDUNGEN = (".bak", ".esbak")
+#:
+#: Dazu die Sicherungen und Zwischendateien des Programms selbst (Gesamtpruefung 22.12.2026: gemessen wurde, dass der BACKPORT
+#: die ``eboot.bin.orig`` der Fake-Signatur - das einzige Original des Anwenders - herabsetzte, neu signierte und ersetzte, und
+#: dass eine liegen gebliebene ``eboot.bin.neu`` als zweites Programm mitlief): ``.orig`` (``fake_signieren.signieren`` mit
+#: ``sicherung=True``, AMPR EMU, ``dlc_emu.SICHERUNG``), ``.teil`` (``sicherung.TEIL``, ``file_io.datei_kopieren``), ``.neu``
+#: (Zwischendatei des BACKPORT und der Korrekturen), ``.ps5conv_fself`` (``fake_signieren._ZWISCHEN``), ``.bp_neu``
+#: (:func:`param_json_anpassen`) und ``.alt`` (eine beiseitegelegte Datei: ``konsole_ftp.BEISEITE_ENDUNG`` beim Tausch auf
+#: der Konsole - sie kommt mit einem von dort geholten Ordner zurueck). An 50 echten Dumps trug keine Programmdatei eine
+#: dieser Endungen. Die Namen stehen hier ausgeschrieben, weil ``fake_signieren`` dieses Modul einbindet; ein Test haelt
+#: sie mit den Modulen gleich.
+SICHERUNGS_ENDUNGEN = (".bak", ".esbak", ".orig", ".teil", ".neu", ".ps5conv_fself", ".bp_neu", ".alt")
 
 
 # Gesucht wird nach dem Namen (``eboot.bin``, ``*.prx``, ``*.sprx``) **und** nach der Kennung am Dateianfang:
@@ -658,6 +668,15 @@ def self_segmente_verschluesselt(daten: bytes) -> bool:
     return False
 
 
+#: Obergrenze fuer das ELF, das :func:`self_zu_elf` aus einem Container zuruecksetzt: das 16-fache der Datei plus 64 MiB. Die
+#: Groesse steht in Kopffeldern des eingebetteten ELF; bis zum 22.12.2026 galt nur die feste Grenze von 16 GiB, und eine 6 KiB
+#: grosse Datei mit einem verfaelschten Feld forderte einen Puffer von 12 GiB an (Gesamtpruefung 22.12.2026). Gemessen an 620
+#: echten SELF-Dateien (Spiel-Dumps, die Bibliothekssaetze FW 4 bis 7, PS4-Proben): Das ELF war nie mehr als 0,5 MiB groesser
+#: als sein Container, bei Dateien ab 16 MiB hoechstens das 1,001-fache - die Grenze wird zu hoechstens 6,2 % ausgenutzt.
+SELF_ELF_FAKTOR = 16
+SELF_ELF_ZUSCHLAG = 64 << 20
+
+
 def self_zu_elf(daten: bytes) -> bytes:
     """Holt das eingebettete ELF aus einem SELF-Container.
 
@@ -686,6 +705,10 @@ def self_zu_elf(daten: bytes) -> bytes:
         raise BackportFehler("Kein eingebettetes ELF im SELF-Container gefunden.")
 
     # 2) Programmkopftabelle des eingebetteten ELF auswerten.
+    if elf_offset + E_PHNUM_OFFSET + 2 > len(daten):
+        # Der ELF-Kopf selbst ist abgeschnitten. Bis zum 22.12.2026 kam hier ein roher ``struct.error`` heraus, den kein
+        # Aufrufer erwartet (Gesamtpruefung 22.12.2026, gemessen: 53 Abschnittlaengen eines fSELF).
+        raise BackportFehler("Eingebettetes ELF ist abgeschnitten.")
     e_phoff = struct.unpack_from("<Q", daten, elf_offset + E_PHOFF_OFFSET)[0]
     e_phentsize = struct.unpack_from("<H", daten, elf_offset + 0x36)[0]
     e_phnum = struct.unpack_from("<H", daten, elf_offset + E_PHNUM_OFFSET)[0]
@@ -717,7 +740,7 @@ def self_zu_elf(daten: bytes) -> bytes:
             letztes_offset = offset
             letzte_groesse = filesz
     gesamt = letztes_offset + letzte_groesse
-    if gesamt <= 0 or gesamt > (1 << 34):
+    if gesamt <= 0 or gesamt > (1 << 34) or gesamt > SELF_ELF_FAKTOR * len(daten) + SELF_ELF_ZUSCHLAG:
         raise BackportFehler(f"Unglaubwürdige ELF-Größe: {gesamt}")
 
     ausgabe = bytearray(gesamt)
@@ -2761,7 +2784,10 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
     if os.path.isfile(param_quelle):
         try:
             os.makedirs(os.path.join(ziel, "sce_sys"), exist_ok=True)
-            shutil.copy2(param_quelle, os.path.join(ziel, "sce_sys", "param.json"))
+            # Ueber eine Zwischendatei, auch auf ein schreibgeschuetztes Ziel: Die Kopie aus einem schreibgeschuetzten Dump
+            # traegt das Attribut weiter, und der zweite Lauf in denselben Ordner scheiterte an seiner eigenen Kopie
+            # (Gesamtpruefung 22.12.2026, gemessen: PermissionError bei param.json und im Bibliotheksordner).
+            file_io.datei_kopieren(param_quelle, os.path.join(ziel, "sce_sys", "param.json"))
             param_json_anpassen(ziel, firmware, eigene)
         except (OSError, BackportFehler) as exc:
             # Wie bei jeder anderen Fehlerstelle dieser Funktion zaehlt der Fehler mit - bis zum 03.12.2026 stand er nur in
@@ -2779,8 +2805,10 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
             os.makedirs(bib, exist_ok=True)
             for eintrag in sorted(os.listdir(quelle_ordner)):
                 voll = os.path.join(quelle_ordner, eintrag)
-                if os.path.isfile(voll) and not eintrag.lower().endswith(".orig"):
-                    shutil.copy2(voll, os.path.join(bib, eintrag))
+                # Sicherungen und Zwischendateien bleiben draussen - dieselbe Liste wie in kandidaten(); bis 22.12.2026
+                # stand hier nur ``.orig``.
+                if os.path.isfile(voll) and not eintrag.lower().endswith(SICHERUNGS_ENDUNGEN):
+                    file_io.datei_kopieren(voll, os.path.join(bib, eintrag))
         # Wie der Lauf im Spielordner (_backport_fakelib_auswahl im Hauptmodul): zuerst gegen die Zielfirmware gemessen.
         # Bis 29.11.2026 nahm dieser Weg immer den vollen Satz (der Haken "nur benoetigte" ist seit 21.11. aus) - samt der
         # Audio-Ersatzdateien, die bei Anno 117 den Start abbrachen (AUTOMATIK_AUSGENOMMEN).
@@ -2799,7 +2827,9 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
             if emulator_bleibt(ablage):
                 continue
             os.makedirs(bib, exist_ok=True)
-            shutil.copy2(quelle, ablage)
+            # Auch ueber eine schreibgeschuetzte Bibliothek, die das Spiel unter demselben Namen mitbrachte: Bis 22.12.2026 brach
+            # hier schon der erste Lauf ab, und der Rest des Satzes fehlte im Ordner (Gesamtpruefung 22.12.2026, gemessen).
+            file_io.datei_kopieren(quelle, ablage)
             ergebnis["bibliotheken"] += 1
     except OSError as exc:
         ergebnis["fehler"] += 1

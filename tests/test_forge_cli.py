@@ -562,6 +562,25 @@ class LesenMitAttrappeTests(_MitAttrappe):
             with self.subTest(antwort=kein_paket):
                 self.assertFalse(fc.ist_ps4_paket(kein_paket))
 
+    def test_ps4_ordner_bekommt_die_content_id_aus_der_param_sfo(self) -> None:
+        """Dump Forge #122/#123: ``inspect`` nennt bis 0.7.0 fuer einen PS4-Ordner keine Content ID, das gebaute Paket traegt sie aber
+        (gemessen 22.12.2026). Die Karte und ``{region}`` im Ausgabenamen brauchen sie auch."""
+        from test_ps4_kenndateien import sfo_bauen
+        cid = "UP0001-CUSA00001_00-KARTENSPIEL00001"
+        spiel = self.ordner / "CUSA00001"
+        (spiel / "sce_sys").mkdir(parents=True)
+        antwort = {"kind": "folder", "title_id": "CUSA00001", "ps4_kind": "game", "content_id": None, "files": []}
+        self.assertEqual("", self._lesen(antwort, str(spiel)).content_id, "ohne param.sfo bleibt sie leer")
+        sfo = spiel / "sce_sys" / "param.sfo"
+        for roh in (b"", b"kein SFO", sfo_bauen({"TITLE_ID": "CUSA00001"}), sfo_bauen({"CONTENT_ID": 7})):
+            sfo.write_bytes(roh)
+            self.assertEqual("", self._lesen(antwort, str(spiel)).content_id)
+        sfo.write_bytes(sfo_bauen({"TITLE_ID": "CUSA00001", "CONTENT_ID": cid}))
+        self.assertEqual(cid, self._lesen(antwort, str(spiel)).content_id)
+        eigene = "EP0002-CUSA00001_00-AUSDERPARAMJSON0"
+        self.assertEqual(eigene, self._lesen(dict(antwort, content_id=eigene), str(spiel)).content_id,
+                         "nennt Dump Forge selbst eine, gilt die")
+
     def test_ein_abbild_wird_mit_titel_kennungen_cover_und_befunden_gelesen(self) -> None:
         info = self._lesen({"kind": "exfat", "title_id": "PPSA00001", "content_id": "UP0000-PPSA00001_00-AAAA",
                             "title_name": "Mein Spiel", "total_bytes": 999, "cover": "data:image/png;base64," + _PNG,

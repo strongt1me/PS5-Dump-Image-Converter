@@ -480,12 +480,20 @@ def favoriten_lesen(roh: object) -> list[str]:
     return [d.schluessel for d in KATALOG if d.schluessel in gewaehlt and favorit_moeglich(d)]
 
 
+#: Was beim Verbinden "nicht erreichbar" heisst. ``UnicodeError`` gehoert dazu: Eine Adresse mit leerem oder ueberlangem
+#: Namensteil (``ps5..fritz.box``, ``.ps5``, ein Teil ueber 63 Zeichen) scheitert schon am IDNA-Kodieren in
+#: ``socket.create_connection`` - vor jeder Namensaufloesung, und als ``UnicodeError``, nicht als ``OSError``
+#: (Gesamtpruefung 22.12.2026: ``port_offen``, ``dienst_pruefen``, ``laufende_version`` und ``port_gehoert_fremdem`` warfen
+#: damit, ``warten_bis_bereit`` ebenso, und in ``pruefen`` starben alle 38 Faeden). ``laufende_spiele`` faengt ihn schon.
+_NICHT_ERREICHBAR = (OSError, UnicodeError)
+
+
 def port_offen(adresse: str, port: int, zeit: float = ZEITSCHRANKE) -> bool:
     """Nimmt an diesem Port jemand Verbindungen an?"""
     try:
         with socket.create_connection((adresse, int(port)), timeout=zeit):
             return True
-    except OSError:
+    except _NICHT_ERREICHBAR:
         return False
 
 
@@ -511,7 +519,7 @@ def dienst_pruefen(adresse: str, eintrag: Dienst,
                     _ftp_abmelden(verbindung, gruss, zeit)
                     return (True, False)
                 return (False, True)
-    except OSError:
+    except _NICHT_ERREICHBAR:
         return (False, False)
     if eintrag.fremde_seite and port_gehoert_fremdem(adresse, eintrag, zeit):
         return (False, False)
@@ -527,7 +535,7 @@ def port_gehoert_fremdem(adresse: str, eintrag: Dienst, zeit: float = ZEITSCHRAN
         return False
     try:
         seite = _seite_lesen(adresse, int(eintrag.port), "/", zeit)
-    except OSError:
+    except _NICHT_ERREICHBAR:
         return False
     return re.search(eintrag.fremde_seite, seite, re.IGNORECASE) is not None
 
@@ -569,7 +577,7 @@ def laufende_version(adresse: str, eintrag: Dienst, zeit: float = ZEITSCHRANKE) 
                                 post=b"{}")
         else:
             return ""
-    except OSError:
+    except _NICHT_ERREICHBAR:
         return ""
     treffer = muster.search(text)
     return treffer.group(1).strip() if treffer else ""

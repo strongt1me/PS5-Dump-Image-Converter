@@ -358,7 +358,9 @@ def _ist_liste(roh: "str | bytes | list") -> bool:
         return True
     try:
         return isinstance(json.loads(roh), list)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
+        # RecursionError: "[[[[..." tiefer als der Stapel (Gesamtpruefung 22.12.2026: flog aus ``pruefen`` bis in den Aufrufer;
+        # jetzt ist es eine Antwort, die sich nicht lesen laesst - MELDUNG_ANTWORT).
         return False
 
 
@@ -370,7 +372,7 @@ def freigaben_lesen(roh: "str | bytes | list") -> list[Freigabe]:
     if isinstance(roh, (str, bytes, bytearray)):
         try:
             daten = json.loads(roh)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return []
     else:
         daten = roh
@@ -384,7 +386,13 @@ def freigaben_lesen(roh: "str | bytes | list") -> list[Freigabe]:
         if not tag:
             continue
         anhaenge = []
-        for a in eintrag.get("assets") or eintrag.get("anhaenge") or []:
+        roh_anhaenge = eintrag.get("assets") or eintrag.get("anhaenge") or []
+        if not isinstance(roh_anhaenge, (list, tuple)):
+            # (Gesamtpruefung 22.12.2026: ``"assets": 5`` oder ``true`` warf TypeError - aus der Antwort der Schnittstelle
+            # wie aus dem eigenen Zwischenspeicher mit ``"anhaenge": 5``, und ``pruefen`` reichte ihn an den Aufrufer weiter.)
+            # Die Freigabe bleibt, nur ohne Anhaenge - wie schon bisher bei einem Text oder Objekt an dieser Stelle.
+            roh_anhaenge = []
+        for a in roh_anhaenge:
             if isinstance(a, dict) and a.get("name"):
                 try:
                     groesse = int(a.get("size") or a.get("groesse") or 0)
@@ -1448,15 +1456,27 @@ class Netz:
         anfrage = urllib.request.Request(adresse, headers={"User-Agent": self.AGENT,
                                                             "Accept": "application/octet-stream"})
         with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
-            daten = antwort.read(grenze + 1)
-        if len(daten) > grenze:
-            raise LadeFehler("wu_zu_gross_ueber", soll=grenze)
-        return daten
+            return begrenzt_lesen(antwort, grenze)
 
 
 def _kurz(fehler: BaseException) -> str:
     text = str(fehler).strip().replace("\n", " ")
     return "%s: %s" % (MELDUNG_NETZ, text[:160] or type(fehler).__name__)
+
+
+def begrenzt_lesen(antwort, grenze: int) -> "bytes":
+    """Den ganzen Inhalt, aber nie mehr als ``grenze`` Bytes in den Speicher - sonst :class:`LadeFehler`."""
+    daten = antwort.read(grenze + 1)
+    if len(daten) > grenze:
+        raise LadeFehler("wu_zu_gross_ueber", soll=grenze)
+    return daten
+
+
+def adresse_pruefen(adresse: str, erlaubt: "tuple[str, ...]") -> str:
+    """``adresse``, wenn sie mit einem der ``erlaubt``-Anfaenge beginnt - sonst :class:`LadeFehler`."""
+    if not str(adresse or "").startswith(erlaubt):
+        raise LadeFehler("wu_adresse", adresse=str(adresse or "")[:80])
+    return str(adresse)
 
 
 def adresse_erlaubt(adresse: str) -> bool:

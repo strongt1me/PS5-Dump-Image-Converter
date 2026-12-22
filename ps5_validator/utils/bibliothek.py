@@ -156,6 +156,9 @@ def ordner_durchsuchen(
                 melden(ordner)
             return
         gesehen[0] += 1
+        # "Media" ist nur als Teil eines Spiels uninteressant (Unity). Ein eigener Ordner dieses Namens (D:\\Media\\PS5) wurde bis zum
+        # 22.12.2026 ohne ein Wort uebergangen (Gesamtpruefung).
+        im_spiel = any(e.name in ("sce_sys", "sce_module", "eboot.bin") for e in eintraege)
         if fortschritt is not None:
             fortschritt(gesehen[0], len(funde), ordner)
 
@@ -168,7 +171,7 @@ def ordner_durchsuchen(
                 continue
 
             if ist_ordner:
-                if eintrag.name in UEBERSPRINGEN:
+                if eintrag.name in UEBERSPRINGEN and (eintrag.name != "Media" or im_spiel):
                     continue
                 if eintrag.name.endswith(UEBERSPRINGEN_ENDET_AUF):
                     continue
@@ -547,6 +550,45 @@ ZIEL_VORHANDEN = "ziel_vorhanden"
 DOPPELT = "doppelt"
 AUF_KONSOLE = "konsole"
 FEHLT = "fehlt"
+#: Teil eines geteilten Pakets (``<Name>_0.pkg``, ``_1`` ..., ``_sc``): Die Teile gehoeren ueber ihren gemeinsamen Namen zusammen.
+TEILPAKET = "teilpaket"
+#: Quelle oder Ergebnis der laufenden Aufgabe.
+IN_GEBRAUCH = "in_gebrauch"
+
+_TEILPAKET_RE = re.compile(r"(.+)_(\d+|sc)\.pkg", re.IGNORECASE)
+
+
+def ist_teilpaket(pfad: str) -> bool:
+    """Gehoert ``pfad`` zu einem geteilten Paket - liegt also ein weiterer Teil desselben Namens daneben?
+
+    Umbenannt wurde bis zum 22.12.2026 jeder Teil mit lesbarem Kopf fuer sich: ``Spiel_sc.pkg`` hiess danach ``Spiel - PPSA...pkg``,
+    die uebrigen Teile blieben, und das Zusammenfuegen baute ohne ihn ein unvollstaendiges Paket (Gesamtpruefung). Ein einzelnes
+    Paket, dessen Name nur zufaellig so endet, laesst sich weiter umbenennen.
+    """
+    ordner, name = os.path.split(pfad)
+    treffer = _TEILPAKET_RE.fullmatch(name)
+    if not treffer:
+        return False
+    try:
+        nachbarn = os.listdir(ordner or os.curdir)
+    except OSError:
+        return True                             # nicht feststellbar: lieber nicht zerreissen
+    stamm = treffer.group(1).lower()
+    for anderer in nachbarn:
+        teil = _TEILPAKET_RE.fullmatch(anderer)
+        if teil and teil.group(1).lower() == stamm and anderer.lower() != name.lower():
+            return True
+    return False
+
+
+def _dieselbe(alt: str, neu: str) -> bool:
+    """Zeigen beide Namen auf denselben Eintrag (nur die Schreibung ist anders)? ``normcase`` faltet unter macOS nicht."""
+    if _vergleichsform(alt) == _vergleichsform(neu):
+        return True
+    try:
+        return os.path.samefile(alt, neu) and os.path.basename(alt).lower() == os.path.basename(neu).lower()
+    except OSError:
+        return False
 
 
 def neuer_name(angaben: dict[str, Any], form: str) -> str:
@@ -611,6 +653,9 @@ def umbenennen_planen(eintraege: Iterable[dict], form: str) -> list[dict[str, An
         if not alt or not os.path.exists(alt):
             zeile["zustand"] = FEHLT
             continue
+        if ist_teilpaket(alt):
+            zeile["zustand"] = TEILPAKET
+            continue
         name = neuer_name(eintrag.get("meta") or {}, form)
         if not name:
             zeile["zustand"] = OHNE_KENNUNG
@@ -625,7 +670,7 @@ def umbenennen_planen(eintraege: Iterable[dict], form: str) -> list[dict[str, An
         # Nur die Schreibweise anders ("elden ring" -> "Elden Ring"): Auf
         # Windows und macOS "gibt" es das Ziel schon - es ist die Datei
         # selbst. Das ist kein Hindernis, os.rename kann das.
-        if ziel != _vergleichsform(alt) and os.path.exists(neu):
+        if os.path.exists(neu) and not _dieselbe(alt, neu):
             zeile["zustand"] = ZIEL_VORHANDEN
         elif ziel in vergeben:
             zeile["zustand"] = DOPPELT
@@ -653,13 +698,18 @@ def _protokoll_schreiben(ordner: str, paare: list[tuple[str, str]]) -> str:
     with io.open(zwischen, "w", encoding="utf-8") as datei:
         json.dump({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "paare": [[alt, neu] for alt, neu in paare]},
-                  datei, ensure_ascii=False, indent=1)
+                  datei, ensure_ascii=True, indent=1)       # ein halbes Emoji im Titel laesst sich als UTF-8 nicht schreiben
     os.replace(zwischen, pfad)
     return pfad
 
 
+#: Das eigene Packprofil neben einem Dump-Ordner (``<Ordner>_ampr_pack.toml``) - es gehoert ueber den Namen zum Spiel.
+_PROFIL_ANHANG = "_ampr_pack.toml"
+
+
 def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
-                          umbenennen: Callable[[str, str], None] | None = None
+                          umbenennen: Callable[[str, str], None] | None = None,
+                          gesperrt: "Callable[[str], bool] | None" = None
                           ) -> dict[str, Any]:
     """Benennt um, was im Plan bereit und gewaehlt ist.
 
@@ -672,6 +722,10 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
             nimmt einzelne Zeilen heraus.
         protokoll_ordner: Ablage fuer das Protokoll zum Rueckgaengigmachen.
         umbenennen: Fuer Tests; Vorgabe ``os.rename``.
+        gesperrt: Sagt, ob die laufende Aufgabe diesen Pfad gerade benutzt - dann bleibt er (:data:`IN_GEBRAUCH`).
+
+    Ein eigenes Packprofil neben dem Ordner zieht mit um: Unter dem alten Namen fand es der naechste Lauf nicht mehr und packte
+    still mit dem Standardprofil (Gesamtpruefung 22.12.2026).
 
     Returns:
         ``{"erledigt": [(alt, neu)], "fehler": [(alt, text)], "protokoll": pfad, "protokoll_fehler": text}``.
@@ -680,27 +734,38 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
     """
     tun = umbenennen or os.rename
     erledigt: list[tuple[str, str]] = []
+    beigaben: list[tuple[str, str]] = []
     fehler: list[tuple[str, str]] = []
     for zeile in plan:
         if zeile.get("zustand") != BEREIT or not zeile.get("gewaehlt", True):
             continue
         alt, neu = str(zeile["alt"]), str(zeile["neu"])
-        if (_vergleichsform(alt) != _vergleichsform(neu)
-                and os.path.exists(neu)):
-            fehler.append((alt, ZIEL_VORHANDEN))
+        if gesperrt is not None and gesperrt(alt):
+            fehler.append((alt, IN_GEBRAUCH))
             continue
+        # ``ValueError``: ein Titel mit einem Nullzeichen. Bis zum 22.12.2026 brach er den ganzen Lauf ab - was davor schon umbenannt
+        # war, stand in keinem Protokoll und liess sich nicht zuruecknehmen (Gesamtpruefung).
         try:
+            if os.path.exists(neu) and not _dieselbe(alt, neu):
+                fehler.append((alt, ZIEL_VORHANDEN))
+                continue
             tun(alt, neu)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             fehler.append((alt, str(exc)))
             continue
         erledigt.append((alt, neu))
+        if os.path.isfile(alt + _PROFIL_ANHANG) and not os.path.exists(neu + _PROFIL_ANHANG):
+            try:
+                tun(alt + _PROFIL_ANHANG, neu + _PROFIL_ANHANG)
+                beigaben.append((alt + _PROFIL_ANHANG, neu + _PROFIL_ANHANG))
+            except (OSError, ValueError) as exc:
+                log.warning("Umbenennen: Packprofil %s bleibt zurueck (%s)", alt + _PROFIL_ANHANG, exc)
     protokoll = ""
     protokoll_fehler = ""
     if erledigt:
         try:
-            protokoll = _protokoll_schreiben(protokoll_ordner, erledigt)
-        except OSError as exc:
+            protokoll = _protokoll_schreiben(protokoll_ordner, erledigt + beigaben)
+        except (OSError, ValueError) as exc:
             log.warning("Umbenennen: Protokoll nicht schreibbar (%s)", exc)
             protokoll_fehler = str(exc) or exc.__class__.__name__
     return {"erledigt": erledigt, "fehler": fehler, "protokoll": protokoll, "protokoll_fehler": protokoll_fehler}
@@ -740,8 +805,7 @@ def rueckgaengig(protokoll: str,
         if not os.path.exists(neu):
             fehler.append((neu, FEHLT))
             continue
-        if (_vergleichsform(alt) != _vergleichsform(neu)
-                and os.path.exists(alt)):
+        if os.path.exists(alt) and not _dieselbe(alt, neu):
             fehler.append((alt, ZIEL_VORHANDEN))
             continue
         try:
@@ -762,7 +826,7 @@ def rueckgaengig(protokoll: str,
             daten["paare"] = [[alt, neu] for alt, neu in reversed(nochmal)]
             zwischen = protokoll + ".tmp"
             with io.open(zwischen, "w", encoding="utf-8") as datei:
-                json.dump(daten, datei, ensure_ascii=False, indent=1)
+                json.dump(daten, datei, ensure_ascii=True, indent=1)
             os.replace(zwischen, protokoll)
         else:
             os.replace(protokoll, protokoll + ".erledigt")
@@ -1085,9 +1149,11 @@ class Bildspeicher:
             os.makedirs(self._ordner, exist_ok=True)
             zwischen = self._verzeichnis + ".tmp"
             with io.open(zwischen, "w", encoding="utf-8") as f:
-                json.dump(self._index, f, ensure_ascii=False)
+                # ``ensure_ascii``: Ein halbes Emoji im Titel laesst sich als UTF-8 nicht schreiben. Der Fehler flog bis zum
+                # 22.12.2026 bis in den Suchlauf - die Liste blieb leer, bei jedem Aufruf neu (Gesamtpruefung).
+                json.dump(self._index, f, ensure_ascii=True)
             os.replace(zwischen, self._verzeichnis)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             log.debug("Bildspeicher: Verzeichnis nicht schreibbar (%s)", exc)
 
     def puffern(self, an: bool = True) -> None:

@@ -201,6 +201,21 @@ AUSGABE_HOECHSTENS = 1024 * 1024
 _PLDMGR_AKTIONEN = ("/manage:upload", "/loadpayload:")
 
 
+def _oeffner_ohne_proxy() -> urllib.request.OpenerDirector:
+    """Der Oeffner fuer Aufrufe an die Konsole - nie ueber einen Proxy.
+
+    ``urllib.request.urlopen`` nimmt den Proxy des Systems (unter Windows den aus den Internetoptionen, sonst
+    ``http_proxy``). Der kennt die Konsole im Heimnetz nicht: Die Anfrage an ``http://<Konsole>:8084`` ging an den Proxy,
+    und zurueck kam dessen Fehlerseite (Gesamtpruefung 22.12.2026: gemessen mit zwei Attrappen auf 127.0.0.1 - alle
+    Anfragen kamen beim Proxy an, keine bei der Konsole; der Aufruf endete mit dem HTTP-Fehler 503 des Proxys, obwohl der
+    Payload Manager lief). Aufrufe ins Internet (GitHub, Sony) gehen weiter ueber den Proxy des Systems - dieser Oeffner
+    ist nur fuer die Konsole.
+
+    Der Name traegt ``oeffner``: ``test_netz_kaputte_antworten`` erkennt ``_oeffner_ohne_proxy().open(...)`` als Netzaufruf.
+    """
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _pldmgr_ruf(host: str, pfad: str, koerper: bytes | None = None,
                 port: int = PLDMGR_PORT, timeout: float = 180.0) -> str:
     adresse = "http://%s:%d%s" % (host, int(port), pfad)
@@ -213,7 +228,7 @@ def _pldmgr_ruf(host: str, pfad: str, koerper: bytes | None = None,
     if koerper is not None:
         ruf.add_header("Content-Type", "application/octet-stream")
     try:
-        with urllib.request.urlopen(ruf, timeout=timeout) as antwort:
+        with _oeffner_ohne_proxy().open(ruf, timeout=timeout) as antwort:
             return antwort.read(8 * 1024 * 1024).decode("utf-8", "replace")
     except http.client.HTTPException as fehler:
         # Unlesbare Statuszeile oder abgerissene Antwort ist kein OSError - die Aufrufer fangen OSError.
@@ -231,7 +246,12 @@ def pldmgr_ablageort(host: str, name: str, port: int = PLDMGR_PORT) -> str:
                       + urllib.parse.quote(name), port=port, timeout=30.0)
     try:
         auskunft = json.loads(roh)
-    except ValueError:
+    except (ValueError, RecursionError):          # RecursionError: "[[[[..." tiefer als der Stapel
+        auskunft = {}
+    if not isinstance(auskunft, dict):
+        # (Gesamtpruefung 22.12.2026: ``[]``, ``null``, ``42`` oder ``"text"`` sind gueltiges JSON, aber kein Objekt -
+        # ``.get`` warf AttributeError, und das faengt kein Aufrufer, der OSError/VersandFehler erwartet.) Es gilt dann
+        # dasselbe wie bei einer unlesbaren Antwort oder einem Objekt ohne ``folder_name``: der Name ohne Endung.
         auskunft = {}
     ordner = auskunft.get("folder_name")
     if not isinstance(ordner, str) or not ordner:

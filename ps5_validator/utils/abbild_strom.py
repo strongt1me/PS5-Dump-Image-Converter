@@ -430,6 +430,19 @@ def _ziel_pfad(ziel: str, rel: str) -> str:
     return z.ziel_pfad(ziel, rel)
 
 
+class NamensgleichFehler(z.ZstdPackFehler):
+    """Zwei Dateien fuer den Ueberlagerungsordner waeren auf diesem Rechner EINE Datei (``sce_sys/Icon0.png`` neben ``icon0.png``).
+
+    Eine Quelle aus einem UFS2-Abbild oder von Linux darf das tragen. Unter Windows ueberschrieb die zweite die erste: Im neuen
+    Abbild trug die erste den Inhalt der zweiten, und die zweite fehlte - ohne jede Meldung (Gesamtpruefung 22.12.2026). Erbt von
+    ``ZstdPackFehler``, damit jeder vorhandene Aufrufer sie faengt; ``erster`` und ``zweiter`` nennen die beiden Pfade.
+    """
+
+    def __init__(self, erster: str, zweiter: str):
+        super().__init__("ampr_zstd.namensgleich: %s | %s" % (erster, zweiter))
+        self.erster, self.zweiter = erster, zweiter
+
+
 def schatten_fuellen(baum: Any, ziel: str, *, programmdateien: bool = False, abbruch: Callable[[], bool] = lambda: False,
                      fortschritt: "Callable[[int, int], None] | None" = None) -> "tuple[list[str], int]":
     """Legt die Dateien in einen kleinen Ordner, die der Einbau braucht: die Systemschicht (``ampr_zstdpack.bleibt_lose``:
@@ -438,12 +451,17 @@ def schatten_fuellen(baum: Any, ziel: str, *, programmdateien: bool = False, abb
 
     Backport, Fake-Signatur, DLC EMU und AMPR EMU arbeiten auf einem Ordner; hier ist es dieser kleine statt eines entpackten
     Spiels. Alles andere bleibt in der Quelle und wird nur gelesen. Rueckgabe: die Pfade der abgelegten Dateien und ihre Bytes.
+
+    Raises:
+        NamensgleichFehler: zwei dieser Dateien waeren auf diesem Rechner eine (:func:`pfadvergleich.zielschluessel`) - vor dem
+            Schreiben der zweiten; der Aufrufer raeumt den Ordner weg.
     """
-    from ps5_validator.utils import ps5_backport
+    from ps5_validator.utils import pfadvergleich, ps5_backport
 
     os.makedirs(ziel, exist_ok=True)
     dateien = baum.dateien()
     abgelegt: list[str] = []
+    schluessel: dict[str, str] = {}
     gesamt_bytes = 0
     for nummer, datei in enumerate(dateien, 1):
         if abbruch():
@@ -471,6 +489,9 @@ def schatten_fuellen(baum: Any, ziel: str, *, programmdateien: bool = False, abb
                 wanted = _kopf(datei) in ps5_backport._KENNUNGEN
         if not wanted:
             continue
+        erster = schluessel.setdefault(pfadvergleich.zielschluessel(rel), rel)
+        if erster != rel:
+            raise NamensgleichFehler(erster, rel)
         voll = _ziel_pfad(ziel, rel)
         os.makedirs(os.path.dirname(voll), exist_ok=True)
         # Ein Schreibfehler (Platte voll, keine Rechte) bleibt ein ``OSError``: ``_mode_exfat_umpacken_strom`` zeigt ihn mit dem

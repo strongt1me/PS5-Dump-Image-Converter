@@ -1671,6 +1671,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   ejecutable permanecen como archivos normales. El cargador de la
   consola los lee antes de que el AMPR EMU llegue siquiera a cargarse;
   si estuvieran en un volumen, el juego ya no arrancaría.
+  Lo mismo vale para otro archivo de arranque en la carpeta principal (por ejemplo
+  <code>tllr-boot.bin</code>): queda suelto incluso con reglas de empaquetado propias.
   Desde v1.9.31 también pertenecen a este grupo <code>cache_ps5/playgo.pgm</code>,
   <code>*.packman</code>, los <code>pgc_*_dummy_file</code> y la carpeta
   <code>movies/</code>: <strong>PlayGo lee sus archivos sin pasar por la
@@ -2373,7 +2375,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p>Tarda lo mismo que la descompresión, y en un título grande son varios minutos. La barra muestra la primera mitad para ello y la lectura posterior para la suma SHA-256 la segunda; CANCELAR actúa de inmediato en ambas partes.</p>
   <p><strong>Límite:</strong> un <code>.ffpfs</code>, un <code>.exFAT</code> y un <code>.ffpkg</code> no llevan sumas de comprobación de sus datos útiles, y tampoco las tiene un bloque que el motor haya guardado sin comprimir. Un bit dañado en mitad de los datos del juego pasa inadvertido para la tarea 8 en esos casos. La estructura, el tamaño y el sistema de archivos se siguen comprobando; quien quiera más seguridad debe comparar la suma de comprobación (SHA-256) de la copia con la del original.</p>
-  <p>En un <code>.exFAT</code>, la tarea 8 comprueba además el comienzo de la imagen: el nombre “EXFAT” en el sector de arranque y la suma de comprobación de la región de arranque. Si falta el nombre o la suma no coincide, el archivo está <strong>dañado</strong> (ya no es solo una indicación); lo mismo ocurre con un <code>.ffpfs</code>/<code>.ffpfsc</code> con una cabecera desconocida.</p>
+  <p>En un <code>.exFAT</code>, la tarea 8 comprueba además el comienzo de la imagen: el nombre “EXFAT” en el sector de arranque y la suma de comprobación de la región de arranque. Si falta el nombre o la suma no coincide, el archivo está <strong>dañado</strong> (ya no es solo una indicación); lo mismo ocurre con un <code>.ffpfs</code>/<code>.ffpfsc</code> con una cabecera desconocida. Después, la tarea 8 recorre una vez la estructura de directorios de la imagen: si no se puede leer, el archivo también está <strong>dañado</strong>.</p>
   <p>Antes de iniciar, el programa comprueba que los orígenes de las tareas 1 a 6 tengan al principio del archivo un identificador plausible: un <code>.exfat</code> o un <code>.ffpkg</code> vacío, mal nombrado o truncado se rechaza con un mensaje, en lugar de producir “con éxito” un resultado pequeño e inservible.</p>
   <div class="kasten">
     <span class="titel">Sin comprobar no es un veredicto</span>
@@ -3058,7 +3060,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     posición en un diario junto a la imagen (<code>&lt;imagen&gt;.undo</code>), después los contenidos nuevos y por último las
     estructuras de gestión del sistema de archivos. Si la escritura se interrumpe (bloqueo, corte de corriente), el programa
     la deshace con ayuda del diario la próxima vez que se abra la imagen y lo comunica. Un cambio ya aplicado por completo no
-    se puede revertir de este modo. Si cierra la ventana con cambios anotados, el programa pregunta y los descarta.</li>
+    se puede revertir de este modo. Antes de la primera escritura, el programa comprueba en <code>.exfat</code> y <code>.ffpkg</code>
+    si la imagen es coherente; si se contradice, no cambia nada e indica el motivo. Si cierra la ventana con cambios anotados, el
+    programa pregunta y los descarta.</li>
   </ol>
   <ul>
     <li><strong><code>.exfat</code></strong> nunca crece. Las imágenes de este programa no tienen clústeres libres; el espacio

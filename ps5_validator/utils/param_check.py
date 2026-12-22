@@ -2040,6 +2040,22 @@ def repariere(daten: dict, *, title_id: str = "", content_id: str = "",
         neu[name] = vorgabe
         aenderungen.append(_satz(texte, "rep_aenderung_8", name=name, wert=wert, vorgabe=vorgabe))
 
+    # -- conceptId und null -------------------------------------------------
+    # Eine Zahl statt Text und ``null`` beanstandet die Pruefung; bis zum 22.12.2026 behob sie die Reparatur nicht, und danach blieb nur
+    # das Angebot, die ganze Datei durch ein Geruest zu ersetzen - samt Verlust der Sprachtitel (Gesamtpruefung). ``null`` heisst
+    # "fehlt": Das Feld geht, der DRM-Wert bekommt seine Vorgabe.
+    konzept = neu.get("conceptId")
+    if "conceptId" in neu and not isinstance(konzept, str):
+        if isinstance(konzept, int) and not isinstance(konzept, bool):
+            neu["conceptId"] = str(konzept)
+            aenderungen.append(_satz(texte, "rep_aenderung_7", name="conceptId", wert=konzept, umgewandelt=neu["conceptId"]))
+        else:
+            del neu["conceptId"]
+            aenderungen.append(_satz(texte, "rep_aenderung_8", name="conceptId", wert=konzept, vorgabe="-"))
+    if "applicationDrmType" in neu and not isinstance(neu["applicationDrmType"], str):
+        aenderungen.append(_satz(texte, "rep_aenderung_8", name="applicationDrmType", wert=neu["applicationDrmType"], vorgabe="standard"))
+        neu["applicationDrmType"] = "standard"
+
     # -- DRM-Wert ----------------------------------------------------------
     drm = neu.get("applicationDrmType")
     if (isinstance(drm, str) and drm not in DRM_TYPEN

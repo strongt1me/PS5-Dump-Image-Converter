@@ -98,6 +98,11 @@ MELDUNGEN: "dict[str, str]" = {
     "cluster_angeschnitten_inhalt_weiter": "Das Abbild ist abgeschnitten: Der belegte Cluster {cluster} liegt nur zu {rest} von "
                                            "{groesse} Bytes im Abbild, sein Inhalt reicht weiter. Speichern füllte die fehlenden "
                                            "Daten mit Nullen – bitte das Abbild neu bauen.",
+    "cluster_doppelt": "Das Abbild widerspricht sich: Cluster {cluster} gehört zu zwei Einträgen (bemerkt bei {pfad}). Nichts "
+                       "wurde geschrieben – Speichern könnte Dateien beschädigen; bitte das Abbild neu bauen.",
+    "cluster_frei_benutzt": "Das Abbild widerspricht sich: Cluster {cluster} gehört zu einem Eintrag, steht in der "
+                            "Belegungs-Bitmap aber als frei. Nichts wurde geschrieben – Speichern könnte Dateien beschädigen; "
+                            "bitte das Abbild neu bauen.",
 }
 
 
@@ -867,6 +872,77 @@ class ExfatAbbild:
         return stueck + bytes(self.cluster_groesse - len(stueck))
 
     # -- Schreiben ------------------------------------------------------------------------------------------------------
+    def _belegung_pruefen(self) -> None:
+        """Vor dem ersten Schreiben: Stimmt die Belegung, mit der dieser Lauf gerechnet hat (Stand im Speicher, also samt Plan)?
+
+        Gesamtpruefung 22.12.2026, gemessen: Fuehrte die Bitmap die 12 Cluster einer vorhandenen Datei als frei, meldete der
+        Editor 12 freie Cluster, legte eine neue Datei hinein und speicherte ohne Fehler - die alte Datei war danach um 8192 Bytes
+        gekuerzt, kein Leser und kein Validator hatte vorher etwas gemeldet. ``pruefen`` haette es gesehen, lief aber nur in den
+        Tests. Geprueft wird hier nur, was Schreiben zerstoererisch macht und fuer jedes gueltige exFAT gilt:
+
+        * ein Cluster, den zwei Eintraege benutzen (wird einer geloescht oder ersetzt, gehoert sein Platz noch dem anderen);
+        * ein Cluster, den ein Eintrag benutzt und den die Bitmap als frei fuehrt (``_zuteilen`` vergibt ihn noch einmal).
+
+        Nicht geprueft: belegt in der Bitmap, aber ohne Eintrag (verlorener Platz, schadet beim Aendern nicht - und Eintraege, die
+        der Editor nicht kennt, duerfen Cluster halten), fehlende Upcase-Tabelle, Kettenlaenge. Gezaehlt wird in einer zweiten
+        Bitmap, nicht je Cluster in einem Woerterbuch: ``pruefen`` braucht dafuer rund 87 Bytes je Cluster (gemessen 26,8 MiB bei
+        307.528 Clustern). Unveraenderte Ordner werden gelesen, aber nicht in den Zwischenspeicher gelegt - sonst kopierte jede
+        spaetere Aenderung (``_transaktion``) sie alle mit.
+
+        Raises:
+            ExfatBearbeitenFehler: ``cluster_doppelt`` oder ``cluster_frei_benutzt``; geschrieben ist dann nichts.
+        """
+        grenze = self.cluster_anzahl + 2
+        cs = self.cluster_groesse
+        fat, lesen = self.fat, struct.unpack_from
+        soll = bytearray((self.cluster_anzahl + 7) // 8)
+
+        def belegen(erster: int, ohne_kette: bool, laenge: int, wer: str) -> None:
+            if erster < 2:
+                return
+            rest = -1                                                       # ueber die FAT, bis die Kette endet (wie ``_kette``)
+            if ohne_kette and laenge > 0:                                   # zusammenhaengend: so viele Cluster, wie die Laenge braucht
+                rest = (laenge + cs - 1) // cs
+                if erster + rest - 2 > self.cluster_anzahl:
+                    raise _fehler("zuordnung_ueber_volumen", cluster=erster, laenge=laenge)
+            c = erster
+            while rest and 2 <= c < grenze:
+                i = c - 2
+                bit = 1 << (i & 7)
+                if soll[i >> 3] & bit:                                      # auch eine Schleife in der Kette endet hier
+                    raise _fehler("cluster_doppelt", cluster=c, pfad=wer)
+                soll[i >> 3] |= bit
+                if rest > 0:
+                    rest -= 1
+                    c += 1
+                else:
+                    c = lesen("<I", fat, c * 4)[0]
+
+        belegen(self.bitmap_cluster, False, 0, "$Bitmap")
+        belegen(self.wurzel_cluster, False, 0, "/")
+        for i in range(0, len(self._wurzel.roh), 32):
+            if self._wurzel.roh[i] == _ENTRY_UPCASE:
+                erster, laenge = struct.unpack_from("<IQ", self._wurzel.roh, i + 0x14)
+                belegen(erster, False, laenge, "$UpCase")
+        # Ein im Speicher geaenderter Ordner am ersten Cluster erkannt, nicht am Pfad: Der Schluessel im Zwischenspeicher ist die
+        # Schreibung des Aufrufers, exFAT findet Ordner aber ohne Ruecksicht auf Gross/Klein.
+        im_speicher = {v.cluster[0]: v for v in self._cache.values() if v.cluster}
+        offen: "list[tuple[str, _Verzeichnis]]" = [("", self._wurzel)]
+        while offen:
+            rel, v = offen.pop()
+            for s in v.saetze:
+                pfad = (rel + "/" + s.name) if rel else s.name
+                ohne_kette = bool(s.flags & _FLAG_NO_FAT_CHAIN)
+                belegen(s.erster, ohne_kette, s.laenge, pfad)               # ein Ordner im Kreis faellt hier als doppelt auf
+                if s.ist_ordner and s.erster >= 2:
+                    kind = im_speicher.get(s.erster)
+                    if kind is None:
+                        kind = self._verzeichnis_laden(s.erster, pfad, (v, s), ohne_kette, s.laenge)
+                    offen.append((pfad, kind))
+        fehlt = int.from_bytes(soll, "little") & ~int.from_bytes(self.bitmap[:len(soll)], "little")
+        if fehlt:
+            raise _fehler("cluster_frei_benutzt", cluster=2 + (fehlt & -fehlt).bit_length() - 1)
+
     def _metadaten_planen(self) -> None:
         """Haengt die geaenderten Teile von FAT und Bitmap als Schreibstellen an (Vergleich mit dem, was auf der Platte steht)."""
         self._fh.seek(self.fat_sektor * self.sektor)
@@ -986,10 +1062,20 @@ class ExfatAbbild:
         hinterlaesst. Ohne Aenderungen geschieht nichts."""
         if not self._plan.stellen and not self._plan.daten:
             return
-        self._metadaten_planen()
-        # Mehrfach geplante Stellen (ein Ordnereintrag, der zweimal geaendert wurde) zu einem Bereich: das Journal prueft beim
-        # Zurueckspielen jede Stelle auf "alt oder neu" (E3), und geschrieben wird jede Stelle nur noch einmal.
-        stellen = stellen_zusammenfassen(self._plan.stellen)
+        # FAT und Bitmap kommen bei JEDEM Speichern frisch dazu und bleiben nicht im Plan (Gesamtpruefung 22.12.2026, gemessen):
+        # ``_metadaten_planen`` haengt nur an, was sich JETZT von der Platte unterscheidet. Scheiterte ein Speichern (Quelldatei
+        # geaendert, Journalgrenze, Platte voll), blieben seine FAT-/Bitmap-Stuecke im Plan stehen; wurde die Aenderung danach
+        # zurueckgenommen oder anders gewaehlt, stimmte der Speicher wieder mit der Platte ueberein, es kam kein neues Stueck dazu -
+        # und das veraltete wurde geschrieben. In 73 von 200 Zufallslaeufen mit gestoerter Quelle war das Abbild danach beschaedigt
+        # (Datei gekuerzt, Bitmap gegen Eintraege); ``pruefen`` im selben Editor sah nichts, weil der Speicher stimmte.
+        eigene = list(self._plan.stellen)
+        try:
+            self._metadaten_planen()
+            # Mehrfach geplante Stellen (ein Ordnereintrag, der zweimal geaendert wurde) zu einem Bereich: das Journal prueft beim
+            # Zurueckspielen jede Stelle auf "alt oder neu" (E3), und geschrieben wird jede Stelle nur noch einmal.
+            stellen = stellen_zusammenfassen(self._plan.stellen)
+        finally:
+            self._plan.stellen = eigene                              # auch wenn schon das Anhaengen scheitert (Lesefehler)
         laenge_vorher = self._wachstum_pruefen(stellen)
         alte: "list[tuple]" = []
         # Auf der Platte belegte Cluster (geloeschte oder ersetzte Datei), in die jetzt Daten kommen: ihr alter Inhalt geht ins Journal.
@@ -999,6 +1085,8 @@ class ExfatAbbild:
         gesichert = len(zu_sichern) * self.cluster_groesse
         if gesichert > _JOURNAL_DATEN_MAX:
             raise _fehler("journal_zu_gross", PlatzFehlt, mib=gesichert >> 20)
+        # Vor Journal und erstem Schreiben (Gesamtpruefung 22.12.2026) - und erst hinter der Journalgrenze, die nichts liest.
+        self._belegung_pruefen()
         # Auch die Datencluster mit ihren neuen Bytes: MkPFS baut exFAT deterministisch, ein Neubau gleicher Lage traegt an allen
         # Verwaltungsstellen die alten Bytes - nur der Inhalt verraet ihn (Gesamtpruefung, R2-J2).
         herkunft = self._neue_clusterbytes()
@@ -1021,6 +1109,9 @@ class ExfatAbbild:
                 self._fh.write(neu)
             self._fh.flush()
             os.fsync(self._fh.fileno())
+            # Solange das Journal liegt, laesst sich alles zuruecknehmen: Die Wurzel wird deshalb VOR dem Entfernen neu gelesen
+            # (Gesamtpruefung 22.12.2026; bis dahin danach - liess sie sich nicht lesen, war das Journal schon weg).
+            wurzel = self._verzeichnis_laden(self.wurzel_cluster, "", None)
         except BaseException:
             try:
                 self._fh.flush()
@@ -1033,7 +1124,7 @@ class ExfatAbbild:
         self._plan = _Plan()
         self._daten_cluster = set()
         self._cache = {}
-        self._wurzel = self._verzeichnis_laden(self.wurzel_cluster, "", None)
+        self._wurzel = wurzel
 
     # -- Pruefung -------------------------------------------------------------------------------------------------------
     def pruefen(self) -> "list[str]":

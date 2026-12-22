@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import sys
@@ -1099,6 +1100,32 @@ def profil_schreiben_aus_baum(ziel: str, baum: Any, arbeiter: int = 0, stufe: An
                            startdateien=lambda: ampr_zstdpack.startdateien_im_baum(baum))
 
 
+def _toml_text(text: str) -> str:
+    """``text`` als TOML-Zeichenkette in Anfuehrungszeichen.
+
+    ``json.dumps`` in der Vorgabe schreibt Zeichen ausserhalb der Grundebene (etwa ein Emoji im Dateinamen) als Ersatzzeichenpaar
+    ``\\ud83d\\ude00`` - das ist in TOML ungueltig, das ganze Profil liess sich dann nicht mehr lesen (Gesamtpruefung 22.12.2026).
+    Darum bleiben die Zeichen, wie sie sind; nur das in TOML verbotene DEL wird umschrieben. Ein Name, der sich nicht als UTF-8
+    schreiben laesst (einzelnes Ersatzzeichen), geht wie bisher hinaus - das Packwerkzeug meldet ihn.
+    """
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(text)
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _toml_lesbar(text: str) -> bool:
+    """Laesst sich ``text`` als TOML lesen?"""
+    import tomllib
+
+    try:
+        tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return False
+    return True
+
+
 def startdateien_lose_halten(profil: str, startdateien: "Iterable[str]") -> bool:
     """Haengt an ein Profil **des Anwenders** eine letzte Regel, die weitere Startdateien des Spiels lose haelt.
 
@@ -1106,21 +1133,36 @@ def startdateien_lose_halten(profil: str, startdateien: "Iterable[str]") -> bool
     ``tllr-boot.bin`` in der Regel nichts; gepackt faende die Konsole sie nicht (``ampr_zstdpack.startdateien_im_ordner``). Gerufen
     wird das mit der **Kopie** neben den Baendern, nie mit der Datei des Anwenders. Steht die Regel schon da, bleibt sie allein.
 
+    Seit der Gesamtpruefung vom 22.12.2026: Die Kopie darf schreibgeschuetzt sein (``copy2`` nimmt das Attribut der Vorlage mit -
+    das Packen scheiterte dann an "Zugriff verweigert"). Und ein Profil, dessen Regeln als ``rule = [...]`` in einer Zeile stehen,
+    wuerde mit einer angehaengten ``[[rule]]`` ungueltig: Es bleibt, wie es ist, und die Rueckgabe ist ``False`` - der Aufrufer
+    sagt dem Anwender, dass er die Regel selbst eintragen muss.
+
     Returns:
-        ``True``, wenn die Regel im Profil steht (auch von einem frueheren Lauf).
+        ``True``, wenn die Regel im Profil steht (auch von einem frueheren Lauf); ``False`` ohne Startdateien oder wenn sie
+        sich nicht anhaengen laesst, ohne das Profil ungueltig zu machen.
     """
     import glob
 
     namen = sorted(glob.escape(rel) for rel in startdateien)
     if not namen:
         return False
-    block = "\n".join(["", STARTDATEI_KENNZEILE, "[[rule]]", 'action = "loose"', "include = %s" % json.dumps(namen), ""])
+    block = "\n".join(["", STARTDATEI_KENNZEILE, "[[rule]]", 'action = "loose"',
+                       "include = [%s]" % ", ".join(_toml_text(name) for name in namen), ""])
     with open(profil, "r", encoding="utf-8", errors="replace") as datei:
         inhalt = datei.read()                                      # nur fuer das Ende; Unlesbares meldet das Packwerkzeug
     if inhalt.endswith(block):
         return True
-    with open(profil, "a", encoding="utf-8", newline="\n") as datei:
-        datei.write(("" if inhalt.endswith("\n") else "\n") + block)
+    anhang = ("" if inhalt.endswith("\n") else "\n") + block
+    if _toml_lesbar(inhalt) and not _toml_lesbar(inhalt + anhang):
+        return False
+    try:
+        with open(profil, "a", encoding="utf-8", newline="\n") as datei:
+            datei.write(anhang)
+    except PermissionError:
+        os.chmod(profil, stat.S_IWRITE | stat.S_IREAD)             # nur die Kopie neben den Baendern, nie die Datei des Anwenders
+        with open(profil, "a", encoding="utf-8", newline="\n") as datei:
+            datei.write(anhang)
     return True
 
 
@@ -1618,7 +1660,7 @@ def sicherheit_schreibweisen(dateien_rels: "Iterable[str]") -> tuple[str, ...]:
 def sicherheitsregel_text(zusatz: "Iterable[str]" = ()) -> str:
     """Der Schlussblock jedes Profils dieses Programms: eine ``loose``-Regel mit :data:`SICHERHEIT_LOSE` und ``zusatz``."""
     zeilen = ["", SICHERHEIT_KENNZEILE, "[[rule]]", 'action = "loose"', "include = ["]
-    zeilen += ["  %s," % json.dumps(m) for m in (*SICHERHEIT_LOSE, *zusatz)]
+    zeilen += ["  %s," % _toml_text(m) for m in (*SICHERHEIT_LOSE, *zusatz)]
     zeilen += ["]", ""]
     return "\n".join(zeilen)
 
@@ -1643,6 +1685,24 @@ def systemdateien_im_pack(zeilen: list[dict[str, Any]]) -> list[str]:
         name = pfad.replace("\\", "/").rsplit("/", 1)[-1].lower()
         if any(fnmatch.fnmatch(name, muster) for muster in SYSTEMDATEIEN):
             getroffen.append(pfad)
+    return getroffen
+
+
+def startdateien_im_pack(zeilen: list[dict[str, Any]], startdateien: "Iterable[str]") -> list[str]:
+    """Welche weiteren Startdateien des Spiels (``ampr_zstdpack.startdateien_im_ordner``) stehen im Manifest als PACK?
+
+    Der Riegel hinter :func:`startdateien_lose_halten`: Laesst sich deren Regel nicht anhaengen (Profil mit ``rule = [...]``), kann
+    eine Regel des Anwenders die Datei doch packen - gepackt findet die Konsole sie nicht (Gesamtpruefung 22.12.2026).
+    """
+    gesucht = {str(rel).replace("\\", "/").lower() for rel in startdateien}
+    getroffen: list[str] = []
+    for zeile in zeilen:
+        if not isinstance(zeile, dict) or not zeile.get("packed"):
+            continue
+        pfad = str(zeile.get("path") or "").replace("\\", "/")
+        rel = pfad[len("/app0/"):] if pfad.lower().startswith("/app0/") else pfad.lstrip("/")
+        if rel.lower() in gesucht:
+            getroffen.append(rel)
     return getroffen
 
 

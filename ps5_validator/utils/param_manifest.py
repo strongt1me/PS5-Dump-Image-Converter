@@ -20,6 +20,8 @@ import re
 from collections import OrderedDict
 from typing import Any
 
+from ps5_validator.utils import file_io
+
 #: Beide Lesefunktionen fangen OSError ab und schreiben dorthin.
 #: Ohne diese Zeile stuerzte der Fehlerbehandler selbst mit einem
 #: NameError ab - aus einem abgefangenen Lesefehler wurde so ein
@@ -361,9 +363,28 @@ def save_manifest_json(data: dict[str, Any], path: str) -> None:
 
 
 def _save_json(data: dict[str, Any], path: str, indent: int) -> None:
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, indent=indent, ensure_ascii=False)
-        f.write("\n")
+    # Erst vollstaendig unter einem Zwischennamen, dann an den Platz der Datei. Bis 22.12.2026
+    # wurde die Datei selbst geoeffnet und damit geleert: Ein Fehler mitten im Schreiben (Platte
+    # voll, ein Wert, den JSON nicht kennt) liess eine halbe param.json zurueck, und an einer
+    # schreibgeschuetzten Datei aus einem kopierten Dump scheiterte schon das Oeffnen
+    # (Gesamtpruefung 22.12.2026, gemessen: PermissionError; nach einem TypeError standen von
+    # der Datei noch 40 Byte da).
+    path = os.fspath(path)
+    zwischen = path + file_io.ZWISCHEN_ENDUNG
+    try:
+        with open(zwischen, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, indent=indent, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())        # auf dem Datentraeger, bevor es den Platz der Datei einnimmt
+        file_io.datei_einsetzen(zwischen, path)
+    except BaseException:
+        try:
+            if os.path.lexists(zwischen):
+                file_io.datei_entfernen(zwischen)
+        except OSError:
+            pass
+        raise
 
 
 def create_default_param(title_id: str = "", content_id: str = "",

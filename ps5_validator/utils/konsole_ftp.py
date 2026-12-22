@@ -32,6 +32,7 @@ die Trennung von Verbindungsfehler und Lesefehler.
 """
 from __future__ import annotations
 
+import contextlib
 import ftplib
 import logging
 import os
@@ -41,6 +42,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Callable, Iterator
+
+from ps5_validator.utils import pfadvergleich
 
 logger = logging.getLogger("PS5Converter.konsole.ftp")
 
@@ -144,7 +147,9 @@ SAETZE = {
     "zu_tief": "{pfad} liegt mehr als {n} Ebenen tief - Verweis im Kreis?",
     "zu_wenig_platz": "Zu wenig Platz in {ordner}: {frei} frei, {noetig} noetig.",
     "verlaesst_ziel": "{pfad} fuehrt aus dem Zielordner heraus - vor dieser Datei beendet.",
-    "windows_name": "{pfad} laesst sich unter Windows nicht speichern (Zeichen wie : oder ? im Namen) - vor dieser Datei beendet.",
+    "windows_name": "{pfad} laesst sich unter Windows nicht speichern (Zeichen wie : oder ? im Namen oder ein Geraetename wie NUL) "
+                    "- vor dieser Datei beendet.",
+    "namensgleich": "{pfad} und {anderer} truegen auf diesem Rechner denselben Namen - vor dieser Datei beendet.",
     "nicht_speicherbar": "{pfad} nicht speicherbar: {grund}",
     "nicht_ladbar": "{pfad} nicht ladbar: {grund}",
     "speichern_nach_lesen": "{pfad} nicht speicherbar: {grund} (der Download wurde zu Ende gelesen, ftpsrv bleibt bedienbar)",
@@ -333,6 +338,51 @@ def verbinden(adresse: str, port: int = FTP_PORT,
     return verbindung
 
 
+def datenzeit_setzen(verbindung: ftplib.FTP, zeit: "float | None" = None) -> None:
+    """Setzt die Wartezeit einer Uebertragung (Vorgabe :data:`DATEN_ZEIT`) - fuer kuenftige Datenverbindungen UND fuer die
+    Steuerverbindung.
+
+    ``verbindung.timeout`` gilt nur fuer Datenverbindungen, die ftplib danach aufbaut. Die Steuerverbindung behielt die 10 s des
+    Aufbaus - auf ihr wartet ftplib aber auf ``150`` (nach ``RETR``/``STOR``) und auf ``226`` (nach dem letzten Block). Liess sich
+    die Konsole dafuer laenger Zeit (anlaufendes Laufwerk, eine grosse Datei wird noch auf die Platte geschrieben), endete die
+    Uebertragung mitten im ``RETR`` - genau das, was ftpsrv lahmlegt (Gesamtpruefung 22.12.2026, gemessen mit einer Attrappe:
+    Steuer-Socket 10,0 s trotz ``timeout = 60``; ``150`` nach 12 s -> Abriss).
+    """
+    zeit = DATEN_ZEIT if zeit is None else zeit
+    verbindung.timeout = zeit
+    steuer = getattr(verbindung, "sock", None)
+    if steuer is not None:
+        try:
+            steuer.settimeout(zeit)
+        except (OSError, ValueError, TypeError):
+            pass
+
+
+@contextlib.contextmanager
+def _datenzeit(verbindung: ftplib.FTP) -> Iterator[None]:
+    """Fuer EINE Uebertragung auf einer geliehenen Verbindung: :func:`datenzeit_setzen`, danach gelten die Zeiten von vorher.
+
+    :func:`datei_holen` und :func:`datei_ablegen` bekommen ihre Verbindung vom Aufrufer - mit den 10 s aus :func:`verbinden`, die
+    fuer kurze Befehle richtig sind (eine ausgeschaltete Konsole soll nach 10 s gemeldet werden, nicht nach 60).
+    """
+    daten_vorher = getattr(verbindung, "timeout", None)
+    steuer = getattr(verbindung, "sock", None)
+    try:
+        steuer_vorher = steuer.gettimeout() if steuer is not None else None
+    except (OSError, AttributeError):
+        steuer, steuer_vorher = None, None
+    datenzeit_setzen(verbindung)
+    try:
+        yield
+    finally:
+        verbindung.timeout = daten_vorher
+        if steuer is not None:
+            try:
+                steuer.settimeout(steuer_vorher)
+            except (OSError, ValueError, TypeError):
+                pass                    # Verbindung schon zu - der naechste Befehl meldet es
+
+
 def _groesse_lesen(wert: object) -> int:
     """Die Groessenangabe einer Auflistung als Zahl; was keine (ASCII-)Zahl bis 18 Stellen ist, zaehlt als 0.
 
@@ -458,6 +508,26 @@ def groesse_schaetzen(adresse: str, fern: str, port: int = FTP_PORT,
         schliessen(verbindung)
 
 
+def _zu_kurz_geholt(verbindung: ftplib.FTP, pfad: str, gelistet: int, geholt: int) -> "int | None":
+    """Kam eine Datei kuerzer an, als die Konsole sie fuehrt? Dann die erwartete Groesse, sonst ``None``.
+
+    Ein Server, der die Datenverbindung frueh schliesst und trotzdem mit ``226`` quittiert, hinterliess in :func:`ordner_holen`
+    eine gekuerzte Datei unter ihrem Endnamen, gezaehlt als geholt (:func:`datei_holen` vergleicht seit jeher mit ``SIZE``;
+    Gesamtpruefung 22.12.2026, gemessen mit einer Attrappe). Massstab ist die Groesse aus der Auflistung; weicht sie ab, wird die
+    Konsole noch einmal gefragt (``SIZE``) - eine Datei, die sich seit dem Auflisten geaendert hat (ein Protokoll), ist kein
+    Uebertragungsfehler. Laenger als gelistet gilt immer (eine Verknuepfung nennt in der Liste ihre eigene Groesse).
+    """
+    if gelistet <= 0 or geholt >= gelistet:
+        return None
+    try:
+        jetzt = groesse_fern(verbindung, pfad)
+    except Exception:  # noqa: BLE001 - ftplib wirft breit; dann zaehlt die Auflistung
+        jetzt = None
+    if jetzt is None:
+        return gelistet
+    return None if geholt >= jetzt else jetzt
+
+
 def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                  port: int = FTP_PORT,
                  auf_fortschritt: "Callable[[Fortschritt], None] | None" = None,
@@ -495,11 +565,11 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
     stand = Fortschritt(dateien_gesamt=dateien_gesamt,
                         bytes_gesamt=bytes_gesamt)
     verbindung = verbinden(adresse, port)
-    # Gilt fuer jede Datenverbindung, die ftplib ab hier aufbaut.
-    verbindung.timeout = DATEN_ZEIT
+    datenzeit_setzen(verbindung)
+    gesehen: dict[str, str] = {}        # Schluessel des Dateisystems -> Pfad, wie die Konsole ihn nennt
 
     try:
-        for pfad, _eintrag in _durchlaufen(verbindung, fern):
+        for pfad, eintrag in _durchlaufen(verbindung, fern):
             if abbruch is not None and abbruch():
                 stand.abgebrochen = True
                 logger.info("Uebertragung auf Wunsch beendet (zwischen zwei "
@@ -515,8 +585,19 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                 raise FtpFehler.aus("windows_name", pfad=relativ)
             datei = ziel / Path(relativ)
             ziel_voll = os.path.abspath(ziel)
-            if os.path.commonpath([ziel_voll, os.path.abspath(datei)]) != ziel_voll:
+            try:
+                bleibt = os.path.commonpath([ziel_voll, os.path.abspath(datei)]) == ziel_voll
+            except ValueError as fehler:
+                # Ein Geraetename (``NUL``, ``CON`` ...): Windows macht daraus ``\\.\NUL`` - kein Pfad im Ziel, sondern das
+                # Geraet. Bis 22.12.2026 kam hier der rohe ValueError von commonpath an (Gesamtpruefung).
+                raise FtpFehler.aus("windows_name", pfad=relativ) from fehler
+            if not bleibt:
                 raise FtpFehler.aus("verlaesst_ziel", pfad=relativ)
+            # ``Data.bin`` neben ``data.bin`` (FreeBSD unterscheidet, Windows und macOS nicht): Die zweite ueberschrieb die
+            # erste, gemeldet wurden zwei Dateien. Umbenennen wuerde den Dump still veraendern - also ehrlich enden.
+            erster = gesehen.setdefault(pfadvergleich.zielschluessel(relativ), relativ)
+            if erster != relativ:
+                raise FtpFehler.aus("namensgleich", pfad=relativ, anderer=erster)
             datei.parent.mkdir(parents=True, exist_ok=True)
 
             stand.aktuell = relativ
@@ -532,6 +613,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
             # Ende gelesen: Eine Ausnahme im Rueckruf wuerde ihn mittendrin
             # abreissen (siehe Modulkopf). Gemeldet wird danach.
             schreibfehler: list[OSError] = []
+            geholt = [0]
             try:
                 def schreiben(block: bytes) -> None:
                     if schreibfehler:
@@ -541,6 +623,7 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                     except OSError as fehler:
                         schreibfehler.append(fehler)
                         return
+                    geholt[0] += len(block)
                     stand.bytes += len(block)
                     if auf_fortschritt is not None:
                         auf_fortschritt(stand)
@@ -571,6 +654,13 @@ def ordner_holen(adresse: str, fern: str, lokal: "str | Path",
                 except OSError:
                     pass
                 raise FtpFehler.aus("speichern_nach_lesen", pfad=relativ, grund=schreibfehler[0]) from schreibfehler[0]
+            soll = _zu_kurz_geholt(verbindung, pfad, eintrag.groesse, geholt[0])
+            if soll is not None:
+                try:
+                    datei.unlink()
+                except OSError:
+                    pass
+                raise FtpFehler.aus("unvollstaendig", pfad=relativ, ist=geholt[0], soll=soll)
 
             stand.dateien += 1
             if auf_fortschritt is not None:
@@ -774,7 +864,7 @@ def wiederverbinden(adresse: str, port: int, versuch: int, versuche: int, pause:
             if versuch >= versuche:
                 raise
             continue
-        verbindung.timeout = DATEN_ZEIT
+        datenzeit_setzen(verbindung)
         return verbindung, versuch
 
 
@@ -830,7 +920,7 @@ def ordner_senden(adresse: str, lokal: "str | Path", fern: str,
                         bytes_gesamt=sum(p.stat().st_size for p in dateien))
 
     verbindung = verbinden(adresse, port)
-    verbindung.timeout = DATEN_ZEIT
+    datenzeit_setzen(verbindung)
     angelegt: set[str] = set()
     appe_geht = True
     try:
@@ -1091,11 +1181,12 @@ def datei_ablegen(verbindung: ftplib.FTP, eingabe: IO[bytes], ziel: str,
     zwischen = ziel + ZWISCHEN_ENDUNG
     merker = _Lesemerker(eingabe)
     try:
-        if callback is None:
-            verbindung.storbinary("STOR %s" % zwischen, merker)
-        else:
-            verbindung.storbinary("STOR %s" % zwischen, merker,
-                                  callback=callback)
+        with _datenzeit(verbindung):
+            if callback is None:
+                verbindung.storbinary("STOR %s" % zwischen, merker)
+            else:
+                verbindung.storbinary("STOR %s" % zwischen, merker,
+                                      callback=callback)
         tatsaechlich = groesse_fern(verbindung, zwischen)
         if tatsaechlich is not None and tatsaechlich != merker.bytes:
             raise GroesseFalsch("%s hat auf der Konsole %d statt %d Byte" % (zwischen, tatsaechlich, merker.bytes),
@@ -1171,7 +1262,8 @@ def datei_holen(verbindung: ftplib.FTP, fern: str, lokal: "str | Path") -> bool:
                 except OSError as fehler:
                     schreibfehler.append(fehler)
 
-            verbindung.retrbinary("RETR %s" % fern, schreiben)
+            with _datenzeit(verbindung):
+                verbindung.retrbinary("RETR %s" % fern, schreiben)
     except ftplib.error_perm as fehler:
         _lokale_zwischendatei_loeschen(zwischen)
         if erwartet is not None:

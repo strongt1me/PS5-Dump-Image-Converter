@@ -368,6 +368,8 @@ class PfsAbbild:
     """Ein flaches, unsigniertes PFS-Abbild zum Aendern in place. ``with PfsAbbild(pfad) as a: a.umbenennen(...); a.speichern()``."""
 
     art = "pfs"
+    #: Der letzte Lauf hat alles geschrieben und uebernommen, nur sein Journal liess sich nicht entfernen (siehe ``speichern``).
+    _journal_haengt = False
     #: Das Abbild waechst bei Bedarf (neue Inhalte kommen hinten an); Platz fehlt nur in der Verwaltung.
     waechst = True
 
@@ -675,10 +677,29 @@ class PfsAbbild:
     def speichern(self) -> None:
         """Erzeugt alle Verwaltungsdaten neu und schreibt: Journal, neue Inhalte, Verwaltung. Ohne Aenderungen geschieht nichts."""
         if not self._geaendert:
+            if self._journal_haengt:
+                # Der letzte Lauf hat alles geschrieben, nur sein Journal blieb liegen (siehe unten). Noch einmal "Anwenden" raeumt
+                # es weg oder meldet den Fehler erneut - sonst meldete dieser Aufruf Erfolg, und das naechste Oeffnen naehme den
+                # Lauf zurueck.
+                journal_entfernen(journal_pfad(self.pfad))
+                self._journal_haengt = False
             return
         with self._transaktion(baum=True):
             self._speichern()
+        # Erst den geschriebenen Stand uebernehmen, dann das Journal entfernen (Gesamtpruefung 22.12.2026, Runde 2, gemessen):
+        # Bisher entfernte ``_speichern`` das Journal selbst. Scheiterte nur das (Virenscanner, Sync-Dienst), stand alles schon im
+        # Abbild, ``_transaktion`` stellte aber Baum, Luecken und Ende von vorher wieder her, und ``_laenge_platte`` blieb alt.
+        # Scheiterte danach ein weiteres Speichern derselben Sitzung mitten im Schreiben, kuerzte das Zurueckspielen das Abbild auf
+        # die Laenge von vor dem ersten Speichern: "Abbild abgeschnitten: 1245184 Byte statt der 1507328 des Kopfes", die zuerst
+        # hinzugefuegte Datei unlesbar, kein Journal mehr da. Jetzt gilt nach vollstaendigem Schreiben der Stand der Platte
+        # (``_laden``); liegt das Journal danach noch (``_journal_haengt``), raeumt es das naechste ``speichern`` weg - mit neuen
+        # Aenderungen ``journal_schreiben`` (erledigt), ohne der Zweig oben. Wird ohne weiteres Speichern geschlossen, nimmt das
+        # naechste Oeffnen den als gescheitert gemeldeten Lauf zurueck (wie bisher). Nebenbei geht das Journal erst weg, wenn sich
+        # das Geschriebene wieder laden laesst (wie bei exFAT und UFS2 seit dem 22.12.2026).
         self._laden()
+        self._journal_haengt = True
+        journal_entfernen(journal_pfad(self.pfad))
+        self._journal_haengt = False
 
     def _speichern(self) -> None:
         ordner, dateien = self._alle()
@@ -826,6 +847,7 @@ class PfsAbbild:
                 alte.append((offset, self._fh.read(min(len(neu), self._laenge_platte - offset)), neu))
         journal_schreiben(journal_pfad(self.pfad), alte,
                           laenge_vorher=self._laenge_platte if neu_laenge > self._laenge_platte else None)
+        self._journal_haengt = False                                  # ein liegengebliebenes, erledigtes hat ``journal_schreiben`` entfernt
         try:
             if neu_laenge > self._laenge_platte:
                 self._fh.truncate(neu_laenge)
@@ -845,7 +867,6 @@ class PfsAbbild:
             self._griff_erneuern()                                   # Puffer nie mehr schreiben (P6)
             journal_zurueckspielen(self.pfad, eigen=True)
             raise
-        journal_entfernen(journal_pfad(self.pfad))
 
     def _daten_schreiben(self, k: _Knoten) -> None:
         erster, bloecke = k.neu_lage                                  # type: ignore[misc]

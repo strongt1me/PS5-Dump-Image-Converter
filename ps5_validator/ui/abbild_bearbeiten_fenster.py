@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 from ps5_validator.utils import abbild_bearbeiten as ab
 from ps5_validator.utils import abbild_direkt
+from ps5_validator.utils import temp_instanzen
 from ps5_validator.utils.i18n import DEFAULT_LANGUAGE, translate
 from ps5_validator.utils.plattform import temp_ordner_anlegen
 
@@ -501,10 +502,14 @@ class BearbeitenFenster:
         self.gespeichert_bei = 0
         self._baum_fuellen()
         try:
-            self.arbeit = temp_ordner_anlegen("ps5conv_bearbeiten_", self.g._get_runtime_temp_dir())
+            basis = self.g._get_runtime_temp_dir()
+            self.arbeit = temp_ordner_anlegen("ps5conv_bearbeiten_", basis)
         except OSError as exc:
             messagebox.showerror(self.t("titlebar.abbild_bearbeiten"), str(exc), parent=self.win)
             return
+        # Ein zweites Programmfenster kennt diesen Arbeitsordner nicht - ohne den Eintrag raeumte es ihn nach zwoelf Stunden
+        # ab, waehrend dieses Fenster noch offen ist (Gesamtpruefung 22.12.2026).
+        temp_instanzen.anmelden(basis)
         self._arbeitsordner_melden(self.arbeit, True)
         self.bild = os.path.normpath(bild)
         self.format_var.set(os.path.splitext(bild)[1].lower())

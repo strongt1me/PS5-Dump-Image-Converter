@@ -278,12 +278,18 @@ def bandname(nummer: int) -> str:
 
 
 def ist_packname(rel: str) -> bool:
-    """Ob ``rel`` (Wurzel des Spiels) der Index oder ein Band ist."""
-    if rel == INDEX_NAME:
+    """Ob ``rel`` (Wurzel des Spiels) der Index oder ein Band ist - ohne Beachtung der Schreibung.
+
+    Windows und exFAT finden ``AMPR_ZSTD.INDEX`` auch unter ``ampr_zstd.index`` (:func:`ist_gepackt`). Bei genauem Vergleich
+    galten solche Packdateien als gewoehnliche Spieldateien: Sie gingen ins neue Pack und wurden danach als "Originale"
+    geloescht - mit ihnen das eben uebernommene Pack (Gesamtpruefung 22.12.2026).
+    """
+    klein = rel.lower()
+    if klein == INDEX_NAME:
         return True
-    return (rel.startswith(VOLUME_PREFIX) and rel.endswith(VOLUME_SUFFIX)
-            and rel[len(VOLUME_PREFIX):-len(VOLUME_SUFFIX)].isdigit()
-            and len(rel[len(VOLUME_PREFIX):-len(VOLUME_SUFFIX)]) >= 3)
+    nummer = klein[len(VOLUME_PREFIX):-len(VOLUME_SUFFIX)]
+    return (klein.startswith(VOLUME_PREFIX) and klein.endswith(VOLUME_SUFFIX)
+            and len(nummer) >= 3 and nummer.isascii() and nummer.isdigit())
 
 
 def bleibt_lose(rel: str) -> bool:
@@ -465,7 +471,11 @@ def _muster_dateien(ordner: str, wert: Any, name: str, nummer: int, zaehler: _Mu
                                  % (name, nummer, datei))
         voll = os.path.join(ordner, *teile)
         echt = os.path.realpath(voll)
-        if os.path.islink(voll) or not os.path.isfile(voll) or os.path.commonpath([wurzel, echt]) != wurzel:
+        try:
+            innen = os.path.commonpath([wurzel, echt]) == wurzel
+        except ValueError:          # Verweis auf ein anderes Laufwerk
+            innen = False
+        if os.path.islink(voll) or not os.path.isfile(voll) or not innen:
             raise ZstdPackFehler("ampr_zstd.regeln_ungueltig: %s (Regel %d): %s ist keine normale Datei im Regelordner"
                                  % (name, nummer, datei))
         groesse = os.path.getsize(voll)
@@ -501,7 +511,8 @@ def regeln_laden(pfad: str) -> Regeln:
         if os.path.getsize(pfad) > PROFIL_MAX_BYTES:
             raise ZstdPackFehler("ampr_zstd.regeln_ungueltig: groesser als 1 MiB")
         with open(pfad, "rb") as fh:
-            daten = tomllib.loads(fh.read().decode("utf-8"))
+            # Mit oder ohne BOM (Editor, PowerShell 5.1) - wie die Musterdateien (Gesamtpruefung 22.12.2026).
+            daten = tomllib.loads(fh.read().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ZstdPackFehler("ampr_zstd.regeln_ungueltig: %s" % exc) from exc
     ergebnis = Regeln(quelle=pfad)
@@ -1556,7 +1567,10 @@ def pruefen(ordner_packs: str, app0: str = "", *, melden: Melder = _stumm,
             summen: "Sequence[int] | None" = None) -> Index:
     """Prueft Index und Baender und - mit ``app0`` - jeden Chunk **Byte fuer Byte** gegen die Quelldateien.
 
-    Ohne ``app0`` wird jeder Chunk nur entpackt (Frame-Pruefsumme, Laenge). Die Rueckgabe ist der Index.
+    Ohne ``app0`` wird jeder Chunk nur entpackt (Frame-Pruefsumme, Laenge). Die Rueckgabe ist der Index. Ein **roh**
+    gespeicherter Chunk (zstd verkleinert ihn nicht) hat im Format keine Pruefsumme: Ohne Quelle und ohne ``summen`` laesst sich
+    sein Inhalt nicht pruefen. ``bericht`` nennt deshalb ``roh_ungeprueft`` (Chunks) und ``roh_ungeprueft_bytes`` - bis zum
+    22.12.2026 hiess es auch dann "Pruefsummen stimmen", und ein gekipptes Bit in einem Rohchunk blieb unbemerkt.
 
     Mit ``stichprobe`` (Fast-Pruefung wie bei Dump Forge) werden Index, Kopf jedes Bandes und die Dateigroessen wie
     sonst vollstaendig geprueft, vom Inhalt aber nur die Stuecke aus :func:`stichprobe_planen` entpackt und verglichen.
@@ -1585,6 +1599,8 @@ def pruefen(ordner_packs: str, app0: str = "", *, melden: Melder = _stumm,
     else:
         gesamt = max(1, index.logische_bytes)
     erledigt = 0
+    roh_ungeprueft = roh_ungeprueft_bytes = 0
+    mit_summen = summen is not None and bool(app0)
     try:
         for nummer in range(len(index.baender)):
             pfad = os.path.join(ordner_packs, bandname(nummer))
@@ -1608,8 +1624,11 @@ def pruefen(ordner_packs: str, app0: str = "", *, melden: Melder = _stumm,
                     entpackt = chunk_entpacken(codec, gelesen, erwartet)
                     if roh is not None and roh[position:position + erwartet] != entpackt:
                         raise ZstdPackFehler("ampr_zstd.inhalt_anders: %s" % datei.pfad)
-                    if summen is not None and app0 and _crc(entpackt) != summen[datei.erster_chunk + erster + k]:
+                    if mit_summen and _crc(entpackt) != summen[datei.erster_chunk + erster + k]:
                         raise ZstdPackFehler("ampr_zstd.inhalt_anders: %s" % datei.pfad)
+                    if codec == CODEC_ROH and roh is None and not mit_summen:
+                        roh_ungeprueft += 1
+                        roh_ungeprueft_bytes += erwartet
                     position += erwartet
                     erledigt += erwartet
                     if fortschritt is not None:
@@ -1622,7 +1641,8 @@ def pruefen(ordner_packs: str, app0: str = "", *, melden: Melder = _stumm,
     if bericht is not None:
         bericht.update(modus="stichprobe" if stichprobe else "voll", geprueft=erledigt,
                        gesamt=index.logische_bytes, startwert=startwert,
-                       vergleich="pruefsummen" if (summen is not None and app0) else ("quelle" if app0 else "keiner"))
+                       vergleich="pruefsummen" if mit_summen else ("quelle" if app0 else "keiner"),
+                       roh_ungeprueft=roh_ungeprueft, roh_ungeprueft_bytes=roh_ungeprueft_bytes)
     melden("ampr_zstd: geprueft, %d Dateien, %d Chunks" % (len(index.dateien), len(index.chunks)))
     return index
 
@@ -1671,7 +1691,7 @@ def pack_bestand_pruefen(auswahl: Auswahl, index_daten: Callable[[], bytes], *, 
     groessen.update(auswahl.gepackt)
     if lz4_zaehlt and any(rel.lower() == _LZ4_MANIFEST or _ist_lz4_band(rel) for rel in groessen):
         return "ampr_zstd.lz4_pack_vorhanden"
-    if INDEX_NAME not in groessen:
+    if not any(rel.lower() == INDEX_NAME for rel in groessen):         # Schreibung wie :func:`ist_packname`
         return ""
     try:
         alt = index_lesen(index_daten())
@@ -1693,27 +1713,46 @@ def uebernehmen(ausgabe: str, app0: str, index: Index, *, melden: Melder = _stum
     alter_index = os.path.join(app0, INDEX_NAME)
     if os.path.exists(alter_index):
         file_io.datei_entfernen(alter_index)        # auch schreibgeschuetzt (Ordner aus einem .ffpkg, 17.12.2026)
-    for name in namen:
-        if abbruch():
-            raise ZstdPackFehler("ampr_pack.abgebrochen")
-        quelle = os.path.join(ausgabe, name)
-        ziel = os.path.join(app0, name)
-        erwartet = os.path.getsize(quelle)
-        try:
-            file_io.datei_ersetzen(quelle, ziel)
-        except OSError:
-            import shutil
-            if os.path.isfile(ziel):
-                file_io.datei_entfernen(ziel)       # ``copy2`` schreibt nicht in eine schreibgeschuetzte Datei
-            shutil.copy2(quelle, ziel)
-            os.remove(quelle)
-        if os.path.getsize(ziel) != erwartet:
-            raise ZstdPackFehler("ampr_zstd.uebernahme: %s" % name)
+    angefasst: list[str] = []
+    fertig = False
+    try:
+        for name in namen:
+            if abbruch():
+                raise ZstdPackFehler("ampr_pack.abgebrochen")
+            quelle = os.path.join(ausgabe, name)
+            ziel = os.path.join(app0, name)
+            erwartet = os.path.getsize(quelle)
+            angefasst.append(ziel)
+            try:
+                file_io.datei_ersetzen(quelle, ziel)
+            except OSError:
+                import shutil
+                if os.path.isfile(ziel):
+                    file_io.datei_entfernen(ziel)       # ``copy2`` schreibt nicht in eine schreibgeschuetzte Datei
+                shutil.copy2(quelle, ziel)
+                os.remove(quelle)
+            if os.path.getsize(ziel) != erwartet:
+                raise ZstdPackFehler("ampr_zstd.uebernahme: %s" % name)
+        fertig = True
+    finally:
+        if not fertig:
+            # Abbruch oder Fehler vor dem Index: Die schon abgelegten Baender laegen sonst ohne Index im Spielordner - toter
+            # Ballast, der mit ins naechste Abbild ginge (Gesamtpruefung 22.12.2026). Die Originale sind noch da.
+            for pfad in angefasst:
+                try:
+                    file_io.datei_entfernen(pfad)
+                except OSError:
+                    pass
     # Baender eines frueheren, groesseren Satzes nennt der neue Index nicht mehr - sie lagen sonst als toter Ballast im Spiel und
     # gingen mit ins Abbild (Gesamtpruefung 14.11.2026, P2).
     entfernt = 0
+    # Verglichen wird nach der Regel dieses Rechners ("dieselbe Datei?"), nicht blind in Kleinschreibung: Unter Windows darf ein
+    # eben abgelegtes Band nie als "altes" fallen, auch wenn das Dateisystem es in anderer Schreibung nennt. Unter Linux ist
+    # ``AMPR_ZSTD-000.PAK`` neben ``ampr_zstd-000.pak`` dagegen eine eigene Datei eines frueheren Satzes - sie bliebe sonst als
+    # Ballast liegen und stiesse im exFAT-Abbild mit dem neuen Band zusammen (Gesamtpruefung 22.12.2026).
+    neue = {_ziel_schluessel(n) for n in namen}
     for name in os.listdir(app0):
-        if ist_packname(name) and name not in namen:
+        if ist_packname(name) and _ziel_schluessel(name) not in neue:
             try:
                 file_io.datei_entfernen(os.path.join(app0, name))
                 entfernt += 1
@@ -1724,23 +1763,29 @@ def uebernehmen(ausgabe: str, app0: str, index: Index, *, melden: Melder = _stum
 
 def originale_entfernen(app0: str, index: Index, *, melden: Melder = _stumm,
                         abbruch: Callable[[], bool] = lambda: False) -> dict[str, int]:
-    """Loescht die gepackten Originale und leer gewordene Ordner. Nur nach erfolgreicher Pruefung aufrufen."""
+    """Loescht die gepackten Originale und leer gewordene Ordner. Nur nach erfolgreicher Pruefung aufrufen.
+
+    ``abbruch`` gilt nur **vor** der ersten Datei: Ein Abbruch mittendrin liess einen Teil der Originale neben dem Pack liegen -
+    erneut packen lehnte das Programm dann ab ("schon gepackt"), und die Reste gingen als Doppelung mit ins Abbild
+    (Gesamtpruefung 22.12.2026). Das Loeschen selbst dauert Sekunden.
+    """
     wurzel = os.path.abspath(app0)
     entfernt = bytes_ = 0
     ordner: set[str] = set()
+    if abbruch():
+        raise ZstdPackFehler("ampr_pack.abgebrochen")
     for datei in index.dateien:
-        if abbruch():
-            raise ZstdPackFehler("ampr_pack.abgebrochen")
         if bleibt_lose(datei.pfad):
             raise ZstdPackFehler("ampr_zstd.system_im_pack: %s" % datei.pfad)
+    for datei in index.dateien:
         voll = ziel_pfad(wurzel, datei.pfad)
+        ordner.add(os.path.dirname(voll))       # auch wenn die Datei schon fehlt: der leere Ordner bliebe sonst stehen
         try:
             file_io.datei_entfernen(voll)
         except FileNotFoundError:
             continue
         entfernt += 1
         bytes_ += datei.groesse
-        ordner.add(os.path.dirname(voll))
     leer = 0
     for o in sorted(ordner, key=len, reverse=True):
         aktuell = o
@@ -1755,6 +1800,46 @@ def originale_entfernen(app0: str, index: Index, *, melden: Melder = _stumm,
     return {"files": entfernt, "bytes": bytes_, "directories": leer}
 
 
+#: Anhang der Zwischendatei beim Entpacken.
+TEIL_ENDUNG = ".zstd-teil"
+
+
+def _teilname(voll: str) -> str:
+    """Die Zwischendatei neben ``voll``: ``<Datei>.zstd-teil``, bei einem sehr langen Namen ein kurzer im selben Ordner.
+
+    Ein Dateiname darf 255 Zeichen lang sein. Mit dem Anhang wurden daraus bis zu 265: Eine Datei mit 246 bis 255 Zeichen liess
+    sich nie entpacken ("Invalid argument"), und nach "Originale weglassen" gab es sie nur noch im Pack (Gesamtpruefung 22.12.2026).
+    """
+    ordner, name = os.path.split(voll)
+    laenge = max(len(name.encode("utf-16-le")) // 2, len(name.encode("utf-8", "surrogatepass")))
+    if laenge + len(TEIL_ENDUNG) <= KONSOLE_NAME_MAX:
+        return voll + TEIL_ENDUNG
+    return os.path.join(ordner, uuid.uuid4().hex + TEIL_ENDUNG)
+
+
+def _ziel_schluessel(rel: str) -> str:
+    """Unter welchem Namen das Dateisystem dieses Rechners ``rel`` fuehrt - zwei Pfade mit gleichem Schluessel sind dort EINE Datei.
+
+    Die Regel steht in :func:`pfadvergleich.zielschluessel` (dieselbe gilt beim Holen von der Konsole).
+    """
+    return pfadvergleich.zielschluessel(rel)
+
+
+def namensgleiche(pfade: "Iterable[str]") -> "tuple[str, str] | None":
+    """Das erste Paar von Pfaden, das auf diesem Rechner dieselbe Datei waere - oder ``None``.
+
+    Ein Pack aus einem UFS2-Abbild oder von Linux kann ``x/ä.dat`` neben ``x/Ä.dat`` tragen (:func:`schreibung_doppelt` deckt
+    nur A-Z, weil nur die die Laufzeit faltet). Entpackt unter Windows ueberschrieb die zweite die erste, gemeldet wurden zwei
+    Dateien (Gesamtpruefung 22.12.2026).
+    """
+    gesehen: dict[str, str] = {}
+    for rel in pfade:
+        erster = gesehen.setdefault(_ziel_schluessel(rel), rel)
+        if erster != rel:
+            return erster, rel
+    return None
+
+
 def entpacken(ordner: str, ziel: str, *, melden: Melder = _stumm,
               abbruch: Callable[[], bool] = lambda: False,
               fortschritt: "Callable[[float], None] | None" = None) -> int:
@@ -1763,8 +1848,15 @@ def entpacken(ordner: str, ziel: str, *, melden: Melder = _stumm,
     Eine vorhandene Datei gleichen Namens wird durch den entpackten Inhalt ersetzt, und zwar atomar: erst entsteht
     ``<Datei>.zstd-teil``, dann ``os.replace``. Bricht ein Lauf ab, bleibt das Original unveraendert und die
     halbe ``.zstd-teil`` wird entfernt. Die Packdateien selbst werden nicht entfernt (das tut der Aufrufer nach Erfolg).
+
+    Raises:
+        ZstdPackFehler: auch ``ampr_zstd.namensgleich``, wenn zwei Dateien des Packs auf diesem Rechner denselben Namen truegen -
+            vor dem ersten Schreiben.
     """
     index = index_laden(ordner)
+    paar = namensgleiche(d.pfad for d in index.dateien)
+    if paar:
+        raise ZstdPackFehler("ampr_zstd.namensgleich: %s | %s" % paar)
     gesamt = max(1, index.logische_bytes)
     erledigt = 0
     handles: dict[int, Any] = {}
@@ -1778,7 +1870,7 @@ def entpacken(ordner: str, ziel: str, *, melden: Melder = _stumm,
                 raise ZstdPackFehler("ampr_pack.abgebrochen")
             voll = ziel_pfad(os.path.abspath(ziel), datei.pfad)
             os.makedirs(os.path.dirname(voll), exist_ok=True)
-            teil = voll + ".zstd-teil"
+            teil = _teilname(voll)
             try:
                 with open(teil, "wb") as aus:
                     for n, (offset, band, gespeichert, codec) in _datei_chunks(index, datei):
@@ -1835,14 +1927,18 @@ def befund(ordner: str) -> dict[str, int]:
             "fehlende_baender": len(fehlend), "erste_fehlende": fehlend[0] if fehlend else ""}
 
 
-def lose_bytes(ordner: str) -> int:
-    """Gesamtgroesse der Dateien, die keine Packdateien sind (so viel wird bei einer Kopie zusaetzlich geschrieben)."""
+def lose_bytes(ordner: str, ohne: "Iterable[str]" = ()) -> int:
+    """Gesamtgroesse der Dateien, die keine Packdateien sind (so viel wird bei einer Kopie zusaetzlich geschrieben).
+
+    ``ohne``: Pfade (mit ``/``), die nicht mitzaehlen - die Originale, die noch neben ihrem Pack liegen; sie kommen aus dem Pack.
+    """
     summe = 0
+    aus = set(ohne)
     wurzel = os.path.abspath(ordner)
     for pfad, _unter, dateien in os.walk(wurzel):
         for name in dateien:
             rel = os.path.relpath(os.path.join(pfad, name), wurzel).replace(os.sep, "/")
-            if not ist_packname(rel):
+            if not ist_packname(rel) and rel not in aus:
                 try:
                     summe += os.path.getsize(os.path.join(pfad, name))
                 except OSError:
@@ -1851,9 +1947,13 @@ def lose_bytes(ordner: str) -> int:
 
 
 def platzbedarf(ordner: str, in_ordner: bool) -> int:
-    """Wie viel Platz das Entpacken braucht: im Ordner die entpackte Groesse, in einem neuen Ordner dazu die losen Dateien."""
+    """Wie viel Platz das Entpacken braucht: im Ordner die entpackte Groesse, in einem neuen Ordner dazu die losen Dateien.
+
+    Originale, die noch neben dem Pack liegen (gepackt ohne "Originale weglassen"), zaehlen nur einmal: Bis zum 22.12.2026
+    standen sie als lose Datei und als Packinhalt in der Rechnung - das Werkzeug lehnte dann mit "nicht genug Platz" ab.
+    """
     index = index_laden(ordner)
-    return index.logische_bytes + (0 if in_ordner else lose_bytes(ordner))
+    return index.logische_bytes + (0 if in_ordner else lose_bytes(ordner, (d.pfad for d in index.dateien)))
 
 
 def entpacken_in_ordner(ordner: str, *, melden: Melder = _stumm, abbruch: Callable[[], bool] = lambda: False,
@@ -1868,7 +1968,12 @@ def entpacken_in_ordner(ordner: str, *, melden: Melder = _stumm, abbruch: Callab
 def entpacken_in_neuen_ordner(ordner: str, ziel: str, *, melden: Melder = _stumm,
                               abbruch: Callable[[], bool] = lambda: False,
                               fortschritt: "Callable[[float], None] | None" = None) -> dict[str, int]:
-    """Legt eine entpackte Kopie des Spiels in ``ziel`` an (neu oder leer); die Packdateien werden nicht kopiert."""
+    """Legt eine entpackte Kopie des Spiels in ``ziel`` an (neu oder leer); die Packdateien werden nicht kopiert.
+
+    Seit 22.12.2026 wie das LZ4-Gegenstueck: Ein Original, das noch neben dem Pack liegt, wird nicht erst kopiert und dann
+    ueberschrieben; leere Verzeichnisse kommen mit; und nach Abbruch oder Fehler bleibt kein halber Ordner liegen, der wie ein
+    Spiel aussieht (ein von diesem Aufruf angelegter Ordner geht ganz, ein vorher leerer wird wieder geleert).
+    """
     import shutil
     ziel = os.path.abspath(ziel)
     if os.path.exists(ziel) and (not os.path.isdir(ziel) or os.listdir(ziel)):
@@ -1877,7 +1982,8 @@ def entpacken_in_neuen_ordner(ordner: str, ziel: str, *, melden: Melder = _stumm
     if pfadvergleich.liegt_in(ziel, ordner):             # geht auch die vorhandenen Elternordner des (noch neuen) Ziels durch
         raise ZstdPackFehler("ampr_zstd.ziel_im_quellordner")
     index = index_laden(ordner)
-    os.makedirs(ziel, exist_ok=True)
+    gepackt = {d.pfad for d in index.dateien}
+    ziel_war_da = os.path.isdir(ziel)
     kopiert = 0
     wurzel = os.path.abspath(ordner)
 
@@ -1885,18 +1991,38 @@ def entpacken_in_neuen_ordner(ordner: str, ziel: str, *, melden: Melder = _stumm
         # Ein nicht lesbarer Unterordner darf nicht still fehlen: sonst waere die "Kopie" unvollstaendig und trotzdem "fertig".
         raise ZstdPackFehler("ampr_zstd.entpacken: %s" % exc) from exc
 
-    for pfad, unter, dateien in os.walk(wurzel, onerror=_lesefehler):
-        unter.sort()
-        for name in sorted(dateien):
-            if abbruch():
-                raise ZstdPackFehler("ampr_pack.abgebrochen")
-            voll = os.path.join(pfad, name)
-            rel = os.path.relpath(voll, wurzel).replace(os.sep, "/")
-            if ist_packname(rel):
-                continue
-            ziel_datei = os.path.join(ziel, *rel.split("/"))
-            os.makedirs(os.path.dirname(ziel_datei), exist_ok=True)
-            shutil.copy2(voll, ziel_datei)
-            kopiert += 1
-    anzahl = entpacken(ordner, ziel, melden=melden, abbruch=abbruch, fortschritt=fortschritt)
+    try:
+        os.makedirs(ziel, exist_ok=True)
+        for pfad, unter, dateien in os.walk(wurzel, onerror=_lesefehler):
+            unter.sort()
+            rel_ordner = os.path.relpath(pfad, wurzel)
+            if rel_ordner != os.curdir:
+                os.makedirs(os.path.join(ziel, rel_ordner), exist_ok=True)       # auch ein leeres Verzeichnis
+            for name in sorted(dateien):
+                if abbruch():
+                    raise ZstdPackFehler("ampr_pack.abgebrochen")
+                voll = os.path.join(pfad, name)
+                rel = os.path.relpath(voll, wurzel).replace(os.sep, "/")
+                if ist_packname(rel) or rel in gepackt:
+                    continue
+                ziel_datei = os.path.join(ziel, *rel.split("/"))
+                os.makedirs(os.path.dirname(ziel_datei), exist_ok=True)
+                shutil.copy2(voll, ziel_datei)
+                kopiert += 1
+        anzahl = entpacken(ordner, ziel, melden=melden, abbruch=abbruch, fortschritt=fortschritt)
+    except BaseException:
+        file_io.schreibschutz_aufheben(ziel)        # ``copy2`` nimmt das Attribut mit (Ordner aus einem .ffpkg)
+        if not ziel_war_da:
+            shutil.rmtree(ziel, ignore_errors=True)
+        else:
+            try:
+                for name in os.listdir(ziel):
+                    pfad = os.path.join(ziel, name)
+                    if os.path.isdir(pfad) and not os.path.islink(pfad):
+                        shutil.rmtree(pfad, ignore_errors=True)
+                    else:
+                        os.remove(pfad)
+            except OSError:
+                pass
+        raise
     return {"files": anzahl, "bytes": index.logische_bytes, "kopiert": kopiert}

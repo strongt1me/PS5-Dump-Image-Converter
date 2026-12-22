@@ -57,12 +57,19 @@ def version_uri_lesen(title_id: str, adresse: str, port: int = 2121,
 
     # Noch nicht im Cache: app.db laden und vollstaendig einlesen.
     db_inhalt = _app_db_laden(adresse, port, zeit)
-    mapping = _app_db_auslesen(db_inhalt)
+    lesefehler: list = []
+    mapping = _app_db_auslesen(db_inhalt, lesefehler)
 
-    with _CACHE_SPERRE:
-        # Nur schreiben, wenn ein anderer Faden nicht schneller war.
-        if schluessel not in _CACHE:
-            _CACHE[schluessel] = mapping
+    # Gemerkt wird nur eine Zuordnung, die ohne Lesefehler aus einer Tabelle mit Zeilen kam (Gesamtpruefung 22.12.2026:
+    # Eine app.db, die sich nicht lesen liess oder nichts enthielt - halbe Datei, kein SQLite, 0 Bytes, Tabelle ohne
+    # Zeilen -, ergab eine leere Zuordnung, und die galt bis zum Programmende: Der naechste Abruf fragte die Konsole nicht
+    # mehr, auch als die Datei in Ordnung war; gemessen an einer FTP-Attrappe, 1 statt 2 RETR). Eine Konsole, die gar
+    # nicht antwortet, war nie betroffen - dann wirft ``_app_db_laden``, und es wird nichts gemerkt.
+    if not lesefehler:
+        with _CACHE_SPERRE:
+            # Nur schreiben, wenn ein anderer Faden nicht schneller war.
+            if schluessel not in _CACHE:
+                _CACHE[schluessel] = mapping
 
     return mapping.get(tid, "")
 
@@ -87,10 +94,16 @@ def _app_db_laden(adresse: str, port: int, zeit: float) -> bytes:
         return ziel.read_bytes()
 
 
-def _app_db_auslesen(db_inhalt: bytes) -> dict[str, str]:
-    """Liest TITLE_ID → VERSION_FILE_URI aus einem SQLite-Dump."""
+def _app_db_auslesen(db_inhalt: bytes, lesefehler: "list | None" = None) -> dict[str, str]:
+    """Liest TITLE_ID → VERSION_FILE_URI aus einem SQLite-Dump.
+
+    ``lesefehler``: eine Liste des Aufrufers. Laesst sich die Datenbank nicht (ganz) lesen oder enthaelt sie keine einzige Zeile,
+    kommt der Grund dort hinein; die Rueckgabe ist dann leer oder unvollstaendig (``version_uri_lesen`` merkt sie sich deshalb nicht).
+    """
     mapping: dict[str, str] = {}
     if not db_inhalt:
+        if lesefehler is not None:
+            lesefehler.append("leere Datei")
         return mapping
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
         tmp_pfad = tmp.name
@@ -123,10 +136,16 @@ def _app_db_auslesen(db_inhalt: bytes) -> dict[str, str]:
                     tid = str(tid_roh or "").strip().upper()
                     if tid and uri:
                         mapping.setdefault(tid, uri)
+            if lesefehler is not None and not mapping and not any(
+                    con.execute("SELECT 1 FROM %s LIMIT 1" % tabelle).fetchone()
+                    for tabelle in ("tbl_appbrowse", "tbl_contentinfo") if tabelle in tabellen):
+                lesefehler.append("keine Zeilen")
         finally:
             con.close()
     except sqlite3.Error as fehler:
         logger.debug("app.db Lesefehler: %s", fehler)
+        if lesefehler is not None:
+            lesefehler.append(fehler)
     finally:
         try:
             Path(tmp_pfad).unlink()
