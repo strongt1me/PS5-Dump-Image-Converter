@@ -138,6 +138,14 @@ reflection; if a future library version renames it, the code falls back to
 `DecompressRange` unchanged). Byte identity with the full extract is covered by the
 harness's selective-extract tests.
 
+Copying a file overlaps its three steps (`InnerImage.CopyExtent`, 2026-12-22; not in upstream): while one 32 MiB
+chunk is decoded, the stored bytes of the next one are read and the previous one is written. Reads and writes each
+stay sequential and on one thread at a time (hard disks). The spans of a chunk are decoded on several threads - half
+of the logical processors, at most 8; `PKG_TOOL_THREADS=N` overrides it, 1 is the old single-threaded way. The
+library's `DecodeSpan` allows that: it and the 68 methods below it store to no static field (checked in the IL of
+build d7090eb6); the one thing the threads would share, the package stream, is replaced by a view of the preloaded
+bytes per thread. `PKG_TOOL_TRACE=1` prints how many ranges went that way. `stream-inner` uses the same copy.
+
 ## Streaming a package: `stream-inner`
 
 `stream-inner <pkg> --plan <file> [--passcode P]` writes the listed files of the `/app0` tree to **stdout as binary

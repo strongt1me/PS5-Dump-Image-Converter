@@ -794,8 +794,10 @@ class BauenTests(unittest.TestCase):
                         and "emulator_bleibt" in ast.unparse(k))
         pruefung = next(k for k in schleife.body if isinstance(k, ast.If))
         self.assertEqual("ps5_backport.emulator_bleibt(ziel_datei)", ast.unparse(pruefung.test))
-        self.assertNotIn("copy2", ast.unparse(ast.Module(body=pruefung.body, type_ignores=[])))
-        self.assertIn("shutil.copy2(quelle, ziel_datei)", ast.unparse(ast.Module(body=pruefung.orelse, type_ignores=[])))
+        for kopieren in ("copy2", "datei_kopieren"):
+            self.assertNotIn(kopieren, ast.unparse(ast.Module(body=pruefung.body, type_ignores=[])))
+        # Seit dem 22.12.2026 ueber eine Zwischendatei (schreibgeschuetzte Ziele, ``file_io.datei_kopieren``).
+        self.assertIn("file_io.datei_kopieren(quelle, ziel_datei)", ast.unparse(ast.Module(body=pruefung.orelse, type_ignores=[])))
         self.assertNotIn("count=len(quellen)", ast.unparse(baum), "die Statuszeile zaehlt nur, was wirklich kopiert wird")
 
     def test_ng_wird_gepackt_und_uebernommen(self) -> None:

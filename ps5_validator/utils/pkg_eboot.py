@@ -12,13 +12,15 @@ Der Leseweg ist der von Dump Forge (``crates/ps5-dump-forge-fpkg``, GPL-3.0-or-l
 2. Das aeussere PFS (``pfs_image.dat``, ``naps_pkg_layout.dat``): 64-KiB-Bloecke, bei einem Paket mit AES-128-XTS verschluesselt
    (Schluessel aus Inhalts-Kennung und Passcode, Vorgabe ``00000000000000000000000000000000``), jeder Block gegen seine SHA3-256 geprueft.
 3. Das innere Abbild: in Bloecken zu 256 KiB mit Kraken verdichtet. Die Beschreibung (``naps_pkg_layout.dat``) sagt, wo jeder Block
-   liegt; gelesen und entpackt werden nur die Bloecke, die ein Bereich beruehrt.
+   liegt; gelesen und entpackt werden nur die Bloecke, die ein Bereich beruehrt. Fuer das SDK wird auch die Beschreibung nicht mehr
+   ganz abgegangen: Ihre Sprungtabelle nennt je 256 KiB den ersten Satz (:class:`_SprungPunkt`, seit 22.12.2026) - der ganze Gang
+   dauerte an 450.835 Bloecken (LEGO Batman, 34 GB) rund 4 s reines Python, und das Fenster ruckelte so lange.
 4. Das innere Dateisystem: Oberblock an der Metadatenbasis, Inode-Tabelle, ein Verzeichnisstrom je Ordner; die Dateien liegen am Stueck
    an ihrer logischen Stelle. Von der ``eboot.bin`` werden nur die ersten KiB gebraucht.
 
 Gelesen wird nur ein Debug-Paket (``.pkg`` aus Forge oder anderen Bauwerkzeugen mit dem Vorgabe-Passcode) mit Kraken-Bloecken. Alles
 andere - Verkaufsfassung, fremder Passcode, Update-Paket (``\\x7fLIH``), flaches Abbild, ein Kraken-Verfahren, das Forge selbst nicht
-liest, ein beschaedigtes Paket - ergibt ``""`` ("nicht zu sagen"), nie eine Vermutung. Es wird nichts veraendert.
+liest, ein auf diesem Weg beschaedigtes Paket - ergibt ``""`` ("nicht zu sagen"), nie eine Vermutung. Es wird nichts veraendert.
 
 Das Modul kennt keine Oberflaeche.
 """
@@ -70,6 +72,9 @@ _MAX_LEERBEREICHE = 100_000
 _MAX_LEERBLOECKE = 262_144
 _AUSSEN_ZWISCHENSPEICHER = 48
 _ENTPACKT_ZWISCHENSPEICHER = 6
+#: Der Sprung in die Beschreibung geht von seinem Satz bis zum letzten Anker zurueck (bei Forge und Sony hoechstens 15 Saetze) und liest
+#: dafuer eine Folge von Laufenden. Laenger ist keine echte Beschreibung - dann wird sie ganz abgegangen.
+_MAX_KETTE = 4096
 
 _HALB = 0x20000
 _UBLOCK = 0x40000
@@ -869,9 +874,19 @@ def _form(blob: bytes, w0: int, w1: int) -> str:
     return "flach"
 
 
-def _beschreiben(blob: bytes) -> "tuple[list[_Beschrieben], int]":
-    """Die Beschreibung abgehen, wie die Konsole es tut: Saetze der Reihe nach, Anker setzen die Ablageposition, Bloecke fuellen den Einhaengepunkt
-    (``kraken_image.rs describe``). Gibt die Bloecke und die Groesse des Einhaengepunkts."""
+class _Plan:
+    """Kopf, Mischungen und Grenztabelle der Beschreibung - alles, was vor den Saetzen steht."""
+
+    __slots__ = ("blob", "u2c_ab", "satz_ab", "saetze", "einhaengen", "mischungen", "grenzen", "leer", "streng")
+
+    def grenze_nach(self, x: int) -> int:
+        """Die naechste Dateigrenze hinter ``x``, sonst das Ende des Einhaengepunkts."""
+        i = bisect.bisect_right(self.grenzen, x)
+        return self.grenzen[i] if i < len(self.grenzen) else self.einhaengen
+
+
+def _plan_lesen(blob: bytes) -> _Plan:
+    """Der Teil der Beschreibung vor den Saetzen, geprueft (``kraken_image.rs describe``, erster Teil)."""
     if len(blob) < 16:
         raise _beschaedigt("die Beschreibung ist kuerzer als ihr Kopf")
     w0, w1 = struct.unpack_from("<QQ", blob, 0)
@@ -900,40 +915,97 @@ def _beschreiben(blob: bytes) -> "tuple[list[_Beschrieben], int]":
     einhaengen = eintraege[-1][0]
     if -(-einhaengen // _UBLOCK) != ublocks or any(e[0] > einhaengen for e in eintraege):
         raise _beschaedigt("die Grenztabelle widerspricht der Groesse des Einhaengepunkts")
-    grenzen = sorted({e[0] for e in eintraege})
-
-    def naechste_grenze(x: int) -> int:
-        i = bisect.bisect_right(grenzen, x)
-        return grenzen[i] if i < len(grenzen) else einhaengen
-
-    leer = {}
+    plan = _Plan()
+    plan.blob, plan.u2c_ab, plan.satz_ab, plan.saetze, plan.einhaengen = blob, fidx_ab + dateien * 6, satz_ab, saetze, einhaengen
+    plan.mischungen, plan.grenzen = tabelle, sorted({e[0] for e in eintraege})
+    plan.streng = blob[satz_ab - 3:satz_ab] == b"\x00\x00\x04"
+    leer: "dict[int, int]" = {}
     leer_bloecke = 0
     for ab, art in eintraege:
         if art == 0x40 and ab < einhaengen and ab not in leer:
-            leer[ab] = naechste_grenze(ab)
+            leer[ab] = plan.grenze_nach(ab)
             leer_bloecke += -(-max(0, leer[ab] - ab) // _UBLOCK)
             if len(leer) > _MAX_LEERBEREICHE or leer_bloecke > _MAX_LEERBLOECKE:
                 # Jeder Leerbereich wird zu eigenen Bloecken; eine gebaute Beschreibung mit Millionen davon brauchte Gigabytes
                 # (gemessen: 2 Mio. -> 598 MB, 19 s), ebenso ein einziger Bereich ueber Terabytes (1 Mio. Bloecke -> 155 MB).
                 # Echte Pakete haben eine Handvoll (LEGO Batman: einen).
                 raise _verfahren("die Beschreibung nennt zu viele Leerbereiche (%d, %d Bloecke)" % (len(leer), leer_bloecke))
+    plan.leer = leer
+    return plan
+
+
+def _leerblock(logisch: int, laenge: int) -> _Beschrieben:
+    blk = _Beschrieben()
+    blk.logisch, blk.laenge, blk.abgelegt_ab, blk.gerade_laenge, blk.abgelegt_laenge = logisch, laenge, 0, 0, 0
+    blk.gerade_lz = blk.ungerade_lz = False
+    blk.modus = blk.mischung = 0
+    return blk
+
+
+def _ankerposition(v: int) -> int:
+    return (((v >> 26) & 0x3FFFFF) << 18) | ((v >> 48) & 0x3FFFF)
+
+
+def _block_aus_satz(plan: _Plan, s: Any, i: int, logisch: int, cursor: int, grenze: int) -> _Beschrieben:
+    """Der Block, den Satz ``i`` beschreibt: er beginnt bei ``logisch`` und liegt ab ``cursor``; ``grenze`` ist die naechste Dateigrenze.
+
+    ``s`` gibt die Saetze als Zahlen (Liste oder :class:`_Satzfolge`). Fuer den ganzen Gang und fuer den Sprung dieselbe Rechnung.
+    """
+    v = s[i]
+    if (logisch % _FENSTER) >> 4 != (v & 0x3FFF):
+        raise _beschaedigt("Satz %d: der logische Anfang widerspricht" % i)
+    deckel = logisch + min(min(grenze, plan.einhaengen) - logisch, _UBLOCK)
+    folge = i + 2 if (v >> 66) & 1 else i + 1
+    laenge = deckel - logisch
+    if folge + 1 < plan.saetze:
+        ab16 = (logisch & ~(_FENSTER - 1)) | ((s[folge] & 0x3FFF) << 4)
+        if ab16 <= logisch & ~0xF:
+            ab16 += _FENSTER
+        tief = ((s[folge - 1] >> 68) & 0xF) if plan.streng else logisch & 0xF
+        genau = ab16 | tief
+        if ab16 + 16 <= deckel or (plan.streng and genau < deckel):
+            laenge = genau - logisch
+    ende = (cursor & ~(_FENSTER - 1)) | ((v >> 48) & 0x3FFFF)
+    if ende < cursor:
+        ende += _FENSTER
+    gerade_laenge = ((v >> 14) & 0x1FFFF) + 1
+    gerade_roh = ((v >> 33) & 1) == 0 and gerade_laenge == min(laenge, _HALB)
+    ungerade_roh = ((v >> 36) & 1) == 0
+    if ende == cursor and gerade_roh and ungerade_roh and laenge > _HALB:
+        ende += _FENSTER
+    if ende == cursor:
+        raise _beschaedigt("Satz %d: ein Block ohne abgelegte Bytes" % i)
+    k = (v >> 44) & 0xF
+    if k == 0:
+        mischung_nr = 0
+    elif k - 1 < len(plan.mischungen):
+        mischung_nr = plan.mischungen[k - 1]
+    else:
+        raise _beschaedigt("Satz %d: Mischungsindex %d hinter der Tabelle (%d)" % (i, k, len(plan.mischungen)))
+    blk = _Beschrieben()
+    blk.logisch, blk.laenge, blk.abgelegt_ab = logisch, laenge, cursor
+    blk.gerade_laenge, blk.abgelegt_laenge = gerade_laenge, ende - cursor
+    blk.gerade_lz, blk.ungerade_lz = ((v >> 33) & 1) == 1, ((v >> 36) & 1) == 1
+    blk.modus, blk.mischung = (v >> 32) & 0x1F, mischung_nr
+    return blk
+
+
+def _beschreiben(blob: bytes) -> "tuple[list[_Beschrieben], int]":
+    """Die Beschreibung abgehen, wie die Konsole es tut: Saetze der Reihe nach, Anker setzen die Ablageposition, Bloecke fuellen den Einhaengepunkt
+    (``kraken_image.rs describe``). Gibt die Bloecke und die Groesse des Einhaengepunkts."""
+    plan = _plan_lesen(blob)
+    saetze, einhaengen, leer, streng = plan.saetze, plan.einhaengen, plan.leer, plan.streng
     aus: "list[_Beschrieben]" = []
 
     def fuellen(logisch: int) -> int:
         while logisch in leer:
             ende = leer[logisch]
             while logisch < ende:
-                laenge = min(ende - logisch, _UBLOCK)
-                blk = _Beschrieben()
-                blk.logisch, blk.laenge, blk.abgelegt_ab, blk.gerade_laenge, blk.abgelegt_laenge = logisch, laenge, 0, 0, 0
-                blk.gerade_lz = blk.ungerade_lz = False
-                blk.modus = blk.mischung = 0
-                aus.append(blk)
-                logisch += laenge
+                aus.append(_leerblock(logisch, min(ende - logisch, _UBLOCK)))
+                logisch += aus[-1].laenge
         return logisch
 
-    streng = blob[satz_ab - 3:satz_ab] == b"\x00\x00\x04"
-    roh = memoryview(blob)
+    roh, satz_ab = memoryview(blob), plan.satz_ab
     s = [int.from_bytes(roh[satz_ab + i * 9:satz_ab + i * 9 + 9], "little") for i in range(saetze)]
     cursor = logisch = 0
     naechster_anker = True
@@ -945,7 +1017,7 @@ def _beschreiben(blob: bytes) -> "tuple[list[_Beschrieben], int]":
         lauf_ende = (v >> 66) & 1
         naechster_anker = lauf_ende == 1 and not anker
         if anker:
-            cursor = (((v >> 26) & 0x3FFFFF) << 18) | ((v >> 48) & 0x3FFFF)
+            cursor = _ankerposition(v)
             abschluss = i + 2 == saetze
             if streng and i > 0 and not abschluss and nibble != (cursor >> 16) & 0xF:
                 raise _beschaedigt("Satz %d: das Nibble der Ankerposition widerspricht" % i)
@@ -955,47 +1027,10 @@ def _beschreiben(blob: bytes) -> "tuple[list[_Beschrieben], int]":
             raise _beschaedigt("Satz %d: das Nibble des genauen Anfangs widerspricht" % i)
         if logisch >= einhaengen:
             raise _beschaedigt("Satz %d: ein Block beginnt bei %#x, am oder hinter dem Ende %#x" % (i, logisch, einhaengen))
-        if (logisch % _FENSTER) >> 4 != (v & 0x3FFF):
-            raise _beschaedigt("Satz %d: der logische Anfang widerspricht" % i)
-        deckel = logisch + min(min(naechste_grenze(logisch), einhaengen) - logisch, _UBLOCK)
-        folge = i + 2 if lauf_ende == 1 else i + 1
-        if folge + 1 < saetze:
-            ab16 = (logisch & ~(_FENSTER - 1)) | ((s[folge] & 0x3FFF) << 4)
-            if ab16 <= logisch & ~0xF:
-                ab16 += _FENSTER
-            tief = ((s[folge - 1] >> 68) & 0xF) if streng else logisch & 0xF
-            genau = ab16 | tief
-            if ab16 + 16 <= deckel or (streng and genau < deckel):
-                laenge = genau - logisch
-            else:
-                laenge = deckel - logisch
-        else:
-            laenge = deckel - logisch
-        ende = (cursor & ~(_FENSTER - 1)) | ((v >> 48) & 0x3FFFF)
-        if ende < cursor:
-            ende += _FENSTER
-        gerade_laenge = ((v >> 14) & 0x1FFFF) + 1
-        gerade_roh = ((v >> 33) & 1) == 0 and gerade_laenge == min(laenge, _HALB)
-        ungerade_roh = ((v >> 36) & 1) == 0
-        if ende == cursor and gerade_roh and ungerade_roh and laenge > _HALB:
-            ende += _FENSTER
-        if ende == cursor:
-            raise _beschaedigt("Satz %d: ein Block ohne abgelegte Bytes" % i)
-        k = (v >> 44) & 0xF
-        if k == 0:
-            mischung_nr = 0
-        elif k - 1 < len(tabelle):
-            mischung_nr = tabelle[k - 1]
-        else:
-            raise _beschaedigt("Satz %d: Mischungsindex %d hinter der Tabelle (%d)" % (i, k, len(tabelle)))
-        blk = _Beschrieben()
-        blk.logisch, blk.laenge, blk.abgelegt_ab = logisch, laenge, cursor
-        blk.gerade_laenge, blk.abgelegt_laenge = gerade_laenge, ende - cursor
-        blk.gerade_lz, blk.ungerade_lz = ((v >> 33) & 1) == 1, ((v >> 36) & 1) == 1
-        blk.modus, blk.mischung = (v >> 32) & 0x1F, mischung_nr
+        blk = _block_aus_satz(plan, s, i, logisch, cursor, plan.grenze_nach(logisch))
         aus.append(blk)
-        cursor = ende
-        logisch += laenge
+        cursor += blk.abgelegt_laenge
+        logisch += blk.laenge
     logisch = fuellen(logisch)
     if logisch != einhaengen:
         raise _beschaedigt("die Bloecke fuellen %#x, der Einhaengepunkt hat %#x" % (logisch, einhaengen))
@@ -1012,6 +1047,10 @@ class _Einhaengepunkt:
         for b in bloecke:
             if b.abgelegt_ab + b.abgelegt_laenge > bild.groesse:
                 raise _beschaedigt("der Block bei %#x laeuft ueber das abgelegte Abbild" % b.logisch)
+
+    def _nummer(self, x: int) -> int:
+        """Die Nummer des Blocks, in dem die logische Stelle ``x`` liegt."""
+        return bisect.bisect_right(self._starts, x) - 1
 
     def _block(self, i: int) -> bytes:
         gefunden = self._zwischen.get(i)
@@ -1031,14 +1070,126 @@ class _Einhaengepunkt:
         if ab < 0 or n < 0 or ab + n > self.groesse:
             raise _beschaedigt("ein Lesevorgang von %d Bytes bei %#x geht ueber den Einhaengepunkt (%#x)" % (n, ab, self.groesse))
         aus = bytearray()
-        i = bisect.bisect_right(self._starts, ab) - 1
         while len(aus) < n:
+            i = self._nummer(ab + len(aus))
             b = self.bloecke[i]
             innen = ab + len(aus) - b.logisch
             nimm = min(b.laenge - innen, n - len(aus))
             aus += self._block(i)[innen:innen + nimm]
-            i += 1
         return bytes(aus)
+
+
+class _Satzfolge:
+    """Die Saetze der Beschreibung als Zahlen, jeder erst beim Zugriff gelesen."""
+
+    __slots__ = ("_roh", "_ab")
+
+    def __init__(self, plan: _Plan) -> None:
+        self._roh, self._ab = plan.blob, plan.satz_ab
+
+    def __getitem__(self, i: int) -> int:
+        ab = self._ab + i * 9
+        return int.from_bytes(self._roh[ab:ab + 9], "little")
+
+
+class _SprungPunkt(_Einhaengepunkt):
+    """Der Einhaengepunkt ueber die Sprungtabelle der Beschreibung: Jeder Block wird erst bestimmt, wenn ein Bereich ihn beruehrt.
+
+    Die Tabelle (``u2c``, je acht Einhaengebloecke 10 Bytes: 3 Bytes Grundwert, sieben Abstaende) nennt zu jedem Einhaengeblock von 256 KiB
+    den ersten Blocksatz, der dort oder dahinter beginnt; so springt auch die Konsole. Von dort geht es bis zum letzten Anker zurueck
+    (er nennt die Ablageposition) und Satz fuer Satz wieder vor, mit derselben Rechnung wie im ganzen Gang (:func:`_block_aus_satz`).
+    Widerspricht dabei etwas, wirft der Punkt :class:`PaketFehler`, und :func:`eboot_sdk` geht die Beschreibung ganz ab.
+    """
+
+    def __init__(self, bild: _AussenDatei, plan: _Plan) -> None:
+        if not plan.streng:
+            raise _verfahren("die Beschreibung ohne 00 00 04 wird nur ganz abgegangen")
+        super().__init__(bild, [], plan.einhaengen)
+        self.plan, self._saetze = plan, _Satzfolge(plan)
+        self.bloecke: "dict[int, _Beschrieben]" = {}      # nach Satznummer; Leerbloecke unter -1 - logische Stelle
+
+    def _erster(self, ublock: int) -> int:
+        ab = self.plan.u2c_ab + (ublock // 8) * 10
+        eintrag = self.plan.blob[ab:ab + 10]
+        nr = int.from_bytes(eintrag[:3], "little")
+        return nr + eintrag[2 + ublock % 8] if ublock % 8 else nr
+
+    def _lauf_ende(self, i: int) -> bool:
+        return bool(self.plan.blob[self.plan.satz_ab + i * 9 + 8] & 4)
+
+    def _ist_anker(self, i: int) -> bool:
+        """Satz 0 ist ein Anker, danach jeder hinter einem Laufende, das selbst keiner ist."""
+        k = i
+        while k > 0 and self._lauf_ende(k - 1):
+            k -= 1
+            if i - k > _MAX_KETTE:
+                raise _beschaedigt("Satz %d: zu viele Laufenden hintereinander" % i)
+        return (k == 0) == ((i - k) % 2 == 0)
+
+    def _tief(self, i: int) -> int:
+        """Der genaue Anfang im Fenster von 256 KiB: 14 Bit im Satz (je 16 Bytes), die letzten vier Bit traegt der Satz davor."""
+        return ((self._saetze[i] & 0x3FFF) << 4) | ((self._saetze[i - 1] >> 68) & 0xF)
+
+    def _nummer(self, x: int) -> int:
+        plan = self.plan
+        g = bisect.bisect_right(plan.grenzen, x) - 1
+        leer_ab = plan.grenzen[g] if g >= 0 else -1
+        if x < plan.leer.get(leer_ab, 0):
+            anfang = leer_ab + (x - leer_ab) // _UBLOCK * _UBLOCK
+            self.bloecke[-1 - anfang] = _leerblock(anfang, min(plan.leer[leer_ab] - anfang, _UBLOCK))
+            return -1 - anfang
+        for ublock in (x // _UBLOCK, x // _UBLOCK - 1):
+            if ublock < 0:
+                break
+            von, bis = self._erster(ublock), self._erster(ublock + 1)
+            if not 0 < von <= bis < plan.saetze:
+                raise _beschaedigt("die Sprungtabelle nennt fuer %#x die Saetze %d bis %d von %d" % (x, von, bis, plan.saetze))
+            for i in range(bis - 1, von - 1, -1):
+                if self._ist_anker(i):
+                    continue
+                anfang = ublock * _UBLOCK + self._tief(i)
+                if anfang <= x:
+                    self._bestimmen(i, anfang)
+                    if x >= anfang + self.bloecke[i].laenge:
+                        raise _beschaedigt("kein Block deckt %#x" % x)
+                    return i
+        raise _beschaedigt("die Sprungtabelle kennt keinen Block fuer %#x" % x)
+
+    def _bestimmen(self, i: int, anfang: int) -> None:
+        """Satz ``i`` (sein Block beginnt bei ``anfang``) und die davor bis zum letzten Anker in ``bloecke`` eintragen."""
+        if i in self.bloecke:
+            return
+        plan, s = self.plan, self._saetze
+        kette = [(i, anfang)]
+        while not self._ist_anker(kette[-1][0] - 1):
+            nr, ende = kette[-1]
+            if len(kette) > _MAX_KETTE:
+                raise _beschaedigt("Satz %d: kein Anker in der Naehe" % i)
+            while True:                                    # vor dem Block kann ein Leerbereich liegen, der keinen Satz hat
+                g = bisect.bisect_left(plan.grenzen, ende) - 1
+                if g < 0 or plan.leer.get(plan.grenzen[g]) != ende:
+                    break
+                ende = plan.grenzen[g]
+            davor = ende - ((ende - self._tief(nr - 1)) % _UBLOCK or _UBLOCK)
+            if davor < 0:
+                raise _beschaedigt("Satz %d: der Block davor begaenne vor dem Einhaengepunkt" % nr)
+            kette.append((nr - 1, davor))
+        anker = kette[-1][0] - 1
+        cursor = _ankerposition(s[anker])
+        if anker > 0 and (s[anker - 1] >> 68) & 0xF != (cursor >> 16) & 0xF:
+            raise _beschaedigt("Satz %d: das Nibble der Ankerposition widerspricht" % anker)
+        erwartet = kette[-1][1]
+        for nr, logisch in reversed(kette):
+            if logisch != erwartet:
+                raise _beschaedigt("Satz %d: der Block beginnt bei %#x statt %#x" % (nr, logisch, erwartet))
+            b = _block_aus_satz(plan, s, nr, logisch, cursor, plan.grenze_nach(logisch))
+            if b.abgelegt_ab + b.abgelegt_laenge > self.bild.groesse:
+                raise _beschaedigt("der Block bei %#x laeuft ueber das abgelegte Abbild" % b.logisch)
+            self.bloecke[nr] = b
+            cursor += b.abgelegt_laenge
+            erwartet = logisch + b.laenge
+            while erwartet in plan.leer:
+                erwartet = plan.leer[erwartet]
 
 
 # ------------------------------------------------------------------------------------------------------------------ inneres Dateisystem
@@ -1191,18 +1342,22 @@ def _beschreibungsdatei(welt: _Aussenwelt) -> _AussenDatei:
     return _AussenDatei(welt.aussen, dinode, "naps_pkg_layout.dat")
 
 
-def oeffnen(fh: Any, passcode: str = STANDARD_PASSCODE) -> _Inneres:
-    """Das innere Dateisystem eines Debug-Pakets; wirft :class:`PaketFehler` (ein ``ValueError``), wenn es sich so nicht lesen laesst."""
+def _bild_und_beschreibung(fh: Any, passcode: str) -> "tuple[_AussenDatei, bytes, int]":
+    """Das abgelegte Abbild, die Beschreibung und die Metadatenbasis eines Debug-Pakets."""
     welt = _aussenwelt(fh, passcode)
     uroot = welt.kind(0, "uroot")
     bild = _AussenDatei(welt.aussen, welt.knoten[welt.kind(uroot, "pfs_image.dat")], "pfs_image.dat")
     beschreibung = _beschreibungsdatei(welt)
-    blob = beschreibung.lesen(0, beschreibung.groesse)
-    return _inneres_aus(bild, blob, welt.kopf.meta_basis)
+    return bild, beschreibung.lesen(0, beschreibung.groesse), welt.kopf.meta_basis
 
 
-def _inneres_aus(bild: _AussenDatei, blob: bytes, meta_basis: int) -> _Inneres:
-    """Das innere Dateisystem aus dem Bild und der Beschreibung ``blob``."""
+def oeffnen(fh: Any, passcode: str = STANDARD_PASSCODE) -> _Inneres:
+    """Das innere Dateisystem eines Debug-Pakets; wirft :class:`PaketFehler` (ein ``ValueError``), wenn es sich so nicht lesen laesst."""
+    return _inneres_aus(*_bild_und_beschreibung(fh, passcode))
+
+
+def _inneres_aus(bild: _AussenDatei, blob: bytes, meta_basis: int, sprung: bool = False) -> _Inneres:
+    """Das innere Dateisystem aus dem Bild und der Beschreibung ``blob``; mit ``sprung`` ueber die Sprungtabelle (:class:`_SprungPunkt`)."""
     if len(blob) < 16:
         raise _beschaedigt("die Beschreibung ist kuerzer als ihr Kopf")
     w0, w1 = struct.unpack_from("<QQ", blob, 0)
@@ -1212,6 +1367,8 @@ def _inneres_aus(bild: _AussenDatei, blob: bytes, meta_basis: int) -> _Inneres:
     form = _form(blob, w0, w1)
     if form == "flach":
         raise PaketFehler("verfahren", "ein flaches inneres Abbild (ohne Kraken) wird nicht gelesen")
+    if sprung:
+        return _Inneres(_SprungPunkt(bild, _plan_lesen(blob)), meta_basis)
     try:
         bloecke, groesse = _beschreiben(blob)
     except PaketFehler:
@@ -1221,22 +1378,33 @@ def _inneres_aus(bild: _AussenDatei, blob: bytes, meta_basis: int) -> _Inneres:
     return _Inneres(_Einhaengepunkt(bild, bloecke, groesse), meta_basis)
 
 
+def _sdk_der_eboot(inneres: _Inneres) -> "str | None":
+    """Das SDK der ``eboot.bin`` als Text (``""``: nicht lesbar), ``None`` ohne ``eboot.bin``."""
+    if inneres.datei("eboot.bin", True) is None:
+        return None
+
+    def lesen(ab: int, laenge: int) -> bytes:
+        return inneres.lesen("eboot.bin", ab, laenge, True)
+
+    return programm_sdk.sdk_text(programm_sdk.sdk_wort_lesen(lesen))
+
+
 def eboot_sdk(pfad: str, passcode: str = STANDARD_PASSCODE) -> str:
     """Das SDK der ``eboot.bin`` eines Pakets als Text (``"10.00"``); ``""``, wenn nichts zu lesen ist. Wirft nie.
 
-    Liest nur die Aussenbloecke und Kraken-Bloecke, die der Weg zur ``eboot.bin`` und deren erste KiB beruehren.
+    Liest nur die Aussenbloecke und Kraken-Bloecke, die der Weg zur ``eboot.bin`` und deren erste KiB beruehren - zuerst ueber die
+    Sprungtabelle der Beschreibung; geht das nicht auf, wird die Beschreibung ganz abgegangen (rund 9 s je Million Bloecke).
     """
     try:
         with open(pfad, "rb") as fh:
-            inneres = oeffnen(fh, passcode)
-            stelle = inneres.datei("eboot.bin", True)
-            if stelle is None:
-                return ""
-
-            def lesen(ab: int, laenge: int) -> bytes:
-                return inneres.lesen("eboot.bin", ab, laenge, True)
-
-            return programm_sdk.sdk_text(programm_sdk.sdk_wort_lesen(lesen))
+            bild, blob, meta_basis = _bild_und_beschreibung(fh, passcode)
+            try:
+                sdk = _sdk_der_eboot(_inneres_aus(bild, blob, meta_basis, True))
+                if sdk != "":
+                    return sdk or ""
+            except (ValueError, KeyError, IndexError, struct.error, OverflowError) as exc:      # ``PaketFehler`` ist ein ValueError
+                logger.debug("Sprungtabelle von %s nicht brauchbar: %s", pfad, exc)
+            return _sdk_der_eboot(_inneres_aus(bild, blob, meta_basis)) or ""
     except PaketFehler as exc:
         logger.debug("Paket nicht gelesen (%s): %s", pfad, exc)
     except (OSError, ValueError, KeyError, IndexError, struct.error, OverflowError, ImportError, MemoryError,

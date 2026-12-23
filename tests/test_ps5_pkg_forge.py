@@ -1402,6 +1402,28 @@ class EinbauSeiteTests(_ForgeBasis):
         self.assertIn("[Prüfung] Alpha: bereits eingebaut – AMPR EMU.\n", self._protokoll_text())
         self.assertNotIn("AMPR EMU.\n\n", self._protokoll_text(), "das Zeilenende der Meldung kommt nicht doppelt")
 
+    def test_ein_paket_wird_nach_der_wahl_nur_einmal_gelesen(self) -> None:
+        """Forenmeldung 22.12.2026: Seite, Seitenleiste und ``[Pruefung]``-Zeilen lasen dasselbe Paket je fuer sich - bei 34 GB zweimal
+        ``inspect`` und zweimal das SDK. Ohne gemeinsame Antwort (Forge konnte nicht lesen) fragt die Seite wie bisher selbst."""
+        fakten = fc.QuellFakten(gepackt="lz4")
+        with mock.patch.object(fc, "quellfakten_lesen", return_value=fakten) as lesen, \
+                mock.patch.object(APP.PS5ConverterGUI, "_forge_befehlszeile", return_value="forge-exe"):
+            info = self._paket("Einmal.pkg")
+            self.assertIs(fakten, info.fakten)
+            self.app._einbauten_der_quelle(info.pfad)                 # was die Seitenleiste fragt
+            self.assertIs(fakten, self.f._quellfakten(info))
+        self.assertEqual(1, lesen.call_count, [a.args[1] for a in lesen.call_args_list])
+
+    def test_die_gemeinsame_antwort_ist_nur_eine_hilfe(self) -> None:
+        eigene = fc.QuellFakten()
+        with mock.patch.object(fc, "quellfakten_lesen", return_value=eigene):
+            info = self._paket("Hilfe.pkg")
+        for gemeinsam in (mock.Mock(return_value=None), mock.Mock(side_effect=RuntimeError("kaputt")), mock.Mock(return_value="?"), None):
+            with self.subTest(gemeinsam=gemeinsam), mock.patch.object(self.app, "_quellfakten_der_quelle", gemeinsam), \
+                    mock.patch.object(fc, "quellfakten_lesen", return_value=eigene) as lesen:
+                self.assertIs(eigene, self.f._fakten_lesen("forge", info, {}))
+                self.assertEqual(1, lesen.call_count)
+
     def test_dieselbe_quelle_wird_nur_einmal_gemeldet(self) -> None:
         ordner = self._spielordner()
         with mock.patch.object(self.app, "_quelle_einbauten_zeilen", return_value=["[Prüfung] X\n"]) as m, \

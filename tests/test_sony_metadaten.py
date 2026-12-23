@@ -375,6 +375,7 @@ class PaketFensterRueckfrageTests(unittest.TestCase):
             info = types.SimpleNamespace(pfad=ordner, ist_ordner=True, fakten=None, fakten_stempel=())
             fenster = types.SimpleNamespace(_bericht_faden=None, _werkzeug_forge=lambda: "forge.exe", _status_emu_pruefen=lambda: None,
                                             _popen_extra=dict)
+            fenster._fakten_lesen = lambda *a: pf.Ps5PkgFenster._fakten_lesen(fenster, *a)
             with mock.patch.object(pf.forge, "quellfakten_lesen",
                                    side_effect=lambda exe, pfad, popen_extra=None: _Fakten(not (sce / "playgo-chunk.dat").exists())) as m:
                 lesen = lambda: pf.Ps5PkgFenster._quellfakten(fenster, info)            # noqa: E731

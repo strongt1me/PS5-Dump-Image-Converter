@@ -4,6 +4,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 using LibProsperoPkg.PFS;
 using LibProsperoPkg.PFS.Compression;
 using LibProsperoPkg.PKG;
@@ -49,6 +52,7 @@ internal sealed class InnerImage : IDisposable
     /// <summary>Number of DecompressRange calls made so far (diagnostics).</summary>
     public int RangeCalls => _blocks.RangeCalls;
     public long RangeBytes => _blocks.RangeBytes;
+    public int ParallelCalls => _blocks.ParallelCalls;
 
     public InnerImage(string packagePath, string passcode, int cacheBlockSize = 1 << 20, int cacheBlocks = 32)
     {
@@ -195,8 +199,8 @@ internal sealed class InnerImage : IDisposable
     /// <summary>
     /// Writes the logical (decompressed) content of <paramref name="file"/> to <paramref name="dest"/>,
     /// exactly as the library's File.Save(path, decompress: true) would. Contiguous plain files
-    /// (every file a PPR direct-offset image holds) take a chunked fast path straight through
-    /// DecompressRange, 32 MiB at a time, so a large file never has to fit in RAM and the
+    /// (every file a PPR direct-offset image holds) take a chunked fast path (<see cref="CopyExtent"/>),
+    /// 32 MiB at a time, so a large file never has to fit in RAM and the
     /// per-call overhead stays negligible; the 1 MiB LRU blocks are for metadata random access.
     /// </summary>
     public void CopyFile(PfsReader.File file, Stream dest, Action<long>? progress = null, int chunkSize = 32 << 20)
@@ -214,13 +218,61 @@ internal sealed class InnerImage : IDisposable
         long remaining = file.size, pos = file.offset;
         if (pos < 0 || pos + remaining > LogicalSize)
             throw new InvalidDataException($"file extent [0x{pos:X},+0x{remaining:X}) lies outside the logical image (0x{LogicalSize:X}).");
-        while (remaining > 0)
+        CopyExtent(pos, remaining, dest, progress, chunkSize);
+    }
+
+    readonly byte[][] _copyBuffers = { Array.Empty<byte>(), Array.Empty<byte>() };
+
+    /// <summary>
+    /// Copies one plain extent of the logical image chunk by chunk. While one chunk is decoded (on several
+    /// threads), the stored bytes of the next one are read and the previous one is written. Reads and writes each
+    /// stay sequential and on one thread at a time, which a hard disk needs.
+    /// </summary>
+    void CopyExtent(long pos, long remaining, Stream dest, Action<long>? progress, int chunkSize)
+    {
+        if (remaining <= 0) return;
+        int size = (int)Math.Min(remaining, chunkSize);
+        var current = _blocks.Load(pos, size, 0);
+        Task<NapsBlockReader.StoredRange?>? reading = null;
+        Task? writing = null;
+        int written = 0;                                   // bytes of the chunk `writing` writes
+        void FinishWrite()
         {
-            int n = (int)Math.Min(remaining, chunkSize);
-            var chunk = _blocks.DecompressRange(pos, n);
-            dest.Write(chunk, 0, n);
-            pos += n; remaining -= n;
-            progress?.Invoke(n);
+            if (writing == null) return;
+            var task = writing; writing = null;
+            task.GetAwaiter().GetResult();
+            progress?.Invoke(written);
+        }
+        try
+        {
+            for (int turn = 0; remaining > 0; turn ^= 1)
+            {
+                int n = (int)Math.Min(remaining, chunkSize), next = (int)Math.Min(remaining - n, chunkSize), other = turn ^ 1;
+                long nextPos = pos + n;
+                // Without preloaded bytes the decoder reads the package itself, so nothing may read beside it.
+                if (next > 0 && current != null) reading = Task.Run(() => _blocks.Load(nextPos, next, other));
+                if (_copyBuffers[turn].Length < n) _copyBuffers[turn] = new byte[size];
+                var buffer = _copyBuffers[turn];
+                _blocks.DecompressInto(pos, buffer, n, current);
+                FinishWrite();                             // frees the other buffer for the next turn
+                written = n;
+                if (next > 0) writing = Task.Run(() => dest.Write(buffer, 0, n));
+                else { dest.Write(buffer, 0, n); progress?.Invoke(n); }
+                pos = nextPos; remaining -= n;
+                if (next == 0) break;
+                if (reading != null)
+                {
+                    var task = reading; reading = null;
+                    current = task.GetAwaiter().GetResult();
+                }
+                else current = _blocks.Load(pos, next, other);
+            }
+        }
+        finally
+        {
+            // A failed step must not leave a read or write running on a stream the caller closes next.
+            foreach (var task in new Task?[] { reading, writing })
+                if (task != null) { try { task.Wait(); } catch (AggregateException) { } }
         }
     }
 
@@ -247,14 +299,7 @@ internal sealed class InnerImage : IDisposable
         long remaining = file.size - start, pos = file.offset + start;
         if (file.offset < 0 || file.offset + file.size > LogicalSize)
             throw new InvalidDataException($"file extent [0x{file.offset:X},+0x{file.size:X}) lies outside the logical image (0x{LogicalSize:X}).");
-        while (remaining > 0)
-        {
-            int n = (int)Math.Min(remaining, chunkSize);
-            var chunk = _blocks.DecompressRange(pos, n);
-            dest.Write(chunk, 0, n);
-            pos += n; remaining -= n;
-            progress?.Invoke(n);
-        }
+        CopyExtent(pos, remaining, dest, progress, chunkSize);
         return start;
     }
 
@@ -277,6 +322,10 @@ internal sealed class InnerImage : IDisposable
 /// built once, the overlapping spans are found by binary search and decoded with the library's
 /// own span decoder (its private DecodeSpan, bound once by reflection — the same code its
 /// DecompressRange runs per span). If that method cannot be bound, the library path is used.
+///
+/// Spans are independent of each other and the decoder keeps no mutable state (checked in the IL of
+/// LibProsperoPkg d7090eb6: DecodeSpan and the 68 methods below it store to no static field), so the spans of
+/// one range are decoded in parallel once their stored bytes are in memory (<see cref="Load"/>).
 /// </summary>
 internal sealed class NapsBlockReader : IMemoryReader
 {
@@ -284,6 +333,7 @@ internal sealed class NapsBlockReader : IMemoryReader
     readonly NapsLayoutDocument _layout;
     readonly ProsperoNapsPlan _plan;
     readonly long _total;
+    readonly long _storedSize;          // of pfs_image.dat; asked once, the decoder threads must not touch the stream
     readonly int _blockSize;
     readonly int _capacity;
     readonly Dictionary<long, LinkedListNode<(long index, byte[] data)>> _map = new();
@@ -309,11 +359,179 @@ internal sealed class NapsBlockReader : IMemoryReader
 
     public int RangeCalls { get; private set; }
     public long RangeBytes { get; private set; }
+    /// <summary>How many of the calls decoded from preloaded bytes, on several threads (diagnostics).</summary>
+    public int ParallelCalls { get; private set; }
+
+    /// <summary>Decoder threads: half of the logical processors, 1 to 8, so the computer stays usable during a
+    /// long extract. PKG_TOOL_THREADS overrides it (1 = one thread, as before).</summary>
+    public static readonly int Threads = DecoderThreads();
+
+    static int DecoderThreads()
+        => int.TryParse(Environment.GetEnvironmentVariable("PKG_TOOL_THREADS"), out int n) && n > 0
+            ? Math.Min(n, 64)
+            : Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
     public NapsBlockReader(Stream pfsImage, NapsLayoutDocument layout, ProsperoNapsPlan plan, int blockSize, int capacity)
     {
         if (blockSize <= 0 || (blockSize & (blockSize - 1)) != 0) throw new ArgumentOutOfRangeException(nameof(blockSize), "power of two required");
-        _pfsImage = pfsImage; _layout = layout; _plan = plan; _total = plan.UncompressedSize; _blockSize = blockSize; _capacity = Math.Max(1, capacity);
+        _pfsImage = pfsImage; _layout = layout; _plan = plan; _total = plan.UncompressedSize; _storedSize = pfsImage.Length; _blockSize = blockSize; _capacity = Math.Max(1, capacity);
+    }
+
+    /// <summary>The stored (still compressed) bytes of the spans one logical range touches, one after the other.</summary>
+    internal sealed class StoredRange
+    {
+        public required int First;             // index of the first span
+        public required int[] Start;           // Start[i] = where span First + i begins in Data; one more entry for the end
+        public required byte[] Data;
+        public int Count => Start.Length - 1;
+    }
+
+    readonly byte[][] _stored = { Array.Empty<byte>(), Array.Empty<byte>() };
+
+    /// <summary>
+    /// Reads the stored bytes of the logical range into buffer <paramref name="slot"/> (0 or 1; valid until the next
+    /// Load with the same slot), neighbouring spans in one read. Null when there is nothing to gain from it (one
+    /// thread only, a single span) or when a span lies outside the package: the caller then decodes without it,
+    /// and the decoder reports the damage.
+    /// </summary>
+    public StoredRange? Load(long offset, int length, int slot)
+    {
+        if (s_decodeSpan == null || Threads < 2 || offset < 0 || length <= 0 || offset + length > _total) return null;
+        var spans = _plan.Spans;
+        long end = offset + length, sum = 0;
+        int first = FirstSpan(offset), count = 0;
+        for (; first + count < spans.Count && spans[first + count].UncompressedOffset < end; count++)
+        {
+            var s = spans[first + count];
+            if (s.StoredOffset < 0 || s.CompressedLength < 0 || s.StoredOffset > _storedSize - s.CompressedLength) return null;
+            sum += s.CompressedLength;
+        }
+        if (count < 2 || sum > int.MaxValue / 2) return null;
+        if (_stored[slot].Length < sum) _stored[slot] = new byte[sum + sum / 8];
+        var data = _stored[slot];
+        var start = new int[count + 1];
+        for (int i = 0; i < count;)
+        {
+            long from = spans[first + i].StoredOffset, to = from;
+            int at = start[i];
+            for (; i < count && spans[first + i].StoredOffset == to; i++)
+            {
+                to += spans[first + i].CompressedLength;
+                start[i + 1] = start[i] + spans[first + i].CompressedLength;
+            }
+            _pfsImage.Position = from;
+            _pfsImage.ReadExactly(data, at, (int)(to - from));
+        }
+        return new StoredRange { First = first, Start = start, Data = data };
+    }
+
+    /// <summary>Decodes the logical range into the start of <paramref name="target"/>, from the bytes
+    /// <see cref="Load"/> read for exactly this range, or from the package when there are none.</summary>
+    public void DecompressInto(long offset, byte[] target, int length, StoredRange? stored)
+    {
+        if (stored == null)
+        {
+            Buffer.BlockCopy(DecompressRange(offset, length), 0, target, 0, length);
+            return;
+        }
+        RangeCalls++; RangeBytes += length; ParallelCalls++;
+        var spans = _plan.Spans;
+        long end = offset + length, decoded = 0;
+        int nextSpan = 0;
+        bool failed = false;
+        try
+        {
+            // The threads take one span after the other from a shared counter: spans cost very differently
+            // (stored, zero, Kraken), and the ranges Parallel.For hands out left half of the threads idle.
+            Parallel.For(0, Math.Min(Threads, stored.Count), new ParallelOptions { MaxDegreeOfParallelism = Threads }, _ =>
+            {
+                var view = new StoredView(_storedSize);
+                long done = 0;
+                try
+                {
+                    for (int i; !Volatile.Read(ref failed) && (i = Interlocked.Increment(ref nextSpan) - 1) < stored.Count;)
+                    {
+                        var span = spans[stored.First + i];
+                        long from = Math.Max(offset, span.UncompressedOffset);
+                        long to = Math.Min(end, span.UncompressedOffset + span.UncompressedLength);
+                        if (from >= to) continue;
+                        view.Show(span.StoredOffset, stored.Data, stored.Start[i], stored.Start[i + 1] - stored.Start[i]);
+                        var data = s_decodeSpan!(view, _layout, span);
+                        int n = (int)(to - from);
+                        Buffer.BlockCopy(data, (int)(from - span.UncompressedOffset), target, (int)(from - offset), n);
+                        done += n;
+                    }
+                }
+                catch { Volatile.Write(ref failed, true); throw; }
+                Interlocked.Add(ref decoded, done);
+            });
+        }
+        catch (AggregateException ex)
+        {
+            ExceptionDispatchInfo.Capture(ex.Flatten().InnerExceptions[0]).Throw();
+        }
+        if (decoded != length)
+            throw new InvalidDataException($"NAPS range [0x{offset:x},+0x{length:x}) has only 0x{decoded:x} decoded bytes.");
+    }
+
+    /// <summary>One thread's read-only view of pfs_image.dat that holds the stored bytes of one span: the library's
+    /// decoder sets Position and reads that span. A read anywhere else ends early, which the decoder reports.</summary>
+    sealed class StoredView : Stream
+    {
+        readonly long _length;
+        long _from;
+        byte[] _data = Array.Empty<byte>();
+        int _start, _count;
+
+        public StoredView(long length) { _length = length; }
+
+        public void Show(long storedOffset, byte[] data, int start, int count)
+        {
+            _from = storedOffset; _data = data; _start = start; _count = count;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _length;
+        public override long Position { get; set; }
+
+        public override int Read(Span<byte> buffer)
+        {
+            long at = Position - _from;
+            if (at < 0 || at >= _count) return 0;
+            int n = (int)Math.Min(buffer.Length, _count - at);
+            _data.AsSpan(_start + (int)at, n).CopyTo(buffer);
+            Position += n;
+            return n;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => Position + offset,
+            _ => _length + offset,
+        };
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>Index of the first span that ends past <paramref name="offset"/>. Spans are ascending in
+    /// UncompressedOffset and cover the image contiguously (BuildPlan validates both).</summary>
+    int FirstSpan(long offset)
+    {
+        var spans = _plan.Spans;
+        int lo = 0, hi = spans.Count - 1, first = spans.Count;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            var s = spans[mid];
+            if (s.UncompressedOffset + s.UncompressedLength > offset) { first = mid; hi = mid - 1; }
+            else lo = mid + 1;
+        }
+        return first;
     }
 
     public byte[] DecompressRange(long offset, int length)
@@ -323,21 +541,11 @@ internal sealed class NapsBlockReader : IMemoryReader
         if (s_decodeSpan == null) return ProsperoNapsImage.DecompressRange(_pfsImage, _layout, offset, length);
         if (length == 0) return Array.Empty<byte>();
 
-        // Spans are ascending in UncompressedOffset and cover the image contiguously (BuildPlan
-        // validates both). Binary search for the first span that ends past `offset`.
         var spans = _plan.Spans;
         long end = offset + length;
-        int lo = 0, hi = spans.Count - 1, first = spans.Count;
-        while (lo <= hi)
-        {
-            int mid = (lo + hi) >> 1;
-            var s = spans[mid];
-            if (s.UncompressedOffset + s.UncompressedLength > offset) { first = mid; hi = mid - 1; }
-            else lo = mid + 1;
-        }
         var result = new byte[length];
         int decoded = 0;
-        for (int i = first; i < spans.Count; i++)
+        for (int i = FirstSpan(offset); i < spans.Count; i++)
         {
             var span = spans[i];
             if (span.UncompressedOffset >= end) break;

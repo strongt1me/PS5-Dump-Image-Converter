@@ -646,7 +646,7 @@ internal static partial class Program
                 Console.WriteLine($"OK — extracted {written.Count} file(s) and {dirTargets.Count} folder(s){extra} to {Path.GetFullPath(outDir)}");
             }
             if (Environment.GetEnvironmentVariable("PKG_TOOL_TRACE") == "1")
-                Console.Error.WriteLine($"[trace] members: {img.RangeCalls} range decodes / {img.RangeBytes:N0} B for {done:N0} B of output");
+                Console.Error.WriteLine($"[trace] members: {img.RangeCalls} range decodes / {img.RangeBytes:N0} B for {done:N0} B of output; {img.ParallelCalls} on {NapsBlockReader.Threads} threads");
             return 0;
         }
         finally

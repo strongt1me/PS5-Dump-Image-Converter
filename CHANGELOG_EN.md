@@ -9,6 +9,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 ## v2.0.10 – in preparation
 
 - **Fixed:** A second launch file in the game's main folder (such as `tllr-boot.bin` in Uncharted: Legacy of Thieves) went into the packs when packing for AMPR EMU, although the PS5 reads it from storage itself. It now always stays loose, even with your own pack rules.
+- **Updated:** Dump Forge 0.7.0 → 0.7.1, on the PC and on the PS5. PS4 packages you build from a game folder or image are now compressed (1.9 instead of 6.5 GB for one game). Dump Forge also blanks broken add-on fields that some PS4 games carry: according to Dump Forge, a package with them could power the console off after installation. **So rebuild PS4 packages made with older versions** instead of installing them.
 - **Fixed:** The list of PS5 updates also showed add-ons (DLC) as updates of the game, for Final Fantasy VII Remake eleven of twelve entries. Now it lists only the updates of the game itself.
 - **Fixed:** Task 8 called a complete image “truncated” when another tool had left out the zeros at the end of the file. If data is really missing, it still says so.
 - **Fixed:** For very large PS5 packages (around 400 GB) the SDK of the programs stayed unknown because their description was above the previous read limit.
@@ -26,6 +27,8 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** With a proxy set in the system, the program could not reach the Payload Manager, ShadowMount+ and PatchDL on the console.
 - **Fixed:** “PKG / FPKG” page: adding a folder together with a file from it listed the package twice, and the display then stopped updating.
 - **Fixed:** “PKG / FPKG” page: for a PS4 game folder the content ID and `{region}` in the output name were missing. The built package always had it.
+- **Fixed:** Unpacking large PS5 packages (“PKG / FPKG” page and as the source of tasks 5 and 6) ran on a single processor core. Now several cores work at the same time, at most half of them, and at a lower priority so that the PC stays usable. How much faster it gets depends on the drives: from a USB hard disk to an SSD it took about a fifth less time.
+- **Fixed:** “PKG / FPKG” page: after selecting a large PS5 package, the program read it several times and the window stuttered. Now it reads the package only once, and the SDK is known in less than a second instead of about five.
 - **Fixed:** A favourite without an open port was not sent on its own again after a restart of the console, and a running game was not detected if a different FTP port was set.
 - **Fixed:** Library, “Rename”: the parts of a split package (`_0`, `_1`, `_sc`) stay together, your own pack profile next to the game moves along, and whatever the running task uses is not renamed. A title with unusual characters stopped the run halfway – without a log for undoing it.
 - **Fixed:** Library, scan: a single title with a damaged character left the list empty for good. Folders named `Media` were skipped silently, games in nested scan folders were shown twice, and an image that was locked for a moment stayed without its cover for up to 90 days.
@@ -36,7 +39,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **New:** KLOG now also explains the error `0x80B21104` (`CE-107872-5`): the target drive has too little free space for the package. The FAQ lists it too, with the space needed.
 - **New:** Task 5 now writes the check report for each game like task 6, also with the target `.pkg`.
 - **New:** kstuff-ng-p2k 1.05.2 by Pharaoh2k is included and kept up to date via “Updates”.
-- **Updated:** Kraken Mount 0.5.1 → 0.6.0, Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (as of 2026-12-18), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
+- **Updated:** Kraken Mount 0.5.1 → 0.6.1 (closing a running homebrew no longer powers the console off), Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (as of 2026-12-18), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
 
 ## v2.0.9 – 2026-12-19
 

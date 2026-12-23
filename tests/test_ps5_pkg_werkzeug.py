@@ -516,6 +516,65 @@ class UmgebungTests(unittest.TestCase):
         self.assertEqual(os.environ.get("TMP"), ohne.get("TMP"))
         self.assertEqual(os.environ.get("TMPDIR"), ohne.get("TMPDIR"))
 
+    def test_das_werkzeug_geht_sparsam_mit_dem_arbeitsspeicher_um(self) -> None:
+        """Forenmeldung 22.12.2026 ("mein PC geht in die Knie"): Mit mehreren Faeden belegt ``extract-inner --members`` ohne diese Vorgaben 1,4 bis
+        2,4 GB, mit ihnen 0,8 GB; am Stueck (der Ausweg ohne ``--members``) 2,9 bis 4,6 gegen 1,4 bis 1,6 GB."""
+        with mock.patch.dict(os.environ):
+            for name in ("DOTNET_GCConserveMemory", "DOTNET_gcConcurrent", "DOTNET_GCHeapHardLimit"):
+                os.environ.pop(name, None)
+            env = wz._umgebung()
+            self.assertEqual(("9", "0", "0"), (env["DOTNET_GCConserveMemory"], env["DOTNET_gcConcurrent"], env["DOTNET_gcServer"]))
+            self.assertNotIn("DOTNET_GCHeapHardLimit", env, "eine feste Grenze liess das Werkzeug mit OutOfMemoryException abbrechen")
+            os.environ["DOTNET_GCConserveMemory"] = "5"
+            # Windows schreibt die Namen in ``dict(os.environ)`` gross; der eigene Wert darf nicht noch einmal daneben stehen.
+            werte = [wert for name, wert in wz._umgebung().items() if name.upper() == "DOTNET_GCCONSERVEMEMORY"]
+            self.assertEqual(["5"], werte, "eine eigene Vorgabe des Anwenders bleibt")
+
+
+class NachrangigTests(unittest.TestCase):
+    """Ein langes Entpacken laesst anderen Programmen den Vortritt - gemessen an einem echten Kindprozess."""
+
+    _FRAGE = ("import os, sys\n"
+              "if sys.platform == 'win32':\n"
+              "    import ctypes\n"
+              "    k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p; k.GetPriorityClass.argtypes = [ctypes.c_void_p]\n"
+              "    print('P', hex(k.GetPriorityClass(k.GetCurrentProcess())))\n"
+              "else:\n"
+              "    import time; time.sleep(0.6)\n"
+              "    print('P', os.getpriority(os.PRIO_PROCESS, 0))\n")
+
+    def _prioritaet(self, **mehr) -> str:
+        rc, aus = wz.laufen(sys.executable, ["-c", self._FRAGE], **mehr)
+        self.assertEqual(0, rc, aus)
+        return next(z for z in aus.splitlines() if z.startswith("P "))[2:]
+
+    def test_nur_ein_nachrangiger_lauf_hat_niedrigere_prioritaet(self) -> None:
+        normal, nachrangig = self._prioritaet(), self._prioritaet(nachrangig=True)
+        self.assertNotEqual(normal, nachrangig)
+        if sys.platform == "win32":
+            self.assertEqual("0x4000", nachrangig, "BELOW_NORMAL_PRIORITY_CLASS")
+
+    @unittest.skipUnless(sys.platform == "win32", "nur Windows")
+    def test_die_flaggen_des_aufrufers_bleiben(self) -> None:
+        extra = {"creationflags": 0x08000000}
+        with mock.patch.object(wz.subprocess, "Popen", side_effect=OSError("nicht gestartet")) as popen, self.assertRaises(wz.Fehler):
+            wz.laufen("x.exe", ["extract-inner"], popen_extra=extra, nachrangig=True)
+        self.assertEqual(0x08000000 | 0x4000, popen.call_args.kwargs["creationflags"])
+        self.assertEqual({"creationflags": 0x08000000}, extra, "die Vorgabe des Aufrufers wird nicht veraendert")
+
+    def test_das_entpacken_laeuft_nachrangig_das_lesen_nicht(self) -> None:
+        laeufe: "list[tuple[str, bool]]" = []
+
+        def laufen(_werkzeug, argumente, **mehr):
+            laeufe.append((argumente[0], bool(mehr.get("nachrangig"))))
+            if argumente[0] == "list-inner":
+                return 0, '{"entries": [{"path": "eboot.bin", "type": "file", "size": 3}]}'
+            return (0, "OK - extracted 1 file(s)\n") if "--members" not in argumente else (1, "[error] nein\n")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(wz, "laufen", side_effect=laufen):
+            wz.extrahieren("x", "a.pkg", os.path.join(tmp, "ziel"), arbeitsordner=tmp)
+        self.assertEqual([("list-inner", False), ("extract-inner", True), ("extract-inner", True)], laeufe)
+
 
 class FensterHilfenTests(unittest.TestCase):
 

@@ -143,7 +143,22 @@ def _umgebung(temp: str | None = None) -> dict[str, str]:
     env.setdefault("DOTNET_NOLOGO", "1")
     env.setdefault("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
     env["DOTNET_gcServer"] = "0"
+    # Sparsam mit dem Arbeitsspeicher (Forenmeldung 22.12.2026: beim Entpacken "geht mein PC in die Knie"). Gemessen an LEGO Batman (34 GB,
+    # entpackt 118 GB): je Datei (``--members``, acht Faeden) Spitze ohne diese zwei 1,4 bis 2,4 GB, mit ihnen 0,8 GB, dafuer 6 bis 16 %
+    # langsamer; am Stueck 2,9 bis 4,6 gegen 1,4 bis 1,6 GB. Eine feste Obergrenze (``DOTNET_GCHeapHardLimit`` 1 GB) taugt nicht: Das Werkzeug
+    # bricht mit OutOfMemoryException ab. Eine eigene Vorgabe des Anwenders bleibt.
+    for name, wert in (("DOTNET_GCConserveMemory", "9"), ("DOTNET_gcConcurrent", "0")):
+        if name not in os.environ:            # nicht ``env.setdefault``: Windows schreibt die Namen in ``dict(os.environ)`` gross, beide staenden darin
+            env[name] = wert
     return env
+
+
+def _nachrangig(prozess: subprocess.Popen) -> None:
+    """Linux und macOS: ein langer Lauf laesst anderen Programmen den Vortritt (Windows: ``creationflags`` in :func:`laufen`)."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, prozess.pid, 10)
+    except (AttributeError, OSError):
+        pass
 
 
 def _beenden(prozess: subprocess.Popen) -> None:
@@ -221,10 +236,11 @@ def menge_kurz(n: int) -> str:
 
 
 def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, abbruch: _Abbruch | None = None,
-           popen_extra: dict | None = None, temp: str | None = None) -> tuple[int, str]:
+           popen_extra: dict | None = None, temp: str | None = None, nachrangig: bool = False) -> tuple[int, str]:
     """Startet das Werkzeug und liest seine Ausgabe zeilenweise (stdout und stderr zusammen).
 
-    ``temp`` setzt zusaetzlich TMP, TEMP und TMPDIR des Werkzeugs auf diesen Ordner (``_umgebung``).
+    ``temp`` setzt zusaetzlich TMP, TEMP und TMPDIR des Werkzeugs auf diesen Ordner (``_umgebung``). ``nachrangig`` startet es mit
+    niedrigerer Prioritaet, damit der PC waehrend eines langen Laufs bedienbar bleibt.
 
     Returns:
         ``(Rueckgabewert, gesamte Ausgabe)``. Bei Abbruch ``(-1, ...)``.
@@ -243,6 +259,8 @@ def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, 
         # Ohne dieses Flag oeffnet jeder Start des Konsolenwerkzeugs ein schwarzes Fenster (gemeldet 31.10.2026: beim
         # Laden eines Pakets drei bis vier hintereinander - die PlayGo-Pruefung rief ``baum`` ohne ``popen_extra``).
         extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if sys.platform == "win32" and nachrangig:
+        extra["creationflags"] |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     if abbruch and abbruch():
         return -1, ""
     try:
@@ -250,6 +268,8 @@ def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, 
                                    stdin=subprocess.DEVNULL, env=_umgebung(temp), bufsize=0, **extra)
     except OSError as exc:
         raise Fehler.aus("pkgwz_startet_nicht", grund=exc) from exc
+    if sys.platform != "win32" and nachrangig:
+        _nachrangig(prozess)
     assert prozess.stdout is not None
     with _LAUFEND_SPERRE:
         _LAUFEND.add(prozess)
@@ -783,7 +803,7 @@ def mitglieder_extrahieren(werkzeug: str, paket: str, ziel: str, pfade: "list[st
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("\n".join(pfade) + "\n")
         rc, aus = laufen(werkzeug, ["extract-inner", paket, ziel, "--members", liste]
-                         + _passcode_args(passcode), zeile=zeile, abbruch=abbruch, popen_extra=popen_extra)
+                         + _passcode_args(passcode), zeile=zeile, abbruch=abbruch, popen_extra=popen_extra, nachrangig=True)
     finally:
         try:
             os.unlink(liste)
@@ -927,7 +947,7 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
                 pass
         raise Fehler(platz_meldung)
     try:
-        rc, aus = laufen(werkzeug, argumente, zeile=jede, abbruch=abbruch, popen_extra=popen_extra)
+        rc, aus = laufen(werkzeug, argumente, zeile=jede, abbruch=abbruch, popen_extra=popen_extra, nachrangig=True)
         if rc == -1:
             raise Fehler("abgebrochen")
         ok = [z for z in aus.splitlines() if z.startswith("OK")]
@@ -935,7 +955,7 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
             if zeile:
                 zeile("[info] Entpacken je Datei gescheitert (%s) - voller Entpack" % _fehlertext(aus))
             rc, aus = laufen(werkzeug, ["extract-inner", paket, ziel] + passcode_args, zeile=jede, abbruch=abbruch,
-                             popen_extra=popen_extra)
+                             popen_extra=popen_extra, nachrangig=True)
             if rc == -1:
                 raise Fehler("abgebrochen")
             ok = [z for z in aus.splitlines() if z.startswith("OK")]

@@ -9,6 +9,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 ## v2.0.10 – in Vorbereitung
 
 - **Behoben:** Eine zweite Startdatei im Hauptordner des Spiels (etwa `tllr-boot.bin` bei Uncharted: Legacy of Thieves) wanderte beim Packen für AMPR EMU in die Packs, obwohl die PS5 sie selbst vom Datenträger liest. Sie bleibt jetzt immer lose, auch mit eigenen Packregeln.
+- **Aktualisiert:** Dump Forge 0.7.0 → 0.7.1, am PC und auf der PS5. PS4-Pakete, die du aus einem Spielordner oder Abbild baust, sind jetzt komprimiert (bei einem Spiel 1,9 statt 6,5 GB). Außerdem leert Dump Forge kaputte Zusatzinhalt-Felder mancher PS4-Spiele: Laut Dump Forge konnte ein Paket damit die Konsole nach der Installation ausschalten. **Baue PS4-Pakete aus älteren Fassungen deshalb neu**, statt sie zu installieren.
 - **Behoben:** Die Liste der PS5-Updates zeigte auch Zusatzinhalte (DLC) als Updates des Spiels, bei Final Fantasy VII Remake elf von zwölf Einträgen. Jetzt stehen dort nur noch die Updates des Spiels.
 - **Behoben:** Aufgabe 8 nannte ein vollständiges Abbild „abgeschnitten“, wenn ein fremdes Werkzeug die Nullen am Dateiende eingespart hatte. Fehlen wirklich Daten, meldet sie es weiterhin.
 - **Behoben:** Bei sehr großen PS5-Paketen (rund 400 GB) blieb das SDK der Programme unbekannt, weil deren Beschreibung über der bisherigen Lesegrenze lag.
@@ -26,6 +27,8 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** Mit einem im System eingetragenen Proxy erreichte das Programm den Payload Manager, ShadowMount+ und PatchDL auf der Konsole nicht.
 - **Behoben:** Seite „PKG / FPKG“: Wer einen Ordner und eine Datei daraus zugleich hinzufügte, bekam das Paket doppelt, und die Anzeige blieb danach stehen.
 - **Behoben:** Seite „PKG / FPKG“: Bei einem PS4-Spielordner fehlten die Content ID und `{region}` im Ausgabenamen. Das gebaute Paket trug sie immer.
+- **Behoben:** Das Entpacken großer PS5-Pakete (Seite „PKG / FPKG“ und als Quelle der Aufgaben 5 und 6) lief auf einem einzigen Prozessorkern. Jetzt arbeiten mehrere Kerne zugleich, höchstens die Hälfte, und mit niedrigerer Priorität, damit der PC bedienbar bleibt. Wie viel schneller es geht, hängt von den Laufwerken ab: Von einer USB-Festplatte auf eine SSD dauerte es rund ein Fünftel weniger.
+- **Behoben:** Seite „PKG / FPKG“: Nach der Auswahl eines großen PS5-Pakets las das Programm es mehrmals, und das Fenster ruckelte. Jetzt liest es das Paket nur einmal, und das SDK steht in weniger als einer Sekunde fest statt nach rund fünf.
 - **Behoben:** Ein Favorit ohne offenen Port wurde nach einem Neustart der Konsole nicht wieder von selbst gesendet, und ein laufendes Spiel wurde nicht erkannt, wenn in den Einstellungen ein anderer FTP-Port stand.
 - **Behoben:** Bibliothek, „Umbenennen“: Teile eines geteilten Pakets (`_0`, `_1`, `_sc`) bleiben zusammen, ein eigenes Packprofil neben dem Spiel zieht mit um, und was die laufende Aufgabe benutzt, wird nicht umbenannt. Ein Titel mit ungewöhnlichen Zeichen brach den Lauf mittendrin ab – ohne Protokoll zum Rückgängigmachen.
 - **Behoben:** Bibliothek, Suche: Ein einziger Titel mit einem beschädigten Zeichen ließ die Liste dauerhaft leer. Ordner namens `Media` wurden still übergangen, Spiele in verschachtelten Suchordnern doppelt gezeigt, und ein kurz gesperrtes Abbild blieb bis zu 90 Tage ohne Titelbild.
@@ -36,7 +39,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Neu:** KLOG erklärt jetzt auch den Fehler `0x80B21104` (`CE-107872-5`): Auf dem Ziellaufwerk ist zu wenig Platz für das Paket frei. Die FAQ nennt ihn ebenfalls, mit dem Platzbedarf.
 - **Neu:** Aufgabe 5 schreibt den Prüfbericht je Spiel jetzt wie Aufgabe 6, auch beim Ziel `.pkg`.
 - **Neu:** kstuff-ng-p2k 1.05.2 von Pharaoh2k liegt bei und wird über „Updates“ aktuell gehalten.
-- **Aktualisiert:** Kraken Mount 0.5.1 → 0.6.0, Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (Stand 18.12.2026), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
+- **Aktualisiert:** Kraken Mount 0.5.1 → 0.6.1 (eine laufende Homebrew schaltet die Konsole beim Schließen nicht mehr aus), Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (Stand 18.12.2026), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
 
 ## v2.0.9 – 19.12.2026
 

@@ -1,14 +1,16 @@
 """Die Konsolenfassung von Dump Forge in ``helloworld/`` bringt die neueste ampr-emu-ng mit (Nutzerwunsch 13.12.2026).
 
 Forge setzt beim Umwandeln auf der PS5 die ampr-emu-ng ein, die in sein ELF einkompiliert ist (``runtime.rs``, als
-zstd-Rahmen eingebettet); einen Schalter fuer eine andere gibt es nicht. Das Programm liefert deshalb ein selbst gebautes
-ELF mit der NG 0.5.4 statt der 0.5.1 der Freigabe (Quelltext und Bauweg in ``helloworld/ps5-dump-forge-0.7.0-ng0.5.4/``).
+zstd-Rahmen eingebettet); einen Schalter fuer eine andere gibt es nicht. Bis 0.7.0 lieferte das Programm deshalb ein selbst
+gebautes ELF; seit 0.7.1 bringt die Freigabe des Autors die NG 0.5.4 mit und liegt unveraendert bei. Traegt eine spaetere
+Freigabe wieder eine aeltere NG als der Versionsspeicher, wird dieser Waechter rot (Bauweg: Skill ``ps5-forge-ng-update``).
 Dieser Waechter entpackt die eingebetteten Rahmen und prueft die Fassung - auch in der Selbstkopie (Stufe 1), die Forge
 nach ``/data/dumpforge`` schreibt und die die Kachel startet.
 """
 from __future__ import annotations
 
 import glob
+import hashlib
 import os
 import re
 import unittest
@@ -19,7 +21,8 @@ PROJEKT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORDNER = os.path.join(PROJEKT, "helloworld")
 #: Die NG, die im Forge-ELF stecken soll - dieselbe wie die neueste "ng" im Versionsspeicher des Programms.
 SOLL = "0.5.4"
-QUELLORDNER = os.path.join(ORDNER, "ps5-dump-forge-0.7.0-ng0.5.4")
+#: Die unveraenderte Freigabe v0.7.1 (``ps5-dump-forge-0.7.1-ps5.elf``, gleich ``SHA256SUMS`` und GitHub-Digest).
+FREIGABE = {"ps5-dump-forge_v0.7.1.elf": "c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632"}
 ZSTD_MAGIE = b"\x28\xb5\x2f\xfd"
 NG_MARKE = re.compile(rb"ampr-emu-ng (\d+\.\d+\.\d+)")
 
@@ -70,6 +73,7 @@ class ForgeKonsolenNgTests(unittest.TestCase):
         dateien = glob.glob(os.path.join(ORDNER, "ps5-dump-forge_v*.elf"))
         if len(dateien) != 1:
             raise AssertionError("genau eine Konsolenfassung von Dump Forge erwartet: %r" % dateien)
+        cls.name = os.path.basename(dateien[0])
         with open(dateien[0], "rb") as f:
             cls.daten = f.read()
 
@@ -92,11 +96,16 @@ class ForgeKonsolenNgTests(unittest.TestCase):
             with self.subTest(fassung=fassung):
                 self.assertEqual(speicher, inhalt)
 
-    def test_quelltext_liegt_bei(self) -> None:
-        # GPL-3.0: Zum selbst gebauten ELF gehoert der entsprechende Quelltext (Aenderung + Bauweg).
-        for name in ("README.md", "ng054.patch"):
-            with self.subTest(datei=name):
-                self.assertTrue(os.path.isfile(os.path.join(QUELLORDNER, name)))
+    def test_unveraenderte_freigabe_oder_quelltext(self) -> None:
+        # GPL-3.0: Zu einem selbst gebauten ELF gehoert der entsprechende Quelltext (Ordner ``ps5-dump-forge-<F>-ng<N>`` mit README
+        # und Patch). Die unveraenderte Freigabe braucht ihn nicht - dann darf auch kein Ordner eines alten Eigenbaus liegen bleiben.
+        ordner = glob.glob(os.path.join(ORDNER, "ps5-dump-forge-*-ng*"))
+        if hashlib.sha256(self.daten).hexdigest() == FREIGABE.get(self.name):
+            self.assertEqual([], ordner)
+        else:
+            self.assertEqual(1, len(ordner), "eigener Bau ohne Quelltext")
+            self.assertTrue(os.path.isfile(os.path.join(ordner[0], "README.md")))
+            self.assertTrue(glob.glob(os.path.join(ordner[0], "*.patch")))
 
     def test_waechter_misst(self) -> None:
         # Gegenprobe: ein Rahmen mit einer anderen NG wird erkannt (sonst bestuende der Waechter auch ohne Fund).

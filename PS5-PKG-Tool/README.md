@@ -5,6 +5,21 @@
 Bibliothek **LibProsperoPkg 1.2.0** (GPL-3.0-or-later; als fertige Datei `src/ffpfsc-pkg-tool/lib/`, die Quelle
 dazu liegt nicht bei - siehe `src/ffpfsc-pkg-tool/lib/README.md`).
 
+Seit 22.12.2026 entpacken `extract-inner --members` und `stream-inner` mit **mehreren Faeden** (eigene Aenderung an `InnerImage.cs`, dazu die
+Zaehler in der Zeile `PKG_TOOL_TRACE` in `Program.cs`; nicht aus dem Upstream, die Versionskonstante bleibt auf 2.5.1). Anlass war eine
+Forenmeldung: Das Entpacken eines grossen Pakets dauerte ewig. Bis dahin las, entpackte und schrieb das Werkzeug nacheinander auf einem Kern.
+Jetzt wird das naechste Stueck (32 MiB) schon gelesen und das vorige geschrieben, waehrend das laufende auf mehreren Faeden entpackt wird: die
+Haelfte der Prozessorkerne, hoechstens acht; `PKG_TOOL_THREADS=1` ist der alte Weg. Einzelheiten in `src/ffpfsc-pkg-tool/README.md`.
+Gemessen an LEGO Batman (34 GB, entpackt 118 GB, von einer USB-Festplatte auf eine SSD), die ersten 30 % (35 GB): 227 und 218 s statt 272 s.
+Jetzt bremsen die Laufwerke - diese SSD schreibt dauerhaft rund 250 MB/s. Nur gelesen und geprueft, ohne zu schreiben, das ganze Paket 585
+statt 1360 s (der Rechner war in beiden Laeufen auch anderweitig ausgelastet). Spitze des Arbeitsspeichers mit den Vorgaben des Programms
+(`ps5_pkg_werkzeug._umgebung`) 0,8 GB.
+Gegen das alte Werkzeug geprueft, SHA-256 jeder Datei, ueberall gleich: LEGO Batman (169 Dateien, 117,9 GB, grosse Dateien auch ab der Mitte),
+Crazy Chicken Shooter (48 Dateien), das AES-verschluesselte HOMEBREWLOADER und ein selbst gebautes AES-Paket mit einer 70-MB-Datei; nicht
+lesbare Pakete geben dieselbe Meldung. Waechter: `tests/test_pkg_werkzeug_faeden.py`.
+`ffpfsc-pkg-tool.dll` ist in allen vier Ordnern neu gebaut (nur diese Datei je Ordner; die drei x64-Dateien sind byte-gleich). Gelaufen ist sie
+nur unter Windows; Linux und macOS sind nicht gemessen.
+
 Geprueft am 18.11.2026: **ps5-ultrapack 2.6.0** (18.11.2026) ist **nicht** uebernommen, die Versionskonstante bleibt auf **2.5.1**. Anders als
 2.4.2 bis 2.5.1 aendert 2.6.0 den C#-Teil in der Sache: Der Vergleich 2.5.1 bis 2.6.0 nennt unter `backend/native/src/ffpfsc-pkg-tool/` die neuen
 Dateien `InnerInPackage.cs` (schreibt das innere Abbild gleich an seinen Platz im Paket) und `SourceImage.cs` (liest eine `.ffpfs`/`.ffpfsc` als

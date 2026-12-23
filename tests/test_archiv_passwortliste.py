@@ -29,6 +29,12 @@ from ps5_validator.utils import archiv_quelle   # noqa: E402
 
 SIEBENZIP = archiv_quelle.siebenzip_suchen([str(PROJEKT)])
 
+
+def _arbeitsordner(ordner) -> "list[str]":
+    """Was im Arbeitsordner liegt - ohne die Kennung dieses Programmfensters (``temp_instanzen``, sie geht am Programmende)."""
+    from ps5_validator.utils import temp_instanzen
+    return [n for n in os.listdir(ordner) if not n.startswith(temp_instanzen.ANFANG)]
+
 try:
     import tkinter as tk
     _WURZEL = tk._default_root or tk.Tk()
@@ -231,13 +237,13 @@ class SammelTests(_MitApp):
         self.assertTrue(ok)
         self.assertEqual([("Spiel", False, True)], [(os.path.basename(s), m, sch) for s, m, sch in self.gesehen])
         self.assertIn(mock.call("pack_folder", "ffpfsc"), frage.call_args_list)
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"))
 
     def test_braucht_der_weg_einen_ordner_wird_vorher_ganz_entpackt(self) -> None:
         ok, _frage = self._lauf("folder", False)
         self.assertTrue(ok)
         self.assertEqual([("Spiel", True, False)], [(os.path.basename(s), m, sch) for s, m, sch in self.gesehen])
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"))
 
 
 class KommandozeileTests(unittest.TestCase):

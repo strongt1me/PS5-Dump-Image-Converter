@@ -2718,9 +2718,27 @@ class Ps5PkgFenster:
         if not exe or not (info.ist_ordner or forge.ist_paket(info.pfad)):
             return None
         self._status_emu_pruefen()
-        info.fakten = forge.quellfakten_lesen(exe, info.pfad, popen_extra=self._popen_extra())
+        info.fakten = self._fakten_lesen(exe, info, self._popen_extra())
         info.fakten_stempel = stempel
         return info.fakten
+
+    def _fakten_lesen(self, exe: str, info: "wz.PaketInfo", popen_extra: dict) -> "forge.QuellFakten | None":
+        """Forges Fakten zu ``info``: Ein Paket liest das Hauptfenster nur einmal je Datei - Seitenleiste, ``[Pruefung]``-Zeilen und diese
+        Seite teilen sich die Antwort (``_quellfakten_der_quelle``).
+
+        Bis 22.12.2026 las diese Seite jedes Paket ein zweites Mal (Forenmeldung, gemessen an LEGO Batman, 34 GB: zweimal ``inspect`` und
+        zweimal das SDK der ``eboot.bin``). Einen Spielordner merkt das Hauptfenster nicht: Er kann sich unter den Haenden aendern.
+        """
+        gemeinsam = None if info.ist_ordner else getattr(self.g, "_quellfakten_der_quelle", None)
+        if callable(gemeinsam):
+            try:
+                fakten = gemeinsam(info.pfad)
+            except Exception as exc:  # noqa: BLE001 - dann liest die Seite selbst
+                logger.debug("Gemeinsame Fakten zu %s nicht lesbar: %s", info.pfad, exc)
+                fakten = None
+            if isinstance(fakten, forge.QuellFakten):
+                return fakten
+        return forge.quellfakten_lesen(exe, info.pfad, popen_extra=popen_extra)
 
     def _status_emu_pruefen(self) -> None:
         """Zeigt "Pruefe, was der Quelle fehlt ..." und zeichnet sofort - danach kann ein langes Lesen den Hauptfaden belegen."""
@@ -3072,7 +3090,7 @@ class Ps5PkgFenster:
                 return
             if info.fakten is None and exe and (info.ist_ordner or forge.ist_paket(info.pfad)):
                 stempel = forge.ordner_stempel(info.pfad) if info.ist_ordner else ()
-                fakten = forge.quellfakten_lesen(exe, info.pfad, popen_extra=popen_extra)
+                fakten = self._fakten_lesen(exe, info, popen_extra)
                 if fakten is not None:
                     info.fakten_stempel = stempel            # vor den Fakten: Wer sie sieht, sieht auch ihren Stempel
                     info.fakten = fakten

@@ -31,6 +31,12 @@ except Exception:   # noqa: BLE001 - keine Anzeige
     _WURZEL = None
 
 
+def _arbeitsordner(ordner) -> "list[str]":
+    """Was im Arbeitsordner liegt - ohne die Kennung dieses Programmfensters (``temp_instanzen``, sie geht am Programmende)."""
+    from ps5_validator.utils import temp_instanzen
+    return [n for n in os.listdir(ordner) if not n.startswith(temp_instanzen.ANFANG)]
+
+
 def _zip_mit_spiel(ordner: Path, name: str, *, unterordner: str = "") -> Path:
     """Ein ZIP mit einem Mini-Spiel; ``unterordner`` leer = das Spiel liegt an der Wurzel des Archivs."""
     archiv = ordner / name
@@ -83,7 +89,7 @@ class BlockierendEntpackenTests(unittest.TestCase):
         wurzel, entpackt, fehler = self.app._archiv_blockierend_entpacken(str(archiv))
         self.assertEqual(("", ""), (wurzel, entpackt))
         self.assertTrue(fehler)
-        self.assertEqual([], os.listdir(self.t / "arbeit"), "der Entpackordner ist weg")
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"), "der Entpackordner ist weg")
 
     def test_kein_zip_ist_ein_fehler(self) -> None:
         archiv = self.t / "kaputt.zip"
@@ -91,7 +97,7 @@ class BlockierendEntpackenTests(unittest.TestCase):
         _wurzel, entpackt, fehler = self.app._archiv_blockierend_entpacken(str(archiv))
         self.assertEqual("", entpackt)
         self.assertTrue(fehler)
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"))
 
     def test_7z_ohne_siebenzip_wird_gemeldet(self) -> None:
         archiv = self.t / "x.7z"
@@ -100,7 +106,7 @@ class BlockierendEntpackenTests(unittest.TestCase):
             _wurzel, entpackt, fehler = self.app._archiv_blockierend_entpacken(str(archiv))
         self.assertEqual("", entpackt)
         self.assertTrue(fehler)
-        self.assertEqual([], os.listdir(self.t / "arbeit"), "vor dem Anlegen eines Ordners gemeldet")
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"), "vor dem Anlegen eines Ordners gemeldet")
 
     def test_wegraeumen_entfernt_nur_eigene_entpackordner(self) -> None:
         fremd = self.t / "wichtig"
@@ -246,7 +252,7 @@ class SchleifenTests(unittest.TestCase):
         self.assertTrue(da, "beim Umwandeln lag der entpackte Spielordner da")
         self.assertEqual("Spiel Eins", os.path.basename(quelle))
         self.assertEqual(str(archiv), ergebnisse[0]["source"], "das Ergebnis nennt das Archiv, nicht den Temp-Ordner")
-        self.assertEqual([], os.listdir(self.t / "arbeit"), "nach dem Lauf liegt nichts mehr da")
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"), "nach dem Lauf liegt nichts mehr da")
 
     def test_mehrere_archive_und_ein_ordner_nacheinander(self) -> None:
         a = _zip_mit_spiel(self.t, "A.zip")
@@ -260,7 +266,7 @@ class SchleifenTests(unittest.TestCase):
         self.assertEqual(["A", "C", "PPSA00002"], [os.path.basename(s) for s, _ in self.gesehen])
         self.assertTrue(all(da for _s, da in self.gesehen))
         self.assertEqual([str(a), str(ordner), str(b)], [e["source"] for e in ergebnisse])
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"))
 
     def test_bei_jedem_archiv_liegt_hoechstens_ein_entpackordner_da(self) -> None:
         """Platz: Das Archiv davor wird weggeraeumt, bevor das naechste entpackt wird."""
@@ -269,7 +275,7 @@ class SchleifenTests(unittest.TestCase):
         anzahl: list[int] = []
 
         def umwandeln(source_type, target_type, src, dst):
-            anzahl.append(len(os.listdir(self.t / "arbeit")))
+            anzahl.append(len(_arbeitsordner(self.t / "arbeit")))
             return self._umwandeln(source_type, target_type, src, dst)
 
         with mock.patch.object(self.app, "_execute_conversion_by_type", side_effect=umwandeln):
@@ -287,7 +293,7 @@ class SchleifenTests(unittest.TestCase):
         self.assertEqual(str(kaputt), ergebnisse[0]["source"])
         self.assertTrue(ergebnisse[0]["detail"])
         self.assertEqual(1, len(self.gesehen), "nur das gute Archiv wurde umgewandelt")
-        self.assertEqual([], os.listdir(self.t / "arbeit"))
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"))
 
     def test_ein_archiv_ohne_spiel_ist_ein_fehlschlag(self) -> None:
         leer = self.t / "nichts.zip"
@@ -310,7 +316,7 @@ class SchleifenTests(unittest.TestCase):
             ok, _ergebnisse = self._lauf([a, b])
         self.assertFalse(ok)
         self.assertEqual(1, len(self.gesehen), "das zweite Archiv kam nicht mehr dran")
-        self.assertEqual([], os.listdir(self.t / "arbeit"), "auch beim Abbruch ist der Entpackordner weg")
+        self.assertEqual([], _arbeitsordner(self.t / "arbeit"), "auch beim Abbruch ist der Entpackordner weg")
 
     def test_das_passwort_der_kommandozeile_wird_weitergereicht(self) -> None:
         archiv = _zip_mit_spiel(self.t, "A.zip")

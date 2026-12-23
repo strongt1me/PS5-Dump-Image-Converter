@@ -277,6 +277,117 @@ class KrakenBausteineTests(unittest.TestCase):
         self.assertEqual("flach", pe._form(kopf + bytes(10), w0, w1), "nicht einmal bis zur Marke: flach")
 
 
+_FORM = ("logisch", "laenge", "abgelegt_ab", "gerade_laenge", "abgelegt_laenge", "gerade_lz", "ungerade_lz", "modus", "mischung")
+
+
+def _form_von(b) -> tuple:
+    return tuple(getattr(b, name) for name in _FORM)
+
+
+def _zufallsbeschreibung(wuerfel, anzahl: int) -> bytes:
+    """Eine Kraken-Beschreibung (``naps_pkg_layout.dat``) von Hand: Bloecke beliebiger Laenge, Dateigrenzen, Leerbereiche, Spruenge der Ablage.
+
+    Geschrieben nach ``kraken_image.rs`` (Anker, Laufende, Nibble des naechsten Satzes, ``u2c``); den Massstab setzt der ganze Gang.
+    """
+    bloecke: "list[tuple[int, int]]" = []                   # (logisch, Laenge)
+    grenzen: "list[tuple[int, int]]" = [(0, 0)]
+    x = 0
+    while len(bloecke) < anzahl:
+        laenge = pe._UBLOCK if wuerfel.random() < 0.3 else wuerfel.randrange(20_000, pe._UBLOCK)
+        bloecke.append((x, laenge))
+        x += laenge
+        if len(bloecke) < anzahl and wuerfel.random() < 0.15:
+            leer = wuerfel.random() < 0.5
+            grenzen.append((x, 0x40 if leer else 0))
+            if leer:                                        # wie in echten Paketen ein Vielfaches von 256 KiB
+                x += pe._UBLOCK * wuerfel.randrange(1, 12)
+                grenzen.append((x, 0))
+    grenzen.append((x, 0x40))
+    saetze: "list[list]" = []                               # [Zahl, Nibble dieses Satzes, Laufende, logischer Anfang oder None]
+    i = 0
+    while i < len(bloecke):
+        ablage = wuerfel.randrange(1 << 36)
+        saetze.append([(ablage >> 20) | (ablage >> 18) << 26 | (ablage & 0x3FFFF) << 48, (ablage >> 16) & 0xF, 0, None])
+        for logisch, laenge in bloecke[i:i + wuerfel.randrange(1, 15)]:
+            roh = wuerfel.random() < 0.3
+            abgelegt = laenge if roh else wuerfel.randrange(1, laenge)
+            gerade = min(laenge, pe._HALB) if roh else wuerfel.randrange(1, min(abgelegt, pe._HALB) + 1)
+            ablage += abgelegt
+            zahl = (logisch % pe._UBLOCK) >> 4 | (gerade - 1) << 14 | (0 if roh else 1) << 33 | (ablage & 0x3FFFF) << 48
+            saetze.append([zahl, logisch & 0xF, 0, logisch])
+            i += 1
+        saetze[-1][2] = 1
+    saetze.append([0, 0, 0, None])                          # der Schlussanker
+    ende = len(saetze)
+    saetze.append([(x % pe._UBLOCK) >> 4, 0, 0, None])
+    ublocks = -(-x // pe._UBLOCK)
+    kopf = struct.pack("<QQ", (len(grenzen) - 1) | 2 << 24 | ublocks << 32, (len(saetze) - 2) << 24)
+    kopf += b"".join(g.to_bytes(5, "little") + bytes([art]) for g, art in grenzen)
+    anfaenge = [(s[3], nr) for nr, s in enumerate(saetze) if s[3] is not None]
+    for gruppe in range(ublocks // 8 + 1):
+        erste = [next((nr for ab, nr in anfaenge if ab >= (gruppe * 8 + j) * pe._UBLOCK), ende) for j in range(8)]
+        kopf += erste[0].to_bytes(3, "little") + bytes(e - erste[0] for e in erste[1:])
+    kopf += bytes(-len(kopf) % 8) + b"\x00\x00\x04"
+    for nr, (zahl, _nibble, lauf_ende, _ab) in enumerate(saetze):
+        naechstes = saetze[nr + 1][1] if nr + 1 < len(saetze) else 0
+        kopf += (zahl | lauf_ende << 66 | naechstes << 68).to_bytes(9, "little")
+    return kopf
+
+
+class SprungInDieBeschreibungTests(unittest.TestCase):
+    """``_SprungPunkt`` findet jeden Block ueber die Sprungtabelle - denselben, den der ganze Gang findet (Forenmeldung 22.12.2026: der Gang
+    dauerte bei jeder Wahl eines Pakets zweimal vier Sekunden, bei zwei Millionen Bloecken zweimal zwanzig)."""
+
+    class _Bild:
+        groesse = 1 << 60
+
+    def test_an_jeder_stelle_derselbe_block_wie_im_ganzen_gang(self) -> None:
+        import random
+        leer = 0
+        for saat in range(12):
+            wuerfel = random.Random(saat)
+            blob = _zufallsbeschreibung(wuerfel, 400)
+            bloecke, _groesse = pe._beschreiben(blob)
+            leer += sum(1 for b in bloecke if b.abgelegt_laenge == 0)
+            plan = pe._plan_lesen(blob)
+            reihenfolge = list(bloecke)
+            wuerfel.shuffle(reihenfolge)
+            punkt = pe._SprungPunkt(self._Bild(), plan)
+            for b in reihenfolge:
+                for x in (b.logisch, b.logisch + b.laenge - 1, b.logisch + wuerfel.randrange(b.laenge)):
+                    self.assertEqual(_form_von(b), _form_von(punkt.bloecke[punkt._nummer(x)]), "Saat %d, Stelle %#x" % (saat, x))
+        self.assertGreater(leer, 50, "Vorbedingung: Leerbereiche kommen vor")
+
+    def test_ein_einzelner_sprung_bestimmt_nur_die_saetze_bis_zum_anker(self) -> None:
+        import random
+        blob = _zufallsbeschreibung(random.Random(3), 3000)
+        bloecke, _groesse = pe._beschreiben(blob)
+        punkt = pe._SprungPunkt(self._Bild(), pe._plan_lesen(blob))
+        punkt._nummer(bloecke[len(bloecke) // 2].logisch)
+        self.assertLessEqual(len(punkt.bloecke), 15)
+
+    def test_eine_falsche_sprungtabelle_wird_bemerkt_oder_trifft_denselben_block(self) -> None:
+        """Ein Eintrag, der hinter das Ende zeigt, rueckwaerts laeuft oder auf einen anderen Satz zeigt."""
+        import random
+        blob = bytearray(_zufallsbeschreibung(random.Random(4), 300))
+        plan = pe._plan_lesen(bytes(blob))
+        for gruppe, neu in ((0, b"\xff\xff\xff"), (1, b"\x00\x00\x00")):
+            with self.subTest(gruppe=gruppe):
+                falsch = bytearray(blob)
+                falsch[plan.u2c_ab + gruppe * 10:plan.u2c_ab + gruppe * 10 + 3] = neu
+                punkt = pe._SprungPunkt(self._Bild(), pe._plan_lesen(bytes(falsch)))
+                with self.assertRaises(pe.PaketFehler):
+                    punkt._nummer(gruppe * 8 * pe._UBLOCK + 5)
+
+    def test_ohne_die_marke_00_00_04_wird_nicht_gesprungen(self) -> None:
+        import random
+        blob = bytearray(_zufallsbeschreibung(random.Random(5), 50))
+        ab = pe._plan_lesen(bytes(blob)).satz_ab
+        blob[ab - 3:ab] = b"\x00\x00\x55"
+        with self.assertRaises(pe.PaketFehler):
+            pe._SprungPunkt(self._Bild(), pe._plan_lesen(bytes(blob)))
+
+
 def _feld_roh(daten: bytes) -> bytes:
     """Ein rohes Feld (Art 0) mit dem Kopf zu drei Bytes."""
     n = len(daten)
@@ -489,6 +600,42 @@ class MitEchterForgeBefehlszeileTests(unittest.TestCase):
                 self.assertEqual(erwartet, pe.eboot_sdk(self.pakete[name]))
                 self.assertEqual(erwartet, ps.eboot_sdk(self.pakete[name]), "``programm_sdk.eboot_sdk`` nimmt ein .pkg auch")
                 self.assertEqual(erwartet, fc.quellfakten({}, self.pakete[name]).eboot_sdk)
+
+    def test_das_sdk_kommt_ueber_die_sprungtabelle_ohne_den_ganzen_gang(self) -> None:
+        from unittest import mock
+        with mock.patch.object(pe, "_beschreiben", side_effect=AssertionError("der ganze Gang")) as gang:
+            for name, erwartet in (("orig", "10.00"), ("tief", "7.00"), ("nah", "5.00")):
+                with self.subTest(paket=name):
+                    self.assertEqual(erwartet, pe.eboot_sdk(self.pakete[name]))
+        gang.assert_not_called()
+
+    def test_mit_unbrauchbarer_sprungtabelle_hilft_der_ganze_gang(self) -> None:
+        from unittest import mock
+        original = Path(self.pakete["tief"]).read_bytes()
+
+        def zerstoeren(block: bytearray) -> None:
+            marke = _marke_ab(bytes(block))
+            gruppen = ((struct.unpack_from("<Q", block, 0)[0] >> 32) & 0xFFFFFF) // 8 + 1
+            ab = pe._plan_lesen(bytes(block)).u2c_ab
+            self.assertLessEqual(ab + gruppen * 10, marke, "Vorbedingung: die Tabelle steht vor der Marke")
+            block[ab:ab + gruppen * 10] = b"\xff" * (gruppen * 10)
+
+        ziel = os.path.join(self.ordner, "ohne_sprungtabelle.pkg")
+        Path(ziel).write_bytes(_beschreibung_aendern(original, zerstoeren))
+        with mock.patch.object(pe, "_beschreiben", wraps=pe._beschreiben) as gang:
+            self.assertEqual("7.00", pe.eboot_sdk(ziel))
+        self.assertEqual(1, gang.call_count)
+
+    def test_jeder_block_ueber_den_sprung_wie_im_ganzen_gang(self) -> None:
+        for name, pfad in self.pakete.items():
+            with self.subTest(paket=name), open(pfad, "rb") as fh:
+                bild, blob, meta_basis = pe._bild_und_beschreibung(fh, pe.STANDARD_PASSCODE)
+                bloecke, _groesse = pe._beschreiben(blob)
+                inneres = pe._inneres_aus(bild, blob, meta_basis, True)
+                self.assertIsInstance(inneres.punkt, pe._SprungPunkt)
+                for b in bloecke:
+                    self.assertEqual(_form_von(b), _form_von(inneres.punkt.bloecke[inneres.punkt._nummer(b.logisch + b.laenge - 1)]))
+                self.assertEqual(self.inhalte["daten/muster.bin"], inneres.lesen("daten/muster.bin", 0, len(self.inhalte["daten/muster.bin"])))
 
     def test_jede_datei_kommt_byte_fuer_byte_zurueck(self) -> None:
         with open(self.pakete["orig"], "rb") as fh:
@@ -723,7 +870,16 @@ class MitEchterForgeBefehlszeileTests(unittest.TestCase):
             pe.oeffnen(fh)
         self.assertEqual("beschaedigt", r.exception.art)
         self.assertIn("Nibble", str(r.exception))
-        self.assertEqual("", pe.eboot_sdk(streng))
+        self.assertEqual("7.00", pe.eboot_sdk(streng), "der Weg zur eboot.bin beruehrt diesen Satz nicht; was er liest, traegt seine Pruefsumme")
+
+        def alle_nibbles(block: bytearray) -> None:
+            ab = _marke_ab(bytes(block)) + 3
+            for i in range(pe._plan_lesen(bytes(block)).saetze - 1):
+                block[ab + i * 9 + 8] ^= 0x50
+
+        ueberall = os.path.join(self.ordner, "nibble_ueberall.pkg")
+        Path(ueberall).write_bytes(_beschreibung_aendern(original, alle_nibbles))
+        self.assertEqual("", pe.eboot_sdk(ueberall), "auf dem Weg beschaedigt: nichts, keine Vermutung")
         locker = os.path.join(self.ordner, "nibble_locker.pkg")
         Path(locker).write_bytes(_beschreibung_aendern(original, marke_und_nibble))
         self.assertEqual("7.00", pe.eboot_sdk(locker))
