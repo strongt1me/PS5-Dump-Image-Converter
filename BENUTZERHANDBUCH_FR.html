@@ -864,7 +864,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   lui), puis le jeu lui-même – chaque fois d'abord
   <code>fakelib2</code>, puis <code>fakelib</code>. Si les deux se trouvent dans le jeu,
   la mention « fakelib2 masque fakelib » apparaît : ShadowMount+ ne lit alors que
-  <code>fakelib2</code>. Dans une image sur la PS5 (aussi dans un <code>.ffpkg</code>)
+  <code>fakelib2</code>. À partir de la 1.7beta14a, ShadowMount+ superpose un <code>fakelib</code> du
+  dossier de backport au <code>fakelib</code> du jeu (pour un même nom de fichier, c'est le dossier de
+  backport qui compte) ; l'affichage ne nomme alors toujours que le dossier de backport. Dans une image sur la PS5 (aussi dans un <code>.ffpkg</code>)
   et dans un paquet installé (sans dossier <code>backports</code>), le
   programme ne peut pas regarder – on lit alors « impossible à déterminer », jamais
   « aucune ».</p>
@@ -944,7 +946,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   convertir, supprimer, monter et démonter, <em>Fermer le jeu</em> et la
   copie sur la console sont assurés par l'application <em>PS5 Cooling &amp; System
   Center</em> sur la console (port&nbsp;8086). Elle doit y tourner ;
-  la version 2.16.0 est fournie avec le programme. Pour copier sur la console, déplacer,
+  la version 2.17.0 est fournie avec le programme. Pour copier sur la console, déplacer,
   convertir et supprimer, une fenêtre s'ouvre : elle montre les destinations que la
   console propose (ce qui n'est pas possible est verrouillé et en indique la raison ; un jeu PS4, par exemple, ne peut aller que sur un lecteur USB ou M.2 pour ShadowMount+) et, après
   le démarrage, la progression. Si vous fermez la fenêtre pendant une opération,
@@ -1789,7 +1791,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
         programme pose la question avant l'exécution et l'indique dans le journal.</td></tr>
       </tbody>
     </table>
-    <p>À partir de ShadowMount+ 1.7beta12 (fourni&nbsp;: 1.7beta13), le <code>config.ini</code> comporte des sections, et les clés y portent d'autres noms : <code>backport_fakelib</code> devient <code>enabled</code> dans la section <code>[fakelib]</code>, <code>global_fakelib_priority</code> devient <code>global_priority</code>, <code>fakelib_default_mode</code> devient <code>default_mode</code>. Les réglages par jeu (<code>fakelib_exclude</code>, <code>fakelib_mode</code>, <code>global_fakelib_exclude</code>) s'y trouvent dans le <code>profiles.ini</code>. Le programme traduit lui-même les noms.</p>
+    <p>À partir de ShadowMount+ 1.7beta12 (fourni&nbsp;: 1.7beta14a), le <code>config.ini</code> comporte des sections, et les clés y portent d'autres noms : <code>backport_fakelib</code> devient <code>enabled</code> dans la section <code>[fakelib]</code>, <code>global_fakelib_priority</code> devient <code>global_priority</code>, <code>fakelib_default_mode</code> devient <code>default_mode</code>. Les réglages par jeu (<code>fakelib_exclude</code>, <code>fakelib_mode</code>, <code>global_fakelib_exclude</code>) s'y trouvent dans le <code>profiles.ini</code>. Le programme traduit lui-même les noms.</p>
   </div>
 
   <div class="kasten warnung">
@@ -2783,7 +2785,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th></th><th>ancienne méthode (jusqu'à alpha6)</th><th>nouvelle méthode (à partir d'alpha8)</th></tr></thead>
     <tbody>
       <tr><td><strong>Où la recherche s'effectue</strong></td><td><code>app0/fakelib2</code>, sinon <code>app0/fakelib</code></td><td>ordre fixe&nbsp;: <code>backports/&lt;ID&gt;/fakelib2</code> → <code>backports/&lt;ID&gt;/fakelib</code> → <code>&lt;jeu&gt;/fakelib2</code> → <code>&lt;jeu&gt;/fakelib</code></td></tr>
-      <tr><td><strong><code>fakelib2</code> dans le dossier du jeu</strong></td><td>agit</td><td>1.7 alpha8 à alpha13fix1&nbsp;: <strong>est ignoré</strong>&nbsp;; à partir de 1.7beta1 (fourni&nbsp;: 1.7beta13), il agit de nouveau et masque un <code>fakelib</code> placé à côté</td></tr>
+      <tr><td><strong><code>fakelib2</code> dans le dossier du jeu</strong></td><td>agit</td><td>1.7 alpha8 à alpha13fix1&nbsp;: <strong>est ignoré</strong>&nbsp;; à partir de 1.7beta1 (fourni&nbsp;: 1.7beta14a), il agit de nouveau et masque un <code>fakelib</code> placé à côté</td></tr>
       <tr><td><strong>Nom de dossier dans <code>backports</code></strong></td><td><code>&lt;ID&gt;</code>, sans ajout après l'ID</td><td><code>&lt;ID&gt;</code>&nbsp;; à partir de 1.7beta6 aussi <code>&lt;ID&gt; Zusatz</code> (le nom exact l'emporte, sinon le premier dans l'ordre des octets)</td></tr>
       <tr><td><strong>global + propre au jeu</strong></td><td>deux couches superposées</td><td>d'abord copiés ensemble dans un cache</td></tr>
       <tr><td><strong>Fichiers d'émulateur</strong></td><td>n'existent pas</td><td>depuis <code>/data/shadowmount/emus/</code></td></tr>

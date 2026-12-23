@@ -535,6 +535,23 @@ class FassungsTests(unittest.TestCase):
         self.assertEqual(sorted(schluessel), schluessel)
         self.assertEqual(len(set(schluessel)), len(schluessel))
 
+    def test_buchstabe_hinter_der_stufennummer_wie_bei_shadowmount(self) -> None:
+        """24.12.2026: ShadowMountPlus veroeffentlicht ``1.7beta13a``, ``1.7beta13b`` und ``1.7beta14a``. Der Buchstabe gehoert zur
+        Fassung und zaehlt hoch - vorher blieb er als Zusatz uebrig, und 13, 13a und 13b galten als dieselbe Fassung."""
+        kette = ["1.7beta13", "1.7beta13a", "1.7beta13b", "1.7beta14", "1.7beta14a", "1.7beta14a-fix1", "1.7"]
+        schluessel = [wu.fassungsschluessel(f) for f in kette]
+        self.assertEqual(sorted(schluessel), schluessel)
+        self.assertEqual(len(set(schluessel)), len(schluessel))
+        self.assertEqual("1.7beta14a", wu.fassung_aus_tag("1.7beta14a"))
+        self.assertEqual("1.7beta14a", wu.fassung_aus_datei("shadowmountplus_v1.7beta14a.elf"))
+        self.assertEqual("", wu._marken_rest("1.7beta14a", "1.7beta14a", "zahl"))
+        # Gegenprobe: "fix" ist kein Buchstabe der Stufe, und ein Wort oder zwei Buchstaben hinter der Nummer bleiben ein Zusatz.
+        self.assertEqual(wu.fassungsschluessel("1.7alpha13fix1"), wu.fassungsschluessel("1.7alpha13-fix1"))
+        self.assertLess(wu.fassungsschluessel("1.7alpha13"), wu.fassungsschluessel("1.7alpha13fix1"))
+        self.assertLess(wu.fassungsschluessel("1.7alpha13fix1"), wu.fassungsschluessel("1.7alpha14"))
+        for marke, fassung, rest in (("1.7beta4test", "1.7beta4", "test"), ("1.7beta13ab", "1.7beta13", "ab")):
+            self.assertEqual((fassung, rest), (wu.fassung_aus_tag(marke), wu._marken_rest(marke, fassung, "zahl")), marke)
+
     def test_v_vorn_und_abschlussnullen_zaehlen_nicht(self) -> None:
         self.assertEqual(wu.fassungsschluessel("v1.2"), wu.fassungsschluessel("1.2.0"))
         self.assertEqual(wu.fassungsschluessel("V3"), wu.fassungsschluessel("3.0.0.0"))
@@ -989,6 +1006,31 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual((wu.STATUS_UNKLAR, wu.MELDUNG_NEUERE_UNLESBAR, "1.8-test1", "1.7beta12"),
                          (befund.status, befund.meldung, befund.detail, befund.neu))
         self.assertFalse(befund.ladbar)
+
+    def test_shadowmount_marken_mit_buchstabe_und_vertippter_marke(self) -> None:
+        """Gemessen an der Freigabenliste vom 24.12.2026 (Reihenfolge, Kennzeichen und Anhaenge wie dort): ``1.17beta13b`` ist vertippt
+        (die Freigabe heisst "ShadowMountPlus 1.7beta13b"), nicht als Vorabfassung markiert und steht VOR der spaeteren ``1.7beta14a``;
+        13a und 14a tragen nur das Zip. Vorher hiess es fuer jede lokale Fassung "unklar - neuere Freigabe 1.17beta13b"."""
+        w = wu.werkzeug("shadowmountplus")
+        zip_ = "ShadowMountPlus_%s.zip"
+        freigaben = wu.freigaben_lesen(github_roh("drakmor/ShadowMountPlus", [
+            ('1.17beta13b', False, '2026-12-23', ['shadowmountplus.elf', zip_ % '1.17beta13b']),
+            ('1.7beta14a', True, '2026-12-23', [zip_ % '1.7beta14a']),
+            ('1.7beta13a', True, '2026-12-23', [zip_ % '1.7beta13a']),
+            ('1.7beta13', True, '2026-12-22', [zip_ % '1.7beta13']),
+            ('1.7beta12', False, '2026-11-08', ['shadowmountplus.elf', zip_ % '1.7beta12'])]))
+        erwartet = {"1.7beta12": wu.STATUS_NEU, "1.7beta13": wu.STATUS_NEU, "1.7beta13a": wu.STATUS_NEU,
+                    "1.7beta13b": wu.STATUS_AKTUELL, "1.7beta14a": wu.STATUS_NEUER}
+        for lokal, soll in erwartet.items():
+            with self.subTest(lokal=lokal):
+                befund = wu.beurteilen(w, wu.Lokal(lokal), freigaben)
+                self.assertEqual((soll, "1.7beta13b", ""), (befund.status, befund.neu, befund.meldung))
+                self.assertEqual(["shadowmountplus_v1.7beta13b.elf"] if soll == wu.STATUS_NEU else [],
+                                 [teil.ziel for teil in befund.teile])
+        # Gegenprobe: Die Berichtigung gilt nur fuer genau diese Marke dieses Werkzeugs - eine echte 1.17 bleibt eine 1.17.
+        self.assertEqual((("1.17beta13b", "1.7beta13b"),), w.marke_statt)
+        self.assertGreater(wu.fassungsschluessel("1.17beta13"), wu.fassungsschluessel("1.7beta14a"))
+        self.assertEqual((), wu.werkzeug("webkit").marke_statt)
 
     def test_eine_uebergangene_freigabe_die_schon_vorliegt_meldet_nichts(self) -> None:
         """Korrektur-Pruefung 27.11.2026: Ist die Fassung der uebergangenen Freigabe lesbar und nicht neuer als die lokale (jemand hat sie

@@ -847,7 +847,14 @@ def rueckgaengig(protokoll: str,
 #: eingehaengt - liegt es neben ``fakelib``, wird ``fakelib`` gar nicht
 #: gelesen. 1.7alpha8 bis alpha13fix1 lasen im Spielordner nur ``fakelib``;
 #: zwischen 1.7beta3 und 1.7beta4 unveraendert (am Diff nachgesehen, 04.10.2026);
-#: Seit dem 23.12.2026 liegt 1.7beta13 bei; Diff 1.7beta12 bis 1.7beta13 gelesen: ``sm_fakelib.c``, ``sm_scan.c``,
+#: Seit dem 24.12.2026 liegt 1.7beta14a bei; Diff 1.7beta13 bis 1.7beta14a gelesen (94 Dateien): ``resolve_game_fakelib_source_for_path``
+#: und ``resolve_backport_path_for_title`` stehen nicht im Diff, ``config.ini.example`` auch nicht - die Reihenfolge hier gilt weiter.
+#: NEU in ``sm_fakelib.c`` (``init_cache_context``, ``rebuild_fakelib_cache``): Gewinnt das ``fakelib`` eines Backport-Ordners, kopiert
+#: der Cache zuerst das ``fakelib`` des SPIELS hinein und den Backport-Ordner darueber (gleicher Dateiname: der Backport gewinnt); ein
+#: ``fakelib2`` bleibt allein. Bis 1.7beta13 blieb das ``fakelib`` des Spiels in dem Fall ungelesen. Die Anzeige der Einbauten
+#: (``_bibliothek_ps5_einbauten``) nennt dann weiter nur den Backport-Ordner - sie kennt die Fassung auf der Konsole nicht.
+#: Ausserdem merkt sich ``sm_scan.c`` ein gescheitertes Backport-Overlay nicht mehr (der naechste Start versucht es neu).
+#: Seit dem 23.12.2026 lag 1.7beta13 bei; Diff 1.7beta12 bis 1.7beta13 gelesen: ``sm_fakelib.c``, ``sm_scan.c``,
 #: ``sm_pkg_backport.c``, ``config.ini.example`` und ``docs/`` unveraendert, neu nur ShellCore-Adressen (Firmware 14.00
 #: bis 14.42, DevKits) und Uebersetzungen. Seit dem 09.11.2026 lag 1.7beta12 bei; Diff 1.7beta11 bis 1.7beta12 gelesen: ``resolve_game_fakelib_source_for_path``
 #: und ``resolve_backport_path_for_title`` unveraendert, in ``sm_fakelib.c`` nur die Konfiguration als Parameter und das

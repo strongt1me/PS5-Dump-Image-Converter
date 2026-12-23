@@ -172,15 +172,18 @@ _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 # Fassungen
 # ---------------------------------------------------------------------------
 _STUFEN = {"alpha": 0, "beta": 1, "rc": 2}
-#: Nach der Zahl: Stufe (``beta4``, ``-beta2``, ``alpha13fix1``) oder Bauzahl (``-3``).
-_NACHSILBE = r"(?:[-_.]?(?:alpha|beta|rc)\d*(?:[-_.]?fix\d+)?|-\d+(?![\w]))"
+#: Nach der Zahl: Stufe (``beta4``, ``-beta2``, ``alpha13fix1``, ``beta14a``) oder Bauzahl (``-3``). Ein einzelner Buchstabe gleich
+#: hinter der Stufennummer gehoert zur Fassung (ShadowMountPlus ``1.7beta13a``, ``1.7beta13b``, ``1.7beta14a``, gemessen 24.12.2026:
+#: Ohne ihn blieb der Buchstabe als Zusatz uebrig, die Freigabe wurde uebergangen und der Knopf meldete "unklar"). Folgt dem
+#: Buchstaben noch ein Buchstabe oder eine Ziffer, ist es keiner (``alpha13fix1`` bleibt Stufe 13 mit fix 1).
+_NACHSILBE = r"(?:[-_.]?(?:alpha|beta|rc)(?:\d+(?:[a-z](?![a-z0-9]))?)?(?:[-_.]?fix\d+)?|-\d+(?![\w]))"
 _DATEI_FASSUNG = re.compile(r"[-_]v?(\d+(?:\.\d+)+%s?)" % _NACHSILBE, re.IGNORECASE)
 _TAG_FASSUNG = re.compile(r"^[vV]?(\d+(?:\.\d+)*%s?)" % _NACHSILBE, re.IGNORECASE)
 # Die Zahlen, die ``_zerlegen`` und ``_schluessel`` mit ``int`` wandeln, haben hoechstens 18 ASCII-Ziffern: ``int`` wirft ab 4300 Ziffern
 # ``ValueError``, und die Marken kommen aus dem Netz (Pruefrunde 03.12.2026, Runde 6, B3). Geht eine Zahl hinter 18 Ziffern weiter
 # (``_ZIFFER``), ist die Fassung unlesbar: abgeschnitten wurde sie zu einer anderen Zahl, und der Rest zaehlte als Anhang (Runde 8, R8-1).
 _ZAHLEN = re.compile(r"([0-9]{1,18}(?:\.[0-9]{1,18})*)")
-_STUFE = re.compile(r"[-_.]?(alpha|beta|rc)([0-9]{0,18})(?:[-_.]?fix([0-9]{1,18}))?", re.IGNORECASE)
+_STUFE = re.compile(r"[-_.]?(alpha|beta|rc)(?:([0-9]{1,18})([a-z](?![a-z0-9]))?)?(?:[-_.]?fix([0-9]{1,18}))?", re.IGNORECASE)
 _BAU = re.compile(r"-([0-9]{1,18})$")
 _RC = re.compile(r"rc([0-9]{1,18})(?![0-9])", re.IGNORECASE)
 _ZIFFER = re.compile(r"[0-9]")
@@ -203,28 +206,30 @@ def _zerlegen(fassung: str) -> tuple[tuple, str]:
         return (), ""                                                # eine Stelle mit mehr als 18 Ziffern
     zahlen = [int(z) for z in treffer.group(1).split(".")]
     zahlen += [0] * (_STELLEN - len(zahlen))
-    stufe, nummer, fix, bau = 3, 0, 0, 0
+    stufe, nummer, buchstabe, fix, bau = 3, 0, 0, 0, 0
     stufentreffer = _STUFE.match(rest)
     if stufentreffer:
         if _ZIFFER.match(rest, stufentreffer.end()):
             return (), ""                                            # eine Stufen- oder fix-Nummer mit mehr als 18 Ziffern
         stufe = _STUFEN[stufentreffer.group(1).lower()]
         nummer = int(stufentreffer.group(2) or 0)
-        fix = int(stufentreffer.group(3) or 0)
+        buchstabe = ord(stufentreffer.group(3).lower()) - 96 if stufentreffer.group(3) else 0      # a = 1, b = 2 ...
+        fix = int(stufentreffer.group(4) or 0)
         rest = rest[stufentreffer.end():]
     else:
         bautreffer = _BAU.match(rest)
         if bautreffer:
             bau = int(bautreffer.group(1))
             rest = rest[bautreffer.end():]
-    return (tuple(zahlen), stufe, nummer, fix, bau), rest.strip().lstrip("-_.+").lower()
+    return (tuple(zahlen), stufe, nummer, buchstabe, fix, bau), rest.strip().lstrip("-_.+").lower()
 
 
 def fassungsschluessel(fassung: str) -> tuple[Any, ...]:
-    """Vergleichsschluessel einer Fassung: ``(Zahlen, Stufe, Stufennummer, fix, Bauzahl)``.
+    """Vergleichsschluessel einer Fassung: ``(Zahlen, Stufe, Stufennummer, Buchstabe, fix, Bauzahl)``.
 
     Zahlenweise und aufgefuellt (``0.4`` gegen ``0.4.1``), eine Vorabstufe liegt unter der fertigen Fassung
-    (``1.7beta4`` < ``1.7``), eine Bauzahl zaehlt hoch (``1.37.0-3`` > ``1.37.0-2``). Ein Anhang, der weder Stufe
+    (``1.7beta4`` < ``1.7``), ein Buchstabe hinter der Stufennummer zaehlt hoch (``1.7beta13`` < ``1.7beta13a`` <
+    ``1.7beta13b`` < ``1.7beta14``), eine Bauzahl ebenso (``1.37.0-3`` > ``1.37.0-2``). Ein Anhang, der weder Stufe
     noch Zahl ist (``-915a65e`` hinter ``0.1.5``), zaehlt nicht mit - :func:`vergleichen` meldet dann "unklar",
     wenn die Zahlen gleich und die Reste verschieden sind.
 
@@ -328,7 +333,7 @@ def datei_schluessel(dateiname: str) -> tuple[Any, ...]:
     schluessel = fassungsschluessel(fassung_aus_datei(stamm))
     if schluessel:
         return (1, schluessel, stamm.lower())
-    return (0, ((0,) * _STELLEN, 0, 0, 0, 0), stamm.lower())
+    return (0, ((0,) * _STELLEN, 0, 0, 0, 0, 0), stamm.lower())
 
 
 # ---------------------------------------------------------------------------
@@ -544,11 +549,17 @@ class Werkzeug:
     #: Text, der vor dem Lesen der Fassung aus der Marke gestrichen wird (seit 20.12.2026 fuer kstuff-ng-p2k: Marke
     #: ``v1.05-p2k.2``, Anhang ``kstuff-ng-p2k-1.05.2.elf`` - ohne ``-p2k`` liest der Modus ``zahl`` ``1.05.2``).
     marke_ohne: str = ""
+    #: Marken, die der Autor falsch gesetzt hat, und wie sie zu lesen sind: ``((falsch, richtig), ...)``. Seit 24.12.2026 fuer
+    #: ShadowMountPlus: Die Freigabe "ShadowMountPlus 1.7beta13b" traegt die Marke ``1.17beta13b`` - als Zahl gelesen laege sie
+    #: ueber jeder 1.7 und wuerde fuer immer als "neu" angeboten.
+    marke_statt: tuple[tuple[str, str], ...] = ()
 
 
 def _marke(w: Werkzeug, freigabe: "Freigabe") -> str:
-    """Die Marke einer Freigabe, wie sie fuer dieses Werkzeug gelesen wird (:attr:`Werkzeug.marke_ohne`)."""
-    return freigabe.tag.replace(w.marke_ohne, "") if w.marke_ohne else freigabe.tag
+    """Die Marke einer Freigabe, wie sie fuer dieses Werkzeug gelesen wird (:attr:`Werkzeug.marke_statt`,
+    :attr:`Werkzeug.marke_ohne`)."""
+    marke = dict(w.marke_statt).get(freigabe.tag, freigabe.tag)
+    return marke.replace(w.marke_ohne, "") if w.marke_ohne else marke
 
 
 def _d(anhang: str, ziel: str = "", *orte: str) -> Datei:
@@ -597,7 +608,8 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _p("kstuff-lite", "kstuff-lite (EchoStretch)", "EchoStretch/kstuff-lite", "kstuff_lite_v*_EchoStretch.elf",
        _d("kstuff.elf", "kstuff_lite_v{f}_Beta_EchoStretch.elf"), modus="nur_zahl"),
     _p("shadowmountplus", "ShadowMount+", "drakmor/ShadowMountPlus", "shadowmountplus_v*.elf",
-       _d("shadowmountplus.elf", "shadowmountplus_v{f}.elf"), vorab=True, hinweis="updates.hinweis_vorab"),
+       _d("shadowmountplus.elf", "shadowmountplus_v{f}.elf"), vorab=True, hinweis="updates.hinweis_vorab",
+       marke_statt=(("1.17beta13b", "1.7beta13b"),)),
     _p("nanodns", "nanoDNS", "drakmor/nanoDNS", "nanodns_v*.elf", _d("nanodns.elf", "nanodns_v{f}.elf")),
     _p("hwinfo", "ps5-hwinfo", "drakmor/ps5-hwinfo", "ps5-hwinfo-*_v*.elf",
        _d("hwinfo_sysinfo.elf", "ps5-hwinfo-sysinfo_v{f}.elf"), _d("hwinfo_bench.elf", "ps5-hwinfo-bench_v{f}.elf")),
