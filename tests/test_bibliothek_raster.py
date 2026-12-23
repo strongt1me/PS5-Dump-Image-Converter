@@ -730,64 +730,121 @@ class KartenRasterTests(unittest.TestCase):
     # --- Aufbau und Raster -----------------------------------------------------------------------
     def test_das_raster_fuellt_die_breite_mit_gleich_grossen_karten(self) -> None:
         self._setzen(9)
-        spalten, breite = zeichnen.spalten_berechnen(self.BREITE, self.raster._masse.karte_min,
-                                                     self.raster._masse.abstand, 0)
+        m = self.raster._masse
+        spalten, breite = zeichnen.spalten_berechnen(self.BREITE, m.karte_min, m.abstand, m.rand)
         self.assertEqual(spalten, self.raster.spalten)
         self.assertEqual(breite, self.raster.kartenbreite)
         self.assertEqual({(k.b, k.h) for k in self.raster.karten}, {(breite, self.raster.kartenhoehe)},
                          "Alle Karten sind gleich gross.")
         erste, letzte_der_reihe = self.raster.karten[0], self.raster.karten[spalten - 1]
-        self.assertEqual(0, erste.x, "Buendig mit der Kopfkarte: kein eigener Rand.")
-        self.assertLessEqual(letzte_der_reihe.x + letzte_der_reihe.b, self.BREITE)
-        self.assertGreater(letzte_der_reihe.x + letzte_der_reihe.b, self.BREITE - spalten)
+        self.assertGreater(m.rand, 0)
+        self.assertGreaterEqual(erste.x, m.rand, "Links bleibt der Platz, den der Leuchtrand einer Karte braucht.")
+        self.assertEqual(m.rand, erste.y)
+        # Was die Spalten an Breite nicht fuellen (Rundung, weniger als ein Pixel je Spalte), steht je zur Haelfte
+        # links und rechts: Die Karten sitzen mittig.
+        rechts = self.BREITE - (letzte_der_reihe.x + letzte_der_reihe.b)
+        self.assertGreaterEqual(rechts, m.rand)
+        self.assertLessEqual(abs(rechts - erste.x), 1, "links %d, rechts %d" % (erste.x, rechts))
+        self.assertLess(erste.x - m.rand, spalten)
 
-    def test_die_firmware_zeile_steht_links_ueber_dem_titelbild(self) -> None:
-        """Seit 28.10.2026: verlangte Firmware (bei Backport dazu das Ziel) ueber dem Cover, linksbuendig."""
-        self.chips = {}
+    def test_ueber_dem_titelbild_steht_keine_zeile_mehr(self) -> None:
+        """Bis v2.0.9 stand die verlangte Firmware ueber dem Cover; seit dem Aufbau der App ist sie eine Marke."""
         orig = self._inhalt
-        self._inhalt = lambda e: dict(orig(e), firmware="Benoetigt FW 10.01 · Backport 4.00", firmware_art="backport")
-        self.raster._inhalt = self._inhalt
+        self.raster._inhalt = lambda e: dict(orig(e), firmware="Benoetigt FW 10.01", firmware_art="backport")
         self._setzen(2)
-        a = self.raster._auf
-        karte = self.raster.karten[0]
-        text = karte.ids.get("firmware")
-        self.assertIsNotNone(text, "Keine Firmware-Zeile gezeichnet.")
-        x, y = self.raster.flaeche.coords(text)
-        poster_x, poster_y = self.raster.flaeche.coords(karte.ids["poster"])
-        self.assertLess(y, poster_y, "Die Zeile steht ueber dem Titelbild.")
-        self.assertEqual(karte.x + a.innen_x, x, "Linksbuendig mit Titel und Chips.")
+        karte, a = self.raster.karten[0], self.raster._auf
+        self.assertNotIn("firmware", karte.ids)
+        self.assertEqual(self.raster._masse.randbreite, a.poster_y, "Das Titelbild beginnt am Kartenrand.")
+        _x, poster_y = self.raster.flaeche.coords(karte.ids["poster"])
         self.assertEqual(karte.y + a.poster_y, poster_y)
-        plakette = self.raster.flaeche.coords(karte.ids["plakette"])
-        self.assertGreaterEqual(plakette[1], poster_y, "Die Plakette sitzt weiter auf dem Titelbild.")
-        self.assertEqual(self.raster._z.palette.get("fg_warning"),
-                         self.raster.flaeche.itemcget(text, "fill"), "Backport faerbt die Zeile in der Warnfarbe.")
 
-    def test_ohne_firmwaretext_bleibt_die_zeile_leer_und_alle_karten_gleich_hoch(self) -> None:
+    # --- Knoepfe wie in der App ----------------------------------------------------------------------
+    ALLE = ("info", "start", "kopieren", "verschieben", "konvertieren", "ampr", "loeschen", "pfad", "einhaengen",
+            "aushaengen")
+
+    def _alle_knoepfe(self, eintrag: dict, laeuft: bool = False) -> dict:
+        stile = {"info": "auswahl", "start": "akzent", "ampr": "apr", "loeschen": "gefahr"}
+        namen = self.ALLE + (("beenden",) if laeuft else ())
+        return {"titel": eintrag["meta"]["title"], "plattform": "PS5", "chips": [("Dump-Ordner", "neutral")],
+                "laeuft": laeuft, "laeuft_text": "laeuft",
+                "knoepfe": [raster.KnopfSpec(name, name, stile.get(name, "flaeche"), True) for name in namen]}
+
+    def test_alle_knoepfe_stehen_in_den_zeilen_der_app(self) -> None:
+        self.raster._inhalt = self._alle_knoepfe
         self._setzen(2)
-        self.assertNotIn("firmware", self.raster.karten[0].ids)
-        self.assertGreater(self.raster._auf.poster_y, self.raster._masse.randbreite,
-                           "Die Zeile ist reserviert, damit alle Karten gleich hoch bleiben.")
+        karte, a = self.raster.karten[0], self.raster._auf
+        self.assertEqual(list(self.ALLE), [k.spec.name for k in karte.knoepfe])
+        lage = {k.spec.name: k for k in karte.knoepfe}
+        for y, hoehe, namen in a.zeilen:
+            with self.subTest(zeile=namen):
+                knoepfe = [lage[name] for name in namen]
+                self.assertEqual({(karte.y + y, hoehe)}, {(k.y, k.h) for k in knoepfe})
+                self.assertEqual(karte.x + a.innen_x, knoepfe[0].x)
+                self.assertEqual(karte.x + a.innen_x + a.innen_breite, knoepfe[-1].x + knoepfe[-1].b,
+                                 "Die Zeile fuellt die Breite des Inhalts.")
+                if len(knoepfe) == 2:
+                    self.assertEqual(a.knopf_luecke, knoepfe[1].x - (knoepfe[0].x + knoepfe[0].b))
+                    self.assertLessEqual(abs(knoepfe[0].b - knoepfe[1].b), 1, "Zwei Knoepfe teilen sich die Zeile.")
+        self.assertTrue(all(lage[name].spec.klein for name in self.ALLE[2:]), "Die kleinen Zeilen: kleinere Schrift.")
+        self.assertFalse(lage["info"].spec.klein or lage["start"].spec.klein)
 
-    def test_aktualisieren_setzt_die_firmware_zeile_nach(self) -> None:
+    def test_jeder_der_neuen_knoepfe_loest_seine_aktion_aus(self) -> None:
+        self.raster._inhalt = self._alle_knoepfe
         eintraege = self._setzen(1)
-        self.assertNotIn("firmware", self.raster.karten[0].ids)
-        orig = self._inhalt
-        self.raster._inhalt = lambda e: dict(orig(e), firmware="Benoetigt FW 9.00", firmware_art="")
-        self.raster.aktualisieren(eintraege[0])
-        self.assertIn("firmware", self.raster.karten[0].ids)
-        self.assertEqual("Benoetigt FW 9.00",
-                         self.raster.flaeche.itemcget(self.raster.karten[0].ids["firmware"], "text"))
-        self.raster._inhalt = lambda e: dict(orig(e))
-        self.raster.aktualisieren(eintraege[0])
-        self.assertNotIn("firmware", self.raster.karten[0].ids)
+        for name in self.ALLE:
+            knopf = self._knopf(0, name)
+            self.raster.klick(knopf.x + 4, knopf.y + 4)
+        self.assertEqual([("aktion", name, eintraege[0]["path"]) for name in self.ALLE],
+                         [e for e in self.ereignisse if e[0] == "aktion"])
+
+    def test_fehlt_ein_knopf_einer_zeile_bekommt_der_andere_sie_ganz(self) -> None:
+        def inhalt(eintrag: dict) -> dict:
+            alles = self._alle_knoepfe(eintrag)
+            return dict(alles, knoepfe=[s for s in alles["knoepfe"] if s.name != "verschieben"])
+
+        self.raster._inhalt = inhalt
+        self._setzen(1)
+        self.assertEqual(self.raster._auf.innen_breite, self._knopf(0, "kopieren").b)
+
+    def test_das_laufende_spiel_traegt_die_marke_und_spiel_beenden(self) -> None:
+        self.raster._inhalt = lambda e: self._alle_knoepfe(e, laeuft=e["title_id"] == "PPSA00001")
+        self._setzen(3)
+        ruhend, laufend = self.raster.karten[0], self.raster.karten[1]
+        self.assertIn("laeuft", laufend.ids)
+        self.assertNotIn("laeuft", ruhend.ids)
+        self.assertEqual("laeuft", self.raster.flaeche.itemcget(laufend.ids["laeuft_text"], "text"))
+        self.assertIn("beenden", [k.spec.name for k in laufend.knoepfe])
+        self.assertNotIn("beenden", [k.spec.name for k in ruhend.knoepfe])
+        self.assertEqual({laufend.h}, {k.h for k in self.raster.karten}, "Alle Karten bleiben gleich hoch.")
+        beenden, start = self._knopf(1, "beenden"), self._knopf(1, "start")
+        self.assertGreater(beenden.y, start.y + start.h)
+        self.assertLess(beenden.y + beenden.h, self._knopf(1, "kopieren").y)
+        self.assertEqual(self._knopf(0, "kopieren").y, self._knopf(1, "kopieren").y,
+                         "Die Karten ohne den Knopf lassen seine Zeile frei.")
+
+    def test_endet_das_spiel_werden_alle_karten_wieder_niedriger(self) -> None:
+        lage = {"laeuft": True}
+        self.raster._inhalt = lambda e: self._alle_knoepfe(e, laeuft=lage["laeuft"] and e["title_id"] == "PPSA00001")
+        eintraege = self._setzen(3)
+        hoch = self.raster.kartenhoehe
+        lage["laeuft"] = False
+        self.raster.aktualisieren(eintraege[1])
+        self.assertLess(self.raster.kartenhoehe, hoch)
+        self.assertEqual({self.raster.kartenhoehe}, {k.h for k in self.raster.karten})
+        self.assertNotIn("laeuft", self.raster.karten[1].ids)
+        lage["laeuft"] = True
+        self.raster.aktualisieren(eintraege[1])
+        self.assertEqual(hoch, self.raster.kartenhoehe)
+        self.assertIn("laeuft", self.raster.karten[1].ids)
 
     def test_die_karten_stehen_zeilenweise_ohne_ueberlappung(self) -> None:
         self._setzen(9)
         m, spalten = self.raster._masse, self.raster.spalten
+        links = self.raster.karten[0].x
         for karte in self.raster.karten:
             zeile, spalte = divmod(karte.nummer, spalten)
-            self.assertEqual(spalte * (karte.b + m.abstand), karte.x)
-            self.assertEqual(zeile * (karte.h + m.abstand), karte.y)
+            self.assertEqual(links + spalte * (karte.b + m.abstand), karte.x)
+            self.assertEqual(m.rand + zeile * (karte.h + m.abstand), karte.y)
 
     def test_jeder_eintrag_bekommt_sein_bildfeld_und_seine_karte(self) -> None:
         eintraege = self._setzen(3)
@@ -803,7 +860,7 @@ class KartenRasterTests(unittest.TestCase):
         region = [float(v) for v in str(self.raster.flaeche.cget("scrollregion")).split()]
         self.assertEqual(0, region[0])
         self.assertEqual(self.BREITE, region[2])
-        self.assertEqual(max(zeilen * (a.hoehe + m.abstand), self.HOEHE), region[3])
+        self.assertEqual(max(m.rand + zeilen * (a.hoehe + m.abstand), self.HOEHE), region[3])
 
     def test_wenige_karten_rollen_nicht(self) -> None:
         self._setzen(2)

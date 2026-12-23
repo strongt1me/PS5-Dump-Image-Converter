@@ -46,6 +46,7 @@ pruefumgebung.umlenken("bibliothek_einbauten")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import bibliothek as bib           # noqa: E402
+from ps5_validator.utils import bibliothek_app              # noqa: E402
 from ps5_validator.utils import titelstart                  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
@@ -596,7 +597,7 @@ class SeitenTests(unittest.TestCase):
 
     def test_die_detailzeile(self) -> None:
         feld = self.zustand["zeilen"]["einbauten"]
-        c = self.app._COLORS
+        c = bibliothek_app.PALETTE          # die Bibliothek traegt die Farben der App, nicht die des Designs
         erwartet = {
             self.alle: ("AMPR EMU · PlayGo · BACKPORT (fw10)", c["fg_success"]),
             self.verdeckt: ("fakelib2 verdeckt fakelib", c["fg_warning"]),
@@ -623,7 +624,9 @@ class SeitenTests(unittest.TestCase):
         als die Marken noch eine Zeile darunter belegten).
         """
         eintrag = self._eintrag(self.alle)
-        self.assertEqual(["Dump-Ordner", "AMPR EMU", "PlayGo", "BACKPORT (fw10)"], self._chip_texte(eintrag))
+        # Reihenfolge der App (seit v2.0.10): Format, Backport mit Zielfirmware, AMPR EMU, PlayGo.
+        self.assertEqual(["Dump-Ordner", self.app._t("library.marke_bp"), self.app._t("library.marke_fw", fw="10.00"),
+                          "AMPR EMU", "PlayGo"], self._chip_texte(eintrag))
         self.assertEqual(["Dump-Ordner"], self._chip_texte(self._eintrag(self.ohne)),
                          "Nichts eingebaut: nur das Format.")
         self.assertEqual(["Dump-Ordner", self.app._t("library.chip_ampr_verdeckt")],
@@ -662,38 +665,44 @@ class SeitenTests(unittest.TestCase):
         _WURZEL.update_idletasks()
         return self._eintrag(pfad)
 
-    def _firmware_zeile(self, eintrag: dict) -> str:
-        kennung = eintrag["_kachel"].ids.get("firmware")
-        return self.zustand["raster"].flaeche.itemcget(kennung, "text") if kennung else ""
+    def _fw_marken(self, eintrag: dict) -> list:
+        """Die Firmware-Marken einer Karte samt Art - aus dem, was die Seite der Karte mitgibt."""
+        anfang = self.app._t("library.marke_fw", fw="").strip()
+        return [(text, art) for text, art in self.zustand["inhalt"](eintrag)["chips"]
+                if text.startswith(anfang) or text.startswith("PS4-")]
 
-    def test_die_karte_nennt_die_verlangte_firmware_ueber_dem_cover(self) -> None:
-        """Nutzerwunsch 28.10.2026: Was das Spiel verlangt, steht links ueber dem Titelbild."""
+    def test_die_karte_nennt_die_verlangte_firmware_als_marke(self) -> None:
+        """Was das Spiel verlangt, steht auf der Karte - seit v2.0.10 als Marke hinter dem Format wie in der App.
+
+        (Vom 28.10.2026 bis v2.0.9 stand es als Zeile links ueber dem Titelbild; die App hat dort nichts.)
+        """
         ohne = self._firmware_setzen(self.ohne, "09.00.00.00")
-        self.assertEqual(self.app._t("library.karte_fw", fw="9.00"), self._firmware_zeile(ohne))
-        flaeche = self.zustand["raster"].flaeche
-        kachel = ohne["_kachel"]
-        self.assertLess(flaeche.coords(kachel.ids["firmware"])[1], flaeche.coords(kachel.ids["poster"])[1])
-        self.assertEqual(self.app._COLORS["fg_secondary"], flaeche.itemcget(kachel.ids["firmware"], "fill"))
+        marke = self.app._t("library.marke_fw", fw="9.00")
+        self.assertEqual(["Dump-Ordner", marke], self._chip_texte(ohne))
+        self.assertEqual([(marke, "neutral")], self._fw_marken(ohne))
+        self.assertNotIn("firmware", ohne["_kachel"].ids, "Ueber dem Titelbild steht nichts mehr.")
 
     def test_mit_backport_steht_die_zielfirmware_dabei(self) -> None:
         alle = self._firmware_setzen(self.alle, "10.01")
-        self.assertEqual(self.app._t("library.karte_fw_backport", fw="10.01", bp="10.00"),
-                         self._firmware_zeile(alle))
-        flaeche = self.zustand["raster"].flaeche
-        self.assertEqual(self.app._COLORS["fg_warning"],
-                         flaeche.itemcget(alle["_kachel"].ids["firmware"], "fill"),
-                         "Ein Backport ist in der Warnfarbe wie sein Chip.")
+        t = self.app._t
+        self.assertEqual(["Dump-Ordner", t("library.marke_bp"), t("library.marke_fw", fw="10.00"), "AMPR EMU",
+                          "PlayGo"], self._chip_texte(alle))
+        marken = dict(self.zustand["inhalt"](alle)["chips"])
+        self.assertEqual("backport", marken[t("library.marke_bp")], "Ein Backport steht in der Warnfarbe.")
+        self.assertEqual("backport", marken[t("library.marke_fw", fw="10.00")], "Seine Zielfirmware ebenso.")
+        self.assertNotIn(t("library.marke_fw", fw="10.01"), marken,
+                         "Mit Backport zaehlt das Ziel - was das Spiel urspruenglich verlangt, nennt die Liste.")
 
-    def test_ohne_angabe_keine_zeile_und_trotzdem_gleich_hohe_karten(self) -> None:
+    def test_ohne_angabe_keine_marke_und_trotzdem_gleich_hohe_karten(self) -> None:
         raster = self.zustand["raster"]
-        self.assertEqual("", self._firmware_zeile(self._eintrag(self.ffpkg)))
-        self.assertEqual("", self._firmware_zeile(self._eintrag(self.ohne)))
+        self.assertEqual([], self._fw_marken(self._eintrag(self.ffpkg)))
+        self.assertEqual([], self._fw_marken(self._eintrag(self.ohne)))
         self.assertEqual(1, len({k.h for k in raster.karten}))
 
     def test_nur_backport_ohne_bekannte_firmware(self) -> None:
         """Der Backport ist nachgewiesen, die param.json nennt aber nichts: Das Ziel steht trotzdem da."""
-        self.assertEqual(self.app._t("library.karte_nur_backport", bp="10.00"),
-                         self._firmware_zeile(self._eintrag(self.alle)))
+        self.assertEqual([(self.app._t("library.marke_fw", fw="10.00"), "backport")],
+                         self._fw_marken(self._eintrag(self.alle)))
 
     def test_ffpkg_liefert_angaben_titelbild_und_einbauten_ohne_mount(self) -> None:
         """UFS2-.ffpkg (29.10.2026): param.json, icon0.png und fakelib kommen aus dem eigenen Leser."""
@@ -753,9 +762,11 @@ class SeitenTests(unittest.TestCase):
         ergebnis = self.zustand["ansicht"]["einbauten"][pfad]
         self.assertEqual(["fw4"], ergebnis["backport"])
         self.assertIn("backports/PPSA01330 Testspiel", ergebnis["ueber"])
-        self.assertIn("BACKPORT (fw4)", self._chip_texte(self._eintrag(spiel)))
-        self.assertEqual(self.app._t("library.karte_nur_backport", bp="4.00"),
-                         self._firmware_zeile(self._eintrag(spiel)))
+        self.assertEqual(["Dump-Ordner", self.app._t("library.marke_bp"), self.app._t("library.marke_fw", fw="4.00")],
+                         self._chip_texte(self._eintrag(spiel)))
+        baum = self.zustand["liste"]
+        zellen = {baum.set(iid, "path"): baum.set(iid, "firmware") for iid in baum.get_children()}
+        self.assertEqual(self.app._t("library.karte_nur_backport", bp="4.00"), zellen[spiel])
 
     def test_ein_leerer_backport_ordner_ohne_fakelib_zaehlt_nicht(self) -> None:
         basis = Path(os.path.dirname(self.ohne))
@@ -784,9 +795,11 @@ class SeitenTests(unittest.TestCase):
         with mock.patch.object(self.app, "_bibliothek_erweiterte_angaben", side_effect=_angaben):
             self.zustand["ansicht"]["erweitert"].pop(abbild, None)
             self.zustand["filtern"]()
-            self.assertTrue(_schleife_bis(lambda: bool(self._firmware_zeile(self._eintrag(abbild)))),
+            self.assertTrue(_schleife_bis(lambda: bool(self._fw_marken(self._eintrag(abbild)))),
                             "Die Firmware kam nicht auf die Karte.")
-        self.assertEqual(self.app._t("library.karte_fw", fw="9.00"), self._firmware_zeile(self._eintrag(abbild)))
+        marke = self.app._t("library.marke_fw", fw="9.00")
+        self.assertEqual([(marke, "neutral")], self._fw_marken(self._eintrag(abbild)))
+        self.assertIn(marke, self._chip_texte(self._eintrag(abbild)), "Gezeichnet ist sie auch.")
         self.assertEqual([abbild], gelesen, "Nur Abbilder werden gelesen - kein Ordner, kein ffpkg.")
         baum = self.zustand["liste"]
         zellen = {baum.set(iid, "path"): baum.set(iid, "firmware") for iid in baum.get_children()}

@@ -637,64 +637,75 @@ class RasterRechnenTests(unittest.TestCase):
 
 
 class KartenMasseTests(unittest.TestCase):
+    """Der Aufbau einer Karte - seit v2.0.10 der der Seite "Spiele" im PS5 Cooling & System Center."""
 
     def test_die_aufteilung_bei_100_prozent(self) -> None:
-        """Die Zahlen des Entwurfs (Karte 284 breit) - als Dokumentation und Wachter."""
-        a = z.KartenMasse(faktor=1.0, titel_zeile=20, chip_zeile=24).aufteilen(284)
-        self.assertEqual(284, a.breite)
-        self.assertEqual(280, a.poster_hoehe, "Quadratisch, ohne den Rand.")
-        self.assertEqual((16, 252), (a.innen_x, a.innen_breite))
-        self.assertEqual(296, a.titel_y)
-        self.assertEqual(40, a.titel_hoehe, "Platz fuer zwei Zeilen.")
-        self.assertEqual(346, a.chips_y)
-        self.assertEqual(54, a.chips_hoehe, "Zwei Chipzeilen samt Abstand.")
-        self.assertEqual((412, 462, 514), (a.info_y, a.start_y, a.aktion_y))
-        self.assertEqual(566, a.hoehe)
+        """Die Zahlen der App (Karte 269 x 686 bei vier Spalten) - als Dokumentation und Waechter."""
+        a = z.KartenMasse(faktor=1.0).aufteilen(269)
+        self.assertEqual(269, a.breite)
+        self.assertEqual((1, 267), (a.poster_y, a.poster_hoehe), "Quadratisch, vom Kartenrand an.")
+        self.assertEqual((16, 237), (a.innen_x, a.innen_breite))
+        self.assertEqual(281, a.titel_y)
+        self.assertEqual(38, a.titel_hoehe, "Platz fuer zwei Zeilen.")
+        self.assertEqual(328, a.chips_y)
+        self.assertEqual(49, a.chips_hoehe, "Zwei Chipzeilen samt Abstand.")
+        self.assertEqual((386, 433, 480), (a.info_y, a.start_y, a.aktion_y))
+        self.assertEqual((38, 38, 33), (a.knopf_hoehe, a.start_hoehe, a.aktion_hoehe))
+        self.assertEqual(685, a.hoehe, "In der App 686,2 - Bruchteile eines Pixels gibt es hier nicht.")
 
-    def test_ohne_firmware_zeile_bleibt_alles_wie_im_entwurf(self) -> None:
-        a = z.KartenMasse(faktor=1.0, titel_zeile=20, chip_zeile=24).aufteilen(284)
-        self.assertEqual((0, 0), (a.fw_y, a.fw_hoehe))
-        self.assertEqual(2, a.poster_y, "Das Titelbild beginnt am Kartenrand.")
+    def test_die_knopfzeilen_stehen_wie_in_der_app(self) -> None:
+        a = z.KartenMasse(faktor=1.0).aufteilen(269)
+        self.assertEqual([("info",), ("start",), ("kopieren", "verschieben"), ("konvertieren",), ("ampr",),
+                          ("loeschen", "pfad"), ("einhaengen", "aushaengen")], [namen for _y, _h, namen in a.zeilen])
+        self.assertEqual([386, 433, 480, 519, 558, 597, 636], [y for y, _h, _namen in a.zeilen])
+        self.assertEqual([38, 38, 33, 33, 33, 33, 33], [h for _y, h, _namen in a.zeilen])
+        self.assertEqual(6, a.knopf_luecke, "Zwischen zwei Knoepfen einer Zeile und zwischen den kleinen Zeilen.")
 
-    def test_die_firmware_zeile_steht_ueber_dem_titelbild_und_schiebt_den_rest(self) -> None:
-        ohne = z.KartenMasse(faktor=1.0, titel_zeile=20, chip_zeile=24).aufteilen(284)
-        mit = z.KartenMasse(faktor=1.0, titel_zeile=20, chip_zeile=24, fw_zeile=16).aufteilen(284)
-        self.assertEqual(16, mit.fw_hoehe)
-        self.assertLess(mit.fw_y, mit.poster_y)
-        self.assertGreaterEqual(mit.poster_y, mit.fw_y + mit.fw_hoehe, "Die Zeile darf das Titelbild nicht beruehren.")
-        verschiebung = mit.poster_y - ohne.poster_y
-        self.assertGreater(verschiebung, 16)
-        self.assertEqual(ohne.titel_y + verschiebung, mit.titel_y)
+    def test_spiel_beenden_schiebt_eine_zeile_unter_starten_ein(self) -> None:
+        ohne = z.KartenMasse(faktor=1.0).aufteilen(269)
+        mit = z.KartenMasse(faktor=1.0, beenden=True).aufteilen(269)
+        self.assertNotIn((z.KNOPF_BEENDEN,), [namen for _y, _h, namen in ohne.zeilen])
+        self.assertEqual((ohne.start_y + ohne.start_hoehe + 17, 36, (z.KNOPF_BEENDEN,)), mit.zeilen[2])
+        verschiebung = mit.aktion_y - ohne.aktion_y
+        self.assertEqual(17 + 36, verschiebung)
         self.assertEqual(ohne.hoehe + verschiebung, mit.hoehe)
-        self.assertEqual(ohne.poster_hoehe, mit.poster_hoehe, "Das Titelbild bleibt quadratisch und gleich gross.")
+        self.assertEqual((ohne.poster_hoehe, ohne.titel_y, ohne.chips_y, ohne.info_y, ohne.start_y),
+                         (mit.poster_hoehe, mit.titel_y, mit.chips_y, mit.info_y, mit.start_y),
+                         "Ueber dem Knopf verschiebt sich nichts.")
 
     def test_alle_bereiche_folgen_aufeinander_ohne_ueberlappung(self) -> None:
         for faktor in (1.0, 1.25, 1.5, 2.0, 3.0):
-            for breite in (200, 284, 330, 480):
-                m = z.KartenMasse(faktor=faktor, titel_zeile=int(20 * faktor), chip_zeile=int(24 * faktor))
-                a = m.aufteilen(breite)
-                with self.subTest(faktor=faktor, breite=breite):
-                    self.assertLess(a.poster_hoehe, a.titel_y)
-                    self.assertLessEqual(a.titel_y + a.titel_hoehe, a.chips_y)
-                    self.assertLessEqual(a.chips_y + a.chips_hoehe, a.info_y)
-                    self.assertLessEqual(a.info_y + a.knopf_hoehe, a.start_y)
-                    self.assertLessEqual(a.start_y + a.start_hoehe, a.aktion_y)
-                    self.assertEqual(a.aktion_y + a.aktion_hoehe + m.polster, a.hoehe)
-                    self.assertEqual(breite - 2 * m.polster, a.innen_breite)
+            for breite in (200, 269, 330, 480):
+                for beenden in (False, True):
+                    m = z.KartenMasse(faktor=faktor, titel_zeile=int(19 * faktor), chip_zeile=int(22 * faktor),
+                                      beenden=beenden)
+                    a = m.aufteilen(breite)
+                    with self.subTest(faktor=faktor, breite=breite, beenden=beenden):
+                        self.assertLessEqual(a.poster_y + a.poster_hoehe, a.titel_y)
+                        self.assertLessEqual(a.titel_y + a.titel_hoehe, a.chips_y)
+                        self.assertLessEqual(a.chips_y + a.chips_hoehe, a.info_y)
+                        unten = a.info_y
+                        for y, hoehe, namen in a.zeilen:
+                            self.assertGreaterEqual(y, unten, namen)
+                            unten = y + hoehe
+                        self.assertEqual((a.info_y, a.start_y), (a.zeilen[0][0], a.zeilen[1][0]))
+                        self.assertEqual(unten + m.px(15) + m.randbreite, a.hoehe)
+                        self.assertEqual(breite - 2 * m.polster, a.innen_breite)
 
     def test_die_masse_folgen_der_skalierung(self) -> None:
         eins = z.KartenMasse(faktor=1.0)
         anderthalb = z.KartenMasse(faktor=1.5)
+        self.assertEqual(16, eins.polster, "15 Pixel Polster und der Rand.")
         self.assertEqual(24, anderthalb.polster)
-        self.assertEqual(375, anderthalb.karte_min)
-        self.assertEqual(round(eins.karte_min * 1.5), anderthalb.karte_min)
-        self.assertEqual(0, eins.rand, "Die Karten stehen buendig mit der Kopfkarte.")
+        self.assertEqual(240, eins.karte_min, "Das Raster der App: minmax(240px, 1fr).")
+        self.assertEqual(360, anderthalb.karte_min)
         self.assertEqual(16, eins.abstand)
+        self.assertEqual(18, eins.ecke)
+        self.assertEqual(eins.leuchtrand, eins.rand, "So viel Platz braucht der Leuchtrand an erster Spalte und Zeile.")
 
-    def test_der_kartenrand_hat_immer_platz_fuer_zwei_pixel(self) -> None:
-        """Gewaehlt ist der Rand 2 Pixel breit - der Platz ist immer da, eine Auswahl verschiebt nichts."""
-        for faktor in (0.5, 1.0, 1.25, 2.0):
-            self.assertGreaterEqual(z.KartenMasse(faktor=faktor).randbreite, 2)
+    def test_der_kartenrand_ist_ein_pixel_und_waechst_mit_der_skalierung(self) -> None:
+        """Eine gewaehlte Karte hat denselben Rand in einer helleren Farbe - eine Auswahl verschiebt nichts."""
+        self.assertEqual([1, 1, 1, 2, 3], [z.KartenMasse(faktor=f).randbreite for f in (0.5, 1.0, 1.25, 2.0, 3.0)])
 
     def test_die_hoehe_haengt_nicht_vom_titel_oder_den_chips_ab(self) -> None:
         m = z.KartenMasse(faktor=1.25, titel_zeile=25, chip_zeile=30)

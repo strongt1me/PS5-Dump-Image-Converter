@@ -175,8 +175,10 @@ from ps5_validator.ui.schmale_zeile import hinweise_bei_platzmangel_ausblenden, 
 from ps5_validator.ui.zeilenhoehe import treeview_zeilenhoehe
 from ps5_validator.utils import einstellungen
 from ps5_validator.utils import anzeige_skalierung
+from ps5_validator.utils import bibliothek_app
 from ps5_validator.utils import bibliothek_raster
 from ps5_validator.utils import bibliothek_zeichnen
+from ps5_validator.utils import cooling_center
 from ps5_validator.utils import bibliothek_fortschritt
 from ps5_validator.utils import bibliothek_paket
 from ps5_validator.utils import exfat_gezielt
@@ -54687,7 +54689,8 @@ class PS5ConverterGUI:
         # Seitenrand links und rechts: 24 Pixel bei 100 % und mit der Anzeige skaliert
         # (vorher feste 20). Der Nutzer wollte am 03.10.2026 mehr Abstand der Karten
         # zum Fenster; die Luecke zum Rollbalken kommt vom Raster (BALKEN_LUECKE).
-        seite = tk.Frame(self.root, bg=c["bg_main"],
+        # Der Grund der Seite ist der der App (siehe ``_render_library_window``), nicht der des Designs.
+        seite = tk.Frame(self.root, bg=bibliothek_app.PALETTE["bg_main"],
                          padx=self._bibliothek_zeichner().px(24), pady=12)
         self._bibliothek_seite = seite
         self._render_library_window(self._bibliothek_suchordner(), seite)
@@ -58112,6 +58115,396 @@ class PS5ConverterGUI:
             self._bibliothek_zeichner_obj = zeichner
         return zeichner
 
+    def _bibliothek_app_zeichner(self) -> "bibliothek_app.AppZeichner":
+        """Der Zeichner der Bibliotheksseite: Farben, Schriften und Karten wie im Bereich "Spiele" der Cooling-Center-App.
+
+        Die Bibliothek sieht in jedem Design gleich aus (seit v2.0.10) - ihr Zeichner liest deshalb nicht ``_COLORS``,
+        sondern die feste Palette ``bibliothek_app.PALETTE``. Die uebrigen Seiten, die Bausteine aus
+        ``bibliothek_raster`` verwenden, behalten ``_bibliothek_zeichner`` und damit die Farben des Designs.
+        """
+        zeichner = getattr(self, "_bibliothek_app_zeichner_obj", None)
+        if zeichner is None:
+            zeichner = bibliothek_app.AppZeichner(self.root, lambda: bibliothek_app.PALETTE, UI_SCHRIFT, pt)
+            self._bibliothek_app_zeichner_obj = zeichner
+        return zeichner
+
+    def _bibliothek_stile_einrichten(self) -> None:
+        """Die ttk-Stile der Bibliothek in den Farben der App: schmale Rollbalken und die Liste.
+
+        Eigene Stilnamen, damit Rollbalken und Listen der uebrigen Seiten bei den Farben des Designs bleiben. Aufgerufen
+        beim Bau der Seite und nach jedem Designwechsel (ein neues Design setzt die ttk-Stile neu).
+        """
+        p = bibliothek_app.PALETTE
+        stil = ttk.Style()
+        griff = bibliothek_zeichnen.mischen(p["border"], p["fg_secondary"], 0.35)
+        for name, rinne in (("Bibliothek.Vertical.TScrollbar", p["bg_main"]),
+                            ("BibliothekTief.Vertical.TScrollbar", p["console_bg"]),
+                            ("BibliothekKarte.Vertical.TScrollbar", p["bg_card"]),
+                            ("BibliothekKarte.Horizontal.TScrollbar", p["bg_card"])):
+            richtung = "Horizontal" if ".Horizontal." in name else "Vertical"
+            try:
+                stil.layout(name, [
+                    ("%s.Scrollbar.trough" % richtung, {
+                        "sticky": "ew" if richtung == "Horizontal" else "ns", "children": [
+                            ("%s.Scrollbar.thumb" % richtung, {"expand": "1", "sticky": "nswe"})]})])
+                stil.configure(name, troughcolor=rinne, background=griff, bordercolor=rinne, lightcolor=griff,
+                               darkcolor=griff, arrowsize=8, gripcount=0)
+                stil.map(name, background=[("active", bibliothek_zeichnen.mischen(griff, p["fg_accent"], 0.35))])
+            except tk.TclError as exc:
+                logger.debug("Rollbalken %s nicht einrichtbar: %s", name, exc)
+        try:
+            stil.configure("Bibliothek.Treeview", background=p["bg_card"], fieldbackground=p["bg_card"],
+                           foreground=p["fg_primary"], bordercolor=p["bg_card"], lightcolor=p["bg_card"],
+                           darkcolor=p["bg_card"])
+            stil.map("Bibliothek.Treeview",
+                     background=[("selected", bibliothek_zeichnen.mischen(p["bg_card"], "#3b82f6", 0.30))],
+                     foreground=[("selected", p["fg_primary"])])
+            stil.configure("Bibliothek.Treeview.Heading", background=p["console_bg"], foreground=p["fg_secondary"],
+                           bordercolor=p["border"], lightcolor=p["console_bg"], darkcolor=p["console_bg"],
+                           relief="flat")
+            stil.map("Bibliothek.Treeview.Heading",
+                     background=[("active", bibliothek_zeichnen.mischen(p["console_bg"], "#ffffff", 0.06))],
+                     foreground=[("active", p["fg_primary"])])
+            stil.configure("Bibliothek.Horizontal.TProgressbar", troughcolor=p["console_bg"],
+                           background="#3b82f6", bordercolor=p["console_bg"], lightcolor="#3b82f6",
+                           darkcolor="#3b82f6")
+        except tk.TclError as exc:
+            logger.debug("Liste der Bibliothek nicht faerbbar: %s", exc)
+
+    def _bibliothek_app_texte(self) -> dict[str, str]:
+        """Die Saetze von ``cooling_center`` (gesperrte Knoepfe, Ablehnungen der Konsole) in der eingestellten Sprache."""
+        return self._modul_texte(cooling_center.MELDUNGEN, "library.app.")
+
+    def _bibliothek_app_auftrag(self, parent: "tk.Misc", art: str, kennung: str, name: str, host: str,
+                                danach: "Callable[[], None] | None" = None) -> "tk.Toplevel":
+        """Ein Dateiauftrag der Bibliothek auf der Konsole: Plan holen, Ziel waehlen, starten, Fortschritt zeigen.
+
+        ``art``: ``kopieren``, ``verschieben``, ``konvertieren`` oder ``loeschen``. Die Arbeit macht das PS5 Cooling &
+        System Center auf der Konsole (``cooling_center``); dieses Fenster fragt, zeigt und bricht auf Wunsch ab. Jede
+        Anfrage laeuft in einem Faden, zurueck ins Fenster geht es ueber ``_spaeter_im_fenster``. Wird das Fenster
+        waehrend eines Auftrags geschlossen, laeuft der Auftrag auf der Konsole weiter - das Fenster sagt es.
+
+        Geloescht wird nur, was der Plan der Konsole nennt, und nur nach dem Druck auf "Loeschen": Die Konsole gibt
+        dafuer eine einmalige Marke aus, ohne die sie ablehnt.
+
+        ``danach`` wird im Fensterfaden gerufen, sobald ein Auftrag zu Ende ist (die Liste hat sich geaendert).
+        """
+        p = bibliothek_app.PALETTE
+        z = self._bibliothek_app_zeichner()
+        leitung = cooling_center.Leitung(host)
+        titel = self._t("library.auftrag_titel_" + art)
+        win = self._build_modern_toplevel(titel, 680, 440, parent=parent)
+        win.configure(bg=p["bg_main"])
+        lage: dict[str, Any] = {"plan": {}, "zeilen": [], "laeuft": False, "ruhe": 0, "ende": False,
+                                "fehlerfolge": 0, "knoepfe": []}
+        wahl = tk.IntVar(master=win, value=-1)
+        formatwahl = tk.StringVar(master=win, value="")
+
+        rahmen = tk.Frame(win, bg=p["bg_main"], padx=z.px(22), pady=z.px(18))
+        rahmen.pack(fill="both", expand=True)
+        tk.Label(rahmen, text=titel, font=z.schrift_angabe("titel"), bg=p["bg_main"], fg=p["fg_primary"],
+                 anchor="w").pack(fill="x")
+        tk.Label(rahmen, text="%s  ·  %s" % (name, kennung) if name and name != kennung else kennung,
+                 font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_secondary"],
+                 anchor="w").pack(fill="x", pady=(z.px(2), z.px(12)))
+        unten = tk.Frame(rahmen, bg=p["bg_main"])
+        unten.pack(side="bottom", fill="x", pady=(z.px(12), 0))
+        hinweis = tk.Label(rahmen, text="", font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_secondary"],
+                           anchor="w", justify="left", wraplength=z.px(620))
+        hinweis.pack(side="bottom", fill="x", pady=(z.px(8), 0))
+        balken = ttk.Progressbar(rahmen, mode="determinate", maximum=100,
+                                 style="Bibliothek.Horizontal.TProgressbar")
+        inhalt = tk.Frame(rahmen, bg=p["bg_main"])
+        inhalt.pack(fill="both", expand=True)
+
+        def _melden(satz: str, rolle: str = "fg_secondary") -> None:
+            hinweis.configure(text=satz, fg=p.get(rolle, p["fg_secondary"]))
+
+        def _fehlertext(exc: "cooling_center.Fehler") -> str:
+            return exc.text(self._bibliothek_app_texte())
+
+        def _im_faden(arbeit: Callable[[], Any], fertig: Callable[[Any, Any], None]) -> None:
+            def _auftrag_lauf() -> None:
+                try:
+                    ergebnis, panne = arbeit(), None
+                except cooling_center.Fehler as exc:
+                    ergebnis, panne = None, exc
+                except Exception as exc:  # noqa: BLE001 - eine unerwartete Antwort darf das Fenster nicht stumm lassen
+                    logger.warning("Bibliothek, Auftrag %s: %s", art, exc)
+                    ergebnis, panne = None, cooling_center.unerwartet(exc)
+                self._spaeter_im_fenster(win, fertig, ergebnis, panne)
+
+            threading.Thread(target=_auftrag_lauf, daemon=True, name="bibliothek-auftrag-" + art).start()
+
+        def _leeren() -> None:
+            for kind in inhalt.winfo_children():
+                kind.destroy()
+            lage["knoepfe"] = []
+
+        def _zeilentext(zeile: dict) -> str:
+            kopf = [zeile["laufwerk"]]
+            if zeile.get("art"):
+                kopf.append(self._t("library.auftrag_art_" + zeile["art"]))
+            if zeile.get("frei"):
+                kopf.append(self._t("library.auftrag_frei", groesse=cooling_center.groesse_text(zeile["frei"])))
+            zeilen = ["  ·  ".join(kopf), zeile.get("ziel") or zeile["pfad"]]
+            if zeile["grund"]:
+                zeilen.append(self._t("library.app." + zeile["grund"]))
+            elif zeile.get("fortsetzen"):
+                zeilen.append(self._t("library.auftrag_fortsetzen"))
+            return "\n".join(zeilen)
+
+        def _ziele_zeigen() -> None:
+            """Die Ziele des Plans als Auswahl - was nicht geht, ist gesperrt und nennt den Grund."""
+            plan = lage["plan"]
+            if art == "kopieren":
+                zeilen = cooling_center.kopierziele(plan)
+            elif art == "verschieben":
+                zeilen = cooling_center.verschiebeziele(plan)
+            else:
+                zeilen = cooling_center.konvertierziele(plan, formatwahl.get()) if formatwahl.get() else []
+            lage["zeilen"] = zeilen
+            for kind in list(lage["knoepfe"]):
+                kind.destroy()
+            lage["knoepfe"] = []
+            wahl.set(next((i for i, zeile in enumerate(zeilen) if zeile["geht"]), -1))
+            for nummer, zeile in enumerate(zeilen):
+                knopf = tk.Radiobutton(
+                    inhalt, text=_zeilentext(zeile), variable=wahl, value=nummer, justify="left", anchor="w",
+                    font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_primary"],
+                    selectcolor=p["console_bg"], activebackground=p["bg_main"],
+                    activeforeground=p["fg_primary"], disabledforeground=p["fg_secondary"],
+                    highlightthickness=0, bd=0, state="normal" if zeile["geht"] else "disabled")
+                knopf.pack(fill="x", anchor="w", pady=(0, z.px(6)))
+                lage["knoepfe"].append(knopf)
+            if not zeilen:
+                _melden(self._t("library.auftrag_kein_ziel"), "fg_warning")
+                los_knopf.configure(state="disabled")
+            elif wahl.get() < 0:
+                _melden(self._t("library.auftrag_kein_ziel_geht"), "fg_warning")
+                los_knopf.configure(state="disabled")
+            else:
+                _melden(self._t("library.auftrag_verschieben_warnung") if art == "verschieben"
+                        else self._t("library.auftrag_ziel_waehlen"))
+                los_knopf.configure(state="normal")
+
+        def _formate_zeigen() -> None:
+            """Konvertieren: erst das Format, darunter die Ziele dazu."""
+            formate = cooling_center.konvertierformate(lage["plan"])
+            if not formate:
+                _melden(self._t("library.auftrag_kein_format"), "fg_warning")
+                return
+            zeile = tk.Frame(inhalt, bg=p["bg_main"])
+            zeile.pack(fill="x", pady=(0, z.px(10)))
+            tk.Label(zeile, text=self._t("library.auftrag_format"), font=z.schrift_angabe("klein"),
+                     bg=p["bg_main"], fg=p["fg_secondary"]).pack(side="left", padx=(0, z.px(10)))
+            for op, grund in formate:
+                tk.Radiobutton(
+                    zeile, text=op if not grund else "%s (%s)" % (op, grund), variable=formatwahl, value=op,
+                    command=_ziele_zeigen, font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_primary"],
+                    selectcolor=p["console_bg"], activebackground=p["bg_main"],
+                    activeforeground=p["fg_primary"], disabledforeground=p["fg_secondary"],
+                    highlightthickness=0, bd=0, state="disabled" if grund else "normal").pack(side="left",
+                                                                                           padx=(0, z.px(12)))
+            formatwahl.set(next((op for op, grund in formate if not grund), ""))
+            _ziele_zeigen()
+
+        def _loeschplan_zeigen() -> None:
+            plan = lage["plan"]
+            zeilen = [self._t("library.auftrag_loeschen_was")]
+            teile = plan.get("items") or []
+            for teil in teile if isinstance(teile, list) else []:
+                satz = teil if isinstance(teil, str) else str(
+                    (teil or {}).get("path") or (teil or {}).get("label") or (teil or {}).get("name") or "")
+                if satz:
+                    zeilen.append("  •  " + satz)
+            if len(zeilen) == 1 and plan.get("path"):
+                zeilen.append("  •  " + str(plan["path"]))
+            if plan.get("size_bytes"):
+                zeilen.append(self._t("library.auftrag_groesse",
+                                      groesse=cooling_center.groesse_text(plan["size_bytes"])))
+            bleibt = plan.get("keeps")
+            if bleibt:
+                zeilen.append(self._t("library.auftrag_bleibt", was=", ".join(str(b) for b in bleibt)
+                                      if isinstance(bleibt, list) else str(bleibt)))
+            if plan.get("note"):
+                zeilen.append(str(plan["note"]))
+            tk.Label(inhalt, text="\n".join(zeilen), font=z.schrift_angabe("klein"), bg=p["bg_main"],
+                     fg=p["fg_primary"], justify="left", anchor="nw", wraplength=z.px(620)).pack(fill="x")
+            if plan.get("can_delete") and plan.get("confirm"):
+                _melden(self._t("library.auftrag_loeschen_warnung"), "fg_warning")
+                los_knopf.configure(state="normal")
+            else:
+                _melden(str(plan.get("why") or "") or self._t("library.auftrag_loeschen_nicht"), "fg_error")
+                los_knopf.configure(state="disabled")
+
+        def _plan_holen() -> None:
+            _melden(self._t("library.auftrag_fragt"))
+            los_knopf.configure(state="disabled")
+            holer = {"kopieren": cooling_center.kopierplan, "verschieben": cooling_center.verschiebeplan,
+                     "konvertieren": cooling_center.konvertierplan, "loeschen": cooling_center.loeschplan}[art]
+            _im_faden(lambda: holer(leitung, kennung), _plan_da)
+
+        def _plan_da(plan: Any, panne: Any) -> None:
+            if panne is not None:
+                _melden(_fehlertext(panne), "fg_error")
+                return
+            lage["plan"] = plan if isinstance(plan, dict) else {}
+            _leeren()
+            if art == "loeschen":
+                _loeschplan_zeigen()
+            elif art == "konvertieren":
+                _formate_zeigen()
+            else:
+                _ziele_zeigen()
+
+        def _auftrag_starten() -> None:
+            if lage["laeuft"] or lage["ende"]:
+                return
+            if art == "loeschen":
+                marke = str(lage["plan"].get("confirm") or "")
+                if not marke:
+                    return
+
+                def arbeit() -> dict:
+                    return cooling_center.loeschen(leitung, kennung, marke)
+            else:
+                nummer, zeilen = wahl.get(), lage["zeilen"]
+                if not 0 <= nummer < len(zeilen) or not zeilen[nummer]["geht"]:
+                    _melden(self._t("library.auftrag_ziel_waehlen"), "fg_warning")
+                    return
+                zeile, op = zeilen[nummer], formatwahl.get()
+
+                def arbeit() -> dict:
+                    if art == "kopieren":
+                        return cooling_center.kopieren(leitung, kennung, zeile["mount"], zeile["art"])
+                    if art == "verschieben":
+                        return cooling_center.verschieben(leitung, kennung, zeile["pfad"])
+                    # Der Start prueft Platz und Dateisystem nicht, bevor er antwortet - deshalb erst die Vorpruefung.
+                    einwand = cooling_center.pruefung_einwand(
+                        cooling_center.konvertieren_pruefen(leitung, kennung, op, zeile["mount"], zeile["art"]))
+                    if einwand is not None:
+                        raise einwand
+                    return cooling_center.konvertieren(leitung, kennung, op, zeile["mount"], zeile["art"])
+            lage["laeuft"] = True
+            los_knopf.configure(state="disabled")
+            for knopf in lage["knoepfe"]:
+                knopf.configure(state="disabled")
+            _melden(self._t("library.auftrag_startet"))
+            _im_faden(arbeit, _auftrag_gestartet)
+
+        def _auftrag_gestartet(antwort: Any, panne: Any) -> None:
+            if panne is not None:
+                lage["laeuft"] = False
+                _melden(_fehlertext(panne), "fg_error")
+                if art != "loeschen":          # die Marke eines Loeschplans gilt nur einmal: neu oeffnen statt neu druecken
+                    los_knopf.configure(state="normal")
+                    for knopf, zeile in zip(lage["knoepfe"], lage["zeilen"]):
+                        knopf.configure(state="normal" if zeile["geht"] else "disabled")
+                return
+            balken.pack(fill="x", pady=(z.px(10), 0), before=hinweis)
+            if cooling_center.AUFTRAEGE[art]["abbrechen"] is not None:
+                stopp_knopf.pack(side="right", padx=(0, z.px(10)))
+            zu_knopf.configure(text=self._t("library.auftrag_schliessen"))
+            if not _stand_zeigen(antwort if isinstance(antwort, dict) else {}, anfang=True):
+                win.after(1000, _auftrag_takt)
+
+        def _auftrag_takt() -> None:
+            if not lage["ende"]:
+                _im_faden(lambda: cooling_center.AUFTRAEGE[art]["stand"](leitung), _auftrag_stand_da)
+
+        def _auftrag_stand_da(antwort: Any, panne: Any) -> None:
+            if lage["ende"]:
+                return
+            if panne is not None:
+                lage["fehlerfolge"] += 1
+                if lage["fehlerfolge"] >= 5:
+                    _auftrag_ende("verloren", _fehlertext(panne))
+                    return
+            else:
+                lage["fehlerfolge"] = 0
+                if _stand_zeigen(antwort if isinstance(antwort, dict) else {}):
+                    return
+            win.after(1000, _auftrag_takt)
+
+        def _stand_zeigen(antwort: dict, *, anfang: bool = False) -> bool:
+            """Zeigt den Stand; ``True``, wenn der Auftrag zu Ende ist."""
+            stand = cooling_center.auftragsstand(art, antwort)
+            if stand["ruht"]:
+                # Die Antwort auf den Start traegt nicht immer schon einen Stand; dreimal "kein Auftrag" hintereinander
+                # heisst dagegen: Die App wurde neu gestartet, die Rueckmeldung ist weg.
+                lage["ruhe"] += 0 if anfang else 1
+                if lage["ruhe"] >= 3:
+                    _auftrag_ende("verloren", "")
+                    return True
+                return False
+            lage["ruhe"] = 0
+            if stand["ende"]:
+                _auftrag_ende(stand["ende"], stand["fehler"] or stand["hinweis"])
+                return True
+            if stand["prozent"] is None:
+                _melden(self._t("library.auftrag_arbeitet", zustand=stand["zustand"]))
+            else:
+                balken.configure(value=stand["prozent"])
+                satz = self._t("library.auftrag_laeuft", prozent=int(stand["prozent"]),
+                               erledigt=cooling_center.groesse_text(stand["erledigt"]),
+                               gesamt=cooling_center.groesse_text(stand["gesamt"]))
+                if stand["tempo"] > 0:
+                    satz += self._t("library.auftrag_tempo", tempo=cooling_center.groesse_text(stand["tempo"]))
+                _melden(satz + "\n" + self._t("library.auftrag_laeuft_weiter"))
+            return False
+
+        def _auftrag_ende(wie: str, einzelheit: str) -> None:
+            lage["ende"], lage["laeuft"] = True, False
+            schluessel = {"fertig": "library.auftrag_fertig_" + art, "abgebrochen": "library.auftrag_abgebrochen",
+                          "verloren": "library.auftrag_verloren"}.get(wie, "library.auftrag_fehler")
+            rolle = {"fertig": "fg_success", "abgebrochen": "fg_warning", "verloren": "fg_warning"}.get(wie, "fg_error")
+            _melden(self._t(schluessel) + ("\n" + einzelheit if einzelheit else ""), rolle)
+            try:
+                if wie == "fertig":
+                    balken.configure(value=100)
+                stopp_knopf.configure(state="disabled")
+            except tk.TclError:
+                pass
+            if danach is not None:
+                danach()
+
+        def _auftrag_stoppen() -> None:
+            abbrechen = cooling_center.AUFTRAEGE[art]["abbrechen"]
+            if abbrechen is None or lage["ende"]:
+                return
+            stopp_knopf.configure(state="disabled")
+
+            def _stopp_da(_antwort: Any, panne: Any) -> None:
+                if panne is not None and not lage["ende"]:
+                    _melden(_fehlertext(panne), "fg_error")
+                    stopp_knopf.configure(state="normal")
+
+            _im_faden(lambda: abbrechen(leitung), _stopp_da)
+
+        def _auftrag_zu() -> None:
+            lage["ende"] = True          # der Takt hoert auf; ein laufender Auftrag laeuft auf der Konsole weiter
+            win.destroy()
+
+        zu_knopf = bibliothek_raster.KartenKnopf(unten, z, self._t("library.auftrag_abbrechen"), stil="geist",
+                                                 command=_auftrag_zu)
+        zu_knopf.pack(side="right")
+        los_knopf = bibliothek_raster.KartenKnopf(
+            unten, z, self._t("library.auftrag_los_" + art), stil="gefahr" if art == "loeschen" else "akzent",
+            fett=art != "loeschen", command=_auftrag_starten)
+        los_knopf.pack(side="right", padx=(0, z.px(10)))
+        stopp_knopf = bibliothek_raster.KartenKnopf(unten, z, self._t("library.auftrag_stoppen"), stil="flaeche",
+                                                    command=_auftrag_stoppen)
+        win.protocol("WM_DELETE_WINDOW", _auftrag_zu)
+        win.bind("<Escape>", lambda _e: _auftrag_zu())
+        # Fuer die Tests: der Zustand und die Schritte des Fensters.
+        win.auftrag = {"lage": lage, "wahl": wahl, "format": formatwahl, "starten": _auftrag_starten,          # type: ignore[attr-defined]
+                       "stoppen": _auftrag_stoppen, "los": los_knopf, "zu": zu_knopf, "stopp": stopp_knopf,
+                       "hinweis": hinweis, "balken": balken, "schliessen": _auftrag_zu}
+        _plan_holen()
+        zu_knopf.focus_set()
+        return win
+
     def _bibliothek_symbol_pil(self, groesse: int, farbe: str) -> "Image.Image":
         """Das Zeichen "kein Titelbild": ein Bild mit Berg und Sonne, durchgestrichen.
 
@@ -58386,9 +58779,12 @@ class PS5ConverterGUI:
         Detailspalte gibt es seit v1.9.58 nicht mehr: "Infos & Metadaten"
         klappt als Fenster am Knopf einer Karte auf (``_info_zeigen``).
         """
-        c = self._COLORS
+        # Die Bibliothek sieht in jedem Design aus wie der Bereich "Spiele" der Cooling-Center-App (seit v2.0.10):
+        # eigene, feste Farben und ein eigener Zeichner - ``c`` ist hier nie die Palette des gewaehlten Designs.
+        c = bibliothek_app.PALETTE
         oben = seite.winfo_toplevel()
-        z = self._bibliothek_zeichner()
+        z = self._bibliothek_app_zeichner()
+        self._bibliothek_stile_einrichten()
 
         # Was gerade gezeigt wird, und welcher Eintrag gewaehlt ist. Die
         # Kacheln kennen keine Treeview-Auswahl, deshalb ein eigener Merker.
@@ -58421,6 +58817,10 @@ class PS5ConverterGUI:
             # "fortschritt": die SuchlaufAnzeige des laufenden Suchlaufs (oder None) -
             # das Fenster mit Balken und Prozent (_anzeige_neu).
             "fortschritt": None,
+            # "app": was das PS5 Cooling & System Center ueber die Spiele der Konsole weiss ("zustand": unbekannt, laedt,
+            # da, fehlt) - danach richten sich Marken und Knoepfe der Karten (_app_stand_laden); "app_lauf": Zaehler,
+            # damit eine verspaetete Antwort eine neuere nicht ueberschreibt.
+            "app": {"zustand": "unbekannt", "spiele": [], "laeuft": "", "fw": ""}, "app_lauf": 0,
         }
         if ansicht["art"] not in ("kacheln", "liste"):
             ansicht["art"] = "kacheln"
@@ -58441,56 +58841,32 @@ class PS5ConverterGUI:
                                   else "pc")
 
         # --- Kopfkarte ---------------------------------------------------
-        # Seit v1.9.58 eine abgerundete Karte statt einer Zeile (Entwurf des
-        # Nutzers vom 03.10.2026): oben der Titel mit der Zaehlzeile und am
-        # rechten Rand Quelle, Ansicht und "Uebersicht"; darunter Suche, Filter
-        # und Sortierung; fuer den Rechner zuletzt die Scan-Ordner. Jede Zeile
-        # bricht um, wenn die Breite nicht reicht (FlussZeile) - die Karte
-        # waechst dann mit. Die Detailspalte rechts gibt es nicht mehr: Was dort
-        # stand, ist das Infofenster hinter "Infos & Metadaten" (_info_zeigen).
-        kopf_karte = bibliothek_raster.RundeKarte(seite, z, polster=(22, 16))
+        # Seit v2.0.10 wie die Kopfkarte des Bereichs "Spiele" der Cooling-Center-App: links ein Abzeichen, daneben
+        # Titel und Zaehlzeile, rechts ein Bild, das in die Karte auslaeuft; darunter in einer Zeile Suche,
+        # "Aktualisieren", Filter, Sortierung und Darstellung, fuer den Rechner zuletzt die Scan-Ordner. Die Zeile
+        # bricht um, wenn die Breite nicht reicht (FlussZeile) - die Karte waechst dann mit. Quelle (Rechner/PS5) und
+        # "Uebersicht" gibt es nur im Programm; sie stehen am Ende derselben Zeile.
+        kopf_karte = bibliothek_app.KopfKarte(seite, z, titel=self._t("library.window_title"),
+                                              banner=bibliothek_app.banner_bild())
         kopf_karte.pack(fill="x")
-        kopf = kopf_karte.innen
-        titel_zeile = bibliothek_raster.FlussZeile(kopf, z, abstand=(16, 8))
-        titel_zeile.pack(fill="x")
-        titel_block = tk.Frame(titel_zeile, bg=c["bg_card"])
-        titel = tk.Label(titel_block, text=self._t("library.window_title"),
-                         font=z.schrift_angabe("kopf_titel"), bg=c["bg_card"],
-                         fg=c["fg_primary"], anchor="w")
-        titel.pack(anchor="w")
+        kopf = kopf_karte.inhalt
+        # Titel und Zaehlzeile sind Schrift auf der Karte, lassen sich aber wie Labels ansprechen (KopfText).
+        titel, zaehl_label = kopf_karte.titel_feld, kopf_karte.unter_feld
         self._register_translatable(titel, "library.window_title")
-        zaehl_label = tk.Label(titel_block, font=z.schrift_angabe("kopf_unter"),
-                               bg=c["bg_card"], fg=c["fg_secondary"], anchor="w")
-        zaehl_label.pack(anchor="w", pady=(2, 0))
-        titel_zeile.hinzufuegen(titel_block)
-        # Quelle und Ansicht als je eine Gruppe aus zwei Chips (seit 27.09.2026
-        # Umschalter statt Kreis-Radiobuttons; seit v1.9.58 im Chipstil der
-        # Filter). Die Gruppen haengen an denselben Variablen wie vorher.
-        ansicht_var = tk.StringVar(value=ansicht["art"])
-        quelle_gruppe = bibliothek_raster.ChipGruppe(
-            titel_zeile, z, [("pc", lambda: self._t("library.quelle_pc")),
-                             ("ps5", lambda: self._t("library.quelle_ps5"))],
-            quelle_var, befehl=lambda: _quelle_gewechselt())
-        ansicht_gruppe = bibliothek_raster.ChipGruppe(
-            titel_zeile, z, [("kacheln", lambda: self._t("library.ansicht_kacheln")),
-                             ("liste", lambda: self._t("library.ansicht_liste"))],
-            ansicht_var, befehl=lambda: _ansicht_umschalten())
-        zurueck = bibliothek_raster.KartenKnopf(
-            titel_zeile, z, self._t("konsole.btn_uebersicht"), stil="flaeche",
-            command=lambda: self._konsole_seite_setzen("uebersicht"), hoehe=30)
-        self._register_translatable(zurueck, "konsole.btn_uebersicht")
-        for kind in (quelle_gruppe, ansicht_gruppe, zurueck):
-            titel_zeile.hinzufuegen(kind, rechts=True)
 
-        # --- Suche, Filter, Sortierung -----------------------------------
-        # Das Suchfeld waechst, bis die Zeile voll ist; reicht die Breite nicht
-        # fuer alles, rutschen Filter und Sortierung in die naechste Zeile.
-        such_zeile = bibliothek_raster.FlussZeile(kopf, z, abstand=(12, 10))
-        such_zeile.pack(fill="x", pady=(z.px(14), 0))
+        # --- Suche, Aktualisieren, Filter, Sortierung, Darstellung --------
+        # Das Suchfeld waechst bis 520 Pixel (wie in der App); der Rest der Zeile bleibt frei.
+        such_zeile = bibliothek_raster.FlussZeile(kopf, z, abstand=(14, 10))
+        such_zeile.pack(fill="x")
         search_var = tk.StringVar()
         such_feld = bibliothek_raster.SuchFeld(such_zeile, z, search_var,
-                                               self._t("library.such_platzhalter"))
-        such_zeile.hinzufuegen(such_feld, flex=True, min_breite=230)
+                                               self._t("library.such_platzhalter"), radius=9, polster=(12, 5))
+        such_zeile.hinzufuegen(such_feld, flex=True, min_breite=200, max_breite=520)
+        aktualisieren_knopf = bibliothek_raster.KartenKnopf(
+            such_zeile, z, self._t("library.btn_aktualisieren"), stil="geist",
+            command=lambda: _rescan())
+        self._register_translatable(aktualisieren_knopf, "library.btn_aktualisieren")
+        such_zeile.hinzufuegen(aktualisieren_knopf)
         filter_var = tk.StringVar(value=ansicht["filter"])
         filter_gruppe = bibliothek_raster.ChipGruppe(
             such_zeile, z, [("alle", lambda: self._t("library.filter_alle")),
@@ -58499,20 +58875,38 @@ class PS5ConverterGUI:
                             ("einbau", lambda: self._t("library.filter_einbau"))],
             filter_var, befehl=lambda: _filter_gewaehlt())
         such_zeile.hinzufuegen(filter_gruppe)
-        # Beschriftung und Auswahlknopf der Sortierung sind ein Kind der Zeile:
-        # Sie umbrechen zusammen, die Beschriftung bleibt nie allein am Zeilenende
-        # stehen.
+        # Beschriftung und Klappliste sind je ein Kind der Zeile: Sie umbrechen zusammen, die Beschriftung bleibt nie
+        # allein am Zeilenende stehen.
         sort_gruppe = tk.Frame(such_zeile, bg=c["bg_card"])
         sort_label = tk.Label(sort_gruppe, text=self._t("library.sort_label"),
-                              font=z.schrift_angabe("kopf_unter"), bg=c["bg_card"],
+                              font=z.schrift_angabe("klein"), bg=c["bg_card"],
                               fg=c["fg_secondary"])
         self._register_translatable(sort_label, "library.sort_label")
-        sort_label.pack(side="left", padx=(0, z.px(10)))
+        sort_label.pack(side="left", padx=(0, z.px(8)))
         sortier_knopf = bibliothek_raster.KartenKnopf(
-            sort_gruppe, z, "", stil="auswahl", chevron=True, breite=z.px(190), hoehe=32,
+            sort_gruppe, z, "", stil="auswahl", chevron=True, breite=z.px(200),
             command=lambda: _sortier_menue_zeigen())
         sortier_knopf.pack(side="left")
         such_zeile.hinzufuegen(sort_gruppe)
+        # Darstellung: Karten oder Liste - eine Klappliste wie in der App (dort: gross oder kompakt).
+        ansicht_var = tk.StringVar(value=ansicht["art"])
+        ansicht_gruppe = tk.Frame(such_zeile, bg=c["bg_card"])
+        ansicht_label = tk.Label(ansicht_gruppe, text=self._t("library.ansicht_label"),
+                                 font=z.schrift_angabe("klein"), bg=c["bg_card"],
+                                 fg=c["fg_secondary"])
+        self._register_translatable(ansicht_label, "library.ansicht_label")
+        ansicht_label.pack(side="left", padx=(0, z.px(8)))
+        ansicht_knopf = bibliothek_raster.KartenKnopf(
+            ansicht_gruppe, z, "", stil="auswahl", chevron=True, breite=z.px(137),
+            command=lambda: _ansicht_menue_zeigen())
+        ansicht_knopf.pack(side="left")
+        such_zeile.hinzufuegen(ansicht_gruppe)
+        # Quelle als Gruppe aus zwei Chips (seit 27.09.2026 Umschalter statt Kreis-Radiobuttons).
+        quelle_gruppe = bibliothek_raster.ChipGruppe(
+            such_zeile, z, [("pc", lambda: self._t("library.quelle_pc")),
+                            ("ps5", lambda: self._t("library.quelle_ps5"))],
+            quelle_var, befehl=lambda: _quelle_gewechselt())
+        such_zeile.hinzufuegen(quelle_gruppe, rechts=True)
 
         # --- Scan-Ordner (nur Rechner) -----------------------------------
         # Alles in einer Zeile - Beschriftung, Liste, Knoepfe - und Teil der
@@ -58550,7 +58944,7 @@ class PS5ConverterGUI:
         # ersten neuen Ordner rechts neben den Knoepfen.
         folders_sb = ttk.Scrollbar(ordner_karte.innen, orient="vertical",
                                    command=folders_list.yview,
-                                   style="Tief.Vertical.TScrollbar")
+                                   style="BibliothekTief.Vertical.TScrollbar")
 
         def _rollbalken_nachfuehren(*_a) -> None:
             # winfo_manager, nicht winfo_ismapped: Auf einer gerade verdeckten
@@ -58590,13 +58984,22 @@ class PS5ConverterGUI:
         status_text = tk.Label(statuszeile, textvariable=status_var, font=(UI_SCHRIFT, pt(9)),
                                bg=c["bg_main"], fg=c["fg_secondary"], anchor="w",
                                justify="left", wraplength=600)
+        # "Zurueck zur Uebersicht" gibt es nur im Programm; in der Werkzeugzeile der Kopfkarte nahm es dem Suchfeld den
+        # Platz (dort steht, was auch die App zeigt). Rechts in der Statuszeile ist es auf beiden Quellen erreichbar.
+        zurueck = bibliothek_raster.KartenKnopf(
+            statuszeile, z, self._t("konsole.btn_uebersicht"), stil="geist", hoehe=30,
+            command=lambda: self._konsole_seite_setzen("uebersicht"))
+        self._register_translatable(zurueck, "konsole.btn_uebersicht")
+        zurueck.pack(side="right", padx=(z.px(10), 0))
         status_text.pack(side="left", fill="x", expand=True)
 
         # Gesamtpruefung 08.12.2026 (R2D-2): Ohne Umbruch schnitt die Zeile lange Meldungen rechts ab - bei "Start
         # unklar" mit langem Titel genau den Satz, wie man es pruefen kann. Umgebrochen wird an der Breite der Zeile.
         def _status_umbrechen(_ereignis: "tk.Event | None" = None) -> None:
             try:
-                frei = max(120, statuszeile.winfo_width() - status_punkt.winfo_reqwidth() - 6 - 4)
+                # Rechts steht der Knopf zurueck zur Uebersicht - sein Platz geht von der Breite ab.
+                frei = max(120, statuszeile.winfo_width() - status_punkt.winfo_reqwidth() - 6 - 4
+                           - zurueck.winfo_reqwidth() - z.px(10))
                 if statuszeile.winfo_width() > 1 and int(float(str(status_text.cget("wraplength")))) != frei:
                     status_text.configure(wraplength=frei)
             except tk.TclError:
@@ -58616,8 +59019,8 @@ class PS5ConverterGUI:
         # Die Liste samt Rollbalken in einer Karte. Vorher hatte die Liste gar
         # keinen Rollbalken - bei 35 Eintraegen war nicht zu sehen, dass es
         # weitergeht, und mit der Maus liess sich nur blind rollen.
-        liste_karte = bibliothek_raster.RundeKarte(body, z, polster=(8, 8), radius=14,
-                                                   fuellend=True)
+        liste_karte = bibliothek_raster.RundeKarte(body, z, polster=(8, 8), radius=18,
+                                                   rand="karten_rand", fuellend=True)
         liste_karte.grid(row=0, column=0, sticky="nsew")
         liste_rahmen = liste_karte.innen
         liste_rahmen.grid_rowconfigure(0, weight=1)
@@ -58634,13 +59037,13 @@ class PS5ConverterGUI:
             bei_start=lambda e: _kachel_starten(e),
             bei_gesperrt=lambda n, e: _karten_gesperrt(n, e),
             symbol=lambda g, f: self._bibliothek_symbol_pil(g, f),
-            texte=lambda k: self._t("library.kachel_laedt" if k == "laedt"
-                                    else "library.kachel_ohne_bild"),
+            texte=lambda k: self._t({"laedt": "library.kachel_laedt", "laeuft": "library.karte_laeuft"}.get(
+                k, "library.kachel_ohne_bild")),
             rad=self._rad_einheiten)
         kachel_rahmen, kachel_flaeche = raster.rahmen, raster.flaeche
         # Schmal und ohne Pfeile wie im Status-Log (seit v1.9.62) - vor
         # ``rechts_frei``, das seine Breite mitrechnet.
-        raster.balken.configure(style="Grund.Vertical.TScrollbar")
+        raster.balken.configure(style="Bibliothek.Vertical.TScrollbar")
         kachel_rahmen.grid(row=0, column=0, sticky="nsew")
         # Rechts der Karten stehen eine Luecke und der Rollbalken; Kopfkarte, Liste und
         # Streifen lassen rechts dieselbe Breite frei (``rechts_frei``), damit alles an
@@ -58665,9 +59068,9 @@ class PS5ConverterGUI:
         # erst nach dem Einfuegen der Zeile ankommen.
         iid_nach_pfad: dict[str, str] = {}
         senkrecht = ttk.Scrollbar(liste_rahmen, orient="vertical", command=tree.yview,
-                                  style="Karte.Vertical.TScrollbar")
+                                  style="BibliothekKarte.Vertical.TScrollbar")
         waagerecht = ttk.Scrollbar(liste_rahmen, orient="horizontal", command=tree.xview,
-                                   style="Karte.Horizontal.TScrollbar")
+                                   style="BibliothekKarte.Horizontal.TScrollbar")
         tree.configure(yscrollcommand=senkrecht.set, xscrollcommand=waagerecht.set)
         tree.grid(row=0, column=0, sticky="nsew")
         senkrecht.grid(row=0, column=1, sticky="ns")
@@ -58727,7 +59130,7 @@ class PS5ConverterGUI:
             _apply_filter()
 
         def _sortier_menue_zeigen() -> None:
-            farben = self._COLORS
+            farben = c
             sortier_menue.configure(bg=farben["bg_card"], fg=farben["fg_primary"],
                                     activebackground=farben["accent_btn"],
                                     activeforeground="white",
@@ -58760,7 +59163,7 @@ class PS5ConverterGUI:
         # Karte; die Streifen sind Kartenfarbe und ein dunklerer Ton davon
         # (``_zebra_faerben``, auch nach einem Designwechsel).
         def _zebra_faerben() -> None:
-            farben = self._COLORS
+            farben = c
             tree.tag_configure("gerade", background=farben["bg_card"])
             tree.tag_configure("ungerade", background=bibliothek_zeichnen.mischen(
                 farben["bg_card"], farben["console_bg"], 0.55))
@@ -58846,7 +59249,7 @@ class PS5ConverterGUI:
             """Faerbt den Punkt vor der Statuszeile - die Rolle wird gemerkt (Designwechsel)."""
             ansicht["punkt"] = rolle
             try:
-                status_punkt.configure(fg=self._COLORS.get(rolle, self._COLORS["fg_secondary"]))
+                status_punkt.configure(fg=c.get(rolle, c["fg_secondary"]))
             except tk.TclError:
                 pass
 
@@ -58865,7 +59268,7 @@ class PS5ConverterGUI:
         def _zeile(name: str, text: str, rolle: str = "fg_secondary") -> None:
             feld = zeilen[name]
             if text:
-                feld.configure(text=text, fg=self._COLORS.get(rolle, self._COLORS["fg_secondary"]))
+                feld.configure(text=text, fg=c.get(rolle, c["fg_secondary"]))
                 feld.grid()
             else:
                 feld.configure(text="")
@@ -59369,6 +59772,35 @@ class PS5ConverterGUI:
             _streifen_zeigen()
             self._save_setting("library_ansicht", art)
 
+        ansicht_menue = tk.Menu(such_zeile, tearoff=0)
+
+        def _ansicht_knopf_beschriften() -> None:
+            """Die Klappliste "Darstellung" nennt, was gerade gezeigt wird."""
+            ansicht_knopf.configure(text=self._t(
+                "library.ansicht_liste" if ansicht["art"] == "liste" else "library.ansicht_kacheln"))
+
+        def _ansicht_waehlen(art: str) -> None:
+            """Karten (``kacheln``) oder Liste (``liste``) - wie in der Klappliste "Darstellung" gewaehlt."""
+            ansicht_var.set("liste" if art == "liste" else "kacheln")
+            _ansicht_umschalten()
+            _ansicht_knopf_beschriften()
+
+        def _ansicht_menue_zeigen() -> None:
+            ansicht_menue.configure(bg=c["bg_card"], fg=c["fg_primary"],
+                                    activebackground=c["accent_btn"], activeforeground="white",
+                                    selectcolor=c["fg_accent"])
+            ansicht_menue.delete(0, "end")
+            for art, schluessel in (("kacheln", "library.ansicht_kacheln"), ("liste", "library.ansicht_liste")):
+                ansicht_menue.add_radiobutton(label=self._t(schluessel), value=art, variable=ansicht_var,
+                                              command=lambda a=art: _ansicht_waehlen(a))
+            try:
+                ansicht_menue.tk_popup(ansicht_knopf.winfo_rootx(),
+                                       ansicht_knopf.winfo_rooty() + ansicht_knopf.winfo_height())
+            finally:
+                ansicht_menue.grab_release()
+
+        _ansicht_knopf_beschriften()
+
         def _mini_setzen(pfad: str, vorschau) -> None:
             """Das Vorschaubild einer Listenzeile - vom Kachellader mitgeliefert.
 
@@ -59706,6 +60138,8 @@ class PS5ConverterGUI:
                             return          # inzwischen neu gesucht - siehe ansicht
                         all_items.clear()
                         all_items.extend(gefunden)
+                        # Was die Karten ausser Starten und Holen koennen, weiss das Cooling Center der Konsole.
+                        _app_stand_laden()
                         # _apply_filter startet auch die Titelbilder der Konsole
                         # (ueber EINE Verbindung) - ein zweiter Lader hier liefe
                         # doppelt. Er meldet weiter an die Anzeige und beendet sie.
@@ -60185,36 +60619,86 @@ class PS5ConverterGUI:
             return {"ffpfsc": "ffpfsc", "ffpfs": "ffpfs", "ffpkg": "ffpkg",
                     "exfat": "exFAT"}.get(art, art or "?")
 
-        def _karten_zustand(eintrag: dict, meta: dict) -> dict[str, bool]:
-            """Welche Knoepfe einer Karte greifen - und warum die anderen nicht.
+        def _titel_kennung(eintrag: dict, meta: "dict | None" = None) -> str:
+            meta = _angaben(eintrag) if meta is None else meta
+            return self._sanitize_title_id(_wert(meta, "title_id") or str(eintrag.get("title_id") or ""))
 
-            * **Starten** braucht eine gueltige Title-ID (der Start laeuft ueber
-              sie, ``titelstart``).
-            * **Kopieren** ist auf dem Rechner "auf die PS5 senden", auf der Konsole
-              "auf den Rechner holen". Ein installiertes Spiel ist keine Datei
-              in einer Ablage - es laesst sich nicht holen, nur mit dem
-              App-Dumper sichern.
-            * **Konvertieren** (als Quelle uebernehmen und zur Umwandlung
-              wechseln) gibt es nur fuer Eintraege auf dem Rechner: Die
-              Aufgaben lesen Dateien, keine FTP-Pfade.
+        def _karten_titel(eintrag: dict, meta: "dict | None" = None) -> str:
+            meta = _angaben(eintrag) if meta is None else meta
+            return (_wert(meta, "title") or str(eintrag.get("name") or "")
+                    or os.path.basename(str(eintrag["path"]).rstrip("/\\")))
 
-            Ob die Datei noch da ist, wird hier nicht geprueft - eine Platte
-            im Netz koennte jede Karte Sekunden kosten; die Funktionen dahinter
-            melden es selbst.
+        def _app_satz(kennung: str) -> str:
+            """Ein Satz von ``cooling_center`` (Grund eines gesperrten Knopfs) in der eingestellten Sprache."""
+            return self._t("library.app." + kennung) if kennung else ""
+
+        def _app_spiel(eintrag: dict, meta: "dict | None" = None) -> "dict | None":
+            """Das Spiel des Cooling Center zu einem Eintrag der Konsole - ``None`` ohne App oder ohne Treffer."""
+            app = ansicht["app"]
+            if not eintrag.get("ps5") or app["zustand"] != "da":
+                return None
+            return cooling_center.zuordnen(str(eintrag.get("path") or ""), _titel_kennung(eintrag, meta),
+                                           app["spiele"])
+
+        def _laeuft_gerade(eintrag: dict, meta: "dict | None" = None) -> bool:
+            """Ob dieses Spiel der Konsole gerade laeuft (sagt das Cooling Center; ohne App: unbekannt = nein)."""
+            if not eintrag.get("ps5") or not ansicht["app"]["laeuft"]:
+                return False
+            return _titel_kennung(eintrag, meta).upper() == ansicht["app"]["laeuft"]
+
+        def _knopf_lage(eintrag: dict, meta: dict) -> dict[str, tuple[bool, str]]:
+            """Welche Knoepfe einer Karte greifen - und warum die anderen nicht: ``name -> (greift, Grund)``.
+
+            **Rechner:** Starten (braucht eine gueltige Title-ID, der Start laeuft ueber sie), Kopieren (= auf die PS5
+            senden; ein Paket wird installiert, nicht abgelegt), Konvertieren (Quelle der Umwandlung; ein PS4-Paket
+            geht ins Fenster "PS4 PKG -> ffpfsc"), AMPR (AMPR EMU Manager, bei einem Spielordner das Asset-Pack-Fenster),
+            Pfad oeffnen.
+            Verschieben, Loeschen, Ein- und Aushaengen gibt es nur auf der Konsole.
+
+            **PS5:** Starten wie bisher ueber die Title-ID - nicht, solange das Spiel schon laeuft (ein zweiter Start
+            desselben Titels kann die Konsole abstuerzen lassen). Kopieren heisst "auf den Rechner holen" und, wenn das
+            Cooling Center es anbietet, "auf der Konsole kopieren". Alles Weitere erledigt das Cooling Center; laeuft
+            es nicht oder kennt es den Titel nicht, sind diese Knoepfe gesperrt und nennen den Grund.
+
+            Ob eine Datei noch da ist, wird hier nicht geprueft - eine Platte im Netz koennte jede Karte Sekunden
+            kosten; die Funktionen dahinter melden es selbst.
             """
-            kennung = self._sanitize_title_id(_wert(meta, "title_id")
-                                              or str(eintrag.get("title_id") or ""))
-            if eintrag.get("ps5"):
-                return {"start": self._is_valid_title_id(kennung),
-                        "kopieren": not eintrag.get("installiert"), "konvertieren": False}
-            if _ist_paket(eintrag):
-                # Ein Paket wird auf der Konsole installiert, nicht eingehaengt: Die Ablagen,
-                # in die "Kopieren" sendet, sind fuer Abbilder und Dump-Ordner da. Umwandeln
-                # laesst sich ein PS4-Paket (Fenster "PS4 PKG -> ffpfsc").
-                return {"start": self._is_valid_title_id(kennung), "kopieren": False,
-                        "konvertieren": _paket_umwandelbar(eintrag)}
-            return {"start": self._is_valid_title_id(kennung), "kopieren": True,
-                    "konvertieren": True}
+            gueltig = self._is_valid_title_id(_titel_kennung(eintrag, meta))
+            ohne_id = self._t("library.gesperrt_start")
+            if not eintrag.get("ps5"):
+                paket = _ist_paket(eintrag)
+                nur_konsole = _app_satz("nur_konsole")
+                return {
+                    "start": (gueltig, ohne_id),
+                    "kopieren": (not paket, self._t("library.gesperrt_kopieren_paket")),
+                    "konvertieren": (_paket_umwandelbar(eintrag) if paket else True,
+                                     self._t("library.gesperrt_konvertieren_paket")),
+                    "ampr": (not paket, self._t("library.gesperrt_ampr_paket")),
+                    "pfad": (True, ""),
+                    "verschieben": (False, nur_konsole),
+                    "loeschen": (False, _app_satz("loeschen_rechner")),
+                    "einhaengen": (False, nur_konsole),
+                    "aushaengen": (False, nur_konsole),
+                    "beenden": (False, nur_konsole),
+                }
+            laeuft = _laeuft_gerade(eintrag, meta)
+            holbar = not eintrag.get("installiert")
+            lage: dict[str, tuple[bool, str]] = {
+                "start": (gueltig and not laeuft, _app_satz("start_laeuft") if laeuft else ohne_id),
+                "beenden": (laeuft, _app_satz("beenden_laeuft_nicht"))}
+            spiel = _app_spiel(eintrag, meta)
+            if spiel is None:
+                grund = _app_satz({"da": "app_kennt_nicht", "fehlt": "app_fehlt"}.get(
+                    ansicht["app"]["zustand"], "app_prueft"))
+                for name in cooling_center.APP_KNOEPFE:
+                    lage[name] = (False, grund)
+                lage["kopieren"] = (holbar, self._t("library.gesperrt_kopieren_installiert"))
+                return lage
+            for name, (greift, grund) in cooling_center.knopf_lage(spiel, laeuft=laeuft).items():
+                if name != "start":
+                    lage[name] = (greift, _app_satz(grund))
+            lage["kopieren"] = (holbar or lage["kopieren"][0], lage["kopieren"][1])
+            return lage
 
         def _backport_fw_text(namen) -> str:
             """Die Zielfirmware(n) eines Backports aus den Markierungsnamen: ``FW4`` -> ``4.00``."""
@@ -60225,7 +60709,7 @@ class PS5ConverterGUI:
             return ", ".join(teile)
 
         def _firmware_kurztext(eintrag: dict, meta: dict) -> tuple[str, str]:
-            """Die Firmware-Angabe fuer Karte und Liste: was das Spiel verlangt, bei Backport dazu das Ziel.
+            """Die Firmware-Angabe fuer die Liste: was das Spiel verlangt, bei Backport dazu das Ziel.
 
             Returns: (Text, Art) - Art ist ``"backport"``, wenn ein Backport nachgewiesen ist, sonst leer.
             Leerer Text, wenn weder das eine noch das andere bekannt ist.
@@ -60246,58 +60730,100 @@ class PS5ConverterGUI:
                 return self._t("library.karte_fw_ps4", fw=fw), ""
             return self._t("library.karte_fw", fw=fw), ""
 
+        def _fw_neuer_als_konsole(fw: str) -> bool:
+            """Ob die verlangte Firmware ueber der der Konsole liegt (nur wenn das Cooling Center sie genannt hat)."""
+            try:
+                return bool(ansicht["app"]["fw"]) and float(fw) > float(ansicht["app"]["fw"])
+            except (TypeError, ValueError):
+                return False
+
+        def _karten_marken(eintrag: dict, meta: dict) -> list[tuple[str, str]]:
+            """Die Marken einer Karte in der Reihenfolge der App: Format, Firmware, Zustand, Einbauten.
+
+            Die Firmware steht hier, wenn kein Backport nachgewiesen ist ("FW 11.20", bei PS4-Titeln "PS4-FW 10.50");
+            mit Backport folgen stattdessen "Backport" und dessen Zielfirmware. Bis v2.0.9 stand die Firmware als
+            Zeile ueber dem Titelbild.
+            """
+            # "Ohne Quelle" in Warnfarbe wie "fakelib2 verdeckt": Der Titel steht da, starten laesst er sich nicht.
+            marken = [(_format_chip_text(eintrag),
+                       "backport" if eintrag.get("quelle_fehlt") else "neutral")]
+            ergebnis = ansicht["einbauten"].get(eintrag["path"])
+            paket = _ist_paket(eintrag)
+            bekannt = ergebnis is not None and not paket and ergebnis.get("zustand") == "ok"
+            backport = bool(bekannt and ergebnis.get("backport"))
+            verlangt = _wert(meta, "required_firmware")
+            fw = (bibliothek_bestand.firmware_kurz(verlangt) or verlangt) if verlangt else ""
+            if fw and not backport:
+                ps4 = self._bibliothek_ist_ps4(eintrag, meta)
+                marken.append((self._t("library.marke_fw_ps4" if ps4 else "library.marke_fw", fw=fw),
+                               "backport" if eintrag.get("ps5") and not ps4 and _fw_neuer_als_konsole(fw)
+                               else "neutral"))
+            spiel = _app_spiel(eintrag, meta)
+            if spiel is not None:
+                for kennung, werte, art in cooling_center.marken(spiel):
+                    marken.append((self._t("library.app." + kennung, **werte), art))
+            if ergebnis is None or paket:
+                return marken               # noch nicht gelesen; ein Paket traegt keine Einbauten - auch kein "unbekannt"
+            if not bekannt:
+                # Ein Abbild, in das niemand hineinsehen kann, hat nicht "keine" Einbauten - es ist unbekannt
+                # (gestrichelte Marke).
+                marken.append((self._t("library.chip_unbekannt"), "unbekannt"))
+                return marken
+            if backport:
+                marken.append((self._t("library.marke_bp"), "backport"))
+                marken.append((self._t("library.marke_fw", fw=_backport_fw_text(ergebnis["backport"])), "backport"))
+            if ergebnis.get("ampr"):
+                marken.append((self._t("library.einbau.ampr"), "ampr"))
+            elif ergebnis.get("ampr_verdeckt"):
+                # Eingebaut, aber fakelib2 verdeckt fakelib: ShadowMount+ liest nur fakelib2, der Einbau wirkt nicht.
+                # Ohne Marke saehe die Karte aus wie "nichts eingebaut" - die Warnfarbe sagt: nachsehen.
+                marken.append((self._t("library.chip_ampr_verdeckt"), "backport"))
+            if ergebnis.get("assetpack"):
+                verfahren = str(ergebnis.get("packverfahren") or "")
+                marken.append({"zstd": (self._t("library.marke_zstd"), "zstd"),
+                               "lz4": (self._t("library.marke_lz4"), "assetpack")}.get(
+                                   verfahren, (self._t("library.einbau.assetpack"), "assetpack")))
+            if ergebnis.get("playgo"):
+                marken.append((self._t("library.einbau.playgo"), "playgo"))
+            return marken
+
         def _karten_inhalt(eintrag: dict) -> dict:
-            """Was eine Karte zeigt: Titel, Plakette, Chips und die vier Knoepfe samt Zustand."""
+            """Was eine Karte zeigt: Titel, Plakette, Marken und die Knoepfe samt Zustand - wie die Karten der App."""
             meta = _angaben(eintrag)
             fw_text, fw_art = _firmware_kurztext(eintrag, meta)
-            titel = (_wert(meta, "title") or str(eintrag.get("name") or "")
-                     or os.path.basename(str(eintrag["path"]).rstrip("/\\")))
-            # "Ohne Quelle" in Warnfarbe wie "fakelib2 verdeckt": Der Titel steht da, starten laesst er sich nicht.
-            chips = [(_format_chip_text(eintrag),
-                      "backport" if eintrag.get("quelle_fehlt") else "neutral")]
-            ergebnis = ansicht["einbauten"].get(eintrag["path"])
-            if ergebnis is not None and _ist_paket(eintrag):
-                pass                    # Ein Paket traegt keine Einbauten - auch kein "unbekannt"
-            elif ergebnis is not None:
-                if ergebnis.get("zustand") != "ok":
-                    # Ein Abbild, in das niemand hineinsehen kann, hat nicht "keine"
-                    # Einbauten - es ist unbekannt (gestrichelter Chip).
-                    chips.append((self._t("library.chip_unbekannt"), "unbekannt"))
-                else:
-                    if ergebnis.get("ampr"):
-                        chips.append((self._t("library.einbau.ampr"), "ampr"))
-                    elif ergebnis.get("ampr_verdeckt"):
-                        # Eingebaut, aber fakelib2 verdeckt fakelib: ShadowMount+ liest nur
-                        # fakelib2, der Einbau wirkt nicht. Ohne Chip saehe die Karte aus
-                        # wie "nichts eingebaut" - die Warnfarbe sagt: nachsehen.
-                        chips.append((self._t("library.chip_ampr_verdeckt"), "backport"))
-                    if ergebnis.get("playgo"):
-                        chips.append((self._t("library.einbau.playgo"), "playgo"))
-                    if ergebnis.get("backport"):
-                        chips.append((self._t("library.einbau.backport",
-                                              fw=", ".join(ergebnis["backport"])), "backport"))
-                    if ergebnis.get("assetpack"):
-                        chips.append((self._t("library.einbau.assetpack"), "assetpack"))
-            greift = _karten_zustand(eintrag, meta)
+            lage = _knopf_lage(eintrag, meta)
+            laeuft = _laeuft_gerade(eintrag, meta)
+            spiel = _app_spiel(eintrag, meta)
+            eingehaengt = bool(spiel and spiel.get("mounted"))
+            ordner = str(eintrag.get("kind") or "") == "folder"
+            knopf = bibliothek_raster.KnopfSpec
             knoepfe_spec = [
-                bibliothek_raster.KnopfSpec("info", self._t("library.karte_info"), "auswahl",
-                                            True, chevron=True),
-                bibliothek_raster.KnopfSpec("start", self._t("library.karte_starten"), "akzent",
-                                            greift["start"], fett=True),
-                bibliothek_raster.KnopfSpec("kopieren", self._t("library.karte_kopieren"),
-                                            "flaeche", greift["kopieren"]),
-                bibliothek_raster.KnopfSpec("konvertieren", self._t("library.karte_konvertieren"),
-                                            "flaeche", greift["konvertieren"]),
+                knopf("info", self._t("library.karte_info"), "auswahl", True, chevron=True),
+                knopf("start", self._t("library.karte_starten"), "akzent", lage["start"][0], fett=True),
+                knopf("kopieren", self._t("library.karte_kopieren"), "flaeche", lage["kopieren"][0]),
+                knopf("verschieben", self._t("library.karte_verschieben"), "flaeche", lage["verschieben"][0]),
+                knopf("konvertieren", self._t("library.karte_konvertieren"), "flaeche",
+                      lage["konvertieren"][0]),
+                knopf("ampr", self._t("library.karte_assetpacks" if ordner else "library.karte_ampr"), "apr",
+                      lage["ampr"][0]),
+                knopf("loeschen", self._t("library.karte_loeschen"), "gefahr", lage["loeschen"][0]),
+                knopf("pfad", self._t("library.karte_pfad"), "flaeche", lage["pfad"][0]),
+                knopf("einhaengen", self._t("library.karte_neu_einhaengen" if eingehaengt
+                                            else "library.karte_einhaengen"), "flaeche", lage["einhaengen"][0]),
+                knopf("aushaengen", self._t("library.karte_aushaengen"), "flaeche", lage["aushaengen"][0]),
             ]
-            return {"titel": titel, "plattform": _plattform_von(eintrag), "chips": chips,
-                    "knoepfe": knoepfe_spec, "firmware": fw_text, "firmware_art": fw_art}
+            if laeuft:
+                # Nur das laufende Spiel traegt "Spiel beenden" - und den gruenen Rand samt Marke "laeuft".
+                knoepfe_spec.append(knopf("beenden", self._t("library.karte_beenden"), "flaeche", True))
+            return {"titel": _karten_titel(eintrag, meta), "plattform": _plattform_von(eintrag),
+                    "chips": _karten_marken(eintrag, meta), "knoepfe": knoepfe_spec,
+                    "laeuft": laeuft, "laeuft_text": self._t("library.karte_laeuft"),
+                    "firmware": fw_text, "firmware_art": fw_art}
 
         def _karten_aktion(name: str, eintrag: dict) -> None:
             """Ein Knopf auf einer Karte (oder im Streifen der Liste) wurde gedrueckt.
 
-            Die Karte wird zuerst gewaehlt, dann laeuft die Funktion der Seite -
-            dieselbe wie vorher, als die Knoepfe noch unten in einer Reihe
-            standen und auf "den gewaehlten Eintrag" wirkten.
+            Die Karte wird zuerst gewaehlt, dann laeuft die Funktion der Seite.
             """
             if name == "info":
                 _info_umschalten(eintrag)
@@ -60307,18 +60833,31 @@ class PS5ConverterGUI:
             if name == "start":
                 _starten()
             elif name == "kopieren":
-                (_holen if eintrag.get("ps5") else _senden)()
+                _kopieren_gewaehlt(eintrag)
             elif name == "konvertieren":
                 _konvertieren(eintrag)
+            elif name == "ampr":
+                _ampr_oeffnen(eintrag)
+            elif name == "pfad":
+                _pfad_oeffnen(eintrag)
+            elif name == "beenden":
+                _app_beenden(eintrag)
+            elif name in ("einhaengen", "aushaengen"):
+                _app_einhaengen(eintrag, name)
+            elif name in ("verschieben", "loeschen"):
+                _app_auftrag(name, eintrag)
 
         def _konvertieren(eintrag: dict) -> None:
             """"Konvertieren": ein PS4-Paket geht ins Fenster "PS4 PKG -> ffpfsc", alles andere wird Quelle der Umwandlung.
 
             Das Fenster kennt seine Quelle nur aus seinem eigenen Feld; der Wunsch wird ueber
             ``_ps4pkg_vorgabe`` hineingereicht (``_show_ps4_pkg_converter`` liest und leert ihn).
-            Ein Paket, das es nicht umwandeln kann (``.fpkg``, PS5), wird nur gewaehlt.
+            Ein Paket, das es nicht umwandeln kann (``.fpkg``, PS5), wird nur gewaehlt. Ein Spiel auf der
+            Konsole wandelt das Cooling Center dort um (``_app_auftrag``).
             """
-            if _paket_umwandelbar(eintrag):
+            if eintrag.get("ps5"):
+                _app_auftrag("konvertieren", eintrag)
+            elif _paket_umwandelbar(eintrag):
                 self._ps4pkg_vorgabe = str(eintrag["path"])
                 self._show_ps4_pkg_converter()
             elif not _ist_paket(eintrag):
@@ -60326,18 +60865,221 @@ class PS5ConverterGUI:
 
         def _karten_gesperrt(name: str, eintrag: dict) -> None:
             """Ein gesperrter Knopf wurde gedrueckt - die Statuszeile sagt, warum er gesperrt ist."""
-            if name == "kopieren" and eintrag.get("installiert"):
-                schluessel = "library.gesperrt_kopieren_installiert"
-            elif _ist_paket(eintrag) and name in ("kopieren", "konvertieren"):
-                schluessel = "library.gesperrt_%s_paket" % name
-            else:
-                # "Kopieren" ist nur fuer installierte Titel gesperrt (oben); die
-                # uebrigen Eintraege lassen sich immer kopieren.
-                schluessel = {"start": "library.gesperrt_start",
-                              "konvertieren": "library.gesperrt_konvertieren"}.get(name, "")
-            if schluessel:
-                _status_text(self._t(schluessel))
+            grund = _knopf_lage(eintrag, _angaben(eintrag)).get(name, (True, ""))[1]
+            if grund:
+                _status_text(grund)
                 _punkt("fg_warning")
+
+        # --- Was das Cooling Center der Konsole fuer die Karten tut -------------------------------------------
+        def _app_stand_laden() -> None:
+            """Fragt das PS5 Cooling & System Center nach seiner Spieleliste und dem laufenden Spiel (im Faden).
+
+            Nur fuer die Quelle "PS5". Antwortet die App nicht, bleiben die Knoepfe gesperrt, die sie braeuchten -
+            ein Druck darauf nennt den Grund in der Statuszeile.
+            """
+            ansicht["app_lauf"] += 1
+            nummer = ansicht["app_lauf"]
+            host = self._bibliothek_ps5_adresse()
+            if quelle_var.get() != "ps5":
+                _app_stand_da(nummer, "unbekannt", {})
+                return
+            if not self._ist_plausible_ps5_adresse(host):
+                _app_stand_da(nummer, "fehlt", {})
+                return
+            if ansicht["app"]["zustand"] != "da":
+                ansicht["app"]["zustand"] = "laedt"
+
+            def _app_stand_holen() -> None:
+                try:
+                    antwort, zustand = cooling_center.stand(cooling_center.Leitung(host)), "da"
+                except cooling_center.Fehler as exc:
+                    logger.debug("Bibliothek: Cooling Center (%s)", exc)
+                    antwort, zustand = {}, "fehlt"
+                except Exception as exc:  # noqa: BLE001 - eine Antwort in unerwarteter Form gilt wie "antwortet nicht"
+                    logger.warning("Bibliothek, Cooling Center: %s", exc)
+                    antwort, zustand = {}, "fehlt"
+                self._spaeter_im_fenster(seite, _app_stand_da, nummer, zustand, antwort)
+
+            threading.Thread(target=_app_stand_holen, daemon=True, name="bibliothek-app").start()
+
+        def _app_stand_da(nummer: int, zustand: str, antwort: dict) -> None:
+            if nummer != ansicht["app_lauf"]:
+                return                      # inzwischen neu gefragt
+            ansicht["app"] = {"zustand": zustand, "spiele": list(antwort.get("spiele") or []),
+                              "laeuft": str(antwort.get("laeuft") or "").upper(),
+                              "fw": str(antwort.get("fw") or "")}
+            _karten_nachfuehren()
+
+        def _karten_nachfuehren() -> None:
+            """Zeichnet Marken und Knoepfe aller gezeigten Karten neu - der Zustand der Konsole hat sich geaendert."""
+            for eintrag in list(ansicht.get("sichtbar") or []):
+                raster.aktualisieren(eintrag)
+            _streifen_aktualisieren()
+
+        def _app_leitung() -> "cooling_center.Leitung | None":
+            host = self._bibliothek_ps5_adresse()
+            return cooling_center.Leitung(host) if self._ist_plausible_ps5_adresse(host) else None
+
+        def _app_im_faden(arbeit: Callable[[], Any], fertig: Callable[[Any, Any], None]) -> None:
+            """Eine Anfrage an das Cooling Center im Faden; ``fertig(antwort, fehler)`` laeuft wieder in der Seite."""
+            def _app_lauf() -> None:
+                try:
+                    ergebnis, panne = arbeit(), None
+                except cooling_center.Fehler as exc:
+                    ergebnis, panne = None, exc
+                except Exception as exc:  # noqa: BLE001 - sonst bliebe "laeuft ..." fuer immer in der Statuszeile
+                    logger.warning("Bibliothek, Cooling Center: %s", exc)
+                    ergebnis, panne = None, cooling_center.unerwartet(exc)
+                self._spaeter_im_fenster(seite, fertig, ergebnis, panne)
+
+            threading.Thread(target=_app_lauf, daemon=True, name="bibliothek-app").start()
+
+        def _app_fehler_melden(panne: "cooling_center.Fehler") -> None:
+            _status_text(panne.text(self._bibliothek_app_texte()))
+            _punkt("fg_error")
+
+        def _app_kennung(eintrag: dict) -> str:
+            """Die ID, unter der das Cooling Center diesen Eintrag fuehrt."""
+            spiel = _app_spiel(eintrag)
+            return str((spiel or {}).get("title_id") or "") or _titel_kennung(eintrag)
+
+        def _app_beenden(eintrag: dict) -> None:
+            """"Spiel beenden": Die Konsole fragt nicht nach - deshalb fragt die Bibliothek."""
+            leitung, kennung, name = _app_leitung(), _app_kennung(eintrag), _karten_titel(eintrag)
+            if leitung is None or not kennung:
+                return
+            if not messagebox.askyesno(self._t("library.karte_beenden"),
+                                       self._t("library.app_beenden_frage", name=name), parent=oben):
+                return
+            _status_text(self._t("library.app_beenden_laeuft", name=name))
+            _punkt("fg_secondary")
+
+            def _beenden_arbeit() -> dict:
+                cooling_center.beenden(leitung, kennung)
+                letzter: dict = {}
+                for _ in range(30):
+                    time.sleep(1.0)
+                    letzter = cooling_center.beenden_stand(leitung)
+                    if str(letzter.get("state") or "") in ("done", "failed", "idle"):
+                        break
+                return letzter
+
+            def _beenden_fertig(antwort: Any, panne: Any) -> None:
+                if panne is not None:
+                    _app_fehler_melden(panne)
+                elif str((antwort or {}).get("state") or "") == "failed":
+                    _status_text(self._t("library.app_beenden_fehler", name=name,
+                                         text=str(antwort.get("message") or "")))
+                    _punkt("fg_error")
+                else:
+                    _status_text(self._t("library.app_beenden_fertig", name=name))
+                    _punkt("fg_success")
+                    # Der Zustand der App ist einige Sekunden alt: gleich zeigen, was jetzt gilt, und dann nachfragen.
+                    ansicht["app"]["laeuft"] = ""
+                    _karten_nachfuehren()
+                seite.after(4000, _app_stand_laden)
+
+            _app_im_faden(_beenden_arbeit, _beenden_fertig)
+
+        def _app_einhaengen(eintrag: dict, name: str) -> None:
+            """Einhaengen, neu einhaengen oder aushaengen - ueber ShadowMountPlus, die App wartet darauf (bis 70 s)."""
+            leitung, spiel = _app_leitung(), _app_spiel(eintrag)
+            if leitung is None or spiel is None:
+                return
+            aktion = "unmount" if name == "aushaengen" else ("remount" if spiel.get("mounted") else "mount")
+            titel = _karten_titel(eintrag)
+            _status_text(self._t("library.app_einhaengen_laeuft_" + aktion, name=titel))
+            _punkt("fg_secondary")
+
+            def _einhaengen_fertig(antwort: Any, panne: Any) -> None:
+                if panne is not None:
+                    _app_fehler_melden(panne)
+                else:
+                    _status_text(str((antwort or {}).get("message") or "")
+                                 or self._t("library.app_einhaengen_fertig", name=titel))
+                    _punkt("fg_success")
+                _app_stand_laden()
+
+            _app_im_faden(lambda: cooling_center.einhaengen(leitung, _app_kennung(eintrag), aktion), _einhaengen_fertig)
+
+        def _app_auftrag(art: str, eintrag: dict) -> None:
+            """Kopieren, Verschieben, Konvertieren oder Loeschen auf der Konsole - im Auftragsfenster."""
+            host = self._bibliothek_ps5_adresse()
+            if _app_spiel(eintrag) is None or not self._ist_plausible_ps5_adresse(host):
+                return
+            self._bibliothek_app_auftrag(oben, art, _app_kennung(eintrag), _karten_titel(eintrag), host,
+                                         danach=_rescan)
+
+        kopier_menue = tk.Menu(seite, tearoff=0)
+
+        def _kopieren_gewaehlt(eintrag: dict) -> None:
+            """"Kopieren": vom Rechner auf die PS5 senden; von der PS5 auf den Rechner holen oder auf der Konsole kopieren.
+
+            Geht auf der Konsole beides, fragt ein kleines Menue am Mauszeiger, welches gemeint ist.
+            """
+            if not eintrag.get("ps5"):
+                _senden()
+                return
+            spiel = _app_spiel(eintrag)
+            auf_konsole = spiel is not None and bool(spiel.get("can_copy"))
+            if not auf_konsole:
+                _holen()
+                return
+            if eintrag.get("installiert"):
+                _app_auftrag("kopieren", eintrag)
+                return
+            kopier_menue.configure(bg=c["bg_card"], fg=c["fg_primary"], activebackground=c["accent_btn"],
+                                   activeforeground="white")
+            kopier_menue.delete(0, "end")
+            kopier_menue.add_command(label=self._t("library.kopieren_auf_konsole"),
+                                     command=lambda: _app_auftrag("kopieren", eintrag))
+            kopier_menue.add_command(label=self._t("library.kopieren_holen"), command=_holen)
+            try:
+                kopier_menue.tk_popup(seite.winfo_pointerx(), seite.winfo_pointery())
+            finally:
+                kopier_menue.grab_release()
+
+        def _pfad_oeffnen(eintrag: dict) -> None:
+            """"Pfad oeffnen": auf dem Rechner im Dateimanager; auf der Konsole im Dateimanager des Cooling Center.
+
+            Dessen Seite laesst sich nicht auf einen Ordner richten - der Pfad kommt deshalb in die Zwischenablage,
+            und die Statuszeile sagt es.
+            """
+            if not eintrag.get("ps5"):
+                _reveal_in_explorer()
+                return
+            ordner = cooling_center.ordner_von(_app_spiel(eintrag) or {})
+            host = self._bibliothek_ps5_adresse()
+            if not ordner or not self._ist_plausible_ps5_adresse(host):
+                return
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(ordner)
+            except tk.TclError as exc:
+                logger.debug("Bibliothek: Zwischenablage (%s)", exc)
+            _status_text(self._t("library.app_pfad_kopiert", pfad=ordner))
+            _punkt("fg_secondary")
+            self._webansicht_oeffnen(cooling_center.seitenadresse(host, "files"), "dienst.coolsyscent", "bibliothek")
+
+        def _ampr_oeffnen(eintrag: dict) -> None:
+            """"AMPR & APR-EMU" bzw. "LZ4-/zstd-Asset-Packs": auf dem Rechner der AMPR EMU Manager (Abbild) oder das
+            Asset-Pack-Fenster (Spielordner); fuer ein Spiel auf der Konsole die Seite "Spiele" des Cooling Center
+            (dort liegt der Dialog mit Index, Fassungen, Packen und Mitschnitt)."""
+            if eintrag.get("ps5"):
+                host = self._bibliothek_ps5_adresse()
+                if not self._ist_plausible_ps5_adresse(host):
+                    return
+                _status_text(self._t("library.app_ampr_hinweis", name=_karten_titel(eintrag)))
+                _punkt("fg_secondary")
+                self._webansicht_oeffnen(cooling_center.seitenadresse(host, "games"), "dienst.coolsyscent",
+                                         "bibliothek")
+                return
+            # Am Rechner: Ein Spielordner geht ins Fenster "Asset-Pack pruefen und entpacken" (vorgewaehlt), ein
+            # Abbild zum AMPR EMU Manager. Die Quelle der Umwandlung bleibt, wie sie ist.
+            if str(eintrag.get("kind") or "") == "folder":
+                self._show_asset_pack_werkzeug(str(eintrag["path"]))
+            else:
+                self._konsole_amprmgr_zeigen()
 
         def _info_umschalten(eintrag: dict) -> None:
             """"Infos & Metadaten": aufklappen - oder zuklappen, wenn es zu dieser Karte schon offen ist."""
@@ -60430,11 +61172,20 @@ class PS5ConverterGUI:
                                   bg=c["bg_card"], fg=c["fg_primary"], anchor="w")
         streifen_zeile.hinzufuegen(streifen_titel, flex=True, min_breite=140)
         streifen_knoepfe: dict[str, "bibliothek_raster.KartenKnopf"] = {}
+        # Dieselben Knoepfe wie auf einer Karte, in derselben Reihenfolge. "Spiel beenden" steht hier immer und greift
+        # nur beim laufenden Spiel (eine Karte zeigt den Knopf nur dann).
         for name, schluessel, stil, pfeil in (
                 ("info", "library.karte_info", "auswahl", True),
                 ("start", "library.karte_starten", "akzent", False),
+                ("beenden", "library.karte_beenden", "flaeche", False),
                 ("kopieren", "library.karte_kopieren", "flaeche", False),
-                ("konvertieren", "library.karte_konvertieren", "flaeche", False)):
+                ("verschieben", "library.karte_verschieben", "flaeche", False),
+                ("konvertieren", "library.karte_konvertieren", "flaeche", False),
+                ("ampr", "library.karte_ampr", "apr", False),
+                ("loeschen", "library.karte_loeschen", "gefahr", False),
+                ("pfad", "library.karte_pfad", "flaeche", False),
+                ("einhaengen", "library.karte_einhaengen", "flaeche", False),
+                ("aushaengen", "library.karte_aushaengen", "flaeche", False)):
             knopf = bibliothek_raster.KartenKnopf(
                 streifen_zeile, z, self._t(schluessel), stil=stil, chevron=pfeil, fett=(name == "start"),
                 hoehe=30,                  # so breit wie der Text: fest 190 schnitt "Informations et…" ab (gp5 R14D-1)
@@ -60476,11 +61227,13 @@ class PS5ConverterGUI:
                     return
                 inhalt = _karten_inhalt(eintrag)
                 streifen_titel.configure(text=inhalt["titel"])
-                for spec in inhalt["knoepfe"]:
-                    knopf = streifen_knoepfe.get(spec.name)
-                    if knopf is not None:
-                        knopf.configure(text=spec.text,
-                                        state="normal" if spec.aktiv else "disabled")
+                specs = {spec.name: spec for spec in inhalt["knoepfe"]}
+                for name, knopf in streifen_knoepfe.items():
+                    spec = specs.get(name)
+                    if spec is None:            # "Spiel beenden" gibt es nur fuer das laufende Spiel
+                        knopf.configure(state="disabled")
+                    else:
+                        knopf.configure(text=spec.text, state="normal" if spec.aktiv else "disabled")
             except tk.TclError as exc:
                 logger.debug("Bibliothek: Streifen (%s)", exc)
 
@@ -60585,12 +61338,13 @@ class PS5ConverterGUI:
             der Statuszeile, die Kachelflaeche (ein Canvas) und die
             gezeichneten Platzhalter blieben sonst im alten Design stehen.
             """
-            farben = self._COLORS
+            # Die Farben der Bibliothek haengen nicht am Design (``bibliothek_app.PALETTE``): Nachgezogen wird nur, was
+            # ein Designwechsel anfasst - die ttk-Stile - und zur Sicherheit alles Gezeichnete.
+            farben = c
+            self._bibliothek_stile_einrichten()
             z.leeren()
-            # Die gezeichneten Teile malen sich selbst neu; was ``_recolor_widget``
-            # erreicht (Rahmen und Labels), faerbt es ohnehin.
-            for teil in (kopf_karte, titel_zeile, such_zeile, such_feld, quelle_gruppe,
-                         ansicht_gruppe, filter_gruppe, zurueck, sortier_knopf,
+            for teil in (kopf_karte, such_zeile, such_feld, quelle_gruppe, filter_gruppe, zurueck,
+                         sortier_knopf, ansicht_knopf, aktualisieren_knopf,
                          streifen_karte, streifen_zeile, liste_karte, ordner_karte):
                 teil.neu_faerben()
             for kind in (*streifen_knoepfe.values(), *folders_btns.winfo_children(),
@@ -60607,9 +61361,8 @@ class PS5ConverterGUI:
                 zeilen["format"].configure(bg=farben["console_bg"])
                 info_zu.configure(bg=farben["bg_card"], fg=farben["fg_secondary"])
                 streifen_titel.configure(bg=farben["bg_card"], fg=farben["fg_primary"])
-                for etikett, rolle in ((titel_block, None), (titel, "fg_primary"),
-                                       (zaehl_label, "fg_secondary"), (sort_gruppe, None),
-                                       (sort_label, "fg_secondary"),
+                for etikett, rolle in ((sort_gruppe, None), (sort_label, "fg_secondary"),
+                                       (ansicht_gruppe, None), (ansicht_label, "fg_secondary"),
                                        (folders_frame, None), (folders_row, None),
                                        (folders_btns, None), (ordner_titel, "fg_secondary")):
                     etikett.configure(bg=farben["bg_card"])
@@ -60634,8 +61387,9 @@ class PS5ConverterGUI:
             schluessel, werte = ansicht["status"]
             status_var.set(self._t(schluessel, **werte) if schluessel
                            else str(werte.get("text", "")))
-            for gruppe in (quelle_gruppe, ansicht_gruppe, filter_gruppe):
+            for gruppe in (quelle_gruppe, filter_gruppe):
                 gruppe.beschriften()
+            _ansicht_knopf_beschriften()
             such_feld.beschriften(self._t("library.such_platzhalter"))
             _apply_filter()
             _detail_neu()
@@ -60644,7 +61398,7 @@ class PS5ConverterGUI:
             _streifen_aktualisieren()
             for verteilen in ansicht["umbrechen"]:
                 verteilen()
-            for fluss in (titel_zeile, such_zeile, streifen_zeile):
+            for fluss in (such_zeile, streifen_zeile):
                 fluss.neu_verteilen()
             _detailbreite_anpassen()
 
@@ -60670,8 +61424,11 @@ class PS5ConverterGUI:
                             "gesperrt": _karten_gesperrt, "streifen_neu": _streifen_aktualisieren,
                             "aktion": _karten_aktion, "inhalt": _karten_inhalt,
                             "ansicht_var": ansicht_var, "listenkarte": liste_karte,
-                            "kopf_gruppen": {"quelle": quelle_gruppe, "ansicht": ansicht_gruppe,
-                                             "filter": filter_gruppe}}
+                            "kopf_gruppen": {"quelle": quelle_gruppe, "filter": filter_gruppe},
+                            "ansicht_knopf": ansicht_knopf, "ansicht_waehlen": _ansicht_waehlen,
+                            "ansicht_menue": ansicht_menue, "kopier_menue": kopier_menue,
+                            "app_laden": _app_stand_laden, "app_da": _app_stand_da,
+                            "aktualisieren_knopf": aktualisieren_knopf, "such_zeile": such_zeile}
 
         # Die gemerkte Ansicht herstellen. Beide Flaechen liegen im Raster;
         # eine davon wird gleich wieder herausgenommen.
@@ -75051,8 +75808,10 @@ class PS5ConverterGUI:
             return "ok", info
         return "falsch", info
 
-    def _show_asset_pack_werkzeug(self) -> None:
+    def _show_asset_pack_werkzeug(self, ordner: str = "") -> None:
         """Fenster "Asset-Pack pruefen und entpacken" fuer fertige Spielordner.
+
+        ``ordner`` waehlt den Spielordner gleich vor (Bibliothek, Knopf "LZ4-/zstd-Asset-Packs" einer Karte).
 
         Das Gegenstueck am PC zu ``Verify LZ4 Packs`` und ``Uncompress LZ4`` der
         Konsolen-App LZ4 Compression, mit dem Werkzeug des Entwicklers
@@ -75074,6 +75833,9 @@ class PS5ConverterGUI:
                 if self._asset_pack_win.winfo_exists():
                     self._asset_pack_win.lift()
                     self._asset_pack_win.focus_force()
+                    uebernehmen = getattr(self._asset_pack_win, "ordner_uebernehmen", None)
+                    if ordner and uebernehmen is not None:
+                        uebernehmen(ordner)
                     return
             except Exception:
                 pass
@@ -75484,7 +76246,12 @@ class PS5ConverterGUI:
             if lauf["aktiv"]:
                 return
             pfad = filedialog.askdirectory(parent=win, title=self._t("assetpack_tool.choose_title"))
-            if not pfad:
+            if pfad:
+                _ordner_uebernehmen(pfad)
+
+        def _ordner_uebernehmen(pfad: str) -> None:
+            """Ein Ordner ist gewaehlt - im Dialog oder von der Bibliothek mitgegeben."""
+            if lauf["aktiv"] or not pfad or not os.path.isdir(pfad):
                 return
             ordner_var.set(os.path.normpath(pfad))
             merk["ordner"] = ""
@@ -75545,6 +76312,9 @@ class PS5ConverterGUI:
         console.config(yscrollcommand=vsb.set)
 
         _log(self._t("assetpack_tool.log_welcome"))
+        win.ordner_uebernehmen = _ordner_uebernehmen
+        if ordner:
+            _ordner_uebernehmen(ordner)
 
     #: Faltet nur die Bytes A..Z - wie ``key_for`` in ``build_ampr_index.py``.
     _AMPR_ASCII_FALTUNG = bytes.maketrans(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ",

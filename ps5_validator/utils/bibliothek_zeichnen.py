@@ -590,6 +590,220 @@ def chevron(groesse: int, farbe: str, staerke: float = 1.6, *, ueber: int = UEBE
     return gross.resize((g, g), _LANCZOS)
 
 
+def verlauf_senkrecht(breite: int, hoehe: int, oben: str, unten: str, stuetzen: tuple = ()) -> "Image.Image":
+    """Ein Rechteck mit senkrechtem Farbverlauf (RGB), ohne Rundung.
+
+    ``stuetzen``: ``((anteil, farbe), ...)`` zwischen 0 und 1 - weitere Farben auf dem Weg von ``oben`` nach ``unten``
+    (die Kopfkarte haelt den Verlauf im Band ihrer Bedienelemente an, damit deren Grund nirgends eine Stufe zeigt).
+    """
+    breite, hoehe = max(1, int(breite)), max(1, int(hoehe))
+    punkte = [(0.0, hex_zu_rgb(oben))] + [(max(0.0, min(1.0, float(a))), hex_zu_rgb(f)) for a, f in stuetzen] + [
+        (1.0, hex_zu_rgb(unten))]
+    punkte.sort(key=lambda p: p[0])
+    werte = []
+    for y in range(hoehe):
+        t = y / max(1, hoehe - 1)
+        for (a0, f0), (a1, f1) in zip(punkte, punkte[1:]):
+            if t <= a1 or a1 >= 1.0:
+                teil = 0.0 if a1 <= a0 else max(0.0, min(1.0, (t - a0) / (a1 - a0)))
+                werte.append(tuple(int(round(f0[k] + (f1[k] - f0[k]) * teil)) for k in range(3)))
+                break
+    spalte = Image.new("RGB", (1, hoehe))
+    spalte.putdata(werte)
+    return spalte.resize((breite, hoehe), Image.NEAREST)
+
+
+def farbe_ueber(grund: str, farbe: str, deckkraft: float) -> str:
+    """``farbe`` mit ``deckkraft`` (0..1) ueber ``grund`` gelegt - was der Browser bei ``rgba(...)`` zeigt."""
+    return mischen(grund, farbe, max(0.0, min(1.0, float(deckkraft))))
+
+
+def rund_flaeche(breite: int, hoehe: int, radius: float, fuellung: tuple | None = None, rand: tuple | None = None,
+                 randbreite: float = 1.0, *, gestrichelt: bool = False) -> "Image.Image":
+    """Ein abgerundetes Rechteck, dessen Fuellung und Rand je eine eigene Deckkraft haben (RGBA).
+
+    ``fuellung`` und ``rand``: ``(farbe, deckkraft)`` mit der Deckkraft zwischen 0 und 1 - oder ``None``. Der Rand liegt,
+    wie im Browser, ueber der Fuellung.
+    """
+    breite, hoehe = max(2, int(breite)), max(2, int(hoehe))
+    bild = Image.new("RGBA", (breite, hoehe), (0, 0, 0, 0))
+    if fuellung and fuellung[0]:
+        bild = rund_rechteck(breite, hoehe, radius, fuellung[0], "", alpha=int(round(255 * float(fuellung[1]))))
+    if rand and rand[0] and randbreite > 0:
+        bild.alpha_composite(rund_rechteck(breite, hoehe, radius, "", rand[0], randbreite, gestrichelt=gestrichelt,
+                                           alpha=int(round(255 * float(rand[1])))))
+    return bild
+
+
+def leucht_karte(breite: int, hoehe: int, radius: float, *, oben: str, unten: str, stuetzen: tuple = (),
+                 rand: tuple = ("", 0.0), randbreite: float = 1.0, ringe: tuple = (), ring_farbe: str = "",
+                 kante_oben: tuple = ("", 0.0), aussen: int = 0) -> "Image.Image":
+    """Eine Karte mit senkrechtem Verlauf, Rand und Leuchtrand aus Ringen (RGBA).
+
+    Das Bild ist rundum ``aussen`` Pixel groesser als die Karte - dort liegen die Ringe. Wer die Karte bei ``(x, y)``
+    haben will, setzt das Bild auf ``(x - aussen, y - aussen)``.
+
+    Args:
+        rand: ``(farbe, deckkraft)`` des Rands innen an der Kartenkante.
+        ringe: ``((breite, deckkraft), ...)`` - Ringe um die Karte, jeder von der Kartenkante aus ``breite`` Pixel weit
+            (im Browser: ``box-shadow: 0 0 0 <breite> rgba(...)``); sie liegen uebereinander.
+        kante_oben: ``(farbe, deckkraft)`` einer Lichtkante von einem Pixel innen am oberen Rand.
+    """
+    breite, hoehe, aussen = max(2, int(breite)), max(2, int(hoehe)), max(0, int(aussen))
+    gesamt = Image.new("RGBA", (breite + 2 * aussen, hoehe + 2 * aussen), (0, 0, 0, 0))
+    if ring_farbe:
+        for weite, deckkraft in sorted(ringe, key=lambda r: -float(r[0])):
+            w = min(aussen, max(1, int(round(float(weite)))))
+            maske = _maske(breite + 2 * w, hoehe + 2 * w, float(radius) + w)
+            schicht = Image.new("RGBA", maske.size, _rgba(ring_farbe, 255))
+            schicht.putalpha(maske.point(lambda p, d=float(deckkraft): int(p * d)))
+            gesamt.alpha_composite(schicht, (aussen - w, aussen - w))
+    maske = _maske(breite, hoehe, radius)
+    flaeche = verlauf_senkrecht(breite, hoehe, oben, unten, stuetzen).convert("RGBA")
+    flaeche.putalpha(maske)
+    # Die Karte deckt, was die Ringe unter ihr gemalt haben: erst ausstanzen, dann auflegen.
+    loch = Image.new("RGBA", flaeche.size, (0, 0, 0, 0))
+    gesamt.paste(loch, (aussen, aussen), maske)
+    gesamt.alpha_composite(flaeche, (aussen, aussen))
+    if kante_oben[0] and kante_oben[1] > 0 and hoehe > 4:
+        versetzt = Image.new("L", maske.size, 0)
+        versetzt.paste(maske, (0, max(1, int(round(randbreite)))))
+        linie = ImageChops.subtract(maske, versetzt)
+        schicht = Image.new("RGBA", maske.size, _rgba(kante_oben[0], 255))
+        schicht.putalpha(linie.point(lambda p, d=float(kante_oben[1]): int(p * d)))
+        gesamt.alpha_composite(schicht, (aussen, aussen))
+    if rand[0] and rand[1] > 0 and randbreite > 0:
+        gesamt.alpha_composite(rund_rechteck(breite, hoehe, radius, "", rand[0], randbreite,
+                                             alpha=int(round(255 * float(rand[1])))), (aussen, aussen))
+    return gesamt
+
+
+def schein_bild(breite: int, hoehe: int, radius: float, farbe: str, stufen: tuple, aussen: int) -> "Image.Image":
+    """Der weiche Schein um eine Karte (RGBA) - nur der Schein, die Flaeche der Karte selbst bleibt frei.
+
+    ``stufen``: ``((ausdehnung, unschaerfe, deckkraft), ...)`` wie im Browser ``box-shadow: 0 0 <unschaerfe> <ausdehnung>``.
+    Das Bild ist rundum ``aussen`` Pixel groesser als die Karte.
+    """
+    breite, hoehe, aussen = max(2, int(breite)), max(2, int(hoehe)), max(1, int(aussen))
+    groesse = (breite + 2 * aussen, hoehe + 2 * aussen)
+    alpha = Image.new("L", groesse, 0)
+    for ausdehnung, unschaerfe, deckkraft in stufen:
+        w = max(0, int(round(float(ausdehnung))))
+        form = Image.new("L", groesse, 0)
+        form.paste(_maske(breite + 2 * w, hoehe + 2 * w, float(radius) + w), (aussen - w, aussen - w))
+        # Der Browser nennt den Durchmesser der Unschaerfe, der Filter hier die Streuung: die Haelfte.
+        form = form.filter(ImageFilter.GaussianBlur(max(0.1, float(unschaerfe) / 2.0)))
+        alpha = ImageChops.lighter(alpha, form.point(lambda p, d=float(deckkraft): int(p * d)))
+    innen = Image.new("L", groesse, 0)
+    innen.paste(_maske(breite, hoehe, radius), (aussen, aussen))
+    alpha = ImageChops.subtract(alpha, innen)
+    bild = Image.new("RGBA", groesse, _rgba(farbe, 255))
+    bild.putalpha(alpha)
+    return bild
+
+
+def gamepad_zeichen(groesse: int, farbe: str, staerke: float = 1.8, *, ueber: int = UEBERABTASTUNG) -> "Image.Image":
+    """Das Zeichen im Abzeichen der Kopfkarte: ein Gamepad aus Linien (RGBA, quadratisch).
+
+    Dieselbe Zeichnung wie das Sinnbild ``ck-pad`` der App auf einem Feld von 24 x 24: ein Rechteck mit runden Enden,
+    links das Steuerkreuz, rechts zwei Punkte.
+    """
+    g = max(8, int(groesse))
+    s = g * ueber / 24.0
+    gross = Image.new("RGBA", (g * ueber, g * ueber), (0, 0, 0, 0))
+    z = ImageDraw.Draw(gross)
+    strich = max(1, int(round(staerke * s)))
+    voll = _rgba(farbe)
+    z.rounded_rectangle((2.5 * s, 7 * s, 21.5 * s, 17 * s), radius=5 * s, outline=voll, width=strich)
+    z.line([(7.5 * s, 10.5 * s), (7.5 * s, 13.5 * s)], fill=voll, width=strich)
+    z.line([(6 * s, 12 * s), (9 * s, 12 * s)], fill=voll, width=strich)
+    for cx, cy in ((15.5, 11.0), (17.5, 13.0)):
+        r = strich / 2.0
+        z.ellipse((cx * s - r, cy * s - r, cx * s + r, cy * s + r), fill=voll)
+    return gross.resize((g, g), _LANCZOS)
+
+
+def abzeichen(groesse: int, radius: float, *, rand: tuple, innen: str, mitte: str, aussen_farbe: str,
+              zeichen: "Image.Image | None" = None) -> "Image.Image":
+    """Das Abzeichen links im Kopf einer Karte: ein Feld mit rundem Farbverlauf, Rand und einem Zeichen (RGBA).
+
+    Der Verlauf geht von einem Punkt links oben (30 % / 15 %) nach aussen: ``innen`` -> ``mitte`` (bei 45 %) ->
+    ``aussen_farbe``; die drei Farben sind schon mit dem Grund der Karte verrechnet.
+    """
+    g = max(8, int(groesse))
+    a, m, e = hex_zu_rgb(innen), hex_zu_rgb(mitte), hex_zu_rgb(aussen_farbe)
+    cx, cy = 0.30 * g, 0.15 * g
+    weite = 1.2 * g * 1.0
+    werte = []
+    for y in range(g):
+        for x in range(g):
+            t = min(1.0, math.hypot(x - cx, y - cy) / weite)
+            if t <= 0.45:
+                k, f0, f1 = t / 0.45, a, m
+            else:
+                k, f0, f1 = (t - 0.45) / 0.55, m, e
+            werte.append(tuple(int(round(f0[i] + (f1[i] - f0[i]) * k)) for i in range(3)))
+    feld = Image.new("RGB", (g, g))
+    feld.putdata(werte)
+    bild = feld.convert("RGBA")
+    bild.putalpha(_maske(g, g, radius))
+    if rand[0] and rand[1] > 0:
+        bild.alpha_composite(rund_rechteck(g, g, radius, "", rand[0], 1.0, alpha=int(round(255 * float(rand[1])))))
+    if zeichen is not None:
+        bild.alpha_composite(zeichen, ((g - zeichen.width) // 2, (g - zeichen.height) // 2))
+    return bild
+
+
+def banner_einblenden(karte: "Image.Image", banner: "Image.Image", *, anteil: float = 0.44, hoehe: int = 132,
+                      versatz: int = 0, radius: float = 0.0, randbreite: int = 1) -> "Image.Image":
+    """Legt das Bild rechts oben in eine Kopfkarte und blendet es nach links und unten aus.
+
+    Wie in der App: Das Bild fuellt ``anteil`` der Breite und ``hoehe`` Pixel, formatfuellend und rechts buendig. Nach
+    links ist es bei 0 % unsichtbar, bei 28 % zu 45 % da und ab 62 % ganz; nach unten laeuft es ab 72 % der Hoehe aus.
+    (Die App legt dafuer zwei Verlaeufe in der Kartenfarbe darueber; hier wird das Bild selbst durchsichtig - das
+    Ergebnis ist dasselbe, nur ohne Kante, wo die Karte darunter schon dunkler ist.) ``versatz``: Rand des Kartenbilds
+    (Leuchtrand); ``radius``: die Rundung der Karte; der Kartenrand (``randbreite``) bleibt frei.
+    """
+    innen_b, innen_h = karte.width - 2 * versatz, karte.height - 2 * versatz
+    b = max(2, int(round(innen_b * float(anteil))))
+    h = max(2, min(int(hoehe), innen_h))
+    quelle = banner.convert("RGB")
+    faktor = max(b / quelle.width, h / quelle.height)
+    neu = (max(b, int(round(quelle.width * faktor))), max(h, int(round(quelle.height * faktor))))
+    quelle = quelle.resize(neu, _LANCZOS)
+    links, oben = neu[0] - b, (neu[1] - h) // 2                      # rechts buendig, senkrecht mittig
+    stueck = quelle.crop((links, oben, links + b, oben + h)).convert("RGBA")
+    spalten = []
+    for x in range(b):
+        t = x / max(1, b - 1)
+        if t <= 0.28:
+            sichtbar = 0.45 * (t / 0.28)
+        elif t <= 0.62:
+            sichtbar = 0.45 + 0.55 * ((t - 0.28) / 0.34)
+        else:
+            sichtbar = 1.0
+        spalten.append(int(round(255 * sichtbar)))
+    zeilen = [255 if (y / max(1, h - 1)) <= 0.72 else int(round(255 * (1.0 - (y / max(1, h - 1) - 0.72) / 0.28)))
+              for y in range(h)]
+    quer = Image.new("L", (b, 1))
+    quer.putdata(spalten)
+    hoch = Image.new("L", (1, h))
+    hoch.putdata(zeilen)
+    deckung = ImageChops.multiply(quer.resize((b, h), Image.NEAREST), hoch.resize((b, h), Image.NEAREST))
+    r = max(0, int(randbreite))
+    form = Image.new("L", karte.size, 0)
+    form.paste(_maske(max(2, innen_b - 2 * r), max(2, innen_h - 2 * r), max(0.0, float(radius) - r)),
+               (versatz + r, versatz + r))
+    lage = Image.new("RGBA", karte.size, (0, 0, 0, 0))
+    lage.paste(stueck, (karte.width - versatz - b, versatz))
+    maske = Image.new("L", karte.size, 0)
+    maske.paste(deckung, (karte.width - versatz - b, versatz))
+    lage.putalpha(ImageChops.multiply(maske, form))
+    ergebnis = karte.copy()
+    ergebnis.alpha_composite(lage)
+    return ergebnis
+
+
 # ---------------------------------------------------------------------------
 # Raster
 # ---------------------------------------------------------------------------
@@ -719,6 +933,16 @@ def chips_mit_rest(breiten: list[int], rest_breite, verfuegbar: int, abstand: in
     return zeilen, 0                                    # unerreichbar: gezeigt=0 passt immer (ein Chip steht allein)
 
 
+#: Die Knopfzeilen einer Karte von oben nach unten (Namen der ``KnopfSpec``). Eine Zeile mit einem Namen fuellt die Breite,
+#: eine mit zweien teilt sie. Anordnung und Reihenfolge wie im Bereich "Spiele" der Cooling-Center-App (gemessen am
+#: 23.12.2026 an der laufenden Seite, 1440 x 900): "Infos & Metadaten", "Starten", dann die kleinen Knoepfe.
+KNOPFZEILEN_GROSS: tuple[tuple[str, ...], ...] = (("info",), ("start",))
+KNOPFZEILEN_KLEIN: tuple[tuple[str, ...], ...] = (
+    ("kopieren", "verschieben"), ("konvertieren",), ("ampr",), ("loeschen", "pfad"), ("einhaengen", "aushaengen"))
+#: Der Knopf, den nur das laufende Spiel hat - er steht unter "Starten".
+KNOPF_BEENDEN = "beenden"
+
+
 @dataclass(frozen=True)
 class KartenAufteilung:
     """Wo in einer Karte was steht - alle Masse in Pixeln, von der Kartenkante aus."""
@@ -734,47 +958,52 @@ class KartenAufteilung:
     chips_hoehe: int
     info_y: int
     start_y: int
-    aktion_y: int
+    aktion_y: int          # die erste Zeile der kleinen Knoepfe
     knopf_hoehe: int       # der Knopf "Infos & Metadaten"
     start_hoehe: int
-    aktion_hoehe: int
-    # Zeile mit der verlangten Firmware ueber dem Titelbild (0 = keine Zeile). ``poster_y`` ist die Oberkante
-    # des Titelbilds; ohne Zeile ist sie der Kartenrand, wie vor dem 28.10.2026.
-    fw_y: int = 0
-    fw_hoehe: int = 0
-    poster_y: int = 0
+    aktion_hoehe: int      # ein kleiner Knopf
+    poster_y: int = 0      # Oberkante des Titelbilds: der Kartenrand
+    #: Alle Knopfzeilen: ``(y, hoehe, (name, ...))`` - siehe ``KNOPFZEILEN_GROSS`` und ``KNOPFZEILEN_KLEIN``.
+    zeilen: tuple = ()
+    knopf_luecke: int = 6  # zwischen zwei Knoepfen einer Zeile
 
 
 @dataclass(frozen=True)
 class KartenMasse:
     """Die Masse einer Karte bei einer Anzeigeskalierung.
 
-    Alle Werte sind auf 100 % (96 dpi) geschrieben, wie sie auf dem Entwurf
-    stehen, und werden mit ``faktor`` auf den Schirm umgerechnet (``tk
-    scaling`` geteilt durch 96/72). Zeilenhoehen kommen gemessen herein - eine
-    Schrift ist je System anders hoch.
+    Alle Werte sind auf 100 % (96 dpi) geschrieben, wie sie an der Seite der
+    App gemessen sind (Karte 269 x 686 bei vier Spalten), und werden mit
+    ``faktor`` auf den Schirm umgerechnet (``tk scaling`` geteilt durch
+    96/72). Zeilenhoehen kommen gemessen herein - eine Schrift ist je System
+    anders hoch.
     """
 
     faktor: float = 1.0
-    titel_zeile: int = 20          # gemessene Zeilenhoehe der Titelschrift (Pixel, schon skaliert)
-    chip_zeile: int = 24           # gemessene Hoehe eines Chips (Pixel, schon skaliert)
+    titel_zeile: int = 19          # gemessene Zeilenhoehe der Titelschrift (Pixel, schon skaliert)
+    chip_zeile: int = 22           # gemessene Hoehe eines Chips (Pixel, schon skaliert)
     titel_zeilen: int = 2
     chip_zeilen: int = 2
-    fw_zeile: int = 0              # gemessene Hoehe der Firmware-Zeile ueber dem Titelbild; 0 = keine Zeile
+    #: Eine Zeile mehr unter "Starten": "Spiel beenden". Nur wenn eine der gezeigten Karten das laufende Spiel ist - alle
+    #: Karten des Rasters sind gleich hoch, die uebrigen lassen die Zeile frei.
+    beenden: bool = False
 
     def px(self, wert: float) -> int:
         return int(round(wert * self.faktor))
 
     @property
     def rand(self) -> int:
-        """Abstand der Karten zum Rand der Flaeche: keiner.
+        """Abstand der Karten zum Rand der Flaeche: so viel, wie der Leuchtrand einer Karte braucht.
 
-        Die Seite hat ihren eigenen Rand, und die Kopfkarte darueber steht
-        buendig mit der ersten Karte - ein eigener Rand des Rasters rueckte die
-        Karten gegen die Kopfkarte ein (am Entwurf des Nutzers gemessen: beide
-        beginnen am selben Pixel).
+        Die Ringe um eine Karte reichen 6 Pixel ueber ihre Kante hinaus (``leuchtrand``); ohne diesen Platz schnitte die
+        Flaeche sie an der ersten Spalte und der ersten Zeile ab.
         """
-        return 0
+        return self.leuchtrand
+
+    @property
+    def leuchtrand(self) -> int:
+        """Wie weit die Ringe um eine Karte ueber ihre Kante hinausreichen."""
+        return self.px(6)
 
     @property
     def abstand(self) -> int:
@@ -782,25 +1011,35 @@ class KartenMasse:
 
     @property
     def karte_min(self) -> int:
-        return self.px(250)
+        return self.px(240)
 
     @property
     def ecke(self) -> int:
-        return self.px(16)
+        return self.px(18)
 
     @property
     def polster(self) -> int:
-        return self.px(16)
+        """Abstand des Inhalts von der Kartenkante: 15 Pixel Polster und der Rand."""
+        return self.px(15) + self.randbreite
 
     @property
     def randbreite(self) -> int:
-        """Platz fuer den Kartenrand: 2 Pixel bei jeder Skalierung.
+        """Der Kartenrand: 1 Pixel bei 100 %. Eine gewaehlte Karte hat denselben Rand in einer helleren Farbe - nichts verschiebt sich."""
+        return max(1, self.px(1))
 
-        Der Rand ist im Normalfall nur 1 Pixel breit, gewaehlt 2 - der Platz
-        ist immer da, damit eine Auswahl nichts verschiebt (das Titelbild
-        beginnt in beiden Zustaenden an derselben Stelle).
-        """
-        return max(2, self.px(2))
+    @property
+    def chip_luft(self) -> int:
+        """Polster links und rechts in einem Chip."""
+        return self.px(8)
+
+    @property
+    def chip_abstand(self) -> int:
+        return self.px(5)
+
+    @property
+    def plakette_abstand(self) -> int:
+        """Abstand der Plaketten (PS4/PS5, "laeuft") von der Kante des Titelbilds."""
+        return self.px(10)
 
     def aufteilen(self, breite: int) -> KartenAufteilung:
         """Zerlegt eine Karte der Breite ``breite`` in ihre Bereiche."""
@@ -809,23 +1048,38 @@ class KartenMasse:
         poster = max(1, b - 2 * rb)                                  # quadratisch, ohne den Rand
         innen_x = self.polster
         innen_b = max(1, b - 2 * self.polster)
-        if self.fw_zeile > 0:
-            fw_y = rb + self.px(8)
-            poster_y = fw_y + self.fw_zeile + self.px(6)
-        else:
-            fw_y, poster_y = 0, rb
-        titel_y = poster_y + poster + self.px(14)
+        poster_y = rb
+        luft = self.px(9)                                            # zwischen Titel, Chips und den grossen Knoepfen
+        titel_y = poster_y + poster + self.px(13)
         titel_h = self.titel_zeile * self.titel_zeilen
-        chips_y = titel_y + titel_h + self.px(10)
-        chips_h = self.chip_zeile * self.chip_zeilen + self.px(6) * (self.chip_zeilen - 1)
-        knopf_h, start_h, aktion_h = self.px(40), self.px(42), self.px(36)
-        info_y = chips_y + chips_h + self.px(12)
-        start_y = info_y + knopf_h + self.px(10)
-        aktion_y = start_y + start_h + self.px(10)
-        hoehe = aktion_y + aktion_h + self.polster
+        chips_y = titel_y + titel_h + luft
+        chips_h = self.chip_zeile * self.chip_zeilen + self.chip_abstand * (self.chip_zeilen - 1)
+        knopf_h, start_h, aktion_h = self.px(38), self.px(38), self.px(33)
+        luecke = self.px(6)
+        zeilen: list[tuple[int, int, tuple[str, ...]]] = []
+        y = chips_y + chips_h + luft
+        info_y = y
+        zeilen.append((y, knopf_h, KNOPFZEILEN_GROSS[0]))
+        y += knopf_h + luft
+        start_y = y
+        zeilen.append((y, start_h, KNOPFZEILEN_GROSS[1]))
+        y += start_h
+        if self.beenden:
+            y += self.px(8) + luft                                   # in der App: 8 Pixel Abstand zusaetzlich zur Luecke
+            beenden_h = self.px(36)                                  # flacher als die anderen: Polster 8 statt 11
+            zeilen.append((y, beenden_h, (KNOPF_BEENDEN,)))
+            y += beenden_h
+        y += luft
+        aktion_y = y
+        for nummer, namen in enumerate(KNOPFZEILEN_KLEIN):
+            if nummer:
+                y += luecke
+            zeilen.append((y, aktion_h, namen))
+            y += aktion_h
+        hoehe = y + self.px(15) + rb
         return KartenAufteilung(
             breite=b, hoehe=hoehe, innen_x=innen_x, innen_breite=innen_b, poster_hoehe=poster,
             titel_y=titel_y, titel_hoehe=titel_h, chips_y=chips_y, chips_hoehe=chips_h,
             info_y=info_y, start_y=start_y, aktion_y=aktion_y, knopf_hoehe=knopf_h,
-            start_hoehe=start_h, aktion_hoehe=aktion_h,
-            fw_y=fw_y, fw_hoehe=self.fw_zeile, poster_y=poster_y)
+            start_hoehe=start_h, aktion_hoehe=aktion_h, poster_y=poster_y,
+            zeilen=tuple(zeilen), knopf_luecke=luecke)

@@ -596,11 +596,12 @@ footer{
   <div class="frage">
     <h3>What can the library do?</h3>
     <ul>
-      <li><strong>This PC:</strong> searches your scan folders for dump folders, images and packages and shows them as cards or a list – with cover image, platform, format and integrations.</li>
+      <li><strong>This PC:</strong> searches your scan folders for dump folders, images and packages and shows them as cards or a list – with cover image, platform, format, firmware and integrations.</li>
       <li><strong>PS5:</strong> shows the backups at the usual storage locations and the installed PS5 and PS4 games.</li>
       <li><strong>Info &amp; metadata</strong> names version, SDK and required firmware – and “BACKPORT required” when the game needs more than your PS5 has.</li>
-      <li><strong>Start</strong> starts a title on the console via websrv (port 8080); if a game is running there, it is closed – the program asks first.</li>
-      <li><strong>Copy</strong> sends to the PS5 or downloads from it, <strong>Convert</strong> takes an entry over as the source.</li>
+      <li><strong>Start</strong> starts a title on the console via websrv (port 8080); if a game is running there, it is closed – the program asks first. The button is locked while exactly this game is already running.</li>
+      <li><strong>Copy</strong> sends to the PS5 or downloads from it, <strong>Convert</strong> takes an entry over as the source. With the source PS5, <strong>Copy</strong> can also copy on the console, and <strong>Convert</strong> is then done by the app “PS5 Cooling &amp; System Center” on the console.</li>
+      <li><strong>Move</strong>, <strong>Delete</strong>, <strong>Open path</strong>, <strong>Mount</strong> and <strong>Unmount</strong> are on the cards as well, and <strong>Close game</strong> on the running game – for games on the console via the app (port 8086), which must be running there.</li>
     </ul>
     <p>A longer search shows a window with a progress bar and percentage and can be cancelled.</p>
   </div>
@@ -669,7 +670,7 @@ footer{
 
   <div class="frage">
     <h3>Does the program change anything on my console?</h3>
-    <p>Only what you trigger: it sends payloads (they run until the console's next restart) and transfers files via FTP to the places you choose. In the library it renames nothing on the PS5, it only reads the list of installed games, and it writes <strong>nothing into the console's system databases</strong>.</p>
+    <p>Only what you trigger: it sends payloads (they run until the console's next restart) and transfers files via FTP to the places you choose. In the library it renames nothing on the PS5, it only reads the list of installed games, and it writes <strong>nothing into the console's system databases</strong>. For games on the console, the app “PS5 Cooling &amp; System Center” carries out moving, converting, deleting, mounting and unmounting and “Close game” – and only after you press the button; deleting first shows what would be deleted.</p>
   </div>
 </section>
 

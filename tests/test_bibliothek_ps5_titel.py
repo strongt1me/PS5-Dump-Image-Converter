@@ -32,6 +32,7 @@ import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("bibliothek_ps5_titel")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
+from ps5_validator.utils import bibliothek_app              # noqa: E402
 from ps5_validator.utils import remoteplay                  # noqa: E402
 from ps5_validator.utils import shadowmount_api             # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
@@ -860,14 +861,14 @@ class SeiteTests(unittest.TestCase):
                                   side_effect=AssertionError("ins Netz")) as netz:
             self.zustand["details"](ps5)
             self.assertIn("BACKPORT", feld.cget("text"))
-            self.assertEqual(self.app._COLORS["fg_warning"], str(feld.cget("fg")))
+            self.assertEqual(bibliothek_app.PALETTE["fg_warning"], str(feld.cget("fg")))
             self.assertEqual(self.app._t("library.detail_fassung", fassung="01.002.000"),
                              self.zustand["zeilen"]["fassung"].cget("text"))
             for eintrag, fw, fassung in ((ps4, "13.00", "01.05"), (ps4_ordner, "9.00", "")):
                 self.zustand["details"](eintrag)
                 with self.subTest(eintrag=eintrag["path"]):
                     self.assertEqual(self.app._t("library.fw_ps4", fw=fw), feld.cget("text"))
-                    self.assertEqual(self.app._COLORS["fg_secondary"], str(feld.cget("fg")))
+                    self.assertEqual(bibliothek_app.PALETTE["fg_secondary"], str(feld.cget("fg")))
                     self.assertEqual(
                         self.app._t("library.detail_fassung", fassung=fassung) if fassung else "",
                         self.zustand["zeilen"]["fassung"].cget("text"))

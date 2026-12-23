@@ -735,10 +735,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the time from which it works again and shows the last remembered state
   with its date for the remaining sources.</p>
   <h4>Library</h4>
-  <p>The library shows your backups as <em>tiles</em> across the whole
-  width or as a <em>list</em>. Each card carries the cover image with the
-  platform (PS4 or PS5), the title, badges for format and integrations and
-  four buttons; there is no column with details next to it. At the top in the
+  <p>The library shows your backups as <em>cards</em> across the whole
+  width (view <em>Tiles</em>) or as a <em>list</em>. It looks like the <em>Games</em> area of the
+  app <em>PS5 Cooling &amp; System Center</em> and carries its colors in every
+  theme of the program (dark blue cards). Each card carries the cover image with the
+  platform (PS4 or PS5), the title, badges for format, firmware and integrations and
+  its buttons (see below); there is no column with details next to it. At the top in the
   header card you choose the source:</p>
   <ul>
     <li><strong>This PC</strong> searches the registered
@@ -799,16 +801,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>.pkg</code> of a PS4 title: It opens the page <em>Task 7 &ndash; PKG / FPKG</em> (PKG) with the file already entered. The program does not convert an <code>.fpkg</code> and a
   PS5 package. A package carries no integrations;
   its card therefore shows neither badges nor a line for them.</p>
-  <p>The header card summarizes what is currently shown. Source and view
-  are chosen with the two switches at the top right
-  (<em>This&nbsp;PC&nbsp;|&nbsp;PS5</em> and <em>Tiles&nbsp;|&nbsp;List</em>);
-  the one that currently applies is highlighted. Below it, the count line states
+  <p>The header card shows a picture, the title and below it the count line; it states
   how many games there are (“25&nbsp;games · 10&nbsp;PS5, 15&nbsp;PS4 ·
   4 with BACKPORT, AMPR or PlayGo”; during a search “3 of 38 games”).
-  Then come the search field (title, title ID, content ID or path), the
+  Below that, one row holds the search field (title, title ID, content ID or path), the
+  <em>Refresh</em> button, the
   filters <em>All</em>, <em>PS5</em>, <em>PS4</em> and
-  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em> and
-  <em>Sort by</em>: It orders both views by title, title ID,
+  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em>, the drop-down list
+  <em>Sort by</em>, the drop-down list <em>View</em> with the entries
+  <em>Tiles</em> and <em>List</em>, and the source switch
+  (<em>This&nbsp;PC&nbsp;|&nbsp;PS5</em>); what currently applies is highlighted. The button
+  back to <em>Console &amp; payloads</em> is on the right in the status line.
+  <em>Sort by</em> orders both views by title, title ID,
   version, firmware, format, integrations or path, descending on request. You recognize the selected card
   by its colored frame; a title without a cover image shows a
   crossed-out picture. The list also shows a small
@@ -876,12 +880,17 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   by the program: ShadowMount+ 1.7beta10 could not mount it on a console with firmware
   12.00. The target firmware is preselected to match the console: the highest
   level that is not above the console's firmware.</p>
-  <p><strong>Firmware on the card.</strong> At the top left above the cover image it states
-  which firmware the game requires according to its <code>param.json</code>
-  (<em>Needs FW 10.01</em>). If the game carries a BACKPORT, the
-  firmware it was downgraded for follows (<em>Backport 4.00</em>), in the color
-  of the BACKPORT badge. In the list, the same appears in the
-  <em>Firmware</em> column. For an image, the required firmware is only available
+  <p><strong>Firmware on the card.</strong> Which firmware the game requires according
+  to its <code>param.json</code> is shown as a badge on the card
+  (<em>FW 10.01</em>); for PS4 titles the badge reads <em>PS4 FW 5.05</em>. The
+  badge is yellow if the required firmware is above the console's firmware
+  &ndash; the card shows that only for the source <em>PS5</em> and only if
+  the app <em>PS5 Cooling &amp; System Center</em> on the console answers. If
+  the game carries a BACKPORT, the badges <em>Backport</em> and
+  <em>FW 4.00</em> (yellow) appear instead &ndash; the firmware it was
+  downgraded for. The originally required firmware is then shown in the list
+  (<em>Firmware</em> column) and in the <em>Info &amp; metadata</em> window.
+  For an image, the required firmware is only available
   once it has been read afterwards; this happens in the background, without you having to click the
   entry. The library also recognizes a folder
   <code>backports/&lt;Title-ID&gt;</code> next to the games
@@ -901,20 +910,44 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   drive plugged in), also from the source <em>This PC</em>
   if the same title is on the console. The button needs a valid
   title ID; if it is missing, the button is locked, and a press on it names the reason in the
-  status line.</p>
-  <p>Besides <em>Info &amp; metadata</em> and <em>Start</em>, every card carries
-  <em>Copy</em> and <em>Convert</em>. What they do depends on
+  status line. It is also locked while exactly this game is already running.</p>
+  <p>Every card carries its buttons in this order:
+  <em>Info &amp; metadata</em>; <em>Start</em> (highlighted);
+  <em>Copy</em> and <em>Move</em>; <em>Convert</em>;
+  <em>AMPR &amp; APR-EMU …</em>; <em>Delete</em> and <em>Open path</em>;
+  <em>Mount</em> (called <em>Remount</em> when the title is mounted)
+  and <em>Unmount</em>. The card of the game that is currently running carries the
+  badge <em>running</em> and additionally <em>Close game</em>. What the buttons do depends on
   the selected source; what does not work for an entry is locked, and a
   press on it says in the status line why:</p>
   <div class="tabelle">
   <table>
     <thead><tr><th>Button</th><th>This PC</th><th>PS5</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copy</strong></td><td><em>Send to PS5</em> (via FTP, you choose the target on the console beforehand; locked for packages). If the folder is already there, the program asks with three answers: <em>Yes</em> resumes (files that are already there in full size are skipped, started ones continue from where they stopped &ndash; only correct if the same version is there), <em>No</em> rewrites everything, <em>Cancel</em> sends nothing. If the connection breaks in the middle of a file, the program reconnects up to five times and continues writing the file where the console has it; cancelling happens only between two files.</td><td><em>Download</em> (backups only; beforehand it states the number of files, size and the approximate duration &ndash; calculated with the measured line, around 3.4&nbsp;MB/s when fetching and 2.5&nbsp;MB/s when sending). An installed game is locked: It is not a file; <em>Start app dumper</em> shows the way to the PC.</td></tr>
-      <tr><td><strong>Convert</strong></td><td><em>Use as source</em>: The entry becomes the source for the conversion. For a PS4 <code>.pkg</code>, it opens the page <em>Task 7 &ndash; PKG / FPKG</em> (PKG) with the file instead; for an <code>.fpkg</code> and a PS5 package it is locked.</td><td>Locked &ndash; copy the title to the PC first.</td></tr>
+      <tr><td><strong>Copy</strong></td><td><em>Send to PS5</em> (via FTP, you choose the target on the console beforehand; locked for packages). If the folder is already there, the program asks with three answers: <em>Yes</em> resumes (files that are already there in full size are skipped, started ones continue from where they stopped &ndash; only correct if the same version is there), <em>No</em> rewrites everything, <em>Cancel</em> sends nothing. If the connection breaks in the middle of a file, the program reconnects up to five times and continues writing the file where the console has it; cancelling happens only between two files.</td><td><em>Fetch to this PC</em> (backups only; beforehand it states the number of files, size and the approximate duration &ndash; calculated with the measured line, around 3.4&nbsp;MB/s when fetching and 2.5&nbsp;MB/s when sending). If the app <em>PS5 Cooling &amp; System Center</em> on the console offers copying for the title, a small menu asks which one is meant: <em>Copy on the console …</em> or <em>Fetch to this PC …</em>. An installed title cannot be fetched to the PC, only &ndash; if the app offers it &ndash; copied on the console: It is not a file; <em>Start app dumper</em> shows the way to the PC.</td></tr>
+      <tr><td><strong>Move</strong></td><td>Locked &ndash; this exists only on the console.</td><td>Via the app, to another drive of the console.</td></tr>
+      <tr><td><strong>Convert</strong></td><td><em>Use as source</em>: The entry becomes the source for the conversion. For a PS4 <code>.pkg</code>, it opens the page <em>Task 7 &ndash; PKG / FPKG</em> (PKG) with the file instead; for an <code>.fpkg</code> and a PS5 package it is locked.</td><td>Via the app on the console, into the formats it offers for the title (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), with the app's defaults. Before the start, the program queries the console's pre-check (space, file system).</td></tr>
+      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>For an image, it opens the AMPR EMU Manager (button&nbsp;9). For a game folder, the button is called <em>LZ4/zstd asset packs …</em> and opens the asset pack window (button&nbsp;11) with the folder already entered. The source of the conversion does not change in the process.</td><td>Opens the <em>Games</em> page of the app &ndash; on Windows on the right in the program, on Linux and macOS in the browser. The dialog for it is on that page.</td></tr>
+      <tr><td><strong>Delete</strong></td><td>Locked &ndash; the program does not delete games on the PC.</td><td>Via the app. A window first names what would be deleted; nothing is deleted until you press <em>Delete</em>. A deletion that has started cannot be cancelled.</td></tr>
+      <tr><td><strong>Open path</strong></td><td>Shows the file or the folder in the system's file manager.</td><td>Copies the path to the clipboard and opens the app's file manager.</td></tr>
+      <tr><td><strong>Mount</strong> / <strong>Remount</strong> / <strong>Unmount</strong></td><td>Locked.</td><td>Via the app, for titles that ShadowMount+ manages &ndash; not while the game is running.</td></tr>
+      <tr><td><strong>Close game</strong></td><td>&ndash;</td><td>Via the app, only for the running game; the program asks beforehand.</td></tr>
     </tbody>
   </table>
   </div>
+  <p><strong>What the app on the console does.</strong> Moving,
+  converting, deleting, mounting and unmounting, <em>Close game</em> and
+  copying on the console are done by the app <em>PS5 Cooling &amp; System
+  Center</em> on the console (port&nbsp;8086). It must be running there;
+  version 2.16.0 comes with the program. For copying on the console, moving,
+  converting and deleting, a window opens: It shows the targets the
+  console offers (what does not work is locked and names the reason) and, after
+  the start, the progress. If you close the window during a job,
+  the job continues on the console. <em>Cancel</em> is available for
+  copying, moving and converting. If the app does not answer or does not know
+  the title, <em>Move</em>, <em>Convert</em>, <em>AMPR &amp; APR-EMU …</em>,
+  <em>Delete</em>, <em>Open path</em>, <em>Mount</em> and <em>Unmount</em> are
+  locked, and a press on them names the reason in the status line.</p>
   <p>Below the cards is a row of buttons for what does not belong to a single
   title:</p>
   <div class="tabelle">
@@ -926,7 +959,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     </tbody>
   </table>
   </div>
-  <p>In the <em>List</em> view, the four buttons of the card are in a strip
+  <p>In the <em>List</em> view, the same buttons as on the card are in a strip
   below the list; they apply to the selected row.</p>
   <div class="kasten achtung">
     <span class="titel">Cancel takes effect only after the current file</span>
@@ -953,7 +986,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   on the console as soon as ShadowMount+ has read in the folder.</p>
   <p>On the PS5, the library renames nothing, it only reads the list of installed
   games, and this program writes nothing into the console's
-  system databases.</p>
+  system databases; moving, deleting and unmounting are carried out by the
+  app <em>PS5 Cooling &amp; System Center</em> on the console, and only after you press the button.</p>
   <h4>Backing up save data (Garlic Save Manager)</h4>
   <p>Backing up, decrypting and transferring between users is done by the
   <em>Garlic Save Manager</em> with its own interface (port 8082).

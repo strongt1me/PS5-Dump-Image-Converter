@@ -744,9 +744,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   letzten gemerkten Stand mit Datum.</p>
   <h4>Bibliothek</h4>
   <p>Die Bibliothek zeigt Ihre Sicherungen als <em>Karten</em> über die ganze
-  Breite oder als <em>Liste</em>. Jede Karte trägt das Titelbild mit der
-  Plattform (PS4 oder PS5), den Titel, Marken zu Format und Einbauten und
-  vier Knöpfe; eine Spalte mit Angaben daneben gibt es nicht. Oben in der
+  Breite (Darstellung <em>Kacheln</em>) oder als <em>Liste</em>. Sie sieht aus
+  wie der Bereich <em>Spiele</em> der App <em>PS5 Cooling &amp; System
+  Center</em> und trägt deren Farben in jedem Design des Programms
+  (dunkelblaue Karten). Jede Karte trägt das Titelbild mit der
+  Plattform (PS4 oder PS5), den Titel, Marken zu Format, Firmware und Einbauten und
+  ihre Knöpfe (siehe unten); eine Spalte mit Angaben daneben gibt es nicht. Oben in der
   Kopfkarte wählen Sie die Quelle:</p>
   <ul>
     <li><strong>Rechner</strong> durchsucht die eingetragenen
@@ -809,16 +812,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>.pkg</code> eines PS4-Titels: Es öffnet die Seite <em>Aufgabe 7 &ndash; PKG / FPKG</em> (PKG) mit der Datei schon eingetragen. Eine <code>.fpkg</code> und ein
   PS5-Paket wandelt das Programm nicht um. Einbauten trägt ein Paket nicht;
   auf seiner Karte stehen deshalb weder Marken noch eine Zeile dazu.</p>
-  <p>Die Kopfkarte fasst zusammen, was gerade zu sehen ist. Quelle und Ansicht
-  wählen Sie mit den beiden Umschaltern oben rechts
-  (<em>Rechner&nbsp;|&nbsp;PS5</em> und <em>Karten&nbsp;|&nbsp;Liste</em>);
-  hervorgehoben ist jeweils, was gerade gilt. Darunter nennt die Zählzeile,
+  <p>Die Kopfkarte zeigt ein Bild, den Titel und darunter die Zählzeile; sie nennt,
   wie viele Spiele es sind („25&nbsp;Spiele · 10&nbsp;PS5, 15&nbsp;PS4 ·
   4 mit Backport, AMPR oder PlayGo“; während einer Suche „3 von 38 Spielen“).
-  Dann folgen das Suchfeld (Titel, Title-ID, Content-ID oder Pfad), die
+  Darunter stehen in einer Zeile das Suchfeld (Titel, Title-ID, Content-ID oder Pfad), der
+  Knopf <em>Aktualisieren</em>, die
   Filter <em>Alle</em>, <em>PS5</em>, <em>PS4</em> und
-  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em> und die
-  <em>Sortierung</em>: Sie ordnet beide Ansichten nach Titel, Title-ID,
+  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em>, die Klappliste
+  <em>Sortierung</em>, die Klappliste <em>Darstellung</em> mit den Einträgen
+  <em>Kacheln</em> und <em>Liste</em> und der Umschalter der Quelle
+  (<em>Rechner&nbsp;|&nbsp;PS5</em>); hervorgehoben ist, was gerade gilt. Der Knopf
+  zurück zu <em>Konsole &amp; Payloads</em> steht rechts in der Statuszeile.
+  Die <em>Sortierung</em> ordnet beide Ansichten nach Titel, Title-ID,
   Version, Firmware, Format, Einbauten oder Pfad, auf Wunsch absteigend. Die gewählte Karte
   erkennen Sie am farbigen Rahmen, ein Titel ohne Titelbild zeigt ein
   durchgestrichenes Bild. Auch die Liste zeigt zu jedem Titel ein kleines
@@ -887,12 +892,17 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   nicht mehr an: ShadowMount+ 1.7beta10 konnte ihn an einer Konsole mit Firmware
   12.00 nicht einhängen. Die Zielfirmware ist passend zur Konsole vorgewählt: die
   höchste Stufe, die nicht über der Firmware der Konsole liegt.</p>
-  <p><strong>Firmware auf der Karte.</strong> Links über dem Titelbild steht,
-  welche Firmware das Spiel laut seiner <code>param.json</code> verlangt
-  (<em>Benötigt FW 10.01</em>). Trägt das Spiel einen BACKPORT, folgt dahinter die
-  Firmware, für die es herabgesetzt wurde (<em>Backport 4.00</em>), in der Farbe
-  der BACKPORT-Marke. In der Liste steht dasselbe in der Spalte
-  <em>Firmware</em>. Bei einem Abbild liegt die verlangte Firmware erst vor,
+  <p><strong>Firmware auf der Karte.</strong> Welche Firmware das Spiel laut
+  seiner <code>param.json</code> verlangt, steht als Marke auf der Karte
+  (<em>FW 10.01</em>); bei PS4-Titeln lautet die Marke <em>PS4-FW 5.05</em>. Die
+  Marke ist gelb, wenn die verlangte Firmware über der Firmware der Konsole
+  liegt; das zeigt die Karte nur bei der Quelle <em>PS5</em> und nur,
+  wenn die App <em>PS5 Cooling &amp; System Center</em> auf der Konsole
+  antwortet. Trägt das Spiel einen BACKPORT, stehen stattdessen die Marken
+  <em>Backport</em> und <em>FW 4.00</em> (gelb) &ndash; die Firmware, für die es
+  herabgesetzt wurde. Die ursprünglich verlangte Firmware steht dann in der
+  Liste (Spalte <em>Firmware</em>) und im Fenster <em>Infos &amp; Metadaten</em>.
+  Bei einem Abbild liegt die verlangte Firmware erst vor,
   wenn sie nachgelesen ist; das geschieht im Hintergrund, ohne dass Sie den
   Eintrag anklicken müssen. Auch einen Ordner
   <code>backports/&lt;Title-ID&gt;</code> neben den Spielen erkennt die Bibliothek
@@ -914,20 +924,46 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   erreichbar ist (etwa das USB-Laufwerk angesteckt), auch aus der Quelle <em>Rechner</em>,
   wenn derselbe Titel auf der Konsole liegt. Der Knopf braucht eine gültige
   Title-ID; fehlt sie, ist er gesperrt, und ein Druck darauf nennt in der
-  Statuszeile den Grund.</p>
-  <p>Außer <em>Infos &amp; Metadaten</em> und <em>Starten</em> trägt jede Karte
-  <em>Kopieren</em> und <em>Konvertieren</em>. Was sie tun, richtet sich nach
+  Statuszeile den Grund. Gesperrt ist er auch, solange genau dieses Spiel schon
+  läuft.</p>
+  <p>Jede Karte trägt ihre Knöpfe in dieser Reihenfolge:
+  <em>Infos &amp; Metadaten</em>; <em>Starten</em> (hervorgehoben);
+  <em>Kopieren</em> und <em>Verschieben</em>; <em>Konvertieren</em>;
+  <em>AMPR &amp; APR-EMU …</em>; <em>Löschen</em> und <em>Pfad öffnen</em>;
+  <em>Einhängen</em> (heißt <em>Neu einhängen</em>, wenn der Titel eingehängt
+  ist) und <em>Aushängen</em>. Die Karte des gerade laufenden Spiels trägt die
+  Marke <em>läuft</em> und zusätzlich <em>Spiel beenden</em>. Was die Knöpfe tun, richtet sich nach
   der gewählten Quelle; was für einen Eintrag nicht geht, ist gesperrt, und ein
   Druck darauf sagt in der Statuszeile warum:</p>
   <div class="tabelle">
   <table>
     <thead><tr><th>Knopf</th><th>Rechner</th><th>PS5</th></tr></thead>
     <tbody>
-      <tr><td><strong>Kopieren</strong></td><td><em>Auf PS5 senden</em> (per FTP, das Ziel auf der Konsole wählen Sie vorher; bei Paketen gesperrt). Liegt der Ordner dort schon, fragt das Programm mit drei Antworten: <em>Ja</em> setzt fort (Dateien, die dort schon in voller Größe liegen, werden übersprungen, angefangene ab der Stelle weitergeschrieben &ndash; nur richtig, wenn dort dieselbe Fassung liegt), <em>Nein</em> schreibt alles neu, <em>Abbrechen</em> sendet nichts. Reißt die Verbindung mitten in einer Datei ab, verbindet sich das Programm bis zu fünfmal neu und schreibt die Datei dort weiter, wo die Konsole sie hat; abgebrochen wird nur zwischen zwei Dateien.</td><td><em>Herunterladen</em> (nur Sicherungen; nennt vorher Dateizahl, Größe und die ungefähre Dauer &ndash; gerechnet mit der gemessenen Leitung, rund 3,4&nbsp;MB/s beim Holen und 2,5&nbsp;MB/s beim Senden). Ein installiertes Spiel ist gesperrt: Es ist keine Datei; den Weg auf den Rechner zeigt <em>App-Dumper starten</em>.</td></tr>
-      <tr><td><strong>Konvertieren</strong></td><td><em>Als Quelle übernehmen</em>: Der Eintrag wird die Quelle für die Umwandlung. Bei einer PS4-<code>.pkg</code> öffnet es stattdessen die Seite <em>Aufgabe 7 &ndash; PKG / FPKG</em> (PKG) mit der Datei; bei einer <code>.fpkg</code> und einem PS5-Paket ist es gesperrt.</td><td>Gesperrt &ndash; kopieren Sie den Titel zuerst auf den Rechner.</td></tr>
+      <tr><td><strong>Kopieren</strong></td><td><em>Auf PS5 senden</em> (per FTP, das Ziel auf der Konsole wählen Sie vorher; bei Paketen gesperrt). Liegt der Ordner dort schon, fragt das Programm mit drei Antworten: <em>Ja</em> setzt fort (Dateien, die dort schon in voller Größe liegen, werden übersprungen, angefangene ab der Stelle weitergeschrieben &ndash; nur richtig, wenn dort dieselbe Fassung liegt), <em>Nein</em> schreibt alles neu, <em>Abbrechen</em> sendet nichts. Reißt die Verbindung mitten in einer Datei ab, verbindet sich das Programm bis zu fünfmal neu und schreibt die Datei dort weiter, wo die Konsole sie hat; abgebrochen wird nur zwischen zwei Dateien.</td><td><em>Auf den Rechner holen</em> (nur Sicherungen; nennt vorher Dateizahl, Größe und die ungefähre Dauer &ndash; gerechnet mit der gemessenen Leitung, rund 3,4&nbsp;MB/s beim Holen und 2,5&nbsp;MB/s beim Senden). Bietet die App <em>PS5 Cooling &amp; System Center</em> auf der Konsole das Kopieren für den Titel an, fragt ein kleines Menü, was gemeint ist: <em>Auf der Konsole kopieren …</em> oder <em>Auf den Rechner holen …</em>. Ein installierter Titel lässt sich nicht auf den Rechner holen, nur &ndash; wenn die App es anbietet &ndash; auf der Konsole kopieren: Er ist keine Datei; den Weg auf den Rechner zeigt <em>App-Dumper starten</em>.</td></tr>
+      <tr><td><strong>Verschieben</strong></td><td>Gesperrt &ndash; das gibt es nur auf der Konsole.</td><td>Über die App auf ein anderes Laufwerk der Konsole.</td></tr>
+      <tr><td><strong>Konvertieren</strong></td><td><em>Als Quelle übernehmen</em>: Der Eintrag wird die Quelle für die Umwandlung. Bei einer PS4-<code>.pkg</code> öffnet es stattdessen die Seite <em>Aufgabe 7 &ndash; PKG / FPKG</em> (PKG) mit der Datei; bei einer <code>.fpkg</code> und einem PS5-Paket ist es gesperrt.</td><td>Über die App auf der Konsole in die Formate, die sie für den Titel anbietet (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), mit den Vorgaben der App. Vor dem Start fragt das Programm die Vorprüfung der Konsole ab (Platz, Dateisystem).</td></tr>
+      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>Bei einem Abbild öffnet es den AMPR EMU Manager (Knopf&nbsp;9). Bei einem Spielordner heißt der Knopf <em>LZ4-/zstd-Asset-Packs …</em> und öffnet das Asset-Pack-Fenster (Knopf&nbsp;11) mit dem Ordner schon eingetragen. Die Quelle der Umwandlung ändert sich dabei nicht.</td><td>Öffnet die Seite <em>Spiele</em> der App &ndash; unter Windows rechts im Programm, unter Linux und macOS im Browser. Der Dialog dazu liegt auf dieser Seite.</td></tr>
+      <tr><td><strong>Löschen</strong></td><td>Gesperrt &ndash; das Programm löscht auf dem Rechner keine Spiele.</td><td>Über die App. Ein Fenster nennt vorher, was gelöscht würde; gelöscht wird erst nach dem Druck auf <em>Löschen</em>. Abbrechen lässt sich ein begonnenes Löschen nicht.</td></tr>
+      <tr><td><strong>Pfad öffnen</strong></td><td>Zeigt die Datei bzw. den Ordner im Dateimanager des Systems.</td><td>Kopiert den Pfad in die Zwischenablage und öffnet den Dateimanager der App.</td></tr>
+      <tr><td><strong>Einhängen</strong> / <strong>Neu einhängen</strong> / <strong>Aushängen</strong></td><td>Gesperrt.</td><td>Über die App, für Titel, die ShadowMount+ verwaltet &ndash; nicht, solange das Spiel läuft.</td></tr>
+      <tr><td><strong>Spiel beenden</strong></td><td>&ndash;</td><td>Über die App, nur beim laufenden Spiel; das Programm fragt vorher.</td></tr>
     </tbody>
   </table>
   </div>
+  <p><strong>Was die App auf der Konsole erledigt.</strong> Verschieben,
+  Konvertieren, Löschen, Ein- und Aushängen, <em>Spiel beenden</em> und das
+  Kopieren auf der Konsole erledigt die App <em>PS5 Cooling &amp; System
+  Center</em> auf der Konsole (Port&nbsp;8086). Sie muss dort laufen; die
+  Fassung 2.16.0 liegt dem Programm bei. Für das Kopieren auf der Konsole, für Verschieben,
+  Konvertieren und Löschen öffnet sich ein Fenster: Es zeigt die Ziele, die die
+  Konsole anbietet (was nicht geht, ist gesperrt und nennt den Grund), und nach
+  dem Start den Fortschritt. Schließen Sie das Fenster während eines Auftrags,
+  läuft der Auftrag auf der Konsole weiter. <em>Abbrechen</em> gibt es für
+  Kopieren, Verschieben und Konvertieren. Antwortet die App nicht oder kennt
+  sie den Titel nicht, sind <em>Verschieben</em>, <em>Konvertieren</em>,
+  <em>AMPR &amp; APR-EMU …</em>, <em>Löschen</em>, <em>Pfad öffnen</em>,
+  <em>Einhängen</em> und <em>Aushängen</em> gesperrt, und ein Druck darauf nennt
+  den Grund in der Statuszeile.</p>
   <p>Unter den Karten steht eine Knopfreihe mit dem, was nicht zu einem einzelnen
   Titel gehört:</p>
   <div class="tabelle">
@@ -939,7 +975,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     </tbody>
   </table>
   </div>
-  <p>In der Ansicht <em>Liste</em> stehen die vier Knöpfe der Karte in einem Streifen
+  <p>In der Darstellung <em>Liste</em> stehen dieselben Knöpfe wie auf der Karte in einem Streifen
   unter der Liste; sie gelten für die gewählte Zeile.</p>
   <div class="kasten achtung">
     <span class="titel">Abbrechen wirkt erst nach der laufenden Datei</span>
@@ -967,7 +1003,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   hat.</p>
   <p>Auf der PS5 benennt die Bibliothek nichts um, die Liste der installierten
   Spiele liest sie nur, und dieses Programm schreibt nichts in die
-  Systemdatenbanken der Konsole.</p>
+  Systemdatenbanken der Konsole; Verschieben, Löschen und Aushängen führt die
+  App <em>PS5 Cooling &amp; System Center</em> auf der Konsole aus, und nur nach Ihrem Druck auf den Knopf.</p>
   <h4>Spielstände sichern (Garlic Save Manager)</h4>
   <p>Sichern, entschlüsseln und zwischen Benutzern übertragen macht der
   <em>Garlic Save Manager</em> mit seiner eigenen Oberfläche (Port 8082).

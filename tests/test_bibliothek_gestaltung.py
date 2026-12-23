@@ -45,6 +45,7 @@ import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("bibliothek_gestaltung")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
+from ps5_validator.utils import bibliothek_app              # noqa: E402
 from ps5_validator.utils import bibliothek_raster as raster  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
@@ -316,12 +317,12 @@ class SeitenTests(unittest.TestCase):
         body = self.zustand["raster"].rahmen.master
         self.assertEqual(0, int(self.zustand["raster"].rahmen.grid_info()["column"]))
         self.assertEqual(1, body.grid_size()[0], "Eine Spalte - rechts ist nichts.")
-        self.zustand["kopf_gruppen"]["ansicht"].chips[1].invoke()          # die Liste liegt an derselben Stelle
+        self.zustand["ansicht_waehlen"]("liste")                           # die Liste liegt an derselben Stelle
         try:
             self.assertEqual(0, int(self.zustand["listenkarte"].grid_info()["column"]))
             self.assertEqual(1, body.grid_size()[0])
         finally:
-            self.zustand["kopf_gruppen"]["ansicht"].chips[0].invoke()
+            self.zustand["ansicht_waehlen"]("kacheln")
         detail = self.zustand["detail"]
         self.assertIs(seite, detail.master)
         self.assertNotIn(detail.winfo_manager(), ("grid", "pack"))
@@ -332,17 +333,17 @@ class SeitenTests(unittest.TestCase):
         frei = raster.rechts_frei()
         self.assertGreater(frei, raster.balken.winfo_reqwidth(), "Mehr als der Balken allein: auch die Luecke.")
         self.assertEqual(frei, self._rechtes_polster(self.zustand["kopf"].pack_info()))
-        self.zustand["kopf_gruppen"]["ansicht"].chips[1].invoke()
+        self.zustand["ansicht_waehlen"]("liste")
         try:
             self.assertEqual(frei, self._rechtes_polster(self.zustand["listenkarte"].grid_info()))
             self.assertEqual(frei, self._rechtes_polster(self.zustand["streifen"].pack_info()))
         finally:
-            self.zustand["kopf_gruppen"]["ansicht"].chips[0].invoke()
+            self.zustand["ansicht_waehlen"]("kacheln")
 
     def test_die_karten_haben_luft_zum_fenster_und_zum_rollbalken(self) -> None:
         """03.10.2026: mehr Abstand links und rechts - vor allem zwischen letzter Spalte und Rollbalken."""
         app, raster = self.app, self.zustand["raster"]
-        z = app._bibliothek_zeichner()
+        z = app._bibliothek_app_zeichner()
         luecke = z.px(raster.BALKEN_LUECKE)
         self.assertGreater(luecke, 0)
         self.assertEqual(raster._masse.abstand, luecke, "So gross wie der Abstand der Karten untereinander.")
@@ -423,8 +424,8 @@ class SeitenTests(unittest.TestCase):
     def test_wechsel_von_ansicht_quelle_und_filter_schliesst_es(self) -> None:
         zustand = self.zustand
         for aktion in (lambda: zustand["filter_gewaehlt"](),
-                       lambda: zustand["kopf_gruppen"]["ansicht"].chips[1].invoke(),
-                       lambda: zustand["kopf_gruppen"]["ansicht"].chips[0].invoke()):
+                       lambda: zustand["ansicht_waehlen"]("liste"),
+                       lambda: zustand["ansicht_waehlen"]("kacheln")):
             zustand["aktion"]("info", self.eintraege[0])
             self.assertTrue(zustand["ansicht"]["info_fuer"])
             aktion()
@@ -462,20 +463,30 @@ class SeitenTests(unittest.TestCase):
         zustand = self.zustand
         streifen = zustand["streifen"]
         self.assertEqual("", streifen.winfo_manager(), "Bei den Karten tragen die Karten ihre Knoepfe selbst.")
-        zustand["kopf_gruppen"]["ansicht"].chips[1].invoke()
+        zustand["ansicht_waehlen"]("liste")
         try:
             self.assertEqual("pack", streifen.winfo_manager())
             knoepfe = zustand["streifen_knoepfe"]
-            self.assertEqual(["info", "start", "kopieren", "konvertieren"], list(knoepfe))
+            # Seit v2.0.10 dieselben Knoepfe wie auf einer Karte, in deren Reihenfolge ("Spiel beenden" steht hier
+            # immer und greift nur beim laufenden Spiel).
+            self.assertEqual(["info", "start", "beenden", "kopieren", "verschieben", "konvertieren", "ampr",
+                              "loeschen", "pfad", "einhaengen", "aushaengen"], list(knoepfe))
             self.assertEqual("normal", str(knoepfe["info"].cget("state")))
-            for name in ("start", "kopieren", "konvertieren"):
+            for name in list(knoepfe)[1:]:
                 self.assertEqual("disabled", str(knoepfe[name].cget("state")), "Nichts gewaehlt: nichts zu tun.")
             self.zustand["details"](self.eintraege[0])
             _WURZEL.update_idletasks()
-            for name in ("start", "kopieren", "konvertieren"):
+            for name in ("start", "kopieren", "konvertieren", "ampr", "pfad"):
                 self.assertEqual("normal", str(knoepfe[name].cget("state")), name)
+            for name in ("beenden", "verschieben", "loeschen", "einhaengen", "aushaengen"):
+                self.assertEqual("disabled", str(knoepfe[name].cget("state")),
+                                 name + ": Das gibt es nur fuer ein Spiel auf der Konsole.")
+                zustand["gesperrt"](name, self.eintraege[0])
+                grund = "library.app.loeschen_rechner" if name == "loeschen" else "library.app.nur_konsole"
+                self.assertEqual(self.app._t(grund), zustand["ansicht"]["status"][1]["text"],
+                                 name + ": Ein Druck auf den gesperrten Knopf sagt, warum.")
         finally:
-            zustand["kopf_gruppen"]["ansicht"].chips[0].invoke()
+            zustand["ansicht_waehlen"]("kacheln")
         self.assertEqual("", streifen.winfo_manager())
 
     def test_der_streifen_nennt_die_gewaehlte_zeile(self) -> None:
@@ -498,26 +509,46 @@ class SeitenTests(unittest.TestCase):
     # --- Umschalter, Zaehlzeile, Filter ---------------------------------------------------------------------------
     def test_die_umschalter(self) -> None:
         gruppen = self.zustand["kopf_gruppen"]
-        for name, werte in (("quelle", ["pc", "ps5"]), ("ansicht", ["kacheln", "liste"]),
-                            ("filter", ["alle", "ps5", "ps4", "einbau"])):
+        self.assertEqual(["quelle", "filter"], list(gruppen),
+                         "Die Darstellung ist seit v2.0.10 eine Klappliste wie in der App - keine Chips mehr.")
+        for name, werte in (("quelle", ["pc", "ps5"]), ("filter", ["alle", "ps5", "ps4", "einbau"])):
             with self.subTest(gruppe=name):
                 self.assertEqual(werte, [w for w, _t, _c in gruppen[name]._chips])
-        self.assertEqual([True, False], [c.an for c in gruppen["ansicht"].chips])
+        knopf = self.zustand["ansicht_knopf"]
+        self.assertEqual(self.app._t("library.ansicht_kacheln"), knopf.cget("text"))
+        self.assertTrue(knopf._chevron, "Eine Klappliste zeigt ihren Pfeil.")
         liste = self.zustand["listenkarte"]
         raster_rahmen = self.zustand["raster"].rahmen
-        gruppen["ansicht"].chips[1].invoke()
+        self.zustand["ansicht_waehlen"]("liste")
         try:
             self.assertEqual("liste", self.zustand["ansicht"]["art"])
             self.assertTrue(liste.winfo_manager())
             self.assertFalse(raster_rahmen.winfo_manager())
             self.assertEqual("liste", self._einstellungen["library_ansicht"])
-            self.assertEqual([False, True], [c.an for c in gruppen["ansicht"].chips])
-            self.assertEqual("chip_an", gruppen["ansicht"].chips[1].stil)
+            self.assertEqual(self.app._t("library.ansicht_liste"), knopf.cget("text"),
+                             "Die Klappliste nennt, was gerade gezeigt wird.")
         finally:
-            gruppen["ansicht"].chips[0].invoke()
+            self.zustand["ansicht_waehlen"]("kacheln")
         self.assertEqual("kacheln", self.zustand["ansicht"]["art"])
+        self.assertEqual(self.app._t("library.ansicht_kacheln"), knopf.cget("text"))
         self.assertFalse(liste.winfo_manager())
         self.assertTrue(raster_rahmen.winfo_manager())
+
+    def test_die_klappliste_darstellung_bietet_kacheln_und_liste(self) -> None:
+        """Das Menue wird beim Druck gefuellt und unter dem Knopf gezeigt - gewaehlt wird ueber seine Eintraege."""
+        knopf = self.zustand["ansicht_knopf"]
+        with mock.patch.object(tk.Menu, "tk_popup") as zeigen:        # ein echtes Menue haelt Windows an
+            knopf.invoke()
+        zeigen.assert_called_once()
+        menue = self.zustand["ansicht_menue"]
+        self.assertEqual([self.app._t("library.ansicht_kacheln"), self.app._t("library.ansicht_liste")],
+                         [menue.entrycget(i, "label") for i in range(menue.index("end") + 1)])
+        try:
+            menue.invoke(1)
+            self.assertEqual("liste", self.zustand["ansicht"]["art"])
+        finally:
+            menue.invoke(0)
+        self.assertEqual("kacheln", self.zustand["ansicht"]["art"])
 
     def test_die_zaehlzeile(self) -> None:
         zeile = self.zustand["zaehlzeile"]
@@ -611,7 +642,9 @@ class SeitenTests(unittest.TestCase):
         self.assertGreater(len(karte.chip_ids), vorher)
         texte = [zustand["raster"].flaeche.itemcget(i, "text") for i in karte.chip_ids
                  if zustand["raster"].flaeche.type(i) == "text"]
-        self.assertEqual(["ffpfsc", "AMPR EMU", "PlayGo", "BACKPORT (12.00)", "Asset-Pack"], texte)
+        # Reihenfolge der App: Format, Backport mit Zielfirmware, AMPR EMU, Asset-Pack, PlayGo.
+        self.assertEqual(["ffpfsc", self.app._t("library.marke_bp"), self.app._t("library.marke_fw", fw="12.00"),
+                          "AMPR EMU", "Asset-Pack", "PlayGo"], texte)
         zustand["einbauten_da"](eintrag, {"zustand": "unbekannt", "grund": "format"})
         texte = [zustand["raster"].flaeche.itemcget(i, "text") for i in karte.chip_ids
                  if zustand["raster"].flaeche.type(i) == "text"]
@@ -623,35 +656,56 @@ class SeitenTests(unittest.TestCase):
         self.assertTrue(knopf._chevron)
 
     # --- Designwechsel -----------------------------------------------------------------------------------------
-    def test_nachfaerben_erreicht_karten_kopf_und_infofenster(self) -> None:
+    def test_die_bibliothek_behaelt_die_farben_der_app_in_jedem_design(self) -> None:
+        """Seit v2.0.10 sieht die Bibliothek aus wie die Seite "Spiele" der App - in jedem Design des Programms.
+
+        Ein Designwechsel darf sie nicht umfaerben: weder die Seite selbst (``farben``) noch die allgemeine
+        Umfaerbung des Programms (``_recolor_widget`` erkennt Flaechen an den Farben der Designs - keine Farbe der
+        App-Palette darf deshalb einer Designfarbe gleichen).
+        """
+        p = bibliothek_app.PALETTE
+        for name, design in GUI._THEMES.items():
+            gleich = {rolle for rolle, farbe in design.items()
+                      if isinstance(farbe, str) and farbe.lower() in {str(w).lower() for w in p.values()}}
+            self.assertEqual(set(), gleich, "Design %s teilt Farben mit der App-Palette." % name)
         alt = self.app._COLORS
-        hell = dict(GUI._THEMES["hell"])
-        karte_vorher = self.zustand["raster"].karten[0].fotos["karte"]
-        self.app._COLORS = hell
+        z = self.zustand
+        karte_vorher = z["raster"].karten[0].fotos["karte"]
+        self.app._COLORS = dict(GUI._THEMES["hell"])
         try:
-            self.zustand["farben"]()
-            z = self.zustand
-            self.assertEqual(hell["bg_main"], str(z["raster"].flaeche.cget("bg")))
-            self.assertEqual(hell["bg_card"], str(z["kopf"].innen.cget("bg")))
-            self.assertEqual(hell["bg_main"], str(z["kopf"].cget("bg")))
-            self.assertEqual(hell["bg_card"], str(z["zaehlzeile"].cget("bg")))
-            self.assertEqual(hell["fg_secondary"], str(z["zaehlzeile"].cget("fg")))
+            z["farben"]()
+            self.app._recolor_widget(self.app._bibliothek_seite)
+            for kind in _alle(self.app._bibliothek_seite):
+                self.app._recolor_widget(kind)
+            hell = self.app._COLORS
+            self.assertEqual(p["bg_main"], str(z["raster"].flaeche.cget("bg")))
+            self.assertEqual(p["bg_main"], str(z["kopf"].cget("bg")))
+            self.assertNotEqual(hell["bg_card"], str(z["kopf"].innen.cget("bg")))
+            self.assertEqual(p["fg_secondary"], str(z["zaehlzeile"].cget("fg")))
             for gruppe in z["kopf_gruppen"].values():
                 for chip in gruppe.chips:
-                    self.assertEqual(hell["bg_card"], str(chip.cget("bg")))
-            self.assertEqual(hell["fg_accent"], str(z["detail"].cget("highlightbackground")),
+                    self.assertNotIn(str(chip.cget("bg")), (hell["bg_card"], hell["bg_main"]))
+            self.assertEqual(p["bg_card"], str(z["detail"].cget("bg")))
+            self.assertEqual(p["fg_accent"], str(z["detail"].cget("highlightbackground")),
                              "Das Infofenster traegt den Akzentrand der gewaehlten Karte.")
-            self.assertEqual(hell["console_bg"], str(z["cover"].cget("bg")))
-            self.assertEqual(hell["fg_primary"],
+            self.assertEqual(p["console_bg"], str(z["cover"].cget("bg")))
+            self.assertEqual(p["fg_primary"],
                              z["raster"].flaeche.itemcget(z["raster"].karten[0].ids["titel"], "fill"))
-            self.assertIsNot(karte_vorher, z["raster"].karten[0].fotos["karte"])
-            self.assertEqual(hell["bg_card"], str(z["liste"].tag_configure("gerade", "background")))
-            self.assertNotEqual(str(z["liste"].tag_configure("ungerade", "background")), hell["bg_card"],
+            self.assertIsNot(karte_vorher, z["raster"].karten[0].fotos["karte"],
+                             "Gezeichnet wird trotzdem neu (die ttk-Stile hat der Wechsel angefasst).")
+            self.assertEqual(p["bg_card"], str(z["liste"].tag_configure("gerade", "background")))
+            self.assertNotEqual(str(z["liste"].tag_configure("ungerade", "background")), p["bg_card"],
                                 "Die Streifen der Liste bleiben zwei Toene.")
-            self.assertEqual(hell["bg_card"], str(z["streifen"].innen.cget("bg")))
+            self.assertEqual(p["bg_card"], str(z["streifen"].innen.cget("bg")))
         finally:
             self.app._COLORS = alt
-            self.zustand["farben"]()
+            z["farben"]()
+
+    def test_die_uebrigen_seiten_behalten_das_design_des_programms(self) -> None:
+        """Die App-Farben gelten nur der Bibliothek: Der Zeichner der anderen Seiten bleibt beim Design."""
+        self.assertIsNot(self.app._bibliothek_zeichner(), self.app._bibliothek_app_zeichner())
+        self.assertEqual(self.app._COLORS["bg_card"], self.app._bibliothek_zeichner().palette["bg_card"])
+        self.assertEqual(bibliothek_app.PALETTE["bg_card"], self.app._bibliothek_app_zeichner().palette["bg_card"])
 
 
 if __name__ == "__main__":

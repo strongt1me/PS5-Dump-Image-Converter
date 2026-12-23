@@ -675,6 +675,8 @@ class VorlagenHabenSchluesselTests(unittest.TestCase):
         ("ps5_validator.utils.werkzeug_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.ampr_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.sdk_werkzeuge", "SAETZE", "ftp.fehler."),
+        # 23.12.2026: die Saetze der Bibliothek zum PS5 Cooling & System Center (Knopfgruende, Ziele, Marken, Fehler).
+        ("ps5_validator.utils.cooling_center", "MELDUNGEN", "library.app."),
     )
 
     def test_jedes_modul_hat_seine_schluessel(self):

@@ -735,10 +735,12 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   l'ora a partire dalla quale sarà di nuovo possibile e mostra per le altre fonti
   l'ultimo stato memorizzato con la data.</p>
   <h4>Libreria</h4>
-  <p>La libreria mostra i backup come <em>Riquadri</em> a tutta
-  larghezza o come <em>Elenco</em>. Ogni riquadro riporta la copertina con la
-  piattaforma (PS4 o PS5), il titolo, le etichette relative a formato e integrazioni e
-  quattro pulsanti; una colonna con i dati accanto non c'è. In alto
+  <p>La libreria mostra i backup come <em>riquadri</em> a tutta
+  larghezza (vista <em>Riquadri</em>) o come <em>Elenco</em>. Ha l'aspetto dell'area <em>Giochi</em>
+  dell'app <em>PS5 Cooling &amp; System Center</em> e ne porta i colori in ogni
+  tema del programma (riquadri blu scuro). Ogni riquadro riporta la copertina con la
+  piattaforma (PS4 o PS5), il titolo, le etichette relative a formato, firmware e integrazioni e
+  i propri pulsanti (vedere sotto); una colonna con i dati accanto non c'è. In alto
   nel riquadro di intestazione si sceglie l'origine:</p>
   <ul>
     <li><strong>Questo PC</strong> cerca nelle
@@ -800,16 +802,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>.pkg</code> di un titolo PS4: apre la pagina <em>Attività 7 &ndash; PKG / FPKG</em> (PKG) con il file già inserito. Un <code>.fpkg</code> e un
   pacchetto PS5 non vengono convertiti dal programma. Un pacchetto non contiene integrazioni;
   sul suo riquadro non compaiono quindi né etichette né una riga in proposito.</p>
-  <p>Il riquadro di intestazione riassume ciò che si vede al momento. Origine e vista
-  si scelgono con i due selettori in alto a destra
-  (<em>Questo&nbsp;PC&nbsp;|&nbsp;PS5</em> e <em>Riquadri&nbsp;|&nbsp;Elenco</em>);
-  è evidenziato ciò che è attualmente valido. Sotto, la riga del conteggio indica
+  <p>Il riquadro di intestazione mostra un'immagine, il titolo e, sotto, la riga del conteggio; questa indica
   quanti giochi ci sono (“25&nbsp;giochi · 10&nbsp;PS5, 15&nbsp;PS4 ·
   4 con BACKPORT, AMPR o PlayGo”; durante una ricerca “3 di 38 giochi”).
-  Seguono il campo di ricerca (titolo, Title ID, Content ID o percorso), i
+  Sotto, in un'unica riga, si trovano il campo di ricerca (titolo, Title ID, Content ID o percorso), il
+  pulsante <em>Aggiorna</em>, i
   filtri <em>Tutti</em>, <em>PS5</em>, <em>PS4</em> e
-  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em> e l'opzione
-  <em>Ordina per</em>: ordina entrambe le viste per titolo, Title ID,
+  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em>, l'elenco a discesa
+  <em>Ordina per</em>, l'elenco a discesa <em>Vista</em> con le voci
+  <em>Riquadri</em> ed <em>Elenco</em> e il selettore dell'origine
+  (<em>Questo&nbsp;PC&nbsp;|&nbsp;PS5</em>); è evidenziato ciò che è attualmente valido. Il pulsante
+  per tornare a <em>Console e payload</em> si trova a destra nella barra di stato.
+  <em>Ordina per</em> ordina entrambe le viste per titolo, Title ID,
   versione, firmware, formato, integrazioni o percorso, se lo si desidera in ordine decrescente. Il riquadro selezionato
   si riconosce dal bordo colorato, un titolo senza copertina mostra
   un'immagine barrata. Anche l'elenco mostra per ogni titolo una piccola
@@ -878,12 +882,17 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   con firmware 12.00.
   Il firmware di destinazione è preselezionato in base alla console: il livello più alto
   che non superi il firmware della console.</p>
-  <p><strong>Firmware sul riquadro.</strong> In alto a sinistra sopra la copertina compare
-  il firmware richiesto dal gioco secondo il suo <code>param.json</code>
-  (<em>Richiede FW 10.01</em>). Se il gioco contiene un BACKPORT, segue il
-  firmware per cui è stato declassato (<em>Backport 4.00</em>), con il colore
-  dell'etichetta BACKPORT. Nell'elenco la stessa informazione si trova nella colonna
-  <em>Firmware</em>. Per un'immagine il firmware richiesto è disponibile solo
+  <p><strong>Firmware sul riquadro.</strong> Il firmware richiesto dal gioco secondo
+  il suo <code>param.json</code> compare come etichetta sul riquadro
+  (<em>FW 10.01</em>); per i titoli PS4 l'etichetta riporta <em>FW PS4 5.05</em>.
+  L'etichetta è gialla se il firmware richiesto è superiore al firmware della console
+  &ndash; il riquadro lo mostra solo con l'origine <em>PS5</em> e solo se
+  l'app <em>PS5 Cooling &amp; System Center</em> sulla console risponde. Se
+  il gioco contiene un BACKPORT, compaiono invece le etichette <em>Backport</em> e
+  <em>FW 4.00</em> (gialle) &ndash; il firmware per cui è stato declassato. Il
+  firmware richiesto in origine si trova allora nell'elenco (colonna
+  <em>Firmware</em>) e nella finestra <em>Informazioni e metadati</em>.
+  Per un'immagine il firmware richiesto è disponibile solo
   dopo essere stato letto; ciò avviene in background, senza che occorra cliccare
   sulla voce. La libreria riconosce anche una cartella
   <code>backports/&lt;Title-ID&gt;</code> accanto ai giochi
@@ -905,20 +914,44 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   raggiungibile (ad esempio l'unità USB collegata), anche dall'origine <em>Questo PC</em>,
   se lo stesso titolo si trova sulla console. Il pulsante richiede un
   Title ID valido; se manca, è bloccato e una pressione indica
-  il motivo nella barra di stato.</p>
-  <p>Oltre a <em>Informazioni e metadati</em> e <em>Avvia</em>, ogni riquadro riporta
-  <em>Copia</em> e <em>Converti</em>. Ciò che fanno dipende
+  il motivo nella barra di stato. È bloccato anche finché proprio quel gioco è già in esecuzione.</p>
+  <p>Ogni riquadro riporta i propri pulsanti in quest'ordine:
+  <em>Informazioni e metadati</em>; <em>Avvia</em> (evidenziato);
+  <em>Copia</em> e <em>Sposta</em>; <em>Converti</em>;
+  <em>AMPR &amp; APR-EMU …</em>; <em>Elimina</em> e <em>Apri percorso</em>;
+  <em>Monta</em> (si chiama <em>Rimonta</em> quando il titolo è montato)
+  e <em>Smonta</em>. Il riquadro del gioco attualmente in esecuzione riporta
+  l'etichetta <em>in esecuzione</em> e in più <em>Chiudi gioco</em>. Ciò che fanno i pulsanti dipende
   dall'origine selezionata; ciò che non è possibile per una voce è bloccato, e una
   pressione ne spiega il motivo nella barra di stato:</p>
   <div class="tabelle">
   <table>
     <thead><tr><th>Pulsante</th><th>Questo PC</th><th>PS5</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copia</strong></td><td><em>Invia alla PS5</em> (via FTP, la destinazione sulla console si sceglie prima; bloccato per i pacchetti). Se la cartella è già presente, il programma chiede con tre risposte: <em>Sì</em> riprende (i file già presenti per intero vengono saltati, quelli iniziati vengono riscritti dal punto in cui si erano interrotti &ndash; corretto solo se lì si trova la stessa versione), <em>No</em> riscrive tutto, <em>Annulla</em> non invia nulla. Se la connessione cade nel mezzo di un file, il programma si ricollega fino a cinque volte e riprende a scrivere il file dal punto in cui lo ha la console; l'annullamento avviene solo tra due file.</td><td><em>Scarica</em> (solo backup; indica prima numero di file, dimensione e durata approssimativa &ndash; calcolata con la linea misurata, circa 3,4&nbsp;MB/s in ricezione e 2,5&nbsp;MB/s in invio). Un gioco installato è bloccato: non è un file; la strada verso il PC è indicata da <em>Avvia App-Dumper</em>.</td></tr>
-      <tr><td><strong>Converti</strong></td><td><em>Usa come origine</em>: la voce diventa l'origine per la conversione. Per un <code>.pkg</code> PS4 apre invece la pagina <em>Attività 7 &ndash; PKG / FPKG</em> (PKG) con il file; per un <code>.fpkg</code> e un pacchetto PS5 è bloccato.</td><td>Bloccato &ndash; copiare prima il titolo sul PC.</td></tr>
+      <tr><td><strong>Copia</strong></td><td><em>Invia alla PS5</em> (via FTP, la destinazione sulla console si sceglie prima; bloccato per i pacchetti). Se la cartella è già presente, il programma chiede con tre risposte: <em>Sì</em> riprende (i file già presenti per intero vengono saltati, quelli iniziati vengono riscritti dal punto in cui si erano interrotti &ndash; corretto solo se lì si trova la stessa versione), <em>No</em> riscrive tutto, <em>Annulla</em> non invia nulla. Se la connessione cade nel mezzo di un file, il programma si ricollega fino a cinque volte e riprende a scrivere il file dal punto in cui lo ha la console; l'annullamento avviene solo tra due file.</td><td><em>Scarica sul PC</em> (solo backup; indica prima numero di file, dimensione e durata approssimativa &ndash; calcolata con la linea misurata, circa 3,4&nbsp;MB/s in ricezione e 2,5&nbsp;MB/s in invio). Se l'app <em>PS5 Cooling &amp; System Center</em> sulla console offre la copia per il titolo, un piccolo menu chiede che cosa si intende: <em>Copia sulla console …</em> o <em>Scarica sul PC …</em>. Un titolo installato non si può scaricare sul PC, ma solo &ndash; se l'app lo offre &ndash; copiare sulla console: non è un file; la strada verso il PC è indicata da <em>Avvia App-Dumper</em>.</td></tr>
+      <tr><td><strong>Sposta</strong></td><td>Bloccato &ndash; esiste solo sulla console.</td><td>Tramite l'app, su un'altra unità della console.</td></tr>
+      <tr><td><strong>Converti</strong></td><td><em>Usa come origine</em>: la voce diventa l'origine per la conversione. Per un <code>.pkg</code> PS4 apre invece la pagina <em>Attività 7 &ndash; PKG / FPKG</em> (PKG) con il file; per un <code>.fpkg</code> e un pacchetto PS5 è bloccato.</td><td>Tramite l'app sulla console, nei formati che questa offre per il titolo (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), con le impostazioni predefinite dell'app. Prima dell'avvio il programma interroga la verifica preliminare della console (spazio, file system).</td></tr>
+      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>Per un'immagine apre l'AMPR EMU Manager (pulsante&nbsp;9). Per una cartella di gioco il pulsante si chiama <em>Asset pack LZ4/zstd …</em> e apre la finestra Asset Pack (pulsante&nbsp;11) con la cartella già inserita. L'origine della conversione non cambia.</td><td>Apre la pagina <em>Giochi</em> dell'app &ndash; su Windows a destra nel programma, su Linux e macOS nel browser. La relativa finestra di dialogo si trova in quella pagina.</td></tr>
+      <tr><td><strong>Elimina</strong></td><td>Bloccato &ndash; il programma non elimina giochi sul PC.</td><td>Tramite l'app. Una finestra indica prima che cosa verrebbe eliminato; si elimina solo dopo la pressione su <em>Elimina</em>. Un'eliminazione già iniziata non si può annullare.</td></tr>
+      <tr><td><strong>Apri percorso</strong></td><td>Mostra il file o la cartella nel gestore file del sistema.</td><td>Copia il percorso negli appunti e apre il gestore file dell'app.</td></tr>
+      <tr><td><strong>Monta</strong> / <strong>Rimonta</strong> / <strong>Smonta</strong></td><td>Bloccato.</td><td>Tramite l'app, per i titoli gestiti da ShadowMount+ &ndash; non finché il gioco è in esecuzione.</td></tr>
+      <tr><td><strong>Chiudi gioco</strong></td><td>&ndash;</td><td>Tramite l'app, solo per il gioco in esecuzione; il programma chiede prima conferma.</td></tr>
     </tbody>
   </table>
   </div>
+  <p><strong>Ciò che fa l'app sulla console.</strong> Spostare,
+  convertire, eliminare, montare e smontare, <em>Chiudi gioco</em> e la
+  copia sulla console sono compito dell'app <em>PS5 Cooling &amp; System
+  Center</em> sulla console (porta&nbsp;8086). Deve essere in esecuzione lì;
+  la versione 2.16.0 è inclusa nel programma. Per copiare sulla console, spostare,
+  convertire ed eliminare si apre una finestra: mostra le destinazioni che la
+  console offre (ciò che non è possibile è bloccato e ne indica il motivo) e, dopo
+  l'avvio, l'avanzamento. Se la finestra viene chiusa durante un'operazione,
+  questa prosegue sulla console. <em>Annulla</em> esiste per
+  copia, spostamento e conversione. Se l'app non risponde o non conosce
+  il titolo, <em>Sposta</em>, <em>Converti</em>, <em>AMPR &amp; APR-EMU …</em>,
+  <em>Elimina</em>, <em>Apri percorso</em>, <em>Monta</em> e <em>Smonta</em>
+  sono bloccati, e una pressione ne indica il motivo nella barra di stato.</p>
   <p>Sotto i riquadri si trova una riga di pulsanti con ciò che non riguarda
   un singolo titolo:</p>
   <div class="tabelle">
@@ -930,7 +963,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     </tbody>
   </table>
   </div>
-  <p>Nella vista <em>Elenco</em> i quattro pulsanti del riquadro si trovano in una striscia
+  <p>Nella vista <em>Elenco</em> gli stessi pulsanti del riquadro si trovano in una striscia
   sotto l'elenco; valgono per la riga selezionata.</p>
   <div class="kasten achtung">
     <span class="titel">Annulla ha effetto solo dopo il file in corso</span>
@@ -957,7 +990,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   sulla console non appena ShadowMount+ ha letto la cartella.</p>
   <p>Sulla PS5 la libreria non rinomina nulla, l'elenco dei giochi installati
   viene solo letto, e questo programma non scrive nulla nei
-  database di sistema della console.</p>
+  database di sistema della console; spostamento, eliminazione e smontaggio vengono eseguiti
+  dall'app <em>PS5 Cooling &amp; System Center</em> sulla console, e solo dopo la pressione del pulsante.</p>
   <h4>Eseguire il backup dei salvataggi (Garlic Save Manager)</h4>
   <p>Eseguire il backup, decifrare e trasferire tra utenti è compito del
   <em>Garlic Save Manager</em> con la sua interfaccia (porta 8082).

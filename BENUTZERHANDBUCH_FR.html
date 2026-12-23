@@ -738,9 +738,11 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   dernier état mémorisé avec sa date.</p>
   <h4>Bibliothèque</h4>
   <p>La bibliothèque affiche vos sauvegardes sous forme de <em>cartes</em> sur toute la
-  largeur ou sous forme de <em>liste</em>. Chaque carte porte la jaquette avec la
-  plateforme (PS4 ou PS5), le titre, des pastilles pour le format et les intégrations, et
-  quatre boutons ; il n'y a pas de colonne d'informations à côté. En haut de la
+  largeur (affichage <em>Mosaïque</em>) ou sous forme de <em>liste</em>. Elle ressemble à la zone <em>Jeux</em> de
+  l'application <em>PS5 Cooling &amp; System Center</em> et en porte les couleurs dans
+  tous les thèmes du programme (cartes bleu foncé). Chaque carte porte la jaquette avec la
+  plateforme (PS4 ou PS5), le titre, des pastilles pour le format, le firmware et les intégrations, et
+  ses boutons (voir ci-dessous) ; il n'y a pas de colonne d'informations à côté. En haut de la
   carte d'en-tête, on choisit la source :</p>
   <ul>
     <li><strong>Cet ordinateur</strong> parcourt les
@@ -802,16 +804,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>.pkg</code> d'un titre PS4 : il ouvre la page <em>Tâche 7 – PKG / FPKG</em> (PKG) avec le fichier déjà renseigné. Un <code>.fpkg</code> et un
   paquet PS5 ne sont pas convertis par le programme. Un paquet ne porte pas d'intégrations ;
   sa carte n'affiche donc ni pastilles ni ligne à ce sujet.</p>
-  <p>La carte d'en-tête résume ce qui est affiché. La source et la vue
-  se choisissent avec les deux commutateurs en haut à droite
-  (<em>Cet&nbsp;ordinateur&nbsp;|&nbsp;PS5</em> et <em>Mosaïque&nbsp;|&nbsp;Liste</em>) ;
-  l'option en vigueur est à chaque fois mise en évidence. En dessous, la ligne de comptage indique
+  <p>La carte d'en-tête montre une image, le titre et, en dessous, la ligne de comptage ; celle-ci indique
   le nombre de jeux (« 25&nbsp;jeux · 10&nbsp;PS5, 15&nbsp;PS4 ·
   4 avec BACKPORT, AMPR ou PlayGo » ; pendant une recherche « 3 sur 38 jeux »).
-  Viennent ensuite le champ de recherche (titre, ID de titre, ID de contenu ou chemin), les
+  En dessous, une même ligne réunit le champ de recherche (titre, ID de titre, ID de contenu ou chemin), le
+  bouton <em>Actualiser</em>, les
   filtres <em>Tous</em>, <em>PS5</em>, <em>PS4</em> et
-  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em> et le
-  <em>Trier par</em> : il ordonne les deux vues par titre, ID de titre,
+  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em>, la liste déroulante
+  <em>Trier par</em>, la liste déroulante <em>Affichage</em> avec les entrées
+  <em>Mosaïque</em> et <em>Liste</em>, et le commutateur de la source
+  (<em>Cet&nbsp;ordinateur&nbsp;|&nbsp;PS5</em>) ; l'option en vigueur est mise en évidence. Le bouton
+  de retour vers <em>Console et payloads</em> se trouve à droite dans la barre d'état.
+  <em>Trier par</em> ordonne les deux vues par titre, ID de titre,
   version, firmware, format, intégrations ou chemin, par ordre décroissant si on le souhaite. La carte sélectionnée
   se reconnaît à son cadre coloré, un titre sans jaquette affiche une
   image barrée. La liste affiche aussi pour chaque titre une petite
@@ -879,12 +883,17 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   12.00.
   Le firmware cible est présélectionné selon la console : le niveau le plus élevé
   qui ne dépasse pas le firmware de la console.</p>
-  <p><strong>Firmware sur la carte.</strong> En haut à gauche, au-dessus de la jaquette, figure
-  le firmware que le jeu exige d'après son <code>param.json</code>
-  (<em>Nécessite FW 10.01</em>). Si le jeu porte un BACKPORT, vient ensuite le
-  firmware pour lequel il a été abaissé (<em>Backport 4.00</em>), dans la couleur
-  de la pastille BACKPORT. Dans la liste, la même information figure dans la colonne
-  <em>Firmware</em>. Pour une image, le firmware requis n'est disponible qu'une fois
+  <p><strong>Firmware sur la carte.</strong> Le firmware que le jeu exige d'après
+  son <code>param.json</code> figure sous forme de pastille sur la carte
+  (<em>FW 10.01</em>) ; pour les titres PS4, la pastille indique <em>FW PS4 5.05</em>. La
+  pastille est jaune si le firmware requis est supérieur au firmware de la console
+  – la carte ne le montre que pour la source <em>PS5</em> et seulement si
+  l'application <em>PS5 Cooling &amp; System Center</em> répond sur la console. Si
+  le jeu porte un BACKPORT, les pastilles <em>Backport</em> et
+  <em>FW 4.00</em> (jaunes) apparaissent à la place – le firmware pour lequel il a été
+  abaissé. Le firmware requis à l'origine figure alors dans la liste (colonne
+  <em>Firmware</em>) et dans la fenêtre <em>Infos et métadonnées</em>.
+  Pour une image, le firmware requis n'est disponible qu'une fois
   relu ; cela se fait en arrière-plan, sans qu'il soit nécessaire de cliquer sur
   l'entrée. La bibliothèque reconnaît aussi un dossier
   <code>backports/&lt;Title-ID&gt;</code> à côté des jeux
@@ -906,20 +915,44 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   exemple le disque USB branché), y compris depuis la source <em>Cet ordinateur</em>,
   si le même titre se trouve sur la console. Le bouton nécessite un ID de titre
   valide ; s'il manque, il est verrouillé, et un appui sur lui en indique la raison dans la
-  barre d'état.</p>
-  <p>Outre <em>Infos et métadonnées</em> et <em>Démarrer</em>, chaque carte porte
-  <em>Copier</em> et <em>Convertir</em>. Leur effet dépend de la
+  barre d'état. Il est aussi verrouillé tant que ce même jeu tourne déjà.</p>
+  <p>Chaque carte porte ses boutons dans cet ordre :
+  <em>Infos et métadonnées</em> ; <em>Démarrer</em> (mis en évidence) ;
+  <em>Copier</em> et <em>Déplacer</em> ; <em>Convertir</em> ;
+  <em>AMPR &amp; APR-EMU …</em> ; <em>Supprimer</em> et <em>Ouvrir le chemin</em> ;
+  <em>Monter</em> (appelé <em>Remonter</em> lorsque le titre est monté)
+  et <em>Démonter</em>. La carte du jeu qui tourne en ce moment porte la
+  pastille <em>en cours</em> et, en plus, <em>Fermer le jeu</em>. L'effet des boutons dépend de la
   source choisie ; ce qui n'est pas possible pour une entrée est verrouillé, et un
   appui sur le bouton en indique la raison dans la barre d'état :</p>
   <div class="tabelle">
   <table>
     <thead><tr><th>Bouton</th><th>Cet ordinateur</th><th>PS5</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copier</strong></td><td><em>Envoyer vers la PS5</em> (par FTP, la destination sur la console se choisit auparavant ; verrouillé pour les paquets). Si le dossier s'y trouve déjà, le programme pose la question avec trois réponses : <em>Oui</em> reprend (les fichiers déjà présents en taille complète sont ignorés, ceux commencés sont poursuivis à partir de l'endroit atteint – correct seulement si la même version s'y trouve), <em>Non</em> réécrit tout, <em>Annuler</em> n'envoie rien. Si la connexion se coupe au milieu d'un fichier, le programme se reconnecte jusqu'à cinq fois et poursuit l'écriture du fichier là où la console l'a laissé ; l'annulation n'intervient qu'entre deux fichiers.</td><td><em>Télécharger</em> (sauvegardes uniquement ; indique auparavant le nombre de fichiers, la taille et la durée approximative – calculée avec la ligne mesurée, environ 3,4&nbsp;Mo/s en réception et 2,5&nbsp;Mo/s en envoi). Un jeu installé est verrouillé : ce n'est pas un fichier ; le chemin vers l'ordinateur est indiqué par <em>Démarrer l'App-Dumper</em>.</td></tr>
-      <tr><td><strong>Convertir</strong></td><td><em>Utiliser comme source</em> : l'entrée devient la source de la conversion. Pour un <code>.pkg</code> PS4, il ouvre à la place la page <em>Tâche 7 – PKG / FPKG</em> (PKG) avec le fichier ; pour un <code>.fpkg</code> et un paquet PS5, il est verrouillé.</td><td>Verrouillé – copier d'abord le titre sur l'ordinateur.</td></tr>
+      <tr><td><strong>Copier</strong></td><td><em>Envoyer vers la PS5</em> (par FTP, la destination sur la console se choisit auparavant ; verrouillé pour les paquets). Si le dossier s'y trouve déjà, le programme pose la question avec trois réponses : <em>Oui</em> reprend (les fichiers déjà présents en taille complète sont ignorés, ceux commencés sont poursuivis à partir de l'endroit atteint – correct seulement si la même version s'y trouve), <em>Non</em> réécrit tout, <em>Annuler</em> n'envoie rien. Si la connexion se coupe au milieu d'un fichier, le programme se reconnecte jusqu'à cinq fois et poursuit l'écriture du fichier là où la console l'a laissé ; l'annulation n'intervient qu'entre deux fichiers.</td><td><em>Récupérer sur l'ordinateur</em> (sauvegardes uniquement ; indique auparavant le nombre de fichiers, la taille et la durée approximative – calculée avec la ligne mesurée, environ 3,4&nbsp;Mo/s en réception et 2,5&nbsp;Mo/s en envoi). Si l'application <em>PS5 Cooling &amp; System Center</em> sur la console propose la copie pour le titre, un petit menu demande ce que l'on veut : <em>Copier sur la console …</em> ou <em>Récupérer sur l'ordinateur …</em>. Un titre installé ne peut pas être récupéré sur l'ordinateur, seulement – si l'application le propose – copié sur la console : ce n'est pas un fichier ; le chemin vers l'ordinateur est indiqué par <em>Démarrer l'App-Dumper</em>.</td></tr>
+      <tr><td><strong>Déplacer</strong></td><td>Verrouillé – n'existe que sur la console.</td><td>Via l'application, vers un autre lecteur de la console.</td></tr>
+      <tr><td><strong>Convertir</strong></td><td><em>Utiliser comme source</em> : l'entrée devient la source de la conversion. Pour un <code>.pkg</code> PS4, il ouvre à la place la page <em>Tâche 7 – PKG / FPKG</em> (PKG) avec le fichier ; pour un <code>.fpkg</code> et un paquet PS5, il est verrouillé.</td><td>Via l'application sur la console, dans les formats qu'elle propose pour le titre (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), avec les réglages par défaut de l'application. Avant le démarrage, le programme interroge la vérification préalable de la console (espace, système de fichiers).</td></tr>
+      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>Pour une image, il ouvre l'AMPR EMU Manager (bouton&nbsp;9). Pour un dossier de jeu, le bouton s'appelle <em>Asset packs LZ4/zstd …</em> et ouvre la fenêtre Asset Pack (bouton&nbsp;11) avec le dossier déjà renseigné. La source de la conversion ne change pas pour autant.</td><td>Ouvre la page <em>Jeux</em> de l'application – sous Windows à droite dans le programme, sous Linux et macOS dans le navigateur. La boîte de dialogue correspondante se trouve sur cette page.</td></tr>
+      <tr><td><strong>Supprimer</strong></td><td>Verrouillé – le programme ne supprime aucun jeu sur l'ordinateur.</td><td>Via l'application. Une fenêtre indique auparavant ce qui serait supprimé ; rien n'est supprimé avant l'appui sur <em>Supprimer</em>. Une suppression commencée ne peut pas être annulée.</td></tr>
+      <tr><td><strong>Ouvrir le chemin</strong></td><td>Affiche le fichier ou le dossier dans le gestionnaire de fichiers du système.</td><td>Copie le chemin dans le presse-papiers et ouvre le gestionnaire de fichiers de l'application.</td></tr>
+      <tr><td><strong>Monter</strong> / <strong>Remonter</strong> / <strong>Démonter</strong></td><td>Verrouillé.</td><td>Via l'application, pour les titres gérés par ShadowMount+ – pas tant que le jeu tourne.</td></tr>
+      <tr><td><strong>Fermer le jeu</strong></td><td>–</td><td>Via l'application, uniquement pour le jeu qui tourne ; le programme demande confirmation auparavant.</td></tr>
     </tbody>
   </table>
   </div>
+  <p><strong>Ce que fait l'application sur la console.</strong> Déplacer,
+  convertir, supprimer, monter et démonter, <em>Fermer le jeu</em> et la
+  copie sur la console sont assurés par l'application <em>PS5 Cooling &amp; System
+  Center</em> sur la console (port&nbsp;8086). Elle doit y tourner ;
+  la version 2.16.0 est fournie avec le programme. Pour copier sur la console, déplacer,
+  convertir et supprimer, une fenêtre s'ouvre : elle montre les destinations que la
+  console propose (ce qui n'est pas possible est verrouillé et en indique la raison) et, après
+  le démarrage, la progression. Si vous fermez la fenêtre pendant une opération,
+  celle-ci se poursuit sur la console. <em>Annuler</em> existe pour
+  la copie, le déplacement et la conversion. Si l'application ne répond pas ou ne connaît pas
+  le titre, <em>Déplacer</em>, <em>Convertir</em>, <em>AMPR &amp; APR-EMU …</em>,
+  <em>Supprimer</em>, <em>Ouvrir le chemin</em>, <em>Monter</em> et <em>Démonter</em>
+  sont verrouillés, et un appui sur l'un d'eux en indique la raison dans la barre d'état.</p>
   <p>Sous les cartes se trouve une rangée de boutons pour ce qui n'appartient pas à un titre
   isolé :</p>
   <div class="tabelle">
@@ -931,7 +964,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     </tbody>
   </table>
   </div>
-  <p>Dans la vue <em>Liste</em>, les quatre boutons de la carte se trouvent dans une bande
+  <p>Dans l'affichage <em>Liste</em>, les mêmes boutons que sur la carte se trouvent dans une bande
   sous la liste ; ils s'appliquent à la ligne sélectionnée.</p>
   <div class="kasten achtung">
     <span class="titel">L'annulation ne prend effet qu'après le fichier en cours</span>
@@ -957,7 +990,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   sur la console dès que ShadowMount+ a lu le dossier.</p>
   <p>Sur la PS5, la bibliothèque ne renomme rien, ne fait que lire la liste des jeux
   installés, et ce programme n'écrit rien dans les bases de données
-  système de la console.</p>
+  système de la console ; le déplacement, la suppression et le démontage sont exécutés par
+  l'application <em>PS5 Cooling &amp; System Center</em> sur la console, et seulement après votre appui sur le bouton.</p>
   <h4>Sauvegarder les parties enregistrées (Garlic Save Manager)</h4>
   <p>La sauvegarde, le déchiffrement et le transfert entre utilisateurs sont assurés par le
   <em>Garlic Save Manager</em> avec sa propre interface (port 8082).

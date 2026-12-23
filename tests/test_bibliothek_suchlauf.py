@@ -643,24 +643,31 @@ class SuchlaufSeiteTests(unittest.TestCase):
                 self.assertEqual("PS4", inhalt["plattform"])
                 # Der Einbau-Durchgang meldet "unbekannt/format" - bei einem Paket soll das nicht auf der Karte stehen.
                 self.zustand["ansicht"]["einbauten"][eintrag["path"]] = {"zustand": "unbekannt", "grund": "format"}
-                self.assertEqual([(chip, "neutral")], self.zustand["inhalt"](eintrag)["chips"])
+                # Hinter dem Format steht seit v2.0.10 die verlangte Firmware (aus der param.sfo des Pakets).
+                self.assertEqual([(chip, "neutral"), (self.app._t("library.marke_fw_ps4", fw="5.05"), "neutral")],
+                                 self.zustand["inhalt"](eintrag)["chips"])
                 self.zustand["ansicht"]["einbauten"].pop(eintrag["path"], None)
 
     def test_ein_ps5_paket_zeigt_die_plakette_ps5(self) -> None:
         self.assertEqual("PS5", self.zustand["inhalt"](self._paket_eintrag("pkg", "PPSA01234"))["plattform"])
 
     def test_die_knoepfe_eines_pakets(self) -> None:
-        """Starten wie bei jedem Titel mit gueltiger Kennung; Kopieren nie; Konvertieren nur fuer ein PS4-.pkg."""
-        self.assertEqual({"info": True, "start": True, "kopieren": False, "konvertieren": True},
-                         self._knoepfe(self._paket_eintrag("pkg", "CUSA00775")))
-        self.assertEqual({"info": True, "start": True, "kopieren": False, "konvertieren": False},
-                         self._knoepfe(self._paket_eintrag("fpkg", "CUSA00775")))
-        self.assertEqual({"info": True, "start": True, "kopieren": False, "konvertieren": False},
-                         self._knoepfe(self._paket_eintrag("pkg", "PPSA01234")))
+        """Starten wie bei jedem Titel mit gueltiger Kennung; Kopieren nie; Konvertieren nur fuer ein PS4-.pkg.
+
+        Seit v2.0.10 traegt die Karte alle Knoepfe der App: Ein Paket hat keinen AMPR-Einbau, und Verschieben,
+        Loeschen, Ein- und Aushaengen gibt es nur fuer ein Spiel auf der Konsole.
+        """
+        fest = {"info": True, "start": True, "kopieren": False, "verschieben": False, "ampr": False,
+                "loeschen": False, "pfad": True, "einhaengen": False, "aushaengen": False}
+        for art, kennung, konvertieren in (("pkg", "CUSA00775", True), ("fpkg", "CUSA00775", False),
+                                           ("pkg", "PPSA01234", False)):
+            with self.subTest(art=art, kennung=kennung):
+                self.assertEqual(dict(fest, konvertieren=konvertieren),
+                                 self._knoepfe(self._paket_eintrag(art, kennung)))
 
     def test_ein_gesperrter_paketknopf_sagt_warum(self) -> None:
         eintrag = self._paket_eintrag("fpkg")
-        for name in ("kopieren", "konvertieren"):
+        for name in ("kopieren", "konvertieren", "ampr"):
             with self.subTest(knopf=name):
                 self.zustand["gesperrt"](name, eintrag)
                 erwartet = self.app._t("library.gesperrt_%s_paket" % name)

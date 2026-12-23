@@ -596,11 +596,12 @@ footer{
   <div class="frage">
     <h3>¿Qué puede hacer la biblioteca?</h3>
     <ul>
-      <li><strong>Este PC:</strong> busca en las carpetas de búsqueda carpetas de dump, imágenes y paquetes y los muestra como tarjetas o lista, con imagen de portada, plataforma, formato e integraciones.</li>
+      <li><strong>Este PC:</strong> busca en las carpetas de búsqueda carpetas de dump, imágenes y paquetes y los muestra como tarjetas o lista, con imagen de portada, plataforma, formato, firmware e integraciones.</li>
       <li><strong>PS5:</strong> muestra las copias de seguridad en los lugares de almacenamiento habituales y los juegos de PS5 y PS4 instalados.</li>
       <li><strong>Información y metadatos</strong> indica versión, SDK y firmware necesario, y «se requiere BACKPORT» cuando el juego necesita más de lo que tiene la PS5.</li>
-      <li><strong>Iniciar</strong> inicia un título en la consola mediante websrv (puerto 8080); si allí se está ejecutando un juego, se cierra; el programa pregunta antes.</li>
-      <li><strong>Copiar</strong> envía a la PS5 o descarga desde ella, <strong>Convertir</strong> toma una entrada como origen.</li>
+      <li><strong>Iniciar</strong> inicia un título en la consola mediante websrv (puerto 8080); si allí se está ejecutando un juego, se cierra; el programa pregunta antes. El botón está bloqueado mientras ese mismo juego ya se está ejecutando.</li>
+      <li><strong>Copiar</strong> envía a la PS5 o descarga desde ella, <strong>Convertir</strong> toma una entrada como origen. Con el origen PS5, <strong>Copiar</strong> también puede copiar en la consola, y <strong>Convertir</strong> lo realiza entonces la app «PS5 Cooling &amp; System Center» en la consola.</li>
+      <li><strong>Mover</strong>, <strong>Eliminar</strong>, <strong>Abrir ruta</strong>, <strong>Montar</strong> y <strong>Desmontar</strong> también están en las tarjetas, y <strong>Cerrar juego</strong> en el juego que se está ejecutando; para los juegos de la consola, mediante la app (puerto 8086), que debe estar ejecutándose allí.</li>
     </ul>
     <p>Una búsqueda más larga muestra una ventana con barra de progreso y porcentaje y se puede cancelar.</p>
   </div>
@@ -669,7 +670,7 @@ footer{
 
   <div class="frage">
     <h3>¿El programa cambia algo en mi consola?</h3>
-    <p>Solo lo que se desencadene: envía payloads (se ejecutan hasta el siguiente reinicio de la consola) y transfiere archivos por FTP a los lugares elegidos. En la biblioteca no renombra nada en la PS5, solo lee la lista de juegos instalados y <strong>no escribe nada en las bases de datos del sistema de la consola</strong>.</p>
+    <p>Solo lo que se desencadene: envía payloads (se ejecutan hasta el siguiente reinicio de la consola) y transfiere archivos por FTP a los lugares elegidos. En la biblioteca no renombra nada en la PS5, solo lee la lista de juegos instalados y <strong>no escribe nada en las bases de datos del sistema de la consola</strong>. Para los juegos de la consola, la app «PS5 Cooling &amp; System Center» ejecuta mover, convertir, eliminar, montar y desmontar y «Cerrar juego», y solo tras pulsar el botón; antes de eliminar se muestra lo que se eliminaría.</p>
   </div>
 </section>
 

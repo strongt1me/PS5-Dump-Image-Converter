@@ -734,9 +734,11 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   último estado recordado con su fecha.</p>
   <h4>Biblioteca</h4>
   <p>La biblioteca muestra las copias de seguridad como <em>tarjetas</em> a todo lo ancho
-  o como <em>lista</em>. Cada tarjeta lleva la carátula con la
-  plataforma (PS4 o PS5), el título, etiquetas de formato e integraciones y
-  cuatro botones; no hay una columna de datos al lado. Arriba, en la
+  (vista <em>Mosaicos</em>) o como <em>lista</em>. Tiene el aspecto del área <em>Juegos</em> de la
+  app <em>PS5 Cooling &amp; System Center</em> y lleva sus colores en todos los
+  diseños del programa (tarjetas de color azul oscuro). Cada tarjeta lleva la carátula con la
+  plataforma (PS4 o PS5), el título, etiquetas de formato, firmware e integraciones y
+  sus botones (véase más abajo); no hay una columna de datos al lado. Arriba, en la
   tarjeta de cabecera, se elige el origen:</p>
   <ul>
     <li><strong>Este PC</strong> busca en las <em>CARPETAS DE ESCANEO</em>
@@ -798,16 +800,18 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <code>.pkg</code> de un título de PS4: abre la página <em>Tarea 7 &ndash; PKG / FPKG</em> (PKG) con el archivo ya introducido. Un <code>.fpkg</code> y un
   paquete de PS5 no los convierte el programa. Un paquete no lleva integraciones;
   por eso en su tarjeta no hay etiquetas ni una línea al respecto.</p>
-  <p>La tarjeta de cabecera resume lo que se está viendo. El origen y la vista
-  se eligen con los dos conmutadores de arriba a la derecha
-  (<em>Este&nbsp;PC&nbsp;|&nbsp;PS5</em> y <em>Mosaicos&nbsp;|&nbsp;Lista</em>);
-  queda resaltado lo que está activo. Debajo, la línea de recuento indica
+  <p>La tarjeta de cabecera muestra una imagen, el título y, debajo, la línea de recuento; esta indica
   cuántos juegos hay (“25&nbsp;juegos · 10&nbsp;PS5, 15&nbsp;PS4 ·
   4 con BACKPORT, AMPR o PlayGo”; durante una búsqueda “3 de 38 juegos”).
-  Después vienen el campo de búsqueda (título, ID de título, ID de contenido o ruta), los
+  Debajo, en una misma fila, están el campo de búsqueda (título, ID de título, ID de contenido o ruta), el
+  botón <em>Actualizar</em>, los
   filtros <em>Todos</em>, <em>PS5</em>, <em>PS4</em> y
-  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em> y el
-  <em>Orden</em>: ordena ambas vistas por título, ID de título,
+  <em>Backport&nbsp;·&nbsp;AMPR&nbsp;·&nbsp;PlayGo</em>, la lista desplegable
+  <em>Ordenar por</em>, la lista desplegable <em>Vista</em> con las entradas
+  <em>Mosaicos</em> y <em>Lista</em> y el conmutador del origen
+  (<em>Este&nbsp;PC&nbsp;|&nbsp;PS5</em>); queda resaltado lo que está activo. El botón
+  para volver a <em>Consola y payloads</em> está a la derecha, en la barra de estado.
+  <em>Ordenar por</em> ordena ambas vistas por título, ID de título,
   versión, firmware, formato, integraciones o ruta, y si se desea en orden descendente. La tarjeta elegida
   se reconoce por el marco de color; un título sin carátula muestra una
   imagen tachada. También la lista muestra una pequeña carátula para cada título. El punto delante de la barra de estado se ilumina durante una búsqueda con
@@ -872,12 +876,17 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   ShadowMount+ 1.7beta10 no pudo montarlo en una consola con firmware
   12.00. El firmware de destino viene preseleccionado según la consola: el nivel
   más alto que no supere el firmware de la consola.</p>
-  <p><strong>Firmware en la tarjeta.</strong> Arriba a la izquierda de la carátula figura
-  el firmware que el juego requiere según su <code>param.json</code>
-  (<em>Requiere FW 10.01</em>). Si el juego lleva un BACKPORT, a continuación aparece el
-  firmware para el que se ha rebajado (<em>Backport 4.00</em>), con el color
-  de la etiqueta BACKPORT. En la lista figura lo mismo en la columna
-  <em>Firmware</em>. En una imagen, el firmware requerido solo está disponible
+  <p><strong>Firmware en la tarjeta.</strong> El firmware que el juego requiere según
+  su <code>param.json</code> figura como etiqueta en la tarjeta
+  (<em>FW 10.01</em>); en los títulos de PS4 la etiqueta dice <em>FW PS4 5.05</em>. La
+  etiqueta es amarilla si el firmware requerido es superior al firmware de la consola
+  &ndash; la tarjeta solo lo muestra con el origen <em>PS5</em> y solo si
+  la app <em>PS5 Cooling &amp; System Center</em> responde en la consola. Si
+  el juego lleva un BACKPORT, aparecen en su lugar las etiquetas <em>Backport</em> y
+  <em>FW 4.00</em> (amarillas) &ndash; el firmware para el que se ha rebajado. El
+  firmware requerido originalmente figura entonces en la lista (columna
+  <em>Firmware</em>) y en la ventana <em>Información y metadatos</em>.
+  En una imagen, el firmware requerido solo está disponible
   cuando se ha leído después; eso ocurre en segundo plano, sin que haya que hacer clic en la
   entrada. La biblioteca también reconoce una carpeta
   <code>backports/&lt;Title-ID&gt;</code> junto a los juegos
@@ -896,20 +905,44 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   ShadowMount+ ha montado &ndash; una imagen solo mientras su origen esté accesible (por ejemplo, la unidad USB
   conectada), también desde el origen <em>Este PC</em>,
   si el mismo título está en la consola. El botón necesita un Title-ID válido; si falta, queda bloqueado y al pulsarlo la barra de estado indica
-  el motivo.</p>
-  <p>Además de <em>Información y metadatos</em> e <em>Iniciar</em>, cada tarjeta lleva
-  <em>Copiar</em> y <em>Convertir</em>. Lo que hacen depende del
+  el motivo. También queda bloqueado mientras ese mismo juego ya se esté ejecutando.</p>
+  <p>Cada tarjeta lleva sus botones en este orden:
+  <em>Información y metadatos</em>; <em>Iniciar</em> (resaltado);
+  <em>Copiar</em> y <em>Mover</em>; <em>Convertir</em>;
+  <em>AMPR &amp; APR-EMU …</em>; <em>Eliminar</em> y <em>Abrir ruta</em>;
+  <em>Montar</em> (se llama <em>Volver a montar</em> cuando el título está montado)
+  y <em>Desmontar</em>. La tarjeta del juego que se está ejecutando en ese momento lleva la
+  etiqueta <em>en curso</em> y, además, <em>Cerrar juego</em>. Lo que hacen los botones depende del
   origen elegido; lo que no es posible para una entrada queda bloqueado, y al
   pulsarlo la barra de estado indica por qué:</p>
   <div class="tabelle">
   <table>
     <thead><tr><th>Botón</th><th>Este PC</th><th>PS5</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copiar</strong></td><td><em>Enviar a la PS5</em> (por FTP; el destino en la consola se elige antes; bloqueado para paquetes). Si la carpeta ya está allí, el programa pregunta con tres respuestas: <em>Sí</em> continúa (los archivos que ya están allí con el tamaño completo se omiten, los empezados se siguen escribiendo desde el punto en que quedaron &ndash; solo es correcto si allí está la misma versión), <em>No</em> lo escribe todo de nuevo, <em>Cancelar</em> no envía nada. Si la conexión se interrumpe en mitad de un archivo, el programa se reconecta hasta cinco veces y sigue escribiendo el archivo donde lo tiene la consola; solo se cancela entre dos archivos.</td><td><em>Descargar</em> (solo copias de seguridad; indica antes el número de archivos, el tamaño y la duración aproximada &ndash; calculada con la línea medida, unos 3,4&nbsp;MB/s al obtener y 2,5&nbsp;MB/s al enviar). Un juego instalado está bloqueado: no es un archivo; el camino hacia el PC lo muestra <em>Iniciar App-Dumper</em>.</td></tr>
-      <tr><td><strong>Convertir</strong></td><td><em>Usar como origen</em>: la entrada pasa a ser el origen de la conversión. En un <code>.pkg</code> de PS4 abre en su lugar la página <em>Tarea 7 &ndash; PKG / FPKG</em> (PKG) con el archivo; en un <code>.fpkg</code> y un paquete de PS5 está bloqueado.</td><td>Bloqueado &ndash; primero hay que copiar el título al PC.</td></tr>
+      <tr><td><strong>Copiar</strong></td><td><em>Enviar a la PS5</em> (por FTP; el destino en la consola se elige antes; bloqueado para paquetes). Si la carpeta ya está allí, el programa pregunta con tres respuestas: <em>Sí</em> continúa (los archivos que ya están allí con el tamaño completo se omiten, los empezados se siguen escribiendo desde el punto en que quedaron &ndash; solo es correcto si allí está la misma versión), <em>No</em> lo escribe todo de nuevo, <em>Cancelar</em> no envía nada. Si la conexión se interrumpe en mitad de un archivo, el programa se reconecta hasta cinco veces y sigue escribiendo el archivo donde lo tiene la consola; solo se cancela entre dos archivos.</td><td><em>Traer al PC</em> (solo copias de seguridad; indica antes el número de archivos, el tamaño y la duración aproximada &ndash; calculada con la línea medida, unos 3,4&nbsp;MB/s al obtener y 2,5&nbsp;MB/s al enviar). Si la app <em>PS5 Cooling &amp; System Center</em> de la consola ofrece copiar el título, un pequeño menú pregunta qué se quiere: <em>Copiar en la consola …</em> o <em>Traer al PC …</em>. Un título instalado no se puede traer al PC, solo &ndash; si la app lo ofrece &ndash; copiar en la consola: no es un archivo; el camino hacia el PC lo muestra <em>Iniciar App-Dumper</em>.</td></tr>
+      <tr><td><strong>Mover</strong></td><td>Bloqueado &ndash; solo existe en la consola.</td><td>Mediante la app, a otra unidad de la consola.</td></tr>
+      <tr><td><strong>Convertir</strong></td><td><em>Usar como origen</em>: la entrada pasa a ser el origen de la conversión. En un <code>.pkg</code> de PS4 abre en su lugar la página <em>Tarea 7 &ndash; PKG / FPKG</em> (PKG) con el archivo; en un <code>.fpkg</code> y un paquete de PS5 está bloqueado.</td><td>Mediante la app en la consola, a los formatos que esta ofrece para el título (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), con los valores predeterminados de la app. Antes de empezar, el programa consulta la comprobación previa de la consola (espacio, sistema de archivos).</td></tr>
+      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>En una imagen abre el AMPR EMU Manager (botón&nbsp;9). En una carpeta de juego, el botón se llama <em>Asset packs LZ4/zstd …</em> y abre la ventana Asset Pack (botón&nbsp;11) con la carpeta ya introducida. El origen de la conversión no cambia con ello.</td><td>Abre la página <em>Juegos</em> de la app &ndash; en Windows a la derecha en el programa, en Linux y macOS en el navegador. El diálogo correspondiente está en esa página.</td></tr>
+      <tr><td><strong>Eliminar</strong></td><td>Bloqueado &ndash; el programa no elimina juegos en el PC.</td><td>Mediante la app. Una ventana indica antes lo que se eliminaría; solo se elimina tras pulsar <em>Eliminar</em>. Una eliminación ya iniciada no se puede cancelar.</td></tr>
+      <tr><td><strong>Abrir ruta</strong></td><td>Muestra el archivo o la carpeta en el gestor de archivos del sistema.</td><td>Copia la ruta al portapapeles y abre el gestor de archivos de la app.</td></tr>
+      <tr><td><strong>Montar</strong> / <strong>Volver a montar</strong> / <strong>Desmontar</strong></td><td>Bloqueado.</td><td>Mediante la app, para los títulos que gestiona ShadowMount+ &ndash; no mientras el juego se esté ejecutando.</td></tr>
+      <tr><td><strong>Cerrar juego</strong></td><td>&ndash;</td><td>Mediante la app, solo en el juego que se está ejecutando; el programa pregunta antes.</td></tr>
     </tbody>
   </table>
   </div>
+  <p><strong>Lo que hace la app en la consola.</strong> Mover,
+  convertir, eliminar, montar y desmontar, <em>Cerrar juego</em> y
+  copiar en la consola los realiza la app <em>PS5 Cooling &amp; System
+  Center</em> en la consola (puerto&nbsp;8086). Debe estar ejecutándose allí;
+  la versión 2.16.0 se incluye con el programa. Para copiar en la consola, mover,
+  convertir y eliminar se abre una ventana: muestra los destinos que ofrece la
+  consola (lo que no es posible queda bloqueado e indica el motivo) y, tras
+  el inicio, el progreso. Si la ventana se cierra durante una operación,
+  esta continúa en la consola. <em>Cancelar</em> existe para
+  copiar, mover y convertir. Si la app no responde o no conoce
+  el título, <em>Mover</em>, <em>Convertir</em>, <em>AMPR &amp; APR-EMU …</em>,
+  <em>Eliminar</em>, <em>Abrir ruta</em>, <em>Montar</em> y <em>Desmontar</em>
+  quedan bloqueados, y al pulsarlos la barra de estado indica el motivo.</p>
   <p>Bajo las tarjetas hay una fila de botones con lo que no pertenece a un título
   concreto:</p>
   <div class="tabelle">
@@ -921,7 +954,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     </tbody>
   </table>
   </div>
-  <p>En la vista <em>Lista</em>, los cuatro botones de la tarjeta están en una franja
+  <p>En la vista <em>Lista</em>, los mismos botones que en la tarjeta están en una franja
   bajo la lista; valen para la fila elegida.</p>
   <div class="kasten achtung">
     <span class="titel">Cancelar actúa solo después del archivo en curso</span>
@@ -948,7 +981,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   en la consola en cuanto ShadowMount+ ha leído la carpeta.</p>
   <p>En la PS5, la biblioteca no renombra nada, la lista de juegos instalados
   solo la lee, y este programa no escribe nada en las
-  bases de datos del sistema de la consola.</p>
+  bases de datos del sistema de la consola; mover, eliminar y desmontar los ejecuta la
+  app <em>PS5 Cooling &amp; System Center</em> en la consola, y solo tras pulsar el botón.</p>
   <h4>Guardar partidas (Garlic Save Manager)</h4>
   <p>Guardar, descifrar y transferir entre usuarios lo hace el
   <em>Garlic Save Manager</em> con su propia interfaz (puerto 8082).

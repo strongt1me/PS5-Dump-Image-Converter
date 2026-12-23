@@ -43,6 +43,7 @@ pruefumgebung.umlenken("bibliothek_seite")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import bibliothek as bib           # noqa: E402
+from ps5_validator.utils import bibliothek_app              # noqa: E402
 from ps5_validator.utils import plattform                   # noqa: E402
 from ps5_validator.utils.i18n import STRINGS, SUPPORTED_LANGUAGES  # noqa: E402
 
@@ -905,7 +906,7 @@ class SeiteTests(unittest.TestCase):
                 with self.subTest(verlangt=verlangt):
                     self.assertIn(stueck, feld.cget("text"))
                     self.assertIn("12.00", feld.cget("text"))
-                    self.assertEqual(self.app._COLORS[rolle], str(feld.cget("fg")))
+                    self.assertEqual(bibliothek_app.PALETTE[rolle], str(feld.cget("fg")))
                     self.assertIn("SDK", zustand["zeilen"]["sdk"].cget("text"))
 
     def test_die_firmware_zeile_urteilt_wie_das_pkg_fenster(self) -> None:
@@ -946,7 +947,7 @@ class SeiteTests(unittest.TestCase):
                     zustand["details"](_eintrag(ordner, **meta))
                     feld = zustand["zeilen"]["firmware"]
                     self.assertEqual(text, feld.cget("text"))
-                    self.assertEqual(self.app._COLORS[rolle], str(feld.cget("fg")))
+                    self.assertEqual(bibliothek_app.PALETTE[rolle], str(feld.cget("fg")))
 
     def test_die_firmware_zeile_liest_das_sdk_der_programme_nach(self) -> None:
         """Der Suchlauf kennt das SDK der Programme nicht: Es kommt beim Auswaehlen im Faden dazu, auch bei einem Ordner mit allen
@@ -968,7 +969,7 @@ class SeiteTests(unittest.TestCase):
             self.assertTrue(_schleife_bis(lambda: feld.cget("text") == erwartet), feld.cget("text"))
             lesen.assert_called_once_with(ordner)
             self.assertNotIn(ordner, ganz_gelesen, "ein Ordner mit allen Angaben wird nicht ganz gelesen")
-            self.assertEqual(self.app._COLORS["fg_success"], str(feld.cget("fg")))
+            self.assertEqual(bibliothek_app.PALETTE["fg_success"], str(feld.cget("fg")))
 
     def test_das_sdk_der_programme_aus_einem_echten_ordner(self) -> None:
         """``_bibliothek_programm_sdk`` liest eboot.bin und sce_module mit ``programm_sdk`` - ein leerer Ordner ergibt nichts."""
@@ -1025,7 +1026,7 @@ class SeiteTests(unittest.TestCase):
             self.assertTrue(_schleife_bis(lambda: "01.018.000" in feld.cget("text")),
                             "Keine Update-Zeile: %r" % feld.cget("text"))
             self.assertIn("2026-03-12", feld.cget("text"))
-            self.assertEqual(self.app._COLORS["fg_warning"], str(feld.cget("fg")))
+            self.assertEqual(bibliothek_app.PALETTE["fg_warning"], str(feld.cget("fg")))
 
     def test_ohne_freigabe_und_speicher_steht_update_aus(self) -> None:
         zustand = self._seite()
@@ -1151,16 +1152,22 @@ class SeiteTests(unittest.TestCase):
                              [c.cget("text") for c in gruppen["filter"].chips])
             self.assertEqual("Title, title ID, content ID or path",
                              zustand["such_feld"]._platz.cget("text"))
-            self.assertEqual(["Info & metadata", "Start", "Copy", "Convert"],
+            # Seit v2.0.10 alle Knoepfe der App, in deren Reihenfolge.
+            self.assertEqual(["Info & metadata", "Start", "Copy", "Move", "Convert", "AMPR & APR-EMU …", "Delete",
+                              "Open path", "Mount", "Unmount"],
                              [s.text for s in zustand["inhalt"](eintrag)["knoepfe"]])
             self.assertIn("Title", zustand["sortier_knopf"].cget("text"))
+            self.assertEqual("Tiles", zustand["ansicht_knopf"].cget("text"))
+            self.assertEqual("Refresh", zustand["aktualisieren_knopf"].cget("text"))
         finally:
             self.app._current_language = "de"
             self.app._apply_language()
             _WURZEL.update()
         self.assertEqual("Alle umbenennen", pc[0].cget("text"))
-        self.assertEqual(["Infos & Metadaten", "Starten", "Kopieren", "Konvertieren"],
+        self.assertEqual(["Infos & Metadaten", "Starten", "Kopieren", "Verschieben", "Konvertieren",
+                          "AMPR & APR-EMU …", "Löschen", "Pfad öffnen", "Einhängen", "Aushängen"],
                          [s.text for s in zustand["inhalt"](eintrag)["knoepfe"]])
+        self.assertEqual("Kacheln", zustand["ansicht_knopf"].cget("text"))
 
     @staticmethod
     def _alle(widget):

@@ -29,6 +29,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 from collections import OrderedDict
+import dataclasses
 from dataclasses import dataclass, field
 from tkinter import ttk
 from typing import Any, Callable
@@ -106,7 +107,14 @@ class Zeichner:
         "knopf": (10, "normal"), "knopf_fett": (10, "bold"), "klein": (9, "normal"),
         "klein_fett": (9, "bold"), "kopf_titel": (14, "bold"), "kopf_unter": (9, "normal"),
         "eingabe": (10, "normal"), "filter": (9, "bold"),
+        # Die kleinen Knoepfe einer Karte (Kopieren, Verschieben ...) und der Text einer Klappliste der Kopfkarte.
+        "knopf_klein": (9, "normal"), "auswahl": (10, "normal"),
     }
+
+    #: Der Schein unter dem Knopf "Starten": Unschaerfe und Versatz nach unten (Pixel bei 100 %), Deckkraft.
+    GLOW_UNSCHAERFE = 7.0
+    GLOW_VERSATZ = 4.0
+    GLOW_STAERKE = 0.55
 
     def __init__(self, wurzel: tk.Misc, palette: Callable[[], dict[str, str]], familie: str,
                  pt: Callable[[float], float] | None = None) -> None:
@@ -250,17 +258,93 @@ class Zeichner:
         Jeder Knopf ist eine Pille (Radius = halbe Hoehe) - seit v1.9.62 wie in der
         Ansicht UMWANDELN; vorher hatten nur die Chips runde Enden, die uebrigen 10 px.
         """
-        farben = zeichnen.knopf_farben(self.palette, stil, zustand)
-        radius = hoehe / 2.0
+        farben = self.knopf_farben(stil, zustand)
+        radius = self.knopf_radius(stil, hoehe)
         schluessel = ("knopf", stil, zustand, breite, hoehe)
         if stil == "akzent":
             foto = self.foto(schluessel, lambda: zeichnen.akzent_knopf(
                 breite, hoehe, radius, farben["links"], farben["rechts"], farben["glow"],
-                glow_unschaerfe=self.px(7), glow_versatz=self.px(4))[0])
+                glow_unschaerfe=self.px(self.GLOW_UNSCHAERFE), glow_versatz=self.px(self.GLOW_VERSATZ),
+                glow_staerke=self.GLOW_STAERKE)[0])
             return foto, self.glow_versatz(zustand)
+        deckkraft = int(round(255 * float(farben.get("deckkraft", 1.0))))
         foto = self.foto(schluessel, lambda: zeichnen.rund_rechteck(
-            breite, hoehe, radius, farben["fuellung"], farben["rand"], max(1.0, self.faktor)))
+            breite, hoehe, radius, farben["fuellung"], farben["rand"], max(1.0, self.faktor), alpha=deckkraft))
         return foto, (0, 0)
+
+    # --- Stellen, an denen ein anderes Aussehen ansetzt (``bibliothek_app.AppZeichner``) ---------------------
+    def knopf_farben(self, stil: str, zustand: str = "normal") -> dict[str, Any]:
+        """Farben eines Knopfs in einem Zustand - siehe ``bibliothek_zeichnen.knopf_farben``."""
+        return zeichnen.knopf_farben(self.palette, stil, zustand)
+
+    def chip_farben(self, art: str) -> dict[str, Any]:
+        """Farben eines Chips - siehe ``bibliothek_zeichnen.chip_farben``."""
+        return zeichnen.chip_farben(self.palette, art)
+
+    def knopf_radius(self, stil: str, hoehe: int) -> float:
+        """Eckenradius eines Knopfs: eine Pille (halbe Hoehe) - seit v1.9.62 wie in der Ansicht UMWANDELN."""
+        return hoehe / 2.0
+
+    def knopf_luft(self, stil: str) -> int:
+        """Polster links und rechts vom Text eines Knopfs, der so breit ist wie sein Text."""
+        return self.px(16 if stil in ("chip", "chip_an") else 18)
+
+    def knopf_hoehe(self, stil: str) -> float:
+        """Hoehe eines Knopfs als Widget (``KartenKnopf``) bei 100 %, wenn der Aufrufer keine nennt."""
+        return 30 if stil in ("chip", "chip_an") else 34
+
+    def knopf_schrift(self, spec: "KnopfSpec") -> str:
+        """Die Schriftrolle fuer die Beschriftung eines Knopfs."""
+        if spec.stil in ("chip", "chip_an"):
+            return "filter"
+        if spec.klein:
+            return "knopf_klein"
+        return "knopf_fett" if spec.fett or spec.stil == "akzent" else "knopf"
+
+    def karten_masse(self, beenden: bool = False) -> "zeichnen.KartenMasse":
+        """Die Masse der Karten des Rasters bei der Schrift dieses Zeichners."""
+        chip_h = max(self.px(22), self.zeilenhoehe("chip") + self.px(8))
+        return zeichnen.KartenMasse(faktor=self.faktor, titel_zeile=self.zeilenhoehe("titel") + self.px(2),
+                                    chip_zeile=chip_h, beenden=beenden)
+
+    def karten_ueberstand(self, masse: "zeichnen.KartenMasse") -> int:
+        """Wie weit das Bild einer Karte (``karten_bild``) rundum ueber die Karte hinausragt."""
+        return 0
+
+    def karten_bild(self, breite: int, hoehe: int, masse: "zeichnen.KartenMasse", zustand: str) -> "Image.Image":
+        """Die Flaeche einer Karte des Rasters.
+
+        ``zustand``: ``normal``, ``gewaehlt`` oder ``laeuft``. Hier eine einfarbige Karte mit Rand in den Farben des
+        Designs; der Rand einer gewaehlten Karte hat die Akzentfarbe, der des laufenden Spiels die Erfolgsfarbe.
+        """
+        p = self.palette
+        rand = p.get("fg_accent", "#7fb2ff") if zustand == "gewaehlt" else (
+            p.get("fg_success", "#2bd96b") if zustand == "laeuft" else p.get("border", "#34353d"))
+        return zeichnen.rund_rechteck(breite, hoehe, masse.ecke, p.get("bg_card", "#1d1d23"), rand,
+                                      float(masse.randbreite))
+
+    def schein_ueberstand(self, masse: "zeichnen.KartenMasse") -> int:
+        """Wie weit der Schein um die Karte des laufenden Spiels ueber sie hinausragt; 0 = kein Schein."""
+        return 0
+
+    def karten_schein(self, breite: int, hoehe: int, masse: "zeichnen.KartenMasse",
+                      staerke: float = 1.0) -> "Image.Image | None":
+        """Der Schein um die Karte des laufenden Spiels (rundum ``schein_ueberstand`` groesser) - hier keiner."""
+        return None
+
+    def plaketten_masse(self, text: str) -> tuple[int, int]:
+        """Breite und Hoehe einer Plakette auf dem Titelbild."""
+        return self.messen("plakette", text) + 2 * self.px(10), self.zeilenhoehe("plakette") + self.px(8)
+
+    def plaketten_bild(self, breite: int, hoehe: int, art: str) -> "Image.Image":
+        """Die Plakette auf dem Titelbild: ``plattform`` (PS4/PS5, dunkel) oder ``laeuft`` (gruen)."""
+        if art == "laeuft":
+            return zeichnen.rund_rechteck(breite, hoehe, hoehe / 2.0, self.palette.get("fg_success", "#2bd96b"), "")
+        return zeichnen.plakette(breite, hoehe)
+
+    def plaketten_text(self, art: str) -> str:
+        """Schriftfarbe auf der Plakette."""
+        return "#04140a" if art == "laeuft" else "#ffffff"
 
     def glow_versatz(self, zustand: str) -> tuple[int, int]:
         """Wo das Rechteck des Akzentknopfs in seinem Bild sitzt - ohne das Bild zu bauen.
@@ -270,17 +354,17 @@ class Zeichner:
         weil der Schein nach unten rutscht). Ohne Schein (gesperrt, gedrueckt)
         ist das Bild so gross wie der Knopf.
         """
-        if not zeichnen.knopf_farben(self.palette, "akzent", zustand)["glow"]:
+        if not self.knopf_farben("akzent", zustand)["glow"]:
             return (0, 0)
-        pad = 2 * self.px(7)
-        return (pad, max(0, pad - self.px(4)))
+        pad = 2 * self.px(self.GLOW_UNSCHAERFE)
+        return (pad, max(0, pad - self.px(self.GLOW_VERSATZ)))
 
     def glow_rand(self, stil: str) -> tuple[int, int, int]:
         """Wie weit der Schein ueber den Knopf hinausragt: ``(links/rechts, oben, unten)``."""
         if stil != "akzent":
             return (0, 0, 0)
-        pad = 2 * self.px(7)
-        versatz = self.px(4)
+        pad = 2 * self.px(self.GLOW_UNSCHAERFE)
+        versatz = self.px(self.GLOW_VERSATZ)
         return (pad, max(0, pad - versatz), pad + versatz)
 
 
@@ -301,6 +385,8 @@ class KnopfSpec:
     #: Engerer Rand und kleinerer Pfeil (Klapplisten der Karte von Seite 7, Nutzerwunsch 17.11.2026: so schmal wie die Felder der
     #: Aufgaben 1 bis 6) - der Text bleibt gleich gross, die Pille wird um rund 15 px schmaler.
     kompakt: bool = False
+    #: Die kleinere Schrift der kleinen Knoepfe einer Karte (Kopieren, Verschieben, ...).
+    klein: bool = False
 
 
 @dataclass
@@ -334,10 +420,8 @@ def knopf_zeichnen(flaeche: tk.Canvas, zeichner: Zeichner, spec: KnopfSpec, x: i
     foto, (ox, oy) = zeichner.knopf_foto(spec.stil, zustand, int(b), int(h))
     knopf.fotos["bild"] = foto
     knopf.bild = flaeche.create_image(int(x) - ox, int(y) - oy, image=foto, anchor="nw", tags=tags)
-    farben = zeichnen.knopf_farben(zeichner.palette, spec.stil, zustand)
-    rolle = "knopf_fett" if spec.fett or spec.stil == "akzent" else "knopf"
-    if spec.stil in ("chip", "chip_an"):
-        rolle = "filter"
+    farben = zeichner.knopf_farben(spec.stil, zustand)
+    rolle = zeichner.knopf_schrift(spec)
     schrift = zeichner.schrift_angabe(rolle)
     # Text auf einer Zeichenflaeche wird nie abgeschnitten: Was nicht in den Knopf passt (schmale
     # Karte, breitere Schrift unter Linux/macOS, andere Sprache), ragte sonst ueber seinen Rand hinaus.
@@ -376,7 +460,7 @@ def knopf_umfaerben(flaeche: tk.Canvas, zeichner: Zeichner, knopf: GezeichneterK
     spec = knopf.spec
     foto, (ox, oy) = zeichner.knopf_foto(spec.stil, zustand, knopf.b, knopf.h)
     knopf.fotos["bild"] = foto
-    farben = zeichnen.knopf_farben(zeichner.palette, spec.stil, zustand)
+    farben = zeichner.knopf_farben(spec.stil, zustand)
     try:
         flaeche.itemconfigure(knopf.bild, image=foto)
         flaeche.coords(knopf.bild, knopf.x - ox, knopf.y - oy)
@@ -480,7 +564,7 @@ class KartenKnopf(tk.Canvas):
         self._state = state
         self._grund = grund
         self._breite_fest = breite
-        self._hoehe_pt = hoehe if hoehe is not None else (30 if stil in ("chip", "chip_an") else 34)
+        self._hoehe_pt = hoehe if hoehe is not None else zeichner.knopf_hoehe(stil)
         self._hover = False
         self._gedrueckt = False
         self._fokus = False
@@ -510,9 +594,8 @@ class KartenKnopf(tk.Canvas):
         h = z.px(self._hoehe_pt)
         if self._breite_fest is not None:
             return int(self._breite_fest), h
-        rolle = "filter" if self._basis_stil in ("chip", "chip_an") else (
-            "knopf_fett" if self._fett or self._basis_stil == "akzent" else "knopf")
-        luft = z.px(16 if self._basis_stil in ("chip", "chip_an") else 18)
+        rolle = z.knopf_schrift(KnopfSpec(name="knopf", text=self._text, stil=self._basis_stil, fett=self._fett))
+        luft = z.knopf_luft(self._basis_stil)
         extra = z.px(26) if self._chevron else 0
         return z.messen(rolle, self._text) + 2 * luft + extra, h
 
@@ -886,8 +969,9 @@ class FlussZeile(tk.Frame):
         self.bind("<Configure>", self._verteilen, add="+")
 
     def hinzufuegen(self, widget: tk.Misc, *, flex: bool = False, rechts: bool = False,
-                    min_breite: float = 0) -> None:
-        self._kinder.append({"w": widget, "flex": flex, "rechts": rechts, "min": min_breite})
+                    min_breite: float = 0, max_breite: float = 0) -> None:
+        """``max_breite`` (bei 100 %, 0 = keine): Weiter waechst ein ``flex``-Kind nicht - der Rest der Zeile bleibt frei."""
+        self._kinder.append({"w": widget, "flex": flex, "rechts": rechts, "min": min_breite, "max": max_breite})
         widget.bind("<Configure>", self._kind_geaendert, add="+")
 
     def _kind_geaendert(self, _e: Any = None) -> None:
@@ -937,6 +1021,9 @@ class FlussZeile(tk.Frame):
                 zusatz = rest // len(flex)
                 for k in flex:
                     breiten[id(k)] += zusatz
+                    grenze = int(self._z.px(k.get("max") or 0))
+                    if grenze > 0:
+                        breiten[id(k)] = max(min(breiten[id(k)], grenze), int(self._z.px(k["min"])), 1)
             links = [k for k in zeile if not k["rechts"]]
             rechts = [k for k in zeile if k["rechts"]]
             x = 0
@@ -978,10 +1065,10 @@ class SuchFeld(RundeKarte):
     """
 
     def __init__(self, master: tk.Misc, zeichner: Zeichner, variable: tk.StringVar, platzhalter: str,
-                 *, grund: str = "bg_card") -> None:
-        # Eine Pille wie die Felder der Ansicht UMWANDELN (seit v1.9.62; vorher Radius 10).
-        super().__init__(master, zeichner, fuellung="console_bg", rand="border", grund=grund, radius=None,
-                         polster=(18, 6))
+                 *, grund: str = "bg_card", radius: float | None = None, polster: tuple[int, int] = (18, 6)) -> None:
+        # Vorgabe: eine Pille wie die Felder der Ansicht UMWANDELN (seit v1.9.62; vorher Radius 10).
+        super().__init__(master, zeichner, fuellung="console_bg", rand="border", grund=grund, radius=radius,
+                         polster=polster)
         p = zeichner.palette
         self.variable = variable
         self._platzhalter_text = platzhalter
@@ -1091,10 +1178,11 @@ class KartenRaster:
         eltern: Wohin der Rahmen (Flaeche + Rollbalken) kommt.
         inhalt: ``(eintrag) -> dict`` mit ``titel``, ``plattform`` (``"PS4"``,
             ``"PS5"`` oder ``""``), ``chips`` (``[(text, art), ...]``) und
-            ``knoepfe`` (``[KnopfSpec, ...]`` in der Reihenfolge Infos,
-            Starten, Kopieren, Konvertieren); optional ``firmware`` (Text der
-            Zeile ueber dem Titelbild) und ``firmware_art`` (``"backport"``
-            faerbt sie in der Warnfarbe).
+            ``knoepfe`` (``[KnopfSpec, ...]``; wo jeder steht, sagt sein Name -
+            siehe ``bibliothek_zeichnen.KNOPFZEILEN_GROSS`` und
+            ``KNOPFZEILEN_KLEIN``); optional ``laeuft`` (das Spiel laeuft gerade:
+            gruener Rand, Plakette oben rechts) - nur dann steht ein Knopf
+            ``beenden`` unter "Starten".
         aktion: ``(name, eintrag)`` - ein Knopf wurde gedrueckt.
         bei_auswahl: ``(eintrag)`` - Klick auf die Karte selbst.
         bei_start: ``(eintrag)`` - Doppelklick auf die Karte.
@@ -1143,6 +1231,8 @@ class KartenRaster:
         self.gewaehlt = ""
         self._masse: zeichnen.KartenMasse | None = None
         self._auf: zeichnen.KartenAufteilung | None = None
+        #: Eine der gezeigten Karten hat den Knopf "Spiel beenden": Alle Karten bekommen die Zeile dafuer.
+        self._beenden = False
         self._hover: tuple[Karte, GezeichneterKnopf] | None = None
         self._druck: tuple[Karte, GezeichneterKnopf] | None = None
         self._druck_gesperrt: tuple[Karte, GezeichneterKnopf] | None = None   # Druck auf einen gesperrten Knopf
@@ -1188,10 +1278,17 @@ class KartenRaster:
         return int(self.balken.winfo_reqwidth()) + self._z.px(self.BALKEN_LUECKE)
 
     def _masse_neu(self) -> zeichnen.KartenMasse:
-        z = self._z
-        chip_h = max(z.px(24), z.zeilenhoehe("chip") + z.px(10))
-        return zeichnen.KartenMasse(faktor=z.faktor, titel_zeile=z.zeilenhoehe("titel") + z.px(2),
-                                    chip_zeile=chip_h, fw_zeile=z.zeilenhoehe("klein") + z.px(2))
+        return self._z.karten_masse(beenden=self._beenden)
+
+    @staticmethod
+    def _hat_beenden(inhalt: dict) -> bool:
+        return any(spec.name == zeichnen.KNOPF_BEENDEN for spec in inhalt.get("knoepfe") or [])
+
+    def _zustand_von(self, karte: Karte) -> str:
+        """``laeuft``, ``gewaehlt`` oder ``normal`` - danach richtet sich das Bild der Karte."""
+        if karte.inhalt.get("laeuft"):
+            return "laeuft"
+        return "gewaehlt" if karte.eintrag.get("path") == self.gewaehlt else "normal"
 
     def _layout(self, breite: int) -> tuple[int, int]:
         """Spaltenzahl und Kartenbreite fuer die Flaechenbreite; setzt die Aufteilung."""
@@ -1288,6 +1385,9 @@ class KartenRaster:
         self._hover = None
         self._druck = None
         self._druck_gesperrt = None
+        for karte in self.karten:                       # vor der Aufteilung: sie haengt am Knopf "Spiel beenden"
+            karte.inhalt = self._inhalt(karte.eintrag) or {}
+        self._beenden = any(self._hat_beenden(karte.inhalt) for karte in self.karten)
         spalten, kb = self._layout(breite)
         self.spalten, self.kartenbreite = spalten, kb
         m, a = self._masse, self._auf
@@ -1303,67 +1403,78 @@ class KartenRaster:
             self._karte_zeichnen(karte, fenster)
         self._bereich_setzen(breite)
 
-    def _karte_foto(self, gewaehlt: bool) -> "ImageTk.PhotoImage":
+    def _karte_foto(self, zustand: str) -> "ImageTk.PhotoImage":
+        """Das Bild der Kartenflaeche in einem Zustand (``normal``, ``gewaehlt``, ``laeuft``)."""
         z, m, a = self._z, self._masse, self._auf
-        p = z.palette
-        rb = m.randbreite
-        rand = p.get("fg_accent", "#7fb2ff") if gewaehlt else p.get("border", "#34353d")
-        breite_rand = rb if gewaehlt else 1.0
-        return z.foto(("karte", a.breite, a.hoehe, gewaehlt, rb),
-                      lambda: zeichnen.rund_rechteck(a.breite, a.hoehe, m.ecke, p.get("bg_card", "#1d1d23"),
-                                                     rand, breite_rand))
+        return z.foto(("karte", a.breite, a.hoehe, zustand, m.randbreite, m.ecke),
+                      lambda: z.karten_bild(a.breite, a.hoehe, m, zustand))
+
+    def _schein_foto(self, staerke: float = 1.0) -> "ImageTk.PhotoImage | None":
+        """Der Schein um die Karte des laufenden Spiels - oder ``None``, wenn der Zeichner keinen malt."""
+        z, m, a = self._z, self._masse, self._auf
+        if z.schein_ueberstand(m) <= 0:
+            return None
+        stufe = int(round(max(0.0, min(1.0, staerke)) * 100))
+        return z.foto(("schein", a.breite, a.hoehe, stufe, m.ecke),
+                      lambda: z.karten_schein(a.breite, a.hoehe, m, stufe / 100.0))
 
     def _karte_zeichnen(self, karte: Karte, fenster: Any = _ERFRAGEN) -> None:
         z, m, a = self._z, self._masse, self._auf
         c, p = self.flaeche, z.palette
         tag = "k%d" % karte.nummer
-        gewaehlt = karte.eintrag.get("path") == self.gewaehlt
         karte.ids = {}
         karte.fotos = {}
         karte.poster_da = False
-        karte.inhalt = self._inhalt(karte.eintrag) or {}
-        foto = self._karte_foto(gewaehlt)
+        zustand = self._zustand_von(karte)
+        if zustand == "laeuft":
+            schein = self._schein_foto()
+            if schein is not None:
+                su = z.schein_ueberstand(m)
+                karte.fotos["schein"] = schein
+                karte.ids["schein"] = c.create_image(karte.x - su, karte.y - su, image=schein, anchor="nw",
+                                                     tags=(tag, "schein"))
+        foto = self._karte_foto(zustand)
+        ue = z.karten_ueberstand(m)
         karte.fotos["karte"] = foto
-        karte.ids["karte"] = c.create_image(karte.x, karte.y, image=foto, anchor="nw", tags=(tag, "karte"))
+        karte.ids["karte"] = c.create_image(karte.x - ue, karte.y - ue, image=foto, anchor="nw", tags=(tag, "karte"))
         self._poster_zeichnen(karte, tag, fenster)
-        # Plakette PS4/PS5 oben links auf dem Titelbild
-        plattform = str(karte.inhalt.get("plattform") or "")
-        if plattform:
-            rb = m.randbreite
-            pb = z.messen("plakette", plattform) + 2 * z.px(10)
-            ph = z.zeilenhoehe("plakette") + z.px(8)
-            px_, py_ = karte.x + rb + z.px(12), karte.y + a.poster_y + z.px(12)
-            pf = z.foto(("plakette", pb, ph), lambda: zeichnen.plakette(pb, ph))
-            karte.fotos["plakette"] = pf
-            karte.ids["plakette"] = c.create_image(px_, py_, image=pf, anchor="nw", tags=(tag,))
-            karte.ids["plakette_text"] = c.create_text(px_ + pb / 2.0, py_ + ph / 2.0, text=plattform,
-                                                       fill="#ffffff", font=z.schrift_angabe("plakette"),
-                                                       tags=(tag,))
+        self._plaketten_zeichnen(karte, tag)
         # Titel (hoechstens zwei Zeilen)
         titel = str(karte.inhalt.get("titel") or "?")
         zeilen = zeichnen.text_umbrechen(titel, lambda t: z.messen("titel", t), a.innen_breite, m.titel_zeilen)
         karte.ids["titel"] = c.create_text(
             karte.x + a.innen_x, karte.y + a.titel_y, text="\n".join(zeilen) or "?", anchor="nw",
-            fill=p.get("fg_accent" if gewaehlt else "fg_primary", "#ffffff"), font=z.schrift_angabe("titel"),
-            tags=(tag,))
-        self._firmware_zeichnen(karte, tag)
+            fill=p.get("fg_accent" if zustand == "gewaehlt" else "fg_primary", "#ffffff"),
+            font=z.schrift_angabe("titel"), tags=(tag,))
         self._chips_zeichnen(karte, tag)
         self._knoepfe_zeichnen(karte, tag)
 
-    def _firmware_zeichnen(self, karte: Karte, tag: str) -> None:
-        """Die Zeile ueber dem Titelbild: verlangte Firmware, bei Backport dazu die Zielfirmware (links, eine Zeile)."""
-        z, a = self._z, self._auf
-        c, p = self.flaeche, z.palette
-        alt = karte.ids.pop("firmware", None)
-        if alt:
-            c.delete(alt)
-        text = str(karte.inhalt.get("firmware") or "")
-        if not text or not a.fw_hoehe:
-            return
-        farbe = p.get("fg_warning" if karte.inhalt.get("firmware_art") == "backport" else "fg_secondary", "#9a9ca6")
-        karte.ids["firmware"] = c.create_text(
-            karte.x + a.innen_x, karte.y + a.fw_y, text=_passend(z, "klein", text, a.innen_breite),
-            anchor="nw", fill=farbe, font=z.schrift_angabe("klein"), tags=(tag,))
+    def _plaketten_zeichnen(self, karte: Karte, tag: str) -> None:
+        """Die Plaketten auf dem Titelbild: links oben PS4/PS5, rechts oben "laeuft" beim laufenden Spiel."""
+        z, m, a = self._z, self._masse, self._auf
+        c = self.flaeche
+        for name in ("plakette", "plakette_text", "laeuft", "laeuft_text"):
+            alt = karte.ids.pop(name, None)
+            if alt:
+                c.delete(alt)
+        rb, ab = m.randbreite, m.plakette_abstand
+        oben = karte.y + a.poster_y + ab
+
+        def _eine(name: str, text: str, art: str, rechts: bool) -> None:
+            pb, ph = z.plaketten_masse(text)
+            px_ = karte.x + a.breite - rb - ab - pb if rechts else karte.x + rb + ab
+            pf = z.foto(("plakette", art, pb, ph), lambda: z.plaketten_bild(pb, ph, art))
+            karte.fotos[name] = pf
+            karte.ids[name] = c.create_image(px_, oben, image=pf, anchor="nw", tags=(tag,))
+            karte.ids[name + "_text"] = c.create_text(px_ + pb / 2.0, oben + ph / 2.0, text=text,
+                                                      fill=z.plaketten_text(art), font=z.schrift_angabe("plakette"),
+                                                      tags=(tag,))
+
+        plattform = str(karte.inhalt.get("plattform") or "")
+        if plattform:
+            _eine("plakette", plattform, "plattform", False)
+        if karte.inhalt.get("laeuft"):
+            _eine("laeuft", str(karte.inhalt.get("laeuft_text") or self._texte("laeuft")), "laeuft", True)
 
     def _poster_zeichnen(self, karte: Karte, tag: str, fenster: Any = _ERFRAGEN) -> None:
         z, m, a = self._z, self._masse, self._auf
@@ -1384,7 +1495,8 @@ class KartenRaster:
             return
         # Platzhalter: vertiefte Flaeche, "laedt ..." oder das Zeichen "kein Titelbild"
         flaeche = z.foto(("poster_leer", pb, radius),
-                         lambda: zeichnen.poster_bild(Image.new("RGB", (4, 4), p.get("console_bg", "#121216")),
+                         lambda: zeichnen.poster_bild(Image.new("RGB", (4, 4),
+                                                                p.get("poster_grund", p.get("console_bg", "#121216"))),
                                                       pb, pb, radius))
         karte.fotos["poster"] = flaeche
         karte.ids["poster"] = c.create_image(x, y, image=flaeche, anchor="nw", tags=(tag,))
@@ -1416,12 +1528,12 @@ class KartenRaster:
         chips = list(karte.inhalt.get("chips") or [])
         if not chips:
             return
-        luft = z.px(10)
+        luft, abstand = m.chip_luft, m.chip_abstand
         breiten = [z.messen("chip", text) + 2 * luft for text, _art in chips]
         h = m.chip_zeile
         # Was nicht mehr in die zwei Zeilen passt, steht als "+N" da - nicht still weg.
         zeilen, versteckt = zeichnen.chips_mit_rest(
-            breiten, lambda n: z.messen("chip", "+%d" % n) + 2 * luft, a.innen_breite, z.px(6), m.chip_zeilen)
+            breiten, lambda n: z.messen("chip", "+%d" % n) + 2 * luft, a.innen_breite, abstand, m.chip_zeilen)
         if versteckt:
             chips.append(("+%d" % versteckt, "neutral"))
             breiten.append(z.messen("chip", "+%d" % versteckt) + 2 * luft)
@@ -1433,7 +1545,7 @@ class KartenRaster:
                 b = min(breiten[nummer], a.innen_breite)
                 if b < breiten[nummer]:                 # allein breiter als die Karte: Text kuerzen statt herausragen
                     text = _passend(z, "chip", text, b - 2 * luft)
-                farben = zeichnen.chip_farben(p, art)
+                farben = z.chip_farben(art)
                 bild = z.foto(("chip", art, b, h),
                               lambda f=farben, b=b: zeichnen.rund_rechteck(
                                   b, h, h / 2.0, f["fuellung"], f["rand"], max(1.0, z.faktor),
@@ -1442,10 +1554,15 @@ class KartenRaster:
                 karte.chip_ids.append(c.create_image(x, y, image=bild, anchor="nw", tags=(tag,)))
                 karte.chip_ids.append(c.create_text(x + b / 2.0, y + h / 2.0, text=text, fill=farben["text"],
                                                     font=z.schrift_angabe("chip"), tags=(tag,)))
-                x += b + z.px(6)
-            y += h + z.px(6)
+                x += b + abstand
+            y += h + abstand
 
     def _knoepfe_zeichnen(self, karte: Karte, tag: str) -> None:
+        """Die Knoepfe einer Karte, Zeile fuer Zeile nach der Aufteilung (``KartenAufteilung.zeilen``).
+
+        Eine Zeile mit zwei Namen teilt die Breite; fehlt einer der beiden in ``inhalt["knoepfe"]``, bekommt der andere
+        die ganze Zeile. Die kleinen Zeilen (Kopieren, Verschieben ...) haben die kleinere Schrift.
+        """
         z, a = self._z, self._auf
         c = self.flaeche
         for alt in karte.knoepfe:
@@ -1455,19 +1572,20 @@ class KartenRaster:
         karte.knoepfe = []
         specs = {spec.name: spec for spec in karte.inhalt.get("knoepfe") or []}
         x0, b = karte.x + a.innen_x, a.innen_breite
-        gap = z.px(8)
-
-        def _knopf(name: str, x: int, y: int, breite: int, hoehe: int) -> None:
-            spec = specs.get(name)
-            if spec is None:
-                return
-            karte.knoepfe.append(knopf_zeichnen(c, z, spec, x, y, breite, hoehe, tags=(tag,)))
-
-        _knopf("info", x0, karte.y + a.info_y, b, a.knopf_hoehe)
-        _knopf("start", x0, karte.y + a.start_y, b, a.start_hoehe)
-        halb = (b - gap) // 2
-        _knopf("kopieren", x0, karte.y + a.aktion_y, halb, a.aktion_hoehe)
-        _knopf("konvertieren", x0 + halb + gap, karte.y + a.aktion_y, b - halb - gap, a.aktion_hoehe)
+        gap = a.knopf_luecke
+        for y, hoehe, namen in a.zeilen:
+            da = [specs[name] for name in namen if name in specs]
+            if not da:
+                continue
+            klein = namen in zeichnen.KNOPFZEILEN_KLEIN
+            teil_b = (b - gap * (len(da) - 1)) // len(da)
+            x = x0
+            for nummer, spec in enumerate(da):
+                if klein and not spec.klein:
+                    spec = dataclasses.replace(spec, klein=True)
+                breite = teil_b if nummer < len(da) - 1 else x0 + b - x      # der letzte nimmt den Rest (Rundung)
+                karte.knoepfe.append(knopf_zeichnen(c, z, spec, x, karte.y + y, breite, hoehe, tags=(tag,)))
+                x += breite + gap
 
     # --- Bilder und Marken -------------------------------------------------------------------------------
     def bild_setzen(self, eintrag: dict[str, Any], datei: str) -> None:
@@ -1549,9 +1667,19 @@ class KartenRaster:
         karte = self.karte_von(eintrag)
         if karte is None or not self.lebt() or self._auf is None:
             return
+        vorher = self._zustand_von(karte)
         karte.inhalt = self._inhalt(karte.eintrag) or {}
+        if any(self._hat_beenden(k.inhalt) for k in self.karten) != self._beenden:
+            # Der Knopf "Spiel beenden" kommt oder geht: Alle Karten werden eine Zeile hoeher oder niedriger.
+            self._zeichnen_alles(self._gesamtbreite())
+            return
         tag = "k%d" % karte.nummer
-        self._firmware_zeichnen(karte, tag)
+        if self._zustand_von(karte) != vorher:          # das Spiel laeuft jetzt (oder nicht mehr): Karte ganz neu
+            self.flaeche.delete(tag)
+            karte.knoepfe, karte.chip_ids = [], []
+            self._karte_zeichnen(karte)
+            self._knoepfe_nachfuehren(karte)
+            return
         self._chips_zeichnen(karte, tag)
         self._knoepfe_zeichnen(karte, tag)
         self._knoepfe_nachfuehren(karte)
@@ -1600,13 +1728,13 @@ class KartenRaster:
             return
         p = self._z.palette
         for karte in self.karten:
-            ist = karte.eintrag.get("path") == gewaehlt
-            foto = self._karte_foto(ist)
+            zustand = self._zustand_von(karte)
+            foto = self._karte_foto(zustand)
             karte.fotos["karte"] = foto
             try:
                 self.flaeche.itemconfigure(karte.ids["karte"], image=foto)
                 self.flaeche.itemconfigure(karte.ids["titel"],
-                                           fill=p.get("fg_accent" if ist else "fg_primary", "#ffffff"))
+                                           fill=p.get("fg_accent" if zustand == "gewaehlt" else "fg_primary", "#ffffff"))
             except (tk.TclError, KeyError):
                 continue
 
