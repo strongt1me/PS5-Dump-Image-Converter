@@ -1444,8 +1444,14 @@ class StartwegTests(unittest.TestCase):
 class _FtpAttrappe:
     """Ersetzt ``ftplib.FTP``: haelt fest, was gefragt wurde; ``fehler`` wirft an der genannten Stelle."""
 
-    def __init__(self, namen=(), fehler: str = "", quit_fehler: bool = False, antwort: str = "") -> None:
+    #: Der Sandbox-Ordner eines laufenden Spiels, wie am 23.12.2026 gemessen (CUSA45555, FW 12.00).
+    LAUFEND = (".", "..", "VUFTJvZ1Yh", "app0", "av_contents", "data", "dev", "mnt", "preinst", "system_tmp", "temp0")
+
+    def __init__(self, namen=(), fehler: str = "", quit_fehler: bool = False, antwort: str = "", ordner=None) -> None:
         self.namen = list(namen)
+        #: Inhalt einzelner Ordner fuer ``nlst`` (Pfad -> Namen oder Ausnahme). Jeder andere Ordner unter
+        #: ``/mnt/sandbox`` sieht aus wie der eines laufenden Spiels (``LAUFEND``).
+        self.ordner = dict(ordner or {})
         self.antwort = antwort
         self.wartezeiten: list = []
         self.fehler = fehler
@@ -1469,7 +1475,12 @@ class _FtpAttrappe:
 
     def nlst(self, pfad):
         self._schritt("nlst", pfad)
-        return list(self.namen)
+        if pfad in self.ordner:
+            inhalt = self.ordner[pfad]
+            if isinstance(inhalt, BaseException):
+                raise inhalt
+            return list(inhalt)
+        return list(self.LAUFEND if pfad.startswith("/mnt/sandbox/") else self.namen)
 
     def sendcmd(self, befehl):
         self._schritt("sendcmd", befehl)
@@ -1493,19 +1504,72 @@ class LaufendeSpieleTests(unittest.TestCase):
     #: Wie an der PS5 gemessen (ASTRO's PLAYROOM lief), dazu ein zweiter Ordner desselben Titels und volle Pfade.
     GEMESSEN = [".", "..", "NPXS40000_000", "NPXS40028_000", "PPSA01325_000", "download", "pfsmnt"]
 
+    #: Wie am 23.12.2026 gemessen: METAL SLUG (CUSA45555) lief, der Ordner der beendeten Anwendung PPSA86920 stand noch da.
+    GEMESSEN_REST = [".", "..", "CUSA45555_000", "NPXS40000_000", "NPXS40093_000", "PPSA86920_000", "download", "pfsmnt"]
+    #: Der Inhalt des stehen gebliebenen Ordners.
+    REST = [".", "..", "mnt"]
+
     def _lesen(self, attrappe, **werte):
         import ftplib
         with mock.patch.object(ftplib, "FTP", attrappe):
             return kd.laufende_spiele("10.0.0.5", **werte)
 
+    @staticmethod
+    def _gefragt(attrappe):
+        return [befehl[1] for befehl in attrappe.befehle if befehl[0] == "nlst"]
+
+    def test_ein_stehen_gebliebener_ordner_ist_kein_laufendes_spiel(self):
+        ftp = _FtpAttrappe(self.GEMESSEN_REST, ordner={"/mnt/sandbox/PPSA86920_000": self.REST})
+        self.assertEqual(["CUSA45555"], self._lesen(ftp))
+        self.assertEqual(["/mnt/sandbox", "/mnt/sandbox/CUSA45555_000", "/mnt/sandbox/PPSA86920_000"], self._gefragt(ftp),
+                         "je Spielordner eine Frage, keine nach den Systemanwendungen")
+        self.assertEqual(("quit",), ftp.befehle[-1])
+
+    def test_steht_nur_noch_der_rest_da_laeuft_nichts(self):
+        namen = [name for name in self.GEMESSEN_REST if name != "CUSA45555_000"]
+        for inhalt in (self.REST, [".", ".."], [], ["mnt", "app0_alt", "xapp0", "APP0"]):
+            with self.subTest(inhalt=inhalt):
+                ftp = _FtpAttrappe(namen, ordner={"/mnt/sandbox/PPSA86920_000": inhalt})
+                self.assertEqual([], self._lesen(ftp))
+
+    def test_das_merkmal_gilt_auch_mit_vollem_pfad(self):
+        for inhalt in (["/mnt/sandbox/CUSA45555_000/dev", "/mnt/sandbox/CUSA45555_000/app0"], ["dev/", "app0/"]):
+            with self.subTest(inhalt=inhalt):
+                ftp = _FtpAttrappe(["CUSA45555_000"], ordner={"/mnt/sandbox/CUSA45555_000": inhalt})
+                self.assertEqual(["CUSA45555"], self._lesen(ftp))
+
+    def test_zwei_ordner_desselben_titels(self):
+        namen = ["PPSA86920_000", "PPSA86920_001"]
+        ftp = _FtpAttrappe(namen, ordner={"/mnt/sandbox/PPSA86920_000": self.REST})
+        self.assertEqual(["PPSA86920"], self._lesen(ftp), "der zweite Ordner ist belegt: der Titel laeuft")
+        ftp = _FtpAttrappe(namen, ordner={"/mnt/sandbox/PPSA86920_000": self.REST, "/mnt/sandbox/PPSA86920_001": self.REST})
+        self.assertEqual([], self._lesen(ftp), "beide stehen nur noch da")
+        ftp = _FtpAttrappe(namen)
+        self.assertEqual(["PPSA86920"], self._lesen(ftp))
+        self.assertEqual(["/mnt/sandbox", "/mnt/sandbox/PPSA86920_000"], self._gefragt(ftp),
+                         "laeuft der Titel schon, braucht der zweite Ordner keine Frage")
+
+    def test_ein_nicht_lesbarer_ordner_zaehlt_wie_zuvor(self):
+        import ftplib
+        for fehler in (ftplib.error_perm("550 Permission denied"), ftplib.error_temp("450 busy"), OSError("timed out"),
+                       EOFError(), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "kaputt")):
+            with self.subTest(fehler=type(fehler).__name__):
+                ftp = _FtpAttrappe(self.GEMESSEN_REST, ordner={"/mnt/sandbox/PPSA86920_000": fehler})
+                self.assertEqual(["CUSA45555", "PPSA86920"], self._lesen(ftp),
+                                 "lieber einmal zu vorsichtig als in ein laufendes Spiel hinein senden")
+                self.assertEqual(("quit",), ftp.befehle[-1])
+
     def test_wie_an_der_konsole_gemessen(self):
         ftp = _FtpAttrappe(self.GEMESSEN)
         self.assertEqual(["PPSA01325"], self._lesen(ftp))
-        self.assertEqual([("connect", "10.0.0.5", 2121), ("login",), ("nlst", "/mnt/sandbox"), ("quit",)], ftp.befehle,
-                         "nur gelesen, und am Ende abgemeldet")
+        self.assertEqual([("connect", "10.0.0.5", 2121), ("login",), ("nlst", "/mnt/sandbox"),
+                          ("nlst", "/mnt/sandbox/PPSA01325_000"), ("quit",)], ftp.befehle,
+                         "nur gelesen - die Liste und der eine Spielordner -, und am Ende abgemeldet")
 
     def test_systemanwendungen_zaehlen_nicht(self):
-        self.assertEqual([], self._lesen(_FtpAttrappe([".", "..", "NPXS40000_000", "NPXS40210_000", "download"])))
+        ftp = _FtpAttrappe([".", "..", "NPXS40000_000", "NPXS40210_000", "download"])
+        self.assertEqual([], self._lesen(ftp))
+        self.assertEqual(["/mnt/sandbox"], self._gefragt(ftp), "in die Ordner der Systemanwendungen wird nicht geschaut")
 
     def test_jede_kennung_einmal_auch_mit_vollem_pfad_und_kleinschreibung(self):
         namen = ["/mnt/sandbox/PPSA01325_000", "/mnt/sandbox/PPSA01325_001", "cusa00775_000/", "PPSA01325_000_x",

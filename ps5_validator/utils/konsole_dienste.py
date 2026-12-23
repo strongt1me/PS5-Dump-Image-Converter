@@ -644,9 +644,34 @@ _SANDBOX_SPIEL = re.compile(r"^((?:CUSA|PUSA|PPSA|PPSS|PPUS|PPJP)\d{5})_\d{3}$",
 #: Wo die Sandbox-Ordner liegen.
 SANDBOX_ORDNER = "/mnt/sandbox"
 
+#: Was im Sandbox-Ordner jeder laufenden Anwendung liegt: der Einhaengepunkt ihres Programms. Gemessen am 23.12.2026
+#: (FW 12.00, gelesen ueber ftpsrv): in allen 16 Ordnern der Systemanwendungen und im Ordner eines laufenden Spiels
+#: (CUSA45555, schon 3 s nach dem Startaufruf); der Ordner, der nach dem Ende einer Anwendung stehen blieb, hatte ihn nicht.
+SANDBOX_LAUFMERKMAL = "app0"
+
+
+def _letzter_teil(name) -> str:
+    """Der Name am Ende eines Listeneintrags: ftpsrv nennt blanke Namen, andere Server den vollen Pfad."""
+    return str(name).rstrip("/").rsplit("/", 1)[-1]
+
+
+def _sandbox_belegt(ftp, ordner: str) -> bool:
+    """Liegt im Sandbox-Ordner ``ordner`` das Merkmal einer laufenden Anwendung (:data:`SANDBOX_LAUFMERKMAL`)?
+
+    Laesst sich der Inhalt nicht lesen, gilt der Ordner als belegt - so zaehlte er bis zum 23.12.2026 immer: lieber
+    einmal zu vorsichtig, als in ein laufendes Spiel hinein zu senden.
+    """
+    import ftplib
+
+    try:
+        inhalt = ftp.nlst(SANDBOX_ORDNER + "/" + ordner)
+    except ftplib.all_errors + (UnicodeError,):
+        return True
+    return any(_letzter_teil(name) == SANDBOX_LAUFMERKMAL for name in inhalt)
+
 
 def laufende_spiele(adresse: str, port: int = 2121, zeit: float = 2.0) -> "list[str]":
-    """Die Title-IDs der Spiele, fuer die die PS5 gerade einen Sandbox-Ordner fuehrt - ueber ftpsrv, nur gelesen.
+    """Die Title-IDs der Spiele, die auf der PS5 gerade laufen - an ihrem Sandbox-Ordner, ueber ftpsrv, nur gelesen.
 
     Die Suchantwort der Konsole (``remoteplay.Konsole.laufende_anwendung``) nennt auf FW 12.00 kein laufendes Spiel:
     gemessen am 19.12.2026 mit ASTRO's PLAYROOM (PPSA01325, laut klog ``createApp``), viermal ueber 60 Sekunden, in beiden
@@ -654,28 +679,37 @@ def laufende_spiele(adresse: str, port: int = 2121, zeit: float = 2.0) -> "list[
     neben den Ordnern der Systemanwendungen (``NPXS40000_000`` …); kein anderer der 41 Titel der Konsole stand dort.
     Gegenrichtung, gleich danach: Spiel an der Konsole geschlossen - der Ordner war weg, die Funktion lieferte ``[]``.
 
-    Eine Anmeldung ohne Zugangsdaten, ein ``NLST``, ein ``QUIT`` - nichts wird geschrieben oder geladen. Laeuft kein
-    ftpsrv auf ``port`` oder antwortet er nicht wie erwartet: ``[]`` (das beweist nicht, dass kein Spiel laeuft).
+    Der Ordner allein genuegt nicht. Am 23.12.2026 stand ``/mnt/sandbox/PPSA86920_000`` noch da, nachdem die Anwendung
+    beendet war (klog: ``Failed to rmdir … 0x80020042``, ``remains in FsSandbox root``; darin nur ein leerer Ordner
+    ``mnt``, kein Prozess mehr): Bis zum naechsten Start der Konsole haette der Programmstart ein laufendes Spiel
+    gemeldet und nichts von selbst gesendet. Ein Ordner zaehlt deshalb nur, wenn darin ``app0`` liegt
+    (:data:`SANDBOX_LAUFMERKMAL`); gleich danach am laufenden Spiel gemessen (CUSA45555): Ordner mit ``app0`` - gezaehlt,
+    der stehen gebliebene daneben nicht. Ist der Inhalt eines Ordners nicht lesbar, zaehlt er wie zuvor.
+
+    Eine Anmeldung ohne Zugangsdaten, ein ``NLST`` fuer ``/mnt/sandbox`` und eins je Spielordner, ein ``QUIT`` - nichts
+    wird geschrieben oder geladen. Laeuft kein ftpsrv auf ``port`` oder antwortet er nicht wie erwartet: ``[]`` (das
+    beweist nicht, dass kein Spiel laeuft).
     """
     import ftplib  # erst hier: braucht nur der Programmstart
 
     ftp = ftplib.FTP()
+    gefunden: list[str] = []
     try:
         ftp.connect(adresse, port, timeout=zeit)
         ftp.login()
-        namen = ftp.nlst(SANDBOX_ORDNER)
+        for name in ftp.nlst(SANDBOX_ORDNER):
+            ordner = _letzter_teil(name)
+            treffer = _SANDBOX_SPIEL.match(ordner)
+            # Ein Titel kann zwei Ordner haben (``_000``, ``_001``): Er laeuft, sobald einer davon belegt ist.
+            if treffer and treffer.group(1).upper() not in gefunden and _sandbox_belegt(ftp, ordner):
+                gefunden.append(treffer.group(1).upper())
     except ftplib.all_errors + (UnicodeError,):
-        namen = []
+        gefunden = []
     finally:
         try:
             ftp.quit()
         except ftplib.all_errors + (AttributeError,):
             ftp.close()
-    gefunden: list[str] = []
-    for name in namen:
-        treffer = _SANDBOX_SPIEL.match(str(name).rstrip("/").rsplit("/", 1)[-1])
-        if treffer and treffer.group(1).upper() not in gefunden:
-            gefunden.append(treffer.group(1).upper())
     return sorted(gefunden)
 
 
