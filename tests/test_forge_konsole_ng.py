@@ -21,8 +21,9 @@ PROJEKT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORDNER = os.path.join(PROJEKT, "helloworld")
 #: Die NG, die im Forge-ELF stecken soll - dieselbe wie die neueste "ng" im Versionsspeicher des Programms.
 SOLL = "0.5.4"
-#: Die unveraenderte Freigabe v0.7.1 (``ps5-dump-forge-0.7.1-ps5.elf``, gleich ``SHA256SUMS`` und GitHub-Digest).
-FREIGABE = {"ps5-dump-forge_v0.7.1.elf": "c9147264f53b60c573c457e646c23573969280680a481a0cb7dfce1ef904a632"}
+#: Die unveraenderte Freigabe v0.7.2 (``ps5-dump-forge-0.7.2-ps5.elf``, gleich ``SHA256SUMS`` und GitHub-Digest); sie traegt
+#: wie die v0.7.1 (c9147264...) die NG 0.5.4.
+FREIGABE = {"ps5-dump-forge_v0.7.2.elf": "43a309b0bd4494b31333f827d0f9442b49ad756e2beb5dede4d25400394bff14"}
 ZSTD_MAGIE = b"\x28\xb5\x2f\xfd"
 NG_MARKE = re.compile(rb"ampr-emu-ng (\d+\.\d+\.\d+)")
 
