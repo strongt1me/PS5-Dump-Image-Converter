@@ -1133,7 +1133,7 @@ class DeckungTests(unittest.TestCase):
         # Die Homebrew in helloworld/ hat keine NID-Importtabelle. Das ist
         # kein Fehler, muss aber sichtbar sein - sonst sagt der Bericht
         # "alles in Ordnung" ueber Dateien, die er nie gelesen hat.
-        elf = PROJEKT / "helloworld" / "ftpsrv-ps5_v1.16-ng-stable.elf"
+        elf = PROJEKT / "helloworld" / "ftpsrv-ps5_v1.16.1-ng.elf"
         if not elf.is_file():
             self.skipTest("Homebrew liegt nicht bei")
         bericht = bp.deckung_pruefen([str(elf)], [])

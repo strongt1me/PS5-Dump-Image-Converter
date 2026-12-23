@@ -75941,7 +75941,7 @@ class PS5ConverterGUI:
     #: tragen. Über zftpd ist das auch nicht zu heilen – `SITE CHMOD` wird
     #: dort mit „200 successful" quittiert, ändert aber nichts, und `SITE
     #: HELP` meldet, dass SITE gar nicht unterstützt wird.
-    _FTPSRV_PAYLOAD_NAME = "ftpsrv-ps5_v1.16-ng-stable.elf"
+    _FTPSRV_PAYLOAD_NAME = "ftpsrv-ps5_v1.16.1-ng.elf"
     _FTPSRV_PORT = 2121
     #: Rechte, die eine hochgeladene Datei tragen muss, damit die PS5 sie startet.
     _PS5_BENOETIGTER_MODUS = 0o777

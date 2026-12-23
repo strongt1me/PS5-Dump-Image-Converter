@@ -39,7 +39,10 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Neu:** KLOG erklärt jetzt auch den Fehler `0x80B21104` (`CE-107872-5`): Auf dem Ziellaufwerk ist zu wenig Platz für das Paket frei. Die FAQ nennt ihn ebenfalls, mit dem Platzbedarf.
 - **Neu:** Aufgabe 5 schreibt den Prüfbericht je Spiel jetzt wie Aufgabe 6, auch beim Ziel `.pkg`.
 - **Neu:** kstuff-ng-p2k 1.05.2 von Pharaoh2k liegt bei und wird über „Updates“ aktuell gehalten.
-- **Aktualisiert:** Kraken Mount 0.5.1 → 0.6.1 (eine laufende Homebrew schaltet die Konsole beim Schließen nicht mehr aus), Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (Stand 18.12.2026), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.52.
+- **Aktualisiert:** Kraken Mount 0.5.1 → 0.6.1 (eine laufende Homebrew schaltet die Konsole beim Schließen nicht mehr aus), Linux Flasher 1.6.5 → 2.0.0, PoorDS4 0.2.0 → 0.3.0, garlic-savemgr 2.0.6 → 2.0.8, garlic-worker (Stand 18.12.2026), PS5 Cooling & System Center 2.14.0 → 2.15.2, ps5upload 13.1.45 → 13.1.56.
+- **Aktualisiert:** BFpilot 0.5.0 → 0.5.1. Es ist jetzt die unveränderte Freigabe des Autors: Deutsch, Französisch und Italienisch sind darin enthalten, neu auch Arabisch. Dazu kommen FTP- und WebDAV-Freigaben, NTFS-Laufwerke (nur lesen) und das Fortsetzen abgebrochener Übertragungen.
+- **Geändert:** Die Seite von BFpilot startet auf Englisch, nicht mehr in der Sprache des Browsers. Umstellen: „Settings → Language“. Pakete, Payloads, Speicher und Lüfter schaltest du unter „Settings → Features“ ein.
+- **Aktualisiert:** ShadowMount+ 1.7beta12 → 1.7beta13 (Firmware 14.00 bis 14.42), ftpsrv 1.16 → 1.16.1 (Firmware 14.00 bis 14.23, Übertragung überarbeitet) und Web File Manager 1.17 → 1.18 (Firmware bis 14.42, Herunterladen als TAR zuverlässiger, Fehler bei Dateinamen mit Sonderzeichen behoben).
 
 ## v2.0.9 – 19.12.2026
 

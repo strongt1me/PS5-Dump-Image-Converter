@@ -497,7 +497,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   el botón <em>Abrir interfaz web</em>.</p>
   <p><strong>8.&nbsp;BFpilot</strong> es un segundo gestor de archivos para la PS5 con
   interfaz web en el puerto 5905. Funciona como <em>Prospero Manager</em>: al pulsar,
-  el programa comprueba si el payload (<code>bfpilot_v0.5.0-multilang.elf</code> de la carpeta
+  el programa comprueba si el payload (<code>bfpilot_v0.5.1.elf</code> de la carpeta
   <code>helloworld</code>) ya se está ejecutando en la consola, lo envía por sí mismo si hace falta &ndash;
   junto con el ELF-Loader, si el puerto 9021 sigue cerrado &ndash; y luego abre su página
   a la derecha en el programa (en Windows) o en el navegador. Según los textos de la
@@ -505,12 +505,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   renombrar, copiar y eliminar, descomprimir archivos (<code>rar</code>, <code>7z</code>,
   <code>zip</code>), editar archivos de texto, instalar paquetes, buscar mediante el índice del SSD y
   cargar payloads a través del ELF-Loader; su registro está en
-  <code>/data/BFpilot/log.txt</code>. La página es multilingüe (alemán, inglés,
-  francés, italiano) y se ajusta al idioma configurado en el navegador
-  en el que se abre (si no, inglés). Se puede fijar con el selector <em>Language</em> de su barra superior;
-  el navegador recuerda la elección. BFpilot es de ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>, licencia MIT); la versión
-  multilingüe incluida es una traducción de su versión preliminar 0.5.0, que según las notas del autor añade
-  recursos compartidos SMB, paquetes desde SMB y un servicio de archivos con ZIP AES. <strong>En la consola este camino no está comprobado:</strong>
+  <code>/data/BFpilot/log.txt</code>. La página está disponible en inglés, alemán,
+  francés, italiano y árabe (no en español). Se abre en inglés; se puede cambiar en
+  <em>Settings</em> &rarr; <em>Language</em>, y el navegador recuerda la elección. Las secciones de paquetes,
+  payloads, almacenamiento, y temperatura y ventilador están desactivadas al principio y se activan en <em>Settings</em> &rarr;
+  <em>Features</em>; la vista de archivos abre los <code>.pkg</code> y <code>.elf</code> también sin ellas.
+  BFpilot es de ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>); se incluye la versión
+  0.5.1 publicada por el autor, sin modificar (código fuente con licencia MIT, archivo final con GPL-3.0-or-later). Según las notas del autor,
+  también trabaja con recursos compartidos SMB, FTP y WebDAV, lee unidades NTFS y reanuda transferencias interrumpidas. <strong>En la consola este camino no está comprobado:</strong>
   el procedimiento (enviar el payload, abrir la página) equivale al de los demás botones y
   solo se ha probado con simulaciones. Aviso de la propia página: quien escriba directamente en una
   carpeta explorada por ShadowMount+ mientras ShadowMount+ se esté ejecutando puede provocar
@@ -1738,7 +1740,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
         programa pregunta por ello antes de la ejecución y lo indica en el registro.</td></tr>
       </tbody>
     </table>
-    <p>Desde ShadowMount+ 1.7beta12 (incluido), <code>config.ini</code> tiene secciones y las claves se llaman allí de otro modo: <code>backport_fakelib</code> pasa a ser <code>enabled</code> en la sección <code>[fakelib]</code>, <code>global_fakelib_priority</code> pasa a <code>global_priority</code> y <code>fakelib_default_mode</code> pasa a <code>default_mode</code>. Los ajustes por juego (<code>fakelib_exclude</code>, <code>fakelib_mode</code>, <code>global_fakelib_exclude</code>) están allí en <code>profiles.ini</code>. El programa traduce los nombres por sí mismo.</p>
+    <p>Desde ShadowMount+ 1.7beta12 (incluido: 1.7beta13), <code>config.ini</code> tiene secciones y las claves se llaman allí de otro modo: <code>backport_fakelib</code> pasa a ser <code>enabled</code> en la sección <code>[fakelib]</code>, <code>global_fakelib_priority</code> pasa a <code>global_priority</code> y <code>fakelib_default_mode</code> pasa a <code>default_mode</code>. Los ajustes por juego (<code>fakelib_exclude</code>, <code>fakelib_mode</code>, <code>global_fakelib_exclude</code>) están allí en <code>profiles.ini</code>. El programa traduce los nombres por sí mismo.</p>
   </div>
 
   <div class="kasten warnung">
@@ -2725,7 +2727,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <thead><tr><th></th><th>método antiguo (hasta alpha6)</th><th>método nuevo (desde alpha8)</th></tr></thead>
     <tbody>
       <tr><td><strong>Dónde se busca</strong></td><td><code>app0/fakelib2</code>, si no <code>app0/fakelib</code></td><td>orden fijo: <code>backports/&lt;ID&gt;/fakelib2</code> → <code>backports/&lt;ID&gt;/fakelib</code> → <code>&lt;juego&gt;/fakelib2</code> → <code>&lt;juego&gt;/fakelib</code></td></tr>
-      <tr><td><strong><code>fakelib2</code> en la carpeta del juego</strong></td><td>funciona</td><td>1.7 alpha8 hasta alpha13fix1: <strong>se ignora</strong>; desde 1.7beta1 (incluida: 1.7beta12) vuelve a funcionar y tapa un <code>fakelib</code> que esté al lado</td></tr>
+      <tr><td><strong><code>fakelib2</code> en la carpeta del juego</strong></td><td>funciona</td><td>1.7 alpha8 hasta alpha13fix1: <strong>se ignora</strong>; desde 1.7beta1 (incluida: 1.7beta13) vuelve a funcionar y tapa un <code>fakelib</code> que esté al lado</td></tr>
       <tr><td><strong>Nombre de carpeta en <code>backports</code></strong></td><td><code>&lt;ID&gt;</code>, sin sufijo tras el ID</td><td><code>&lt;ID&gt;</code>; desde 1.7beta6 también <code>&lt;ID&gt; Zusatz</code> (gana el nombre exacto; si no, el primero en orden de bytes)</td></tr>
       <tr><td><strong>global + propio del juego</strong></td><td>dos capas superpuestas</td><td>copiadas antes juntas en una caché</td></tr>
       <tr><td><strong>Archivos de emulador</strong></td><td>no existen</td><td>desde <code>/data/shadowmount/emus/</code></td></tr>

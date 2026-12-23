@@ -847,7 +847,9 @@ def rueckgaengig(protokoll: str,
 #: eingehaengt - liegt es neben ``fakelib``, wird ``fakelib`` gar nicht
 #: gelesen. 1.7alpha8 bis alpha13fix1 lasen im Spielordner nur ``fakelib``;
 #: zwischen 1.7beta3 und 1.7beta4 unveraendert (am Diff nachgesehen, 04.10.2026);
-#: Seit dem 09.11.2026 liegt 1.7beta12 bei; Diff 1.7beta11 bis 1.7beta12 gelesen: ``resolve_game_fakelib_source_for_path``
+#: Seit dem 23.12.2026 liegt 1.7beta13 bei; Diff 1.7beta12 bis 1.7beta13 gelesen: ``sm_fakelib.c``, ``sm_scan.c``,
+#: ``sm_pkg_backport.c``, ``config.ini.example`` und ``docs/`` unveraendert, neu nur ShellCore-Adressen (Firmware 14.00
+#: bis 14.42, DevKits) und Uebersetzungen. Seit dem 09.11.2026 lag 1.7beta12 bei; Diff 1.7beta11 bis 1.7beta12 gelesen: ``resolve_game_fakelib_source_for_path``
 #: und ``resolve_backport_path_for_title`` unveraendert, in ``sm_fakelib.c`` nur die Konfiguration als Parameter und das
 #: Aufraeumen jeder Sandbox-Schicht bei entferntem Datentraeger; neu ist das Format der config.ini (Abschnitte plus
 #: profiles.ini, siehe ``shadowmount_config``). Davor galt:

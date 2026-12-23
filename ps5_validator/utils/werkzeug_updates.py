@@ -711,16 +711,17 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
           "updates.hinweis_testfassung", seite=_SEITEN["github"] % "drakmor/kstuff-lite"),
     _ohne("bdj-unpatch", "Y2JB-P2JB bdj_unpatch", "bdj_unpatch_*.elf", "updates.hinweis_paket",
           seite=_SEITEN["github"] % "owendswang/Y2JB-P2JB-bdj_unpatch"),
-    # Quelle seit 26.11.2026 belegt: drakmor/ftpsrv (Fork von ps5-payload-dev/ftpsrv), Freigabe "1.16-ng-stable" - der Digest des
+    # Quelle seit 26.11.2026 belegt: drakmor/ftpsrv (Fork von ps5-payload-dev/ftpsrv), seit 23.12.2026 "1.16.1-ng" - der Digest des
     # Anhangs "ftpsrv-ps5.elf" ist die SHA-256 der mitgelieferten Datei. Ohne Anfrage (nur Link): Das Programm sendet genau diese
     # Datei (``_FTPSRV_PAYLOAD_NAME``), ein Austausch ist Handarbeit.
     _ohne("ftpsrv-ng", "ftpsrv (-ng-Fork)", "ftpsrv-ps5_v*-ng*.elf", "updates.hinweis_festgelegt",
           seite=_SEITEN["github"] % "drakmor/ftpsrv"),
     _ohne("pizza-hen", "PIZZA-HEN", "PIZZA-HEN-v*.elf", "updates.hinweis_ohne_quelle"),
-    # Quelle seit 28.11.2026 belegt: ItsBlurf/BFpilot (MIT). Mitgeliefert ist eine eigene Mehrsprachfassung (de/fr/it), uebersetzt und
-    # gebaut aus der Vorabfassung 0.5.0 - nie 1:1 ersetzen (der Anhang der Freigabe ist nur englisch). Nur der Link, keine Anfrage:
+    # Quelle seit 28.11.2026 belegt: ItsBlurf/BFpilot. Seit 23.12.2026 liegt die unveraenderte Freigabe bei (0.5.1): Sie bringt
+    # Deutsch, Franzoesisch und Italienisch jetzt selbst mit (1471 Texte je Sprache); bis dahin war es eine eigene
+    # Mehrsprachfassung, weil der Anhang der Freigabe nur englisch war. Nur der Link, keine Anfrage:
     # Die Tabelle bleibt unter der Grenze von 60 GitHub-Anfragen je Stunde (test_die_quellen_sind_je_einmal_zu_fragen).
-    _ohne("bfpilot", "BFpilot", "bfpilot_v*.elf", "updates.hinweis_angepasst", seite=_SEITEN["github"] % "ItsBlurf/BFpilot"),
+    _ohne("bfpilot", "BFpilot", "bfpilot_v*.elf", "updates.hinweis_nur_link", seite=_SEITEN["github"] % "ItsBlurf/BFpilot"),
     _ohne("yt-blocker", "YT-Blocker", "YT-Blocker_v*.elf", "updates.hinweis_paket",
           seite=_SEITEN["github"] % "MasterPS0/PS5HostPayloads"),
     # Keine Versionsnummer im Dateinamen; Fassung nur zur Laufzeit per GET /api/state -> "version".
