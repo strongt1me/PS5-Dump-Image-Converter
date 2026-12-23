@@ -52,8 +52,6 @@ MELDUNGEN: dict[str, str] = {
                          "es bietet die Funktion nicht an).",
     "konvertieren_pkg": "Installierte Spiele (PKG) lassen sich nicht konvertieren.",
     "konvertieren_nicht": "Konvertieren geht nur bei Dump-Ordnern und bei Abbildern (exFAT, ffpkg, ffpfs, ffpfsc).",
-    "konvertieren_nur_entpacken": "Dieses Abbild lässt sich auf der Konsole nur entpacken. Das geht auf der Seite "
-                                  "„Spiele“ des PS5 Cooling & System Center.",
     "ampr_pkg": "Installierte Spiele (PKG) haben keinen Spielordner.",
     "pfad_pkg": "Ein installiertes Spiel (PKG) liegt nicht als Ordner oder Abbild vor.",
     "einhaengen_pkg": "Installierte Spiele (PKG) hängt ShadowMountPlus nicht ein.",
@@ -288,10 +286,10 @@ def knopf_lage(spiel: Mapping[str, Any], *, laeuft: bool) -> dict[str, tuple[boo
     Dieselben Regeln und Gruende wie die Karten der App (``gmButtons``). ``einhaengen`` steht fuer "Einhaengen" und,
     bei eingehaengtem Spiel, fuer "Neu einhaengen" - ``eingehaengt`` sagt, welches von beiden.
 
-    Eine Ausnahme: Bietet die App fuer ein Abbild nur das Entpacken an (``can_unpack`` ohne ``can_convert``), oeffnet
-    ihre Karte unter "Konvertieren" den Entpack-Dialog. Den gibt es hier nicht - der Knopf ist dann gesperrt und nennt
-    die Seite der App. An der Konsole gelesen am 23.12.2026 (App 2.16.0): Das traf 3 von 43 Spielen, alle ``.ffpfsc``;
-    ihr Konvertierplan nannte keines der Abbildformate, die das Auftragsfenster anbietet.
+    "Konvertieren" greift wie in der App auch dann, wenn sie fuer ein Abbild nur das Entpacken anbietet
+    (``can_unpack`` ohne ``can_convert``): Ihre Karte oeffnet dann den Entpack-Dialog, hier das Auftragsfenster
+    ``entpacken`` (``konvertier_art``). An der Konsole gelesen am 23.12.2026 (App 2.16.0): Das traf 3 von 43 Spielen,
+    alle ``.ffpfsc``; ihr Konvertierplan nannte keines der Abbildformate, die das Auftragsfenster anbietet.
     """
     pkg = spiel.get("format") == "pkg"
     pfad = bool(spiel.get("path"))
@@ -305,15 +303,22 @@ def knopf_lage(spiel: Mapping[str, Any], *, laeuft: bool) -> dict[str, tuple[boo
         "kopieren": (bool(spiel.get("can_copy")), ohne),
         "verschieben": (bool(spiel.get("can_move")),
                         "verschieben_pkg" if pkg else "nur_smp" if not spiel.get("smp") else "verschieben_nicht"),
-        "konvertieren": (bool(spiel.get("can_convert")),
-                         "konvertieren_pkg" if pkg else "ohne_pfad" if not pfad
-                         else "konvertieren_nur_entpacken" if spiel.get("can_unpack") else "konvertieren_nicht"),
+        "konvertieren": (bool(spiel.get("can_convert") or spiel.get("can_unpack")),
+                         "konvertieren_pkg" if pkg else "ohne_pfad" if not pfad else "konvertieren_nicht"),
         "ampr": (not pkg and pfad, "ampr_pkg" if pkg else ohne),
         "loeschen": (True, ""),
         "pfad": (pfad and not pkg, "pfad_pkg" if pkg else ohne),
         "einhaengen": (einhaengen_ok, einhaengen_grund),
         "aushaengen": (einhaengen_ok and eingehaengt, "nicht_eingehaengt" if einhaengen_ok else einhaengen_grund),
     }
+
+
+def konvertier_art(spiel: Mapping[str, Any]) -> str:
+    """Welches Auftragsfenster "Konvertieren" fuer dieses Spiel oeffnet: ``konvertieren`` oder ``entpacken``.
+
+    ``entpacken``, wenn die App fuer das Abbild nur das Entpacken anbietet (``can_unpack`` ohne ``can_convert``).
+    """
+    return "entpacken" if spiel.get("can_unpack") and not spiel.get("can_convert") else "konvertieren"
 
 
 def ordner_von(spiel: Mapping[str, Any]) -> str:
@@ -467,17 +472,14 @@ def verschiebeplan(leitung: Leitung, kennung: str) -> dict:
     return leitung.holen("/api/v1/library/storage/plan", {"id": kennung, "op": "move"}, zeit=ZEIT_PLAN)
 
 
-def verschiebeziele(plan: Mapping[str, Any]) -> list[dict]:
-    """Die Ziele eines Verschiebeplans: ``{"pfad", "laufwerk", "fs", "frei", "geht", "grund"}``.
-
-    ``pfad`` ist, was der Start als ``target`` bekommt (``destinations[].path``, nicht das Laufwerk).
-    """
+def _lagerziele(plan: Mapping[str, Any], *, hier_sperrt: bool) -> list[dict]:
+    """Die Ziele eines Plans von ``storage/plan`` (Verschieben und Entpacken teilen sich die Form)."""
     zeilen: list[dict] = []
     for ziel in plan.get("destinations") or []:
         if not isinstance(ziel, dict) or not ziel.get("path"):
             continue
         grund = ""
-        if ziel.get("here"):
+        if hier_sperrt and ziel.get("here"):
             grund = "ziel_hier"
         elif ziel.get("fat32_too_big"):
             grund = "ziel_fat32"
@@ -487,8 +489,18 @@ def verschiebeziele(plan: Mapping[str, Any]) -> list[dict]:
             grund = "ziel_platz"
         zeilen.append({"pfad": str(ziel["path"]), "laufwerk": str(ziel.get("drive") or ziel["path"]),
                        "fs": str(ziel.get("fs") or ""), "frei": int(ziel.get("free_bytes") or 0),
-                       "ziel": str(ziel.get("target") or ""), "geht": not grund, "grund": grund})
+                       "ziel": str(ziel.get("target") or ""), "neu": ziel.get("exists") is False,
+                       "geht": not grund, "grund": grund})
     return zeilen
+
+
+def verschiebeziele(plan: Mapping[str, Any]) -> list[dict]:
+    """Die Ziele eines Verschiebeplans: ``{"pfad", "laufwerk", "fs", "frei", "ziel", "neu", "geht", "grund"}``.
+
+    ``pfad`` ist, was der Start als ``target`` bekommt (``destinations[].path``, nicht das Laufwerk). ``neu`` heisst:
+    Den Ordner gibt es noch nicht, ShadowMountPlus legt ihn an.
+    """
+    return _lagerziele(plan, hier_sperrt=True)
 
 
 def verschieben(leitung: Leitung, kennung: str, zielpfad: str) -> dict:
@@ -502,6 +514,32 @@ def verschiebestand(leitung: Leitung) -> dict:
 
 def verschieben_abbrechen(leitung: Leitung) -> dict:
     return leitung.senden("/api/v1/library/storage/cancel")
+
+
+# --- Entpacken auf der Konsole (ShadowMountPlus, derselbe Auftrag wie das Verschieben) --------------------------------
+
+def entpackplan(leitung: Leitung, kennung: str) -> dict:
+    """Wohin sich das Abbild entpacken laesst. Die App lehnt ab (409), wenn das Spiel schon als Ordner vorliegt."""
+    return leitung.holen("/api/v1/library/storage/plan", {"id": kennung, "op": "unpack"}, zeit=ZEIT_PLAN)
+
+
+def entpackziele(plan: Mapping[str, Any]) -> list[dict]:
+    """Die Ziele eines Entpackplans - Form wie ``verschiebeziele``.
+
+    ``ziel`` ist der Ordner, der entsteht (``<Ziel>/<Title-ID>``). Anders als beim Verschieben sperrt der Ordner, in
+    dem das Abbild liegt, nicht: Der Dump-Ordner entsteht daneben.
+    """
+    return _lagerziele(plan, hier_sperrt=False)
+
+
+def entpacken(leitung: Leitung, kennung: str, zielpfad: str) -> dict:
+    """Startet das Entpacken nach ``zielpfad`` (ein ``pfad`` aus ``entpackziele``).
+
+    Das Abbild bleibt liegen: ``orig_after`` wird nie gesendet (Vorgabe der App: behalten). Loeschen kann der Anwender
+    es danach selbst - mit dem Knopf "Loeschen", der vorher zeigt, was verschwindet.
+    """
+    return leitung.senden("/api/v1/library/storage", {"id": kennung, "op": "unpack", "target": zielpfad},
+                          zeit=ZEIT_START)
 
 
 def loeschplan(leitung: Leitung, kennung: str) -> dict:
@@ -623,17 +661,24 @@ def auftragsstand(art: str, antwort: Mapping[str, Any]) -> dict:
     """Macht aus dem Stand eines Auftrags der App eine Form fuer die Anzeige.
 
     Args:
-        art: ``kopieren``, ``verschieben``, ``konvertieren`` oder ``loeschen``.
+        art: ``kopieren``, ``verschieben``, ``entpacken``, ``konvertieren`` oder ``loeschen``.
         antwort: die Antwort von ``kopierstand``, ``verschiebestand``, ``konvertierstand`` oder ``loeschstand``.
 
     Returns:
         ``{"ende": ""|"fertig"|"fehler"|"abgebrochen", "ruht": bool, "prozent": 0..100|None, "erledigt": int,
-        "gesamt": int, "tempo": int, "rest": int|None, "zustand": <state der App>, "fehler": str, "datei": str}``.
-        ``ruht`` heisst: Die App kennt gerade keinen solchen Auftrag (``idle``).
+        "gesamt": int, "prueft": bool, "tempo": int, "rest": int|None, "zustand": <state der App>, "fehler": str,
+        "datei": str}``.
+        ``ruht`` heisst: Die App kennt gerade keinen solchen Auftrag (``idle``). ``prueft`` heisst: Geschrieben ist
+        alles, die App liest gerade zurueck - ``erledigt`` und ``gesamt`` zaehlen dann das Nachgepruefte.
     """
     zustand = str(antwort.get("state") or "")
     ende = _ENDE.get(zustand, "")
     fehler = str(antwort.get("error") or antwort.get("result_error") or "")
+    if ende == "abgebrochen":
+        # ShadowMountPlus nennt den Abbruch selbst als Fehler ("Operation canceled", an der Konsole gelesen am
+        # 23.12.2026) - unter "Der Auftrag wurde abgebrochen." sagt das nichts Neues, und es ist englisch.
+        fehler = ""
+    prueft = False
     prozent: float | None = None
     erledigt = gesamt = tempo = 0
     rest: int | None = None
@@ -644,10 +689,14 @@ def auftragsstand(art: str, antwort: Mapping[str, Any]) -> dict:
         if gesamt > 0:
             # Kopieren und Nachpruefen zaehlen je zur Haelfte - wie der Balken der App.
             prozent = (erledigt + geprueft) * 100.0 / (2 * gesamt)
+            # Alles kopiert, noch nicht alles zurueckgelesen: Sonst stuende dort "51 % - 323 MiB von 323 MiB" (so an
+            # der Konsole gelesen am 23.12.2026).
+            if erledigt >= gesamt > geprueft and not ende:
+                prueft, erledigt = True, geprueft
         tempo = int(antwort.get("bytes_per_s") or 0)
         if antwort.get("eta_s") is not None:
             rest = int(antwort.get("eta_s") or 0)
-    elif art == "verschieben":
+    elif art in ("verschieben", "entpacken"):
         gesamt = int(antwort.get("total_bytes") or 0)
         erledigt = int(antwort.get("processed_bytes") or 0)
         if antwort.get("progress_percent") is not None:
@@ -664,6 +713,7 @@ def auftragsstand(art: str, antwort: Mapping[str, Any]) -> dict:
         geprueft = int(antwort.get("check_done_bytes") or 0)
         if zustand == "verifying" and pruef_gesamt > 0:
             prozent = 50.0 + geprueft * 50.0 / pruef_gesamt
+            prueft, erledigt, gesamt = True, geprueft, pruef_gesamt
         elif zustand == "writing" and gesamt > 0:
             prozent = erledigt * 50.0 / gesamt
         tempo = int(antwort.get("bytes_per_s") or 0)
@@ -681,7 +731,7 @@ def auftragsstand(art: str, antwort: Mapping[str, Any]) -> dict:
     if prozent is not None:
         prozent = max(0.0, min(100.0, prozent))
     return {"ende": ende, "ruht": zustand in ("", "idle"), "prozent": prozent, "erledigt": erledigt,
-            "gesamt": gesamt, "tempo": tempo, "rest": rest, "zustand": zustand, "fehler": fehler,
+            "gesamt": gesamt, "prueft": prueft, "tempo": tempo, "rest": rest, "zustand": zustand, "fehler": fehler,
             "datei": str(antwort.get("current") or ""), "ziel": str(antwort.get("target") or ""),
             "hinweis": str(antwort.get("note") or "")}
 
@@ -690,6 +740,8 @@ def auftragsstand(art: str, antwort: Mapping[str, Any]) -> dict:
 AUFTRAEGE: dict[str, dict[str, Any]] = {
     "kopieren": {"stand": kopierstand, "abbrechen": kopieren_abbrechen},
     "verschieben": {"stand": verschiebestand, "abbrechen": verschieben_abbrechen},
+    # Entpacken ist bei ShadowMountPlus derselbe Auftrag wie Verschieben - Stand und Abbruch gehen denselben Weg.
+    "entpacken": {"stand": verschiebestand, "abbrechen": verschieben_abbrechen},
     "konvertieren": {"stand": konvertierstand, "abbrechen": konvertieren_abbrechen},
     "loeschen": {"stand": loeschstand, "abbrechen": None},
 }

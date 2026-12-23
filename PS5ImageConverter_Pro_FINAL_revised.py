@@ -58176,10 +58176,13 @@ class PS5ConverterGUI:
         return self._modul_texte(cooling_center.MELDUNGEN, "library.app.")
 
     def _bibliothek_app_auftrag(self, parent: "tk.Misc", art: str, kennung: str, name: str, host: str,
-                                danach: "Callable[[], None] | None" = None, plattform: str = "") -> "tk.Toplevel":
+                                danach: "Callable[[], None] | None" = None, plattform: str = "",
+                                entpackbar: bool = False) -> "tk.Toplevel":
         """Ein Dateiauftrag der Bibliothek auf der Konsole: Plan holen, Ziel waehlen, starten, Fortschritt zeigen.
 
-        ``art``: ``kopieren``, ``verschieben``, ``konvertieren`` oder ``loeschen``. Die Arbeit macht das PS5 Cooling &
+        ``art``: ``kopieren``, ``verschieben``, ``konvertieren``, ``entpacken`` oder ``loeschen``. ``entpackbar``: Das
+        Konvertierfenster bietet dann zusaetzlich den Wechsel zum Entpacken an (aus dem Abbild wird ein Dump-Ordner;
+        das Abbild bleibt liegen). Die Arbeit macht das PS5 Cooling &
         System Center auf der Konsole (``cooling_center``); dieses Fenster fragt, zeigt und bricht auf Wunsch ab. Jede
         Anfrage laeuft in einem Faden, zurueck ins Fenster geht es ueber ``_spaeter_im_fenster``. Wird das Fenster
         waehrend eines Auftrags geschlossen, laeuft der Auftrag auf der Konsole weiter - das Fenster sagt es.
@@ -58196,7 +58199,7 @@ class PS5ConverterGUI:
         win = self._build_modern_toplevel(titel, 680, 440, parent=parent)
         win.configure(bg=p["bg_main"])
         lage: dict[str, Any] = {"plan": {}, "zeilen": [], "laeuft": False, "ruhe": 0, "ende": False,
-                                "fehlerfolge": 0, "knoepfe": [], "rollt": False}
+                                "fehlerfolge": 0, "knoepfe": [], "rollt": False, "umsteiger": None}
         wahl = tk.IntVar(master=win, value=-1)
         formatwahl = tk.StringVar(master=win, value="")
 
@@ -58322,6 +58325,8 @@ class PS5ConverterGUI:
                 kopf.append(self._t("library.auftrag_art_" + zeile["art"]))
             if zeile.get("frei"):
                 kopf.append(self._t("library.auftrag_frei", groesse=cooling_center.groesse_text(zeile["frei"])))
+            if zeile.get("neu"):
+                kopf.append(self._t("library.auftrag_ordner_neu"))
             zeilen = ["  ·  ".join(kopf), zeile.get("ziel") or zeile["pfad"]]
             if zeile["grund"]:
                 zeilen.append(self._t("library.app." + zeile["grund"]))
@@ -58336,6 +58341,8 @@ class PS5ConverterGUI:
                 zeilen = cooling_center.kopierziele(plan, plattform)
             elif art == "verschieben":
                 zeilen = cooling_center.verschiebeziele(plan)
+            elif art == "entpacken":
+                zeilen = cooling_center.entpackziele(plan)
             else:
                 zeilen = (cooling_center.konvertierziele(plan, formatwahl.get(), plattform)
                           if formatwahl.get() else [])
@@ -58363,12 +58370,34 @@ class PS5ConverterGUI:
                 los_knopf.configure(state="disabled")
             else:
                 _melden(self._t("library.auftrag_verschieben_warnung") if art == "verschieben"
+                        else _entpack_hinweis() if art == "entpacken"
                         else self._t("library.auftrag_ziel_waehlen"))
                 los_knopf.configure(state="normal")
+
+        def _entpack_hinweis() -> str:
+            """Was beim Entpacken entsteht - und dass ShadowMountPlus das Spiel danach zweimal sehen kann."""
+            satz = self._t("library.auftrag_entpacken_hinweis")
+            if str(lage["plan"].get("image_type") or "") == "pfsc":
+                satz += "\n" + self._t("library.auftrag_entpacken_groesser")
+            return satz
+
+        def _zum_entpacken() -> None:
+            """Vom Konvertieren zum Entpacken: dieses Fenster zu, das Entpackfenster auf (ein eigener Auftrag)."""
+            if lage["laeuft"]:
+                return
+            _auftrag_zu()
+            self._bibliothek_app_auftrag(parent, "entpacken", kennung, name, host, danach=danach, plattform=plattform)
 
         def _formate_zeigen() -> None:
             """Konvertieren: erst das Format, darunter die Ziele dazu."""
             formate = cooling_center.konvertierformate(lage["plan"])
+            if entpackbar:
+                # Wie die Seite der App: Aus einem Abbild kann auch ein Dump-Ordner werden.
+                wechsel = tk.Frame(inhalt, bg=p["bg_main"])
+                wechsel.pack(fill="x", pady=(0, z.px(10)))
+                lage["umsteiger"] = bibliothek_raster.KartenKnopf(
+                    wechsel, z, self._t("library.auftrag_zu_entpacken"), stil="geist", command=_zum_entpacken)
+                lage["umsteiger"].pack(side="left")
             if not formate:
                 _melden(self._t("library.auftrag_kein_format"), "fg_warning")
                 return
@@ -58421,6 +58450,7 @@ class PS5ConverterGUI:
             _melden(self._t("library.auftrag_fragt"))
             los_knopf.configure(state="disabled")
             holer = {"kopieren": cooling_center.kopierplan, "verschieben": cooling_center.verschiebeplan,
+                     "entpacken": cooling_center.entpackplan,
                      "konvertieren": cooling_center.konvertierplan, "loeschen": cooling_center.loeschplan}[art]
             _im_faden(lambda: holer(leitung, kennung), _plan_da)
 
@@ -58459,6 +58489,8 @@ class PS5ConverterGUI:
                         return cooling_center.kopieren(leitung, kennung, zeile["mount"], zeile["art"])
                     if art == "verschieben":
                         return cooling_center.verschieben(leitung, kennung, zeile["pfad"])
+                    if art == "entpacken":
+                        return cooling_center.entpacken(leitung, kennung, zeile["pfad"])
                     # Der Start prueft Platz und Dateisystem nicht, bevor er antwortet - deshalb erst die Vorpruefung.
                     einwand = cooling_center.pruefung_einwand(
                         cooling_center.konvertieren_pruefen(leitung, kennung, op, zeile["mount"], zeile["art"]))
@@ -58469,6 +58501,8 @@ class PS5ConverterGUI:
             los_knopf.configure(state="disabled")
             for knopf in lage["knoepfe"]:
                 knopf.configure(state="disabled")
+            if lage["umsteiger"] is not None:
+                lage["umsteiger"].configure(state="disabled")
             _melden(self._t("library.auftrag_startet"))
             _im_faden(arbeit, _auftrag_gestartet)
 
@@ -58480,6 +58514,8 @@ class PS5ConverterGUI:
                     los_knopf.configure(state="normal")
                     for knopf, zeile in zip(lage["knoepfe"], lage["zeilen"]):
                         knopf.configure(state="normal" if zeile["geht"] else "disabled")
+                    if lage["umsteiger"] is not None:
+                        lage["umsteiger"].configure(state="normal")
                 return
             balken.pack(fill="x", pady=(z.px(10), 0), before=hinweis)
             if cooling_center.AUFTRAEGE[art]["abbrechen"] is not None:
@@ -58525,7 +58561,8 @@ class PS5ConverterGUI:
                 _melden(self._t("library.auftrag_arbeitet", zustand=stand["zustand"]))
             else:
                 balken.configure(value=stand["prozent"])
-                satz = self._t("library.auftrag_laeuft", prozent=int(stand["prozent"]),
+                satz = self._t("library.auftrag_prueft" if stand["prueft"] else "library.auftrag_laeuft",
+                               prozent=int(stand["prozent"]),
                                erledigt=cooling_center.groesse_text(stand["erledigt"]),
                                gesamt=cooling_center.groesse_text(stand["gesamt"]))
                 if stand["tempo"] > 0:
@@ -61087,9 +61124,14 @@ class PS5ConverterGUI:
             host, spiel = self._bibliothek_ps5_adresse(), _app_spiel(eintrag)
             if spiel is None or not self._ist_plausible_ps5_adresse(host):
                 return
+            # Bietet die App fuer ein Abbild nur das Entpacken an, oeffnet "Konvertieren" gleich das Entpackfenster;
+            # geht beides, bietet das Konvertierfenster den Wechsel an.
+            if art == "konvertieren":
+                art = cooling_center.konvertier_art(spiel)
             # Die Plattform geht mit: Fuer ein PS4-Spiel sperrt das Fenster die Ziele im Speicher der Konsole.
             self._bibliothek_app_auftrag(oben, art, _app_kennung(eintrag), _karten_titel(eintrag), host,
-                                         danach=_rescan, plattform=str(spiel.get("platform") or ""))
+                                         danach=_rescan, plattform=str(spiel.get("platform") or ""),
+                                         entpackbar=art == "konvertieren" and bool(spiel.get("can_unpack")))
 
         kopier_menue = tk.Menu(seite, tearoff=0)
 

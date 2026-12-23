@@ -285,17 +285,20 @@ class KnopfLageTests(unittest.TestCase):
         self.assertEqual(lage["pfad"], (False, "ohne_pfad"))
         self.assertEqual(lage["start"], (False, "start_ohne_link"))
 
-    def test_nur_entpacken_sperrt_konvertieren_und_nennt_die_seite_der_app(self):
+    def test_nur_entpacken_oeffnet_unter_konvertieren_das_entpackfenster(self):
         # An der Konsole gelesen (23.12.2026): Ein .ffpfsc meldet can_convert=false, can_unpack=true, und sein
-        # Konvertierplan nennt kein Abbildformat. Die Karte der App oeffnet dort ihren Entpack-Dialog - den gibt es
-        # hier nicht.
+        # Konvertierplan nennt kein Abbildformat. Die Karte der App oeffnet dort ihren Entpack-Dialog - hier das
+        # Auftragsfenster "entpacken".
         abbild = dict(self.ORDNER, format="ffpfsc", can_convert=False, can_unpack=True)
-        self.assertEqual((False, "konvertieren_nur_entpacken"), cc.knopf_lage(abbild, laeuft=False)["konvertieren"])
-        self.assertIn("Cooling", cc.MELDUNGEN["konvertieren_nur_entpacken"])
-        self.assertTrue(cc.knopf_lage(dict(abbild, can_convert=True), laeuft=False)["konvertieren"][0],
-                        "Geht beides (exFAT, ffpkg), bleibt der Knopf offen.")
+        self.assertTrue(cc.knopf_lage(abbild, laeuft=False)["konvertieren"][0], "Der Knopf greift wie in der App.")
+        self.assertEqual("entpacken", cc.konvertier_art(abbild))
+        beides = dict(abbild, can_convert=True)
+        self.assertTrue(cc.knopf_lage(beides, laeuft=False)["konvertieren"][0])
+        self.assertEqual("konvertieren", cc.konvertier_art(beides), "Geht beides, oeffnet sich das Konvertierfenster.")
         self.assertEqual((False, "konvertieren_nicht"),
                          cc.knopf_lage(dict(abbild, can_unpack=False), laeuft=False)["konvertieren"])
+        self.assertEqual("konvertieren", cc.konvertier_art(self.ORDNER))
+        self.assertNotIn("konvertieren_nur_entpacken", cc.MELDUNGEN, "Den Grund gibt es nicht mehr.")
 
     def test_jeder_grund_hat_einen_satz(self):
         for spiel in (self.ORDNER, self.PAKET, {}, dict(self.ORDNER, smp=False, can_remount=False),
@@ -379,10 +382,12 @@ class PlanTests(unittest.TestCase):
             {"path": "/mnt/usb1/homebrew", "fat32_too_big": True},
             {"path": "/mnt/ext1/homebrew", "target_exists": True, "target": "/mnt/ext1/homebrew/A"},
             {"path": "/mnt/ext2/homebrew", "enough_space": False},
-            {"path": "/data/homebrew", "drive": "Intern", "free_bytes": 9, "fs": "ufs"},
+            {"path": "/data/homebrew", "drive": "Intern", "free_bytes": 9, "fs": "ufs", "exists": False},
             {"drive": "ohne Pfad"},
         ]}
         zeilen = cc.verschiebeziele(plan)
+        self.assertEqual([z["neu"] for z in zeilen], [False, False, False, False, True],
+                         "Nur ein ausdruecklich fehlender Ordner heisst: wird angelegt.")
         self.assertEqual([(z["pfad"], z["geht"], z["grund"]) for z in zeilen], [
             ("/mnt/usb0/homebrew", False, "ziel_hier"),
             ("/mnt/usb1/homebrew", False, "ziel_fat32"),
@@ -395,6 +400,29 @@ class PlanTests(unittest.TestCase):
         for zeile in zeilen:
             if zeile["grund"]:
                 self.assertIn(zeile["grund"], cc.MELDUNGEN)
+
+    def test_entpackziele_sperren_den_ordner_des_abbilds_nicht(self):
+        # Beim Entpacken entsteht der Dump-Ordner neben dem Abbild - "hier" ist dort kein Hindernis (so auch die Seite
+        # der App: "Hier liegt das Spiel schon" gilt nur fuers Verschieben).
+        plan = {"op": "unpack", "title_id": "PPSA01234", "destinations": [
+            {"path": "/mnt/usb0/homebrew", "drive": "USB 0", "here": True, "exists": True,
+             "target": "/mnt/usb0/homebrew/PPSA01234"},
+            {"path": "/mnt/usb1/homebrew", "fat32_too_big": True},
+            {"path": "/mnt/ext1/homebrew", "target_exists": True},
+            {"path": "/mnt/ext2/homebrew", "enough_space": False},
+            {"path": "/data/etaHEN/games", "drive": "Intern", "exists": False, "target": "/data/etaHEN/games/PPSA01234"},
+        ]}
+        zeilen = cc.entpackziele(plan)
+        self.assertEqual([(z["pfad"], z["geht"], z["grund"]) for z in zeilen], [
+            ("/mnt/usb0/homebrew", True, ""),
+            ("/mnt/usb1/homebrew", False, "ziel_fat32"),
+            ("/mnt/ext1/homebrew", False, "ziel_gibt_es"),
+            ("/mnt/ext2/homebrew", False, "ziel_platz"),
+            ("/data/etaHEN/games", True, ""),
+        ])
+        self.assertEqual(zeilen[0]["ziel"], "/mnt/usb0/homebrew/PPSA01234", "Die Zeile nennt den Ordner, der entsteht.")
+        self.assertEqual([z["neu"] for z in zeilen], [False, False, False, False, True])
+        self.assertEqual("ziel_hier", cc.verschiebeziele(plan)[0]["grund"], "Beim Verschieben sperrt derselbe Ordner.")
 
     def test_konvertierformate_nur_abbilder_in_fester_reihenfolge(self):
         plan = {"ops": ["fpkg", "ffpkg", "ps4pkg", "ffpfsc"], "ffpkg_error": "Dump unvollständig."}
@@ -531,10 +559,21 @@ class AuftragTests(_MitDienst):
                              {"id": "PPSA01234", "op": "ffpfsc", "target": "/mnt/usb0", "mode": "homebrew"})
         self.assertEqual(self.dienst.anfragen[3][1], "/api/v1/library/storage/plan?id=PPSA01234&op=move")
 
+    def test_entpacken_fragt_und_startet_mit_op_unpack_und_laesst_das_abbild_liegen(self):
+        self.dienst.antworten[("GET", "/api/v1/library/storage/plan")] = (200, {"ok": True, "op": "unpack"})
+        self.dienst.antworten[("POST", "/api/v1/library/storage")] = (202, {"ok": True, "state": "preparing"})
+        cc.entpackplan(self.leitung, "PPSA01234")
+        cc.entpacken(self.leitung, "PPSA01234", "/mnt/ext1/homebrew")
+        self.assertEqual(self.dienst.anfragen[0][:2], ("GET", "/api/v1/library/storage/plan?id=PPSA01234&op=unpack"))
+        # Genau diese drei Felder: Mit "orig_after" oder "delete_source" loeschte die App das Abbild danach.
+        self.assertEqual(json.loads(self.dienst.anfragen[1][3]),
+                         {"id": "PPSA01234", "op": "unpack", "target": "/mnt/ext1/homebrew"})
+
     def test_jede_auftragsart_hat_stand_und_abbruch(self):
-        self.assertEqual(set(cc.AUFTRAEGE), {"kopieren", "verschieben", "konvertieren", "loeschen"})
+        self.assertEqual(set(cc.AUFTRAEGE), {"kopieren", "verschieben", "entpacken", "konvertieren", "loeschen"})
         self.assertIsNone(cc.AUFTRAEGE["loeschen"]["abbrechen"])          # die App kann ein Loeschen nicht abbrechen
         pfade = {"kopieren": "/api/v1/library/copy", "verschieben": "/api/v1/library/storage",
+                 "entpacken": "/api/v1/library/storage",
                  "konvertieren": "/api/v1/library/convert", "loeschen": "/api/v1/library/delete"}
         for art, pfad in pfade.items():
             with self.subTest(art=art):
@@ -603,9 +642,40 @@ class AuftragsstandTests(unittest.TestCase):
     def test_kopieren_zaehlt_schreiben_und_pruefen_je_zur_haelfte(self):
         stand = cc.auftragsstand("kopieren", {"state": "copying", "total_bytes": 1000, "done_bytes": 1000,
                                               "checked_bytes": 500, "bytes_per_s": 77, "eta_s": 12})
-        self.assertEqual((stand["prozent"], stand["erledigt"], stand["gesamt"], stand["tempo"], stand["rest"]),
-                         (75.0, 1000, 1000, 77, 12))
+        self.assertEqual((stand["prozent"], stand["gesamt"], stand["tempo"], stand["rest"]), (75.0, 1000, 77, 12))
         self.assertFalse(stand["ruht"])
+
+    def test_beim_nachpruefen_zaehlt_das_zurueckgelesene(self):
+        # An der Konsole gelesen (23.12.2026): Nach dem Kopieren stand im Fenster "51 % - 323.0 MiB von 323.0 MiB".
+        schreibt = cc.auftragsstand("kopieren", {"state": "copying", "total_bytes": 1000, "done_bytes": 400})
+        self.assertEqual((schreibt["prueft"], schreibt["erledigt"]), (False, 400))
+        liest = cc.auftragsstand("kopieren", {"state": "copying", "total_bytes": 1000, "done_bytes": 1000,
+                                              "checked_bytes": 20})
+        self.assertEqual((liest["prueft"], liest["erledigt"], liest["gesamt"], liest["prozent"]),
+                         (True, 20, 1000, 51.0))
+        fertig = cc.auftragsstand("kopieren", {"state": "done", "total_bytes": 1000, "done_bytes": 1000,
+                                               "checked_bytes": 1000})
+        self.assertEqual((fertig["prueft"], fertig["erledigt"]), (False, 1000))
+        wandelt = cc.auftragsstand("konvertieren", {"state": "verifying", "total_bytes": 400, "done_bytes": 400,
+                                                    "check_total_bytes": 100, "check_done_bytes": 50})
+        self.assertEqual((wandelt["prueft"], wandelt["erledigt"], wandelt["gesamt"]), (True, 50, 100))
+        for art in ("verschieben", "entpacken", "loeschen"):
+            with self.subTest(art=art):
+                self.assertFalse(cc.auftragsstand(art, {"state": "transferring", "total_bytes": 9})["prueft"])
+
+    def test_entpacken_liest_den_stand_wie_verschieben(self):
+        stand = cc.auftragsstand("entpacken", {"state": "transferring", "operation": "unpack", "progress_percent": 12.5,
+                                               "total_bytes": 800, "processed_bytes": 100,
+                                               "speed_bytes_per_second": 7})
+        self.assertEqual((stand["prozent"], stand["erledigt"], stand["gesamt"], stand["tempo"]), (12.5, 100, 800, 7))
+        self.assertEqual(cc.auftragsstand("entpacken", {"state": "completed"})["ende"], "fertig")
+
+    def test_ein_abbruch_traegt_den_englischen_rest_von_shadowmountplus_nicht_weiter(self):
+        # An der Konsole gelesen (23.12.2026): Nach "Abbrechen" meldet der Auftrag result_error "Operation canceled".
+        stand = cc.auftragsstand("verschieben", {"state": "cancelled", "result_error": "Operation canceled"})
+        self.assertEqual((stand["ende"], stand["fehler"]), ("abgebrochen", ""))
+        gescheitert = cc.auftragsstand("verschieben", {"state": "failed", "result_error": "Permission denied"})
+        self.assertEqual(gescheitert["fehler"], "Permission denied", "Ein echter Fehler bleibt stehen.")
 
     def test_verschieben(self):
         self.assertEqual(cc.auftragsstand("verschieben", {"state": "running", "progress_percent": 42.5})["prozent"], 42.5)

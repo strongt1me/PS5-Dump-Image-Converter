@@ -345,6 +345,25 @@ class KartenKnoepfeTests(_MitSeite):
                 self.assertEqual((art, KENNUNG, "Testspiel", HOST), fenster.call_args[0][1:5])
                 self.assertTrue(callable(fenster.call_args[1]["danach"]), "Danach liest die Seite die Konsole neu.")
 
+    def test_konvertieren_oeffnet_fuer_ein_nur_entpackbares_abbild_das_entpackfenster(self) -> None:
+        # Wie die Karte der App: can_unpack ohne can_convert -> Entpack-Dialog. Geht beides, bietet das
+        # Konvertierfenster den Wechsel an.
+        faelle = ((dict(SPIEL, can_convert=False, can_unpack=True), "entpacken", False),
+                  (dict(SPIEL, can_convert=True, can_unpack=True), "konvertieren", True),
+                  (dict(SPIEL, can_convert=True, can_unpack=False), "konvertieren", False))
+        for spiel, art, entpackbar in faelle:
+            with self.subTest(art=art, entpackbar=entpackbar), \
+                    mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
+                self._app_setzen("da", [spiel])
+                self.assertTrue(self._knoepfe(_ps5())["konvertieren"], "Der Knopf der Karte greift.")
+                self.zustand["aktion"]("konvertieren", _ps5())
+                self.assertEqual(art, fenster.call_args[0][1])
+                self.assertEqual(entpackbar, fenster.call_args[1]["entpackbar"])
+        self._app_setzen("da", [dict(SPIEL, can_unpack=True)])
+        with mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
+            self.zustand["aktion"]("verschieben", _ps5())
+        self.assertFalse(fenster.call_args[1]["entpackbar"], "Den Wechsel gibt es nur im Konvertierfenster.")
+
     def test_das_auftragsfenster_bekommt_die_plattform_des_spiels(self) -> None:
         self._app_setzen("da", [dict(SPIEL, platform="PS4")])
         with mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
@@ -629,6 +648,105 @@ class AuftragsfensterTests(_MitSeite):
             self.rueckrufe.abarbeiten()
             self.assertEqual((KENNUNG, cc.KONVERTIER_FORMATE[0], "/mnt/ext1", "homebrew"), start.call_args[0][1:])
             self.assertEqual(start.call_args[0][1:], pruefen.call_args[0][1:], "Geprueft wird, was gestartet wird.")
+
+    def test_entpacken_vom_plan_bis_fertig(self) -> None:
+        p = bibliothek_app.PALETTE
+        plan = {"ok": True, "op": "unpack", "title_id": KENNUNG, "image_type": "pfsc", "destinations": [
+            {"path": "/mnt/usb0/homebrew", "drive": "USB 0", "free_bytes": 5 * 2 ** 30, "here": True, "exists": True,
+             "target": "/mnt/usb0/homebrew/" + KENNUNG},
+            {"path": "/mnt/ext1/etaHEN/games", "drive": "M.2", "free_bytes": 900 * 2 ** 30, "exists": False,
+             "target": "/mnt/ext1/etaHEN/games/" + KENNUNG},
+            {"path": "/data/homebrew", "drive": "Intern", "exists": True, "target_exists": True,
+             "target": "/data/homebrew/" + KENNUNG}]}
+        stand = mock.Mock(side_effect=[
+            {"state": "transferring", "operation": "unpack", "progress_percent": 40, "total_bytes": 1000,
+             "processed_bytes": 400},
+            {"state": "completed", "operation": "unpack"}])
+        with mock.patch.object(APP.cooling_center, "entpackplan", return_value=plan) as holen, \
+                mock.patch.object(APP.cooling_center, "entpacken", return_value={"state": "preparing"}) as start, \
+                mock.patch.object(APP.cooling_center, "verschieben") as verschieben, \
+                mock.patch.dict(APP.cooling_center.AUFTRAEGE["entpacken"], {"stand": stand}):
+            _win, a = self._fenster("entpacken")
+            self.assertEqual((HOST, KENNUNG), (holen.call_args[0][0].host, holen.call_args[0][1]))
+            self.assertEqual(self.app._t("library.auftrag_los_entpacken"), a["los"].cget("text"))
+            knoepfe = a["lage"]["knoepfe"]
+            self.assertEqual(["normal", "normal", "disabled"], [str(k.cget("state")) for k in knoepfe],
+                             "Der Ordner des Abbilds ist ein Ziel: Der Dump-Ordner entsteht daneben.")
+            self.assertIn("/mnt/usb0/homebrew/" + KENNUNG, knoepfe[0].cget("text"),
+                          "Die Zeile nennt den Ordner, der entsteht.")
+            self.assertIn(self.app._t("library.auftrag_ordner_neu"), knoepfe[1].cget("text"))
+            self.assertNotIn(self.app._t("library.auftrag_ordner_neu"), knoepfe[0].cget("text"))
+            self.assertIn(self.app._t("library.app.ziel_gibt_es"), knoepfe[2].cget("text"))
+            text = self._hinweis(a)[0]
+            self.assertIn(self.app._t("library.auftrag_entpacken_hinweis"), text,
+                          "Das Abbild bleibt - ShadowMountPlus kann das Spiel danach zweimal sehen.")
+            self.assertIn(self.app._t("library.auftrag_entpacken_groesser"), text, "Ein .ffpfsc wird entpackt groesser.")
+            self.assertIsNone(a["lage"]["umsteiger"])
+            knoepfe[1].invoke()
+            a["starten"]()
+            self.rueckrufe.abarbeiten()
+            self.assertEqual((KENNUNG, "/mnt/ext1/etaHEN/games"), start.call_args[0][1:],
+                             "Gesendet wird der Ordner des Plans, nicht der Ordner, der entsteht.")
+            verschieben.assert_not_called()
+            self.assertEqual("pack", a["stopp"].winfo_manager(), "Entpacken laesst sich abbrechen.")
+            self._takt()
+            self.assertEqual(40.0, float(a["balken"].cget("value")))
+            self._takt()
+            text, farbe = self._hinweis(a)
+            self.assertTrue(text.startswith(self.app._t("library.auftrag_fertig_entpacken")), text)
+            self.assertEqual(p["fg_success"], farbe)
+            self.danach.assert_called_once_with()
+
+    def test_ein_unkomprimiertes_abbild_bekommt_den_satz_zur_groesse_nicht(self) -> None:
+        plan = {"ok": True, "op": "unpack", "title_id": KENNUNG, "image_type": "exfatfs", "destinations": [
+            {"path": "/mnt/ext1/homebrew", "drive": "M.2", "exists": True, "target": "/mnt/ext1/homebrew/" + KENNUNG}]}
+        with mock.patch.object(APP.cooling_center, "entpackplan", return_value=plan):
+            _win, a = self._fenster("entpacken")
+            text = self._hinweis(a)[0]
+            self.assertIn(self.app._t("library.auftrag_entpacken_hinweis"), text)
+            self.assertNotIn(self.app._t("library.auftrag_entpacken_groesser"), text)
+
+    def test_das_konvertierfenster_bietet_den_wechsel_zum_entpacken_nur_wenn_die_app_es_kann(self) -> None:
+        plan = {"ops": ["ffpfsc"], "targets": [
+            {"mount": "/mnt/ext1", "label": "M.2", "homebrew": {"ffpfsc": {"path": "/mnt/ext1/homebrew/T.ffpfsc"}}}]}
+        with mock.patch.object(APP.cooling_center, "konvertierplan", return_value=plan), \
+                mock.patch.object(APP.cooling_center, "konvertieren", return_value={"ok": True}), \
+                mock.patch.object(APP.cooling_center, "konvertieren_pruefen") as pruefen:
+            _ohne, ohne = self._fenster("konvertieren")
+            self.assertIsNone(ohne["lage"]["umsteiger"], "Ohne can_unpack gibt es den Wechsel nicht.")
+            win, a = self._fenster("konvertieren", entpackbar=True, plattform="PS5")
+            umsteiger = a["lage"]["umsteiger"]
+            self.assertEqual(self.app._t("library.auftrag_zu_entpacken"), umsteiger.cget("text"))
+            # Waehrend eines Starts ist der Wechsel gesperrt; lehnt die Konsole ab, geht er wieder.
+            pruefen.return_value = {"can_start": False, "checks": [{"level": "error", "text": "Zu wenig Platz."}]}
+            a["starten"]()
+            self.assertEqual("disabled", umsteiger.cget("state"))
+            with mock.patch.object(self.app, "_bibliothek_app_auftrag") as neu:
+                umsteiger.invoke()
+                neu.assert_not_called()
+            self.rueckrufe.abarbeiten()
+            self.assertEqual("normal", umsteiger.cget("state"))
+            with mock.patch.object(self.app, "_bibliothek_app_auftrag") as neu:
+                umsteiger.invoke()
+            self.assertFalse(win.winfo_exists(), "Das Konvertierfenster geht zu ...")
+            self.assertEqual(("entpacken", KENNUNG, "Testspiel", HOST), neu.call_args[0][1:5],
+                             "... und das Entpackfenster auf.")
+            self.assertEqual((self.danach, "PS5"), (neu.call_args[1]["danach"], neu.call_args[1]["plattform"]))
+
+    def test_beim_nachpruefen_nennt_das_fenster_das_zurueckgelesene(self) -> None:
+        # An der Konsole gelesen (23.12.2026): Nach dem Kopieren stand dort "51 % - 323.0 MiB von 323.0 MiB".
+        stand = mock.Mock(side_effect=[
+            {"state": "copying", "total_bytes": 2 ** 20, "done_bytes": 2 ** 20, "checked_bytes": 2 ** 19}])
+        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
+                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}), \
+                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand}):
+            _win, a = self._fenster("kopieren")
+            a["starten"]()
+            self.rueckrufe.abarbeiten()
+            self._takt()
+            erste = self._hinweis(a)[0].split("\n")[0]
+            self.assertEqual(self.app._t("library.auftrag_prueft", prozent=75, erledigt="512.0 KiB", gesamt="1.0 MiB"),
+                             erste)
 
     def test_dreimal_kein_auftrag_heisst_die_rueckmeldung_ist_weg(self) -> None:
         stand = mock.Mock(return_value={"state": "idle"})
