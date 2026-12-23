@@ -58176,7 +58176,7 @@ class PS5ConverterGUI:
         return self._modul_texte(cooling_center.MELDUNGEN, "library.app.")
 
     def _bibliothek_app_auftrag(self, parent: "tk.Misc", art: str, kennung: str, name: str, host: str,
-                                danach: "Callable[[], None] | None" = None) -> "tk.Toplevel":
+                                danach: "Callable[[], None] | None" = None, plattform: str = "") -> "tk.Toplevel":
         """Ein Dateiauftrag der Bibliothek auf der Konsole: Plan holen, Ziel waehlen, starten, Fortschritt zeigen.
 
         ``art``: ``kopieren``, ``verschieben``, ``konvertieren`` oder ``loeschen``. Die Arbeit macht das PS5 Cooling &
@@ -58196,7 +58196,7 @@ class PS5ConverterGUI:
         win = self._build_modern_toplevel(titel, 680, 440, parent=parent)
         win.configure(bg=p["bg_main"])
         lage: dict[str, Any] = {"plan": {}, "zeilen": [], "laeuft": False, "ruhe": 0, "ende": False,
-                                "fehlerfolge": 0, "knoepfe": []}
+                                "fehlerfolge": 0, "knoepfe": [], "rollt": False}
         wahl = tk.IntVar(master=win, value=-1)
         formatwahl = tk.StringVar(master=win, value="")
 
@@ -58214,8 +58214,83 @@ class PS5ConverterGUI:
         hinweis.pack(side="bottom", fill="x", pady=(z.px(8), 0))
         balken = ttk.Progressbar(rahmen, mode="determinate", maximum=100,
                                  style="Bibliothek.Horizontal.TProgressbar")
-        inhalt = tk.Frame(rahmen, bg=p["bg_main"])
-        inhalt.pack(fill="both", expand=True)
+        # Der Inhalt liegt auf einer Rollflaeche: Eine Konsole mit vier Laufwerken nennt zwoelf Ziele (an der Konsole
+        # gelesen am 23.12.2026) - das braucht bei 125 % mehr Hoehe, als der Arbeitsbereich hat. Der Rollbalken steht nur
+        # da, wenn es etwas zu rollen gibt.
+        bereich = tk.Frame(rahmen, bg=p["bg_main"])
+        bereich.pack(fill="both", expand=True)
+        bereich.grid_columnconfigure(0, weight=1)
+        bereich.grid_rowconfigure(0, weight=1)
+        flaeche = tk.Canvas(bereich, bg=p["bg_main"], highlightthickness=0, bd=0, width=1, height=1)
+        flaeche.grid(row=0, column=0, sticky="nsew")
+        rollbalken = ttk.Scrollbar(bereich, orient="vertical", command=flaeche.yview,
+                                   style="Bibliothek.Vertical.TScrollbar")
+        flaeche.configure(yscrollcommand=rollbalken.set)
+        inhalt = tk.Frame(flaeche, bg=p["bg_main"])
+        inhalt_id = flaeche.create_window((0, 0), window=inhalt, anchor="nw")
+
+        def _rollen_pruefen(_ereignis: Any = None) -> None:
+            """Rollbereich nachfuehren; ohne Bedarf verschwindet der Rollbalken.
+
+            Gerechnet wird mit den Massen des Fensters, nicht mit der Hoehe der Flaeche: Nach einem Groessenwechsel
+            ordnet Tk die Kinder erst an, wenn es das Ereignis verarbeitet hat - bis dahin steht dort die alte Hoehe,
+            und der Rollbalken blitzte auf, obwohl alles hineinpasst.
+            """
+            hoehe = inhalt.winfo_reqheight()
+            flaeche.configure(scrollregion=(0, 0, 0, hoehe))
+            fenster_h = win.winfo_height()
+            if fenster_h <= 1:                  # noch nicht gezeichnet: die gesetzte Geometrie gilt
+                fenster_h = self._fenster_geometrie(win)[1]
+            uebriges = win.winfo_reqheight() - int(float(flaeche.cget("height")))
+            lage["rollt"] = hoehe > fenster_h - uebriges + 1
+            if lage["rollt"]:
+                rollbalken.grid(row=0, column=1, sticky="ns")
+            else:
+                rollbalken.grid_remove()
+                flaeche.yview_moveto(0.0)
+
+        def _flaeche_breit(ereignis: Any) -> None:
+            flaeche.itemconfigure(inhalt_id, width=ereignis.width)
+            _rollen_pruefen()
+
+        def _auftrag_rad(ereignis: Any) -> None:
+            if lage["rollt"]:
+                flaeche.yview_scroll(self._rad_einheiten(ereignis), "units")
+
+        def _in_sicht(ereignis: Any) -> None:
+            """Mit der Tastatur gewaehlt: die Zeile in den sichtbaren Teil der Rollflaeche holen."""
+            hoehe = max(1, inhalt.winfo_reqheight())
+            if not lage["rollt"]:
+                return
+            oben, unten = ereignis.widget.winfo_y(), ereignis.widget.winfo_y() + ereignis.widget.winfo_height()
+            sicht_oben = flaeche.canvasy(0)
+            if oben < sicht_oben:
+                flaeche.yview_moveto(oben / hoehe)
+            elif unten > sicht_oben + flaeche.winfo_height():
+                flaeche.yview_moveto((unten - flaeche.winfo_height()) / hoehe)
+
+        flaeche.bind("<Configure>", _flaeche_breit)
+        inhalt.bind("<Configure>", _rollen_pruefen)
+        an_toplevel_binden(flaeche, "<MouseWheel>", _auftrag_rad)
+        an_toplevel_binden(flaeche, "<Button-4>", lambda _e: lage["rollt"] and flaeche.yview_scroll(-1, "units"))
+        an_toplevel_binden(flaeche, "<Button-5>", lambda _e: lage["rollt"] and flaeche.yview_scroll(1, "units"))
+
+        def _fenster_nachziehen() -> None:
+            """Das Fenster an den Inhalt anpassen, sobald er da ist - hoechstens bis zum Arbeitsbereich, der Rest rollt.
+
+            Der Plan kommt von der Konsole, meist nach den beiden Anlaeufen von ``_build_modern_toplevel`` (80 und
+            400 ms). Ohne diesen Schritt blieb das Fenster bei 680x440 und zeigte von zwoelf Zielen nur die ersten
+            (gemessen am 23.12.2026 mit den an der Konsole gelesenen Plaenen: der Inhalt braucht 788 px, bei 125 %
+            1023 px).
+            """
+            try:
+                win.update_idletasks()
+                flaeche.configure(width=max(1, inhalt.winfo_reqwidth()), height=max(1, inhalt.winfo_reqheight()))
+                self._fenster_auf_inhalt_wachsen(win, 680, 440, True)
+                win.update_idletasks()
+                _rollen_pruefen()
+            except tk.TclError as exc:          # das Fenster ging gerade zu
+                logger.debug("Auftragsfenster nicht anpassbar: %s", exc)
 
         def _melden(satz: str, rolle: str = "fg_secondary") -> None:
             hinweis.configure(text=satz, fg=p.get(rolle, p["fg_secondary"]))
@@ -58258,11 +58333,12 @@ class PS5ConverterGUI:
             """Die Ziele des Plans als Auswahl - was nicht geht, ist gesperrt und nennt den Grund."""
             plan = lage["plan"]
             if art == "kopieren":
-                zeilen = cooling_center.kopierziele(plan)
+                zeilen = cooling_center.kopierziele(plan, plattform)
             elif art == "verschieben":
                 zeilen = cooling_center.verschiebeziele(plan)
             else:
-                zeilen = cooling_center.konvertierziele(plan, formatwahl.get()) if formatwahl.get() else []
+                zeilen = (cooling_center.konvertierziele(plan, formatwahl.get(), plattform)
+                          if formatwahl.get() else [])
             lage["zeilen"] = zeilen
             for kind in list(lage["knoepfe"]):
                 kind.destroy()
@@ -58276,7 +58352,9 @@ class PS5ConverterGUI:
                     activeforeground=p["fg_primary"], disabledforeground=p["fg_secondary"],
                     highlightthickness=0, bd=0, state="normal" if zeile["geht"] else "disabled")
                 knopf.pack(fill="x", anchor="w", pady=(0, z.px(6)))
+                knopf.bind("<FocusIn>", _in_sicht, add="+")
                 lage["knoepfe"].append(knopf)
+            _fenster_nachziehen()
             if not zeilen:
                 _melden(self._t("library.auftrag_kein_ziel"), "fg_warning")
                 los_knopf.configure(state="disabled")
@@ -58331,6 +58409,7 @@ class PS5ConverterGUI:
                 zeilen.append(str(plan["note"]))
             tk.Label(inhalt, text="\n".join(zeilen), font=z.schrift_angabe("klein"), bg=p["bg_main"],
                      fg=p["fg_primary"], justify="left", anchor="nw", wraplength=z.px(620)).pack(fill="x")
+            _fenster_nachziehen()
             if plan.get("can_delete") and plan.get("confirm"):
                 _melden(self._t("library.auftrag_loeschen_warnung"), "fg_warning")
                 los_knopf.configure(state="normal")
@@ -58500,7 +58579,8 @@ class PS5ConverterGUI:
         # Fuer die Tests: der Zustand und die Schritte des Fensters.
         win.auftrag = {"lage": lage, "wahl": wahl, "format": formatwahl, "starten": _auftrag_starten,          # type: ignore[attr-defined]
                        "stoppen": _auftrag_stoppen, "los": los_knopf, "zu": zu_knopf, "stopp": stopp_knopf,
-                       "hinweis": hinweis, "balken": balken, "schliessen": _auftrag_zu}
+                       "hinweis": hinweis, "balken": balken, "schliessen": _auftrag_zu, "flaeche": flaeche,
+                       "in_sicht": _in_sicht}
         _plan_holen()
         zu_knopf.focus_set()
         return win
@@ -61004,11 +61084,12 @@ class PS5ConverterGUI:
 
         def _app_auftrag(art: str, eintrag: dict) -> None:
             """Kopieren, Verschieben, Konvertieren oder Loeschen auf der Konsole - im Auftragsfenster."""
-            host = self._bibliothek_ps5_adresse()
-            if _app_spiel(eintrag) is None or not self._ist_plausible_ps5_adresse(host):
+            host, spiel = self._bibliothek_ps5_adresse(), _app_spiel(eintrag)
+            if spiel is None or not self._ist_plausible_ps5_adresse(host):
                 return
+            # Die Plattform geht mit: Fuer ein PS4-Spiel sperrt das Fenster die Ziele im Speicher der Konsole.
             self._bibliothek_app_auftrag(oben, art, _app_kennung(eintrag), _karten_titel(eintrag), host,
-                                         danach=_rescan)
+                                         danach=_rescan, plattform=str(spiel.get("platform") or ""))
 
         kopier_menue = tk.Menu(seite, tearoff=0)
 

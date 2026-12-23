@@ -345,6 +345,13 @@ class KartenKnoepfeTests(_MitSeite):
                 self.assertEqual((art, KENNUNG, "Testspiel", HOST), fenster.call_args[0][1:5])
                 self.assertTrue(callable(fenster.call_args[1]["danach"]), "Danach liest die Seite die Konsole neu.")
 
+    def test_das_auftragsfenster_bekommt_die_plattform_des_spiels(self) -> None:
+        self._app_setzen("da", [dict(SPIEL, platform="PS4")])
+        with mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
+            self.zustand["aktion"]("verschieben", _ps5())
+        self.assertEqual("PS4", fenster.call_args[1]["plattform"],
+                         "Fuer ein PS4-Spiel sperrt das Fenster die Ziele im Speicher der Konsole.")
+
     def test_kopieren_fragt_wohin_wenn_beides_geht(self) -> None:
         self._app_setzen("da", [SPIEL])
         menue = self.zustand["kopier_menue"]
@@ -413,8 +420,8 @@ class AuftragsfensterTests(_MitSeite):
         self.danach = mock.Mock()
         self.takte: list = []
 
-    def _fenster(self, art: str):
-        win = self.app._bibliothek_app_auftrag(_WURZEL, art, KENNUNG, "Testspiel", HOST, danach=self.danach)
+    def _fenster(self, art: str, **mehr):
+        win = self.app._bibliothek_app_auftrag(_WURZEL, art, KENNUNG, "Testspiel", HOST, danach=self.danach, **mehr)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
         win.after = lambda _ms, rueckruf=None, *a: self.takte.append(rueckruf)        # der Sekundentakt wartet im Test nicht
         self.rueckrufe.abarbeiten()                 # der Plan ist da
@@ -428,6 +435,75 @@ class AuftragsfensterTests(_MitSeite):
 
     def _hinweis(self, a: dict) -> tuple:
         return str(a["hinweis"].cget("text")), str(a["hinweis"].cget("fg"))
+
+    def test_ein_ps4_spiel_sperrt_das_ziel_im_speicher_der_konsole(self) -> None:
+        # Wie an der Konsole gelesen (23.12.2026): Der Plan fuehrt das Ziel im Speicher der Konsole auch fuer ein
+        # PS4-Spiel, und auf dem Laufwerk des Originals dessen eigenen Pfad.
+        plan = {"source": "/mnt/usb0/homebrew/Testspiel", "targets": [
+            {"mount": "/user", "label": "Interne SSD", "homebrew": {"path": "/data/homebrew/Testspiel"},
+             "kraken": {"path": "/data/Kraken-Games/Testspiel"}},
+            {"mount": "/mnt/usb0", "label": "USB 0", "source_here": True,
+             "homebrew": {"path": "/mnt/usb0/homebrew/Testspiel", "exists": True}}]}
+        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=plan):
+            _win, a = self._fenster("kopieren", plattform="PS4")
+        wahlknoepfe = a["lage"]["knoepfe"]
+        self.assertEqual(["disabled", "normal", "disabled"], [str(k.cget("state")) for k in wahlknoepfe])
+        self.assertIn(self.app._t("library.app.ziel_ps4"), wahlknoepfe[0].cget("text"))
+        self.assertIn(self.app._t("library.app.ziel_hier"), wahlknoepfe[2].cget("text"))
+        self.assertEqual(1, a["wahl"].get(), "Vorgewaehlt ist das Ziel fuer Kraken Mount - dort darf ein PS4-Spiel hin.")
+
+    @staticmethod
+    def _plan_vier_laufwerke() -> dict:
+        """Zwoelf Ziele, wie die Konsole sie am 23.12.2026 nannte: vier Laufwerke, je drei Arten."""
+        return {"source": "/mnt/usb0/homebrew/Testspiel", "targets": [
+            {"mount": mount, "label": name, "free_bytes": 400 * 2 ** 30,
+             "homebrew": {"path": basis + "/homebrew/Testspiel"}, "kraken": {"path": basis + "/Kraken-Games/Testspiel"},
+             "backup": {"path": basis + "/PS5-Sicherung/Spiele/Testspiel"}}
+            for mount, name, basis in (("/user", "Interne SSD", "/data"), ("/mnt/ext1", "M.2-Erweiterung 2", "/mnt/ext1"),
+                                       ("/mnt/usb0", "usb0", "/mnt/usb0"), ("/mnt/usb1", "usb1", "/mnt/usb1"))]}
+
+    def _fenster_auf_schirm(self, breite: int, hoehe: int):
+        """Das Kopierfenster mit zwoelf Zielen auf einem Bildschirm dieser Groesse - der Plan kommt nach dem Bau."""
+        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self._plan_vier_laufwerke()), \
+                mock.patch.object(self.app, "_arbeitsbereich_fenster", return_value=(0, 0, breite, hoehe)), \
+                mock.patch.object(self.app, "_bildschirm_fuer_fenster", return_value=(breite, hoehe)):
+            win, a = self._fenster("kopieren")
+            win.update()                        # Tk ordnet die Kinder erst nach dem Groessenereignis des Fensters an
+        return win, a
+
+    def test_das_fenster_waechst_wenn_der_plan_der_konsole_da_ist(self) -> None:
+        # Der Plan kommt von der Konsole - nach den Wachstumsanlaeufen des Fensterbaus. Bis 23.12.2026 blieb das
+        # Fenster dann bei 680x440 und zeigte von zwoelf Zielen nur die ersten.
+        win, a = self._fenster_auf_schirm(1920, 3000)
+        self.assertEqual(12, len(a["lage"]["knoepfe"]))
+        _breite, hoehe, _x, _y = self.app._fenster_geometrie(win)
+        self.assertGreater(hoehe, 440, "Das Fenster ist mit dem Inhalt gewachsen.")
+        self.assertGreaterEqual(hoehe, win.winfo_reqheight())
+        self.assertFalse(a["lage"]["rollt"], "Passt alles hinein, rollt nichts.")
+        self.assertFalse(a["flaeche"].master.grid_slaves(row=0, column=1), "... und der Rollbalken steht nicht da.")
+        letzte = a["lage"]["knoepfe"][-1]
+        self.assertLessEqual(letzte.winfo_y() + letzte.winfo_height(), a["flaeche"].winfo_height() + 1,
+                             "Auch das letzte Ziel ist ganz zu sehen.")
+
+    def test_die_zielliste_rollt_wenn_der_bildschirm_nicht_reicht(self) -> None:
+        import types
+        win, a = self._fenster_auf_schirm(1280, 620)
+        _breite, hoehe, _x, _y = self.app._fenster_geometrie(win)
+        self.assertLessEqual(hoehe, 620 - 80, "Das Fenster bleibt im Arbeitsbereich.")
+        self.assertTrue(a["lage"]["rollt"], "Zwoelf Ziele passen nicht - die Liste rollt.")
+        flaeche = a["flaeche"]
+        self.assertTrue(flaeche.master.grid_slaves(row=0, column=1), "Der Rollbalken steht da.")
+        letzte = a["lage"]["knoepfe"][-1]
+        self.assertGreater(letzte.winfo_y() + letzte.winfo_height(), flaeche.winfo_height(),
+                           "Das letzte Ziel liegt unter dem sichtbaren Teil ...")
+        self.assertEqual(0, int(flaeche.canvasy(0)))
+        a["in_sicht"](types.SimpleNamespace(widget=letzte))                 # ... mit der Tastatur erreicht
+        win.update_idletasks()
+        self.assertGreaterEqual(int(flaeche.canvasy(0)) + flaeche.winfo_height() + 1,
+                                letzte.winfo_y() + letzte.winfo_height(), "... und rollt dann in Sicht.")
+        los = a["los"]
+        self.assertLessEqual(los.winfo_rooty() + los.winfo_height(), win.winfo_rooty() + win.winfo_height(),
+                             "Der Startknopf bleibt im Fenster.")
 
     def test_kopieren_vom_plan_bis_fertig(self) -> None:
         p = bibliothek_app.PALETTE

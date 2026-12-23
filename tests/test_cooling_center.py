@@ -285,12 +285,21 @@ class KnopfLageTests(unittest.TestCase):
         self.assertEqual(lage["pfad"], (False, "ohne_pfad"))
         self.assertEqual(lage["start"], (False, "start_ohne_link"))
 
-    def test_entpacken_zaehlt_als_konvertieren(self):
-        lage = cc.knopf_lage(dict(self.ORDNER, can_convert=False, can_unpack=True), laeuft=False)
-        self.assertTrue(lage["konvertieren"][0])
+    def test_nur_entpacken_sperrt_konvertieren_und_nennt_die_seite_der_app(self):
+        # An der Konsole gelesen (23.12.2026): Ein .ffpfsc meldet can_convert=false, can_unpack=true, und sein
+        # Konvertierplan nennt kein Abbildformat. Die Karte der App oeffnet dort ihren Entpack-Dialog - den gibt es
+        # hier nicht.
+        abbild = dict(self.ORDNER, format="ffpfsc", can_convert=False, can_unpack=True)
+        self.assertEqual((False, "konvertieren_nur_entpacken"), cc.knopf_lage(abbild, laeuft=False)["konvertieren"])
+        self.assertIn("Cooling", cc.MELDUNGEN["konvertieren_nur_entpacken"])
+        self.assertTrue(cc.knopf_lage(dict(abbild, can_convert=True), laeuft=False)["konvertieren"][0],
+                        "Geht beides (exFAT, ffpkg), bleibt der Knopf offen.")
+        self.assertEqual((False, "konvertieren_nicht"),
+                         cc.knopf_lage(dict(abbild, can_unpack=False), laeuft=False)["konvertieren"])
 
     def test_jeder_grund_hat_einen_satz(self):
-        for spiel in (self.ORDNER, self.PAKET, {}, dict(self.ORDNER, smp=False, can_remount=False)):
+        for spiel in (self.ORDNER, self.PAKET, {}, dict(self.ORDNER, smp=False, can_remount=False),
+                      dict(self.ORDNER, can_convert=False, can_unpack=True)):
             for laeuft in (False, True):
                 for name, (_greift, grund) in cc.knopf_lage(spiel, laeuft=laeuft).items():
                     with self.subTest(name=name, grund=grund):
@@ -410,6 +419,71 @@ class PlanTests(unittest.TestCase):
                          [("/mnt/usb0", False, "ziel_fat32")])
         exfat = cc.konvertierziele(plan, "exfat")
         self.assertEqual([(z["mount"], z["geht"], z["fortsetzen"]) for z in exfat], [("/mnt/ext1", True, True)])
+
+    @staticmethod
+    def _kopierplan_wie_gelesen(kennung: str) -> dict:
+        """Ein Kopierplan in der Form, wie ihn die App 2.16.0 am 23.12.2026 an der Konsole nannte.
+
+        "/user" ist der Speicher der Konsole. Der Plan fuehrt dort auch fuer ein PS4-Spiel alle drei Arten, und auf dem
+        Laufwerk des Originals nennt er dessen eigenen Pfad als Ziel.
+        """
+        def laufwerk(mount: str, basis: str, **mehr) -> dict:
+            return dict({"mount": mount, "base": basis, "enough_space": True, "fat32_too_big": False,
+                         "homebrew": {"path": basis + "/homebrew/A.exfat", "exists": False, "unfinished": False},
+                         "kraken": {"path": basis + "/Kraken-Games/A.exfat", "exists": False, "unfinished": False},
+                         "backup": {"path": basis + "/PS5-Sicherung/Spiele/A.exfat", "exists": False}}, **mehr)
+        plan = {"title_id": kennung, "source": "/mnt/usb0/homebrew/A.exfat",
+                "targets": [laufwerk("/user", "/data"), laufwerk("/mnt/ext1", "/mnt/ext1"),
+                            laufwerk("/mnt/usb0", "/mnt/usb0", source_here=True)]}
+        plan["targets"][2]["homebrew"]["exists"] = True
+        return plan
+
+    def test_das_ziel_am_ort_des_originals_heisst_hier(self):
+        zeilen = {(z["mount"], z["art"]): z for z in cc.kopierziele(self._kopierplan_wie_gelesen("PPSA01234"))}
+        original = zeilen[("/mnt/usb0", "homebrew")]
+        self.assertEqual((False, "ziel_hier"), (original["geht"], original["grund"]))
+        self.assertTrue(zeilen[("/mnt/usb0", "backup")]["geht"], "Eine Sicherung daneben bleibt moeglich.")
+        self.assertTrue(all(z["geht"] for (mount, _art), z in zeilen.items() if mount != "/mnt/usb0"),
+                        "Ein PS5-Spiel darf auf jedes Laufwerk, auch in den Speicher der Konsole.")
+
+    def test_ein_ps4_spiel_fuer_shadowmount_nur_auf_usb_oder_m2(self):
+        # Erkannt an der Title-ID (CUSA...) oder an der Plattform aus der Spieleliste - wie die Seite der App.
+        for kennung, plattform in (("CUSA01234", ""), ("PLJM01234", "PS4")):
+            with self.subTest(kennung=kennung):
+                zeilen = {(z["mount"], z["art"]): z
+                          for z in cc.kopierziele(self._kopierplan_wie_gelesen(kennung), plattform)}
+                intern = zeilen[("/user", "homebrew")]
+                self.assertEqual((False, "ziel_ps4"), (intern["geht"], intern["grund"]))
+                self.assertTrue(zeilen[("/user", "kraken")]["geht"], "Kraken Mount spielt PS4-Spiele von jedem Laufwerk.")
+                self.assertTrue(zeilen[("/user", "backup")]["geht"], "Eine Sicherung haengt niemand ein.")
+                self.assertTrue(zeilen[("/mnt/ext1", "homebrew")]["geht"], "Auf die M.2 darf es.")
+        self.assertIn("ziel_ps4", cc.MELDUNGEN)
+        self.assertTrue(cc.plan_ist_ps4({"ps4": True}), "Der Konvertierplan sagt es selbst.")
+        self.assertFalse(cc.plan_ist_ps4({"title_id": "PPSA01234"}, "PS5"))
+
+    def test_konvertierziele_ps4_abbild_und_laufwerk_ohne_platz(self):
+        def laufwerk(mount: str, basis: str, **mehr) -> dict:
+            return dict({"mount": mount, "enough_space": True,
+                         "homebrew": {"ffpfsc": {"path": basis + "/homebrew/A.ffpfsc"}},
+                         "kraken": {"ffpfsc": {"path": basis + "/Kraken-Games/A.ffpfsc"}},
+                         "backup": {"ffpfsc": {"path": basis + "/PS5-Sicherung/Spiele/A.ffpfsc"}}}, **mehr)
+        plan = {"title_id": "PPSA01234", "ps4": True,
+                "targets": [laufwerk("/user", "/data"), laufwerk("/mnt/usb1", "/mnt/usb1"),
+                            laufwerk("/mnt/ext1", "/mnt/ext1", enough_space=False)]}
+        self.assertEqual([(z["mount"], z["art"], z["geht"], z["grund"]) for z in cc.konvertierziele(plan, "ffpfsc")], [
+            ("/user", "homebrew", False, "ziel_ps4_abbild"),
+            ("/user", "kraken", True, ""),
+            ("/user", "backup", False, "ziel_ps4_abbild"),
+            ("/mnt/usb1", "homebrew", True, ""), ("/mnt/usb1", "kraken", True, ""), ("/mnt/usb1", "backup", True, ""),
+            ("/mnt/ext1", "homebrew", False, "ziel_platz"), ("/mnt/ext1", "kraken", False, "ziel_platz"),
+            ("/mnt/ext1", "backup", False, "ziel_platz"),
+        ])
+        self.assertIn("ziel_ps4_abbild", cc.MELDUNGEN)
+        ps5 = cc.konvertierziele(dict(plan, ps4=False), "ffpfsc")
+        self.assertTrue(all(z["geht"] for z in ps5 if z["mount"] != "/mnt/ext1"),
+                        "Ein PS5-Spiel darf in den Speicher der Konsole.")
+        self.assertEqual("ziel_ps4_abbild", cc.konvertierziele(dict(plan, ps4=False), "ffpfsc", "PS4")[0]["grund"],
+                         "Die Plattform aus der Spieleliste genuegt.")
 
 
 class AuftragTests(_MitDienst):

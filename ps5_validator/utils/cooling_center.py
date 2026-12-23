@@ -52,6 +52,8 @@ MELDUNGEN: dict[str, str] = {
                          "es bietet die Funktion nicht an).",
     "konvertieren_pkg": "Installierte Spiele (PKG) lassen sich nicht konvertieren.",
     "konvertieren_nicht": "Konvertieren geht nur bei Dump-Ordnern und bei Abbildern (exFAT, ffpkg, ffpfs, ffpfsc).",
+    "konvertieren_nur_entpacken": "Dieses Abbild lässt sich auf der Konsole nur entpacken. Das geht auf der Seite "
+                                  "„Spiele“ des PS5 Cooling & System Center.",
     "ampr_pkg": "Installierte Spiele (PKG) haben keinen Spielordner.",
     "pfad_pkg": "Ein installiertes Spiel (PKG) liegt nicht als Ordner oder Abbild vor.",
     "einhaengen_pkg": "Installierte Spiele (PKG) hängt ShadowMountPlus nicht ein.",
@@ -73,6 +75,8 @@ MELDUNGEN: dict[str, str] = {
     "ziel_pfad_lang": "Ein Pfad im Spiel würde dort zu lang.",
     "ziel_gibt_es": "Dort gibt es das Spiel schon.",
     "ziel_hier": "Hier liegt das Spiel schon.",
+    "ziel_ps4": "Ein PS4-Spiel für ShadowMountPlus geht nur auf USB oder M.2.",
+    "ziel_ps4_abbild": "Das Abbild eines PS4-Spiels darf nur auf ein USB- oder M.2-Laufwerk.",
     # --- Marken, die nur die App kennt ---
     "marke_disc": "DISC",
     "marke_disc_raus": "Disc raus",
@@ -283,6 +287,11 @@ def knopf_lage(spiel: Mapping[str, Any], *, laeuft: bool) -> dict[str, tuple[boo
 
     Dieselben Regeln und Gruende wie die Karten der App (``gmButtons``). ``einhaengen`` steht fuer "Einhaengen" und,
     bei eingehaengtem Spiel, fuer "Neu einhaengen" - ``eingehaengt`` sagt, welches von beiden.
+
+    Eine Ausnahme: Bietet die App fuer ein Abbild nur das Entpacken an (``can_unpack`` ohne ``can_convert``), oeffnet
+    ihre Karte unter "Konvertieren" den Entpack-Dialog. Den gibt es hier nicht - der Knopf ist dann gesperrt und nennt
+    die Seite der App. An der Konsole gelesen am 23.12.2026 (App 2.16.0): Das traf 3 von 43 Spielen, alle ``.ffpfsc``;
+    ihr Konvertierplan nannte keines der Abbildformate, die das Auftragsfenster anbietet.
     """
     pkg = spiel.get("format") == "pkg"
     pfad = bool(spiel.get("path"))
@@ -296,8 +305,9 @@ def knopf_lage(spiel: Mapping[str, Any], *, laeuft: bool) -> dict[str, tuple[boo
         "kopieren": (bool(spiel.get("can_copy")), ohne),
         "verschieben": (bool(spiel.get("can_move")),
                         "verschieben_pkg" if pkg else "nur_smp" if not spiel.get("smp") else "verschieben_nicht"),
-        "konvertieren": (bool(spiel.get("can_convert") or spiel.get("can_unpack")),
-                         "konvertieren_pkg" if pkg else "ohne_pfad" if not pfad else "konvertieren_nicht"),
+        "konvertieren": (bool(spiel.get("can_convert")),
+                         "konvertieren_pkg" if pkg else "ohne_pfad" if not pfad
+                         else "konvertieren_nur_entpacken" if spiel.get("can_unpack") else "konvertieren_nicht"),
         "ampr": (not pkg and pfad, "ampr_pkg" if pkg else ohne),
         "loeschen": (True, ""),
         "pfad": (pfad and not pkg, "pfad_pkg" if pkg else ohne),
@@ -380,13 +390,37 @@ def kopierplan(leitung: Leitung, kennung: str) -> dict:
     return leitung.holen("/api/v1/library/copy/plan", {"id": kennung}, zeit=ZEIT_PLAN)
 
 
-def kopierziele(plan: Mapping[str, Any]) -> list[dict]:
+def plan_ist_ps4(plan: Mapping[str, Any], plattform: str = "") -> bool:
+    """Gehoert der Plan zu einem PS4-Spiel? Wie die Seite der App (``planIsPs4``).
+
+    Das Feld ``ps4`` nennt nur der Konvertierplan; sonst zaehlt eine Title-ID ``CUSA...`` oder die Plattform aus der
+    Spieleliste (``plattform``, das Feld ``platform`` des Spiels).
+    """
+    return (bool(plan.get("ps4")) or str(plan.get("title_id") or "").upper().startswith("CUSA")
+            or str(plattform or "").upper() == "PS4")
+
+
+def _usb_oder_m2(mount: str) -> bool:
+    """Ein USB- oder M.2-Laufwerk (``/mnt/usb...``, ``/mnt/ext...``) - so unterscheidet auch die App."""
+    return str(mount).startswith(("/mnt/usb", "/mnt/ext"))
+
+
+def kopierziele(plan: Mapping[str, Any], plattform: str = "") -> list[dict]:
     """Die Ziele eines Kopierplans, flach: je Laufwerk und Art eine Zeile.
 
     ``{"mount", "art", "pfad", "laufwerk", "frei", "geht", "grund"}`` - ``grund`` ist eine der Kennungen
-    ``ziel_fat32``, ``ziel_platz``, ``ziel_pfad_lang``, ``ziel_gibt_es`` oder ``""``. Das Laufwerk,
-    auf dem das Original liegt, bleibt in der Liste (eine Sicherung daneben ist erlaubt, wenn die App sie anbietet).
+    ``ziel_fat32``, ``ziel_platz``, ``ziel_pfad_lang``, ``ziel_hier``, ``ziel_gibt_es``, ``ziel_ps4`` oder ``""``.
+    Das Laufwerk, auf dem das Original liegt, bleibt in der Liste (eine Sicherung daneben ist erlaubt, wenn die App
+    sie anbietet).
+
+    Zwei Gruende stehen nicht als Feld im Plan; die Seite der App leitet sie selbst ab (``cpBlocked``), und so auch
+    hier. An der Konsole gelesen am 23.12.2026 (App 2.16.0): Der Plan nennt auf dem Laufwerk des Originals auch dessen
+    eigenen Pfad als Ziel (``source``) - das ist "hier", nicht "gibt es schon". Und ein PS4-Spiel nimmt der Start fuer
+    ShadowMountPlus nur auf USB oder M.2 an (aus dem Speicher der Konsole eingehaengt, bringt es sie zum Absturz); der
+    Plan fuehrt das Ziel im Speicher der Konsole trotzdem.
     """
+    ps4 = plan_ist_ps4(plan, plattform)
+    quelle = str(plan.get("source") or "").rstrip("/")
     zeilen: list[dict] = []
     for ziel in plan.get("targets") or []:
         if not isinstance(ziel, dict) or not ziel.get("mount"):
@@ -400,10 +434,14 @@ def kopierziele(plan: Mapping[str, Any]) -> list[dict]:
                 grund = "ziel_fat32"
             elif weg.get("path_too_long"):
                 grund = "ziel_pfad_lang"
+            elif quelle and str(weg["path"]).rstrip("/") == quelle:
+                grund = "ziel_hier"
             elif weg.get("exists") and not weg.get("unfinished"):
                 grund = "ziel_gibt_es"
             elif weg.get("enough_space") is False or ziel.get("enough_space") is False:
                 grund = "ziel_platz"
+            elif art == "homebrew" and ps4 and not _usb_oder_m2(ziel["mount"]):
+                grund = "ziel_ps4"
             zeilen.append({"mount": str(ziel["mount"]), "art": art, "pfad": str(weg["path"]),
                            "laufwerk": str(ziel.get("label") or ziel["mount"]), "fs": str(ziel.get("fs") or ""),
                            "frei": int(ziel.get("free_bytes") or 0), "geht": not grund, "grund": grund,
@@ -498,8 +536,14 @@ def konvertierformate(plan: Mapping[str, Any]) -> list[tuple[str, str]]:
     return [(op, str(plan.get(op + "_error") or "")) for op in KONVERTIER_FORMATE if op in angebot]
 
 
-def konvertierziele(plan: Mapping[str, Any], op: str) -> list[dict]:
-    """Die Ziele eines Konvertierplans fuer ein Format - Zeilen wie bei ``kopierziele``."""
+def konvertierziele(plan: Mapping[str, Any], op: str, plattform: str = "") -> list[dict]:
+    """Die Ziele eines Konvertierplans fuer ein Format - Zeilen wie bei ``kopierziele``.
+
+    Wie die Seite der App (``cvBlocked``): Das Abbild eines PS4-Spiels darf fuer ShadowMountPlus und als Sicherung nur
+    auf USB oder M.2, fuer Kraken Mount auf jedes Laufwerk (``ziel_ps4_abbild``). Der Plan sagt das nicht je Ziel; an
+    der Konsole gelesen am 23.12.2026: Die Vorpruefung lehnt ein solches Ziel im Speicher der Konsole ab.
+    """
+    ps4 = plan_ist_ps4(plan, plattform)
     zeilen: list[dict] = []
     for ziel in plan.get("targets") or []:
         if not isinstance(ziel, dict) or not ziel.get("mount"):
@@ -515,8 +559,10 @@ def konvertierziele(plan: Mapping[str, Any], op: str) -> list[dict]:
                 grund = "ziel_fat32"
             elif datei.get("exists") and not datei.get("unfinished"):
                 grund = "ziel_gibt_es"
-            elif datei.get("enough_space") is False:
+            elif datei.get("enough_space") is False or ziel.get("enough_space") is False:
                 grund = "ziel_platz"
+            elif art != "kraken" and ps4 and not _usb_oder_m2(ziel["mount"]):
+                grund = "ziel_ps4_abbild"
             zeilen.append({"mount": str(ziel["mount"]), "art": art, "pfad": str(datei["path"]),
                            "laufwerk": str(ziel.get("label") or ziel["mount"]), "fs": str(ziel.get("fs") or ""),
                            "frei": int(ziel.get("free_bytes") or 0), "geht": not grund, "grund": grund,
