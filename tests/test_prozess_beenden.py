@@ -233,5 +233,148 @@ class LaufAbbruchTests(_BaumTest):
         self._alle_weg()
 
 
+class _Welt:
+    """Ein psutil aus Attrappen: Prozesse mit Kennung, Elternkennung und Startzeit; nach jeder Abfrage der Prozessliste kann
+    ein weiterer Schub Prozesse dazukommen (wie Arbeiter, die ein sterbender Prozess noch gestartet hat)."""
+
+    STATUS_ZOMBIE = "zombie"
+
+    class Error(Exception):
+        pass
+
+    class NoSuchProcess(Error):
+        pass
+
+    class AccessDenied(Error):
+        pass
+
+    def __init__(self, tabelle: dict, schuebe: list, karte: str = "ja") -> None:
+        self.tabelle = dict(tabelle)            # pid -> (ppid, start)
+        self.schuebe = list(schuebe)
+        self.getoetet: list[int] = []
+        self.karten = self.durchlaeufe = 0
+        if karte == "ja":
+            self._ppid_map = self._karte
+        elif karte == "kaputt":
+            self._ppid_map = self._karte_kaputt
+
+    def _schub(self) -> None:
+        if self.schuebe:
+            self.tabelle.update(self.schuebe.pop(0))
+
+    def _karte(self) -> dict:
+        self.karten += 1
+        self._schub()
+        return {pid: ppid for pid, (ppid, _start) in self.tabelle.items()}
+
+    def _karte_kaputt(self) -> dict:
+        self.karten += 1
+        raise RuntimeError("keine Prozessliste")
+
+    def Process(self, pid: int) -> "_Prozess":   # noqa: N802 - der Name von psutil
+        if pid not in self.tabelle:
+            raise self.NoSuchProcess(pid)
+        return _Prozess(self, pid)
+
+    def process_iter(self, _felder=None):
+        self.durchlaeufe += 1
+        self._schub()
+        return [_Prozess(self, pid) for pid in list(self.tabelle)]
+
+    @staticmethod
+    def wait_procs(prozesse, timeout=None):
+        return [p for p in prozesse if not p.is_running()], [p for p in prozesse if p.is_running()]
+
+
+class _Prozess:
+
+    def __init__(self, welt: _Welt, pid: int) -> None:
+        self.welt, self.pid = welt, pid
+        self.ppid, self.start = welt.tabelle[pid]
+        self.info = {"pid": pid, "ppid": self.ppid, "create_time": self.start}
+
+    def create_time(self) -> float:
+        return self.start
+
+    def children(self, recursive: bool = False) -> list:
+        offen, kinder = [self.pid], []
+        while offen:
+            oben = offen.pop()
+            for pid, (ppid, _start) in sorted(self.welt.tabelle.items()):
+                if ppid == oben:
+                    kinder.append(_Prozess(self.welt, pid))
+                    offen.append(pid)
+        return kinder
+
+    def kill(self) -> None:
+        if self.welt.tabelle.pop(self.pid, None) is None:
+            raise self.welt.NoSuchProcess(self.pid)
+        self.welt.getoetet.append(self.pid)
+
+    def is_running(self) -> bool:
+        return self.welt.tabelle.get(self.pid, (None, None))[1] == self.start
+
+    def status(self) -> str:
+        return "running"
+
+
+class NachsucheTests(_BaumTest):
+    """Die Suche nach Prozessen, die waehrend des Beendens noch entstanden sind (23.12.2026).
+
+    Bis dahin fragte sie ueber ``process_iter([..., "ppid", ...])`` fuer **jeden** Prozess des Rechners die ganze Prozessliste
+    ab (unter Windows 8 ms je Prozess): Das erste "Abbrechen" eines Programmlaufs stand bei 270 Prozessen 1,2 bis 1,4 s, bei
+    rund 500 unter Last 9 bis 12 s. Jetzt genuegt eine Elternliste je Runde (danach gemessen: 0,01 s).
+    """
+
+    BAUM = {100: (1, 10.0), 101: (100, 11.0)}
+
+    def _beenden(self, welt: _Welt) -> bool:
+        return pb._mit_psutil(welt, mock.Mock(), 100, 1.0)
+
+    def test_ein_nachgestarteter_arbeiter_wird_gefunden_und_beendet(self) -> None:
+        welt = _Welt(self.BAUM, [{102: (101, 12.0), 900: (7, 12.0)}, {}])
+        self.assertTrue(self._beenden(welt))
+        self.assertEqual([100, 101, 102], welt.getoetet)
+        self.assertIn(900, welt.tabelle, "Ein fremder Prozess wurde beendet")
+        self.assertEqual((2, 0), (welt.karten, welt.durchlaeufe), "eine Elternliste je Runde, kein Durchlauf je Prozess")
+
+    def test_auch_der_arbeiter_eines_nachzueglers_wird_gefunden(self) -> None:
+        welt = _Welt(self.BAUM, [{102: (101, 12.0)}, {103: (102, 13.0)}, {}])
+        self.assertTrue(self._beenden(welt))
+        self.assertEqual([100, 101, 102, 103], welt.getoetet)
+
+    def test_eine_wiederverwendete_kennung_wird_nicht_beendet(self) -> None:
+        """Die Elternkennung 101 steht bei einem Prozess, der AELTER ist als unser 101 - er hat einen frueheren Traeger
+        dieser Kennung zum Vater, nicht unseren."""
+        welt = _Welt(self.BAUM, [{103: (101, 5.0)}])
+        self.assertTrue(self._beenden(welt))
+        self.assertEqual([100, 101], welt.getoetet)
+        self.assertIn(103, welt.tabelle)
+
+    def test_der_eigene_prozess_wird_nie_beendet(self) -> None:
+        welt = _Welt(self.BAUM, [{os.getpid(): (101, 12.0)}])
+        self.assertTrue(self._beenden(welt))
+        self.assertEqual([100, 101], welt.getoetet)
+
+    def test_ohne_elternliste_gilt_der_alte_weg(self) -> None:
+        for karte in ("nein", "kaputt"):
+            with self.subTest(karte=karte):
+                welt = _Welt(self.BAUM, [{102: (101, 12.0), 103: (101, 5.0)}, {}], karte=karte)
+                self.assertTrue(self._beenden(welt))
+                self.assertEqual([100, 101, 102], welt.getoetet)
+                self.assertEqual(2, welt.durchlaeufe)
+
+    def test_am_echten_baum_ohne_eine_abfrage_je_prozess(self) -> None:
+        """Der echte Baum aus Eltern, Kind und Enkel: beendet, ohne ``process_iter`` und mit hoechstens einer Elternliste je
+        Runde (eine weitere holt sich ``Process.children``)."""
+        p, _pids = self._baum_starten()
+        with mock.patch.object(psutil, "process_iter", side_effect=AssertionError("Abfrage je Prozess")), \
+                mock.patch.object(psutil, "_ppid_map", wraps=psutil._ppid_map) as karte:
+            self.assertTrue(pb._mit_psutil(psutil, p, p.pid, 10.0))
+        self.assertLessEqual(karte.call_count, pb._NACHSUCHEN + 1)
+        self.assertGreaterEqual(karte.call_count, 2)
+        self._alle_weg()
+
+
 if __name__ == "__main__":
     unittest.main()

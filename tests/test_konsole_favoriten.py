@@ -95,6 +95,14 @@ class _Konsole:
         #: Was ``/mnt/sandbox`` ueber ftpsrv zeigen wuerde (19.12.2026) - und wer danach fragte.
         self.spiele: list[str] = []
         self.sandbox_gefragt: list[tuple] = []
+        #: Die Startmarke, die ftpsrv nennen wuerde (23.12.2026) - und wer danach fragte.
+        self.marke = ""
+        self.marke_gefragt: list[tuple] = []
+
+    def startmarke(self, host, port=2121, zeit=2.0) -> str:
+        """Ersetzt ``konsole_dienste.startmarke``: lesbar nur, solange ftpsrv laeuft."""
+        self.marke_gefragt.append((host, port))
+        return self.marke if "ftpsrv" in self.laufend else ""
 
     def laufende_spiele(self, host, port=2121, zeit=2.0) -> "list[str]":
         """Ersetzt ``konsole_dienste.laufende_spiele``."""
@@ -195,6 +203,7 @@ class SeitenTests(unittest.TestCase):
         self.app._save_setting("konsole_favoriten_auto", True)
         self.app._save_setting("konsole_start_verbinden", True)
         self.app._save_setting("konsole_favoriten_ohne_port", {})
+        self.app._save_setting("konsole_favoriten_ohne_port_marke", {})
         haken = getattr(self.app, "_konsole_start_verbinden_var", None)
         if haken is not None:
             haken.set(True)
@@ -219,6 +228,7 @@ class SeitenTests(unittest.TestCase):
         self.konsole = _Konsole()
         for ziel, name, ersatz in ((kd, "pruefen", self.konsole.pruefen),
                                    (kd, "laufende_spiele", self.konsole.laufende_spiele),
+                                   (kd, "startmarke", self.konsole.startmarke),
                                    (app, "_konsole_elfldr_sicherstellen", self.konsole.sicherstellen),
                                    (app, "_konsole_dienst_starten", self.konsole.starten)):
             flicken = mock.patch.object(ziel, name, ersatz)
@@ -641,6 +651,162 @@ class SeitenTests(unittest.TestCase):
         self._programmstart()
         self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
         self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.8"))
+
+    # -- Neustart der Konsole an ihrer Startmarke erkannt (23.12.2026) -------------------
+
+    GESTERN, HEUTE = "20261222070000", "20261223061048"
+
+    def _gemerkt(self, marke: str, schluessel=("klogsrv",)) -> None:
+        self.app._konsole_favoriten_ohne_port_setzen("10.0.0.9", set(schluessel))
+        self.app._konsole_favoriten_startmarke_setzen("10.0.0.9", marke)
+
+    def _neustart_zeile(self) -> str:
+        return self.app._t("dienste.log_favoriten_neustart")
+
+    def test_die_startmarke_wird_mit_dem_eintrag_gemerkt(self) -> None:
+        self.konsole.ohne_port.add("klogsrv")
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.assertEqual(self.HEUTE, self.app._konsole_favoriten_startmarke("10.0.0.9"))
+        self.assertEqual([("10.0.0.9", 2121)], self.konsole.marke_gefragt, "einmal gelesen, nur fuer den Eintrag")
+
+    def test_ein_neustart_mit_autoloader_wird_an_der_startmarke_erkannt(self) -> None:
+        """Der ELF-Loader laeuft schon (ein Autoloader der Konsole lud ihn): Bis zum 23.12.2026 blieb der Favorit dann
+        bis zum Knopfdruck liegen, obwohl nach dem Neustart nichts mehr von ihm lief."""
+        self._gemerkt(self.GESTERN)
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual(["loader", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual(set(), self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.assertEqual("", self.app._konsole_favoriten_startmarke("10.0.0.9"), "leere Liste, keine Marke")
+        protokoll = self._protokoll()
+        self.assertIn(self._neustart_zeile(), protokoll)
+        self.assertNotIn(self.app._t("dienste.log_favorit_ohne_port", name=self._name("klogsrv"),
+                                     port=kd.dienst("klogsrv").port), protokoll)
+
+    def test_die_marke_wird_gelesen_sobald_ftpsrv_laeuft(self) -> None:
+        """Nach dem Neustart laeuft auch ftpsrv nicht: Die Schleife schickt ihn zuerst, danach ist die Marke lesbar."""
+        self._gemerkt(self.GESTERN)
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertIn(self._neustart_zeile(), self._protokoll())
+
+    def test_bleibt_der_port_nach_dem_neustart_wieder_zu_gilt_die_neue_marke(self) -> None:
+        self._gemerkt(self.GESTERN)
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.ohne_port.add("klogsrv")
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual(["loader", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.assertEqual(self.HEUTE, self.app._konsole_favoriten_startmarke("10.0.0.9"))
+        self.konsole.aufrufe.clear()
+        self._programmstart()
+        self.assertEqual(["loader"], self.konsole.aufrufe, "derselbe Lauf der Konsole: nicht noch einmal von selbst")
+
+    def test_ohne_neustart_bleibt_er_liegen(self) -> None:
+        self._gemerkt(self.HEUTE)
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual(["loader"], self.konsole.aufrufe)
+        protokoll = self._protokoll()
+        self.assertIn(self.app._t("dienste.log_favorit_ohne_port", name=self._name("klogsrv"),
+                                  port=kd.dienst("klogsrv").port), protokoll)
+        self.assertNotIn(self._neustart_zeile(), protokoll)
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.assertEqual(self.HEUTE, self.app._konsole_favoriten_startmarke("10.0.0.9"))
+
+    def test_ohne_lesbare_oder_ohne_gemerkte_marke_bleibt_es_beim_alten(self) -> None:
+        for gemerkt, jetzt in ((self.GESTERN, ""), ("", self.HEUTE)):
+            with self.subTest(gemerkt=gemerkt, jetzt=jetzt):
+                self.konsole.aufrufe.clear()
+                self.konsole.laufend.add("ftpsrv")
+                self._gemerkt(gemerkt)
+                self.konsole.marke = jetzt
+                self._programmstart()
+                self.assertEqual(["loader"], self.konsole.aufrufe)
+                self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+                self.assertEqual(gemerkt, self.app._konsole_favoriten_startmarke("10.0.0.9"))
+
+    def test_ein_fehlversuch_wird_nicht_je_favorit_wiederholt(self) -> None:
+        """ftpsrv steht selbst in der Liste und laeuft nicht: Die Marke ist nicht lesbar - eine Frage, nicht zwei."""
+        self._gemerkt(self.GESTERN, ("ftpsrv", "klogsrv"))
+        self.konsole.marke = self.HEUTE
+        self._programmstart()
+        self.assertEqual(["loader"], self.konsole.aufrufe)
+        self.assertEqual(1, len(self.konsole.marke_gefragt))
+
+    def test_der_knopf_traegt_nach_einem_neustart_nur_das_neue_ein(self) -> None:
+        """"Favoriten senden" fragt die Merkliste nicht. Traegt der Knopf einen Favoriten ein, gilt die Marke von jetzt -
+        was von vor dem Neustart noch in der Liste stand, faellt heraus und darf wieder von selbst hinaus."""
+        self._gemerkt(self.GESTERN, ("webfm",))
+        self.konsole.laufend.add("ftpsrv")
+        self.konsole.ohne_port.add("klogsrv")
+        self.konsole.marke = self.HEUTE
+        self._senden()
+        self.assertEqual({"klogsrv"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+        self.assertEqual(self.HEUTE, self.app._konsole_favoriten_startmarke("10.0.0.9"))
+
+    def test_der_knopf_laesst_eintraege_desselben_laufs_stehen(self) -> None:
+        for jetzt, marke_danach in ((self.HEUTE, self.HEUTE), ("", "")):
+            with self.subTest(jetzt=jetzt):
+                self._gemerkt(self.HEUTE, ("webfm",))
+                self.konsole.laufend.discard("klogsrv")
+                self.konsole.laufend.add("ftpsrv")
+                self.konsole.ohne_port.add("klogsrv")
+                self.konsole.marke = jetzt
+                self._senden()
+                self.assertEqual({"klogsrv", "webfm"}, self.app._konsole_favoriten_ohne_port("10.0.0.9"))
+                self.assertEqual(marke_danach, self.app._konsole_favoriten_startmarke("10.0.0.9"),
+                                 "nicht lesbar: keine Marke - dann gilt fuer alle das Bisherige")
+
+    def test_die_geleerte_liste_nimmt_ihre_marke_mit(self) -> None:
+        """Musste dieser Start den ELF-Loader selbst laden, leert er die Liste wie bisher - samt Marke."""
+        self._gemerkt(self.GESTERN)
+        self.konsole.laufend.discard("elfldr9021")
+        self._programmstart()
+        self.assertEqual(["loader", "ftpsrv", "klogsrv"], self.konsole.aufrufe)
+        self.assertEqual("", self.app._konsole_favoriten_startmarke("10.0.0.9"))
+
+    def test_die_marke_gilt_je_konsole(self) -> None:
+        self.app._konsole_favoriten_startmarke_setzen("10.0.0.8", self.GESTERN)
+        self._gemerkt(self.HEUTE)
+        self.app._konsole_favoriten_ohne_port_setzen("10.0.0.9", set())
+        self.assertEqual(self.GESTERN, self.app._konsole_favoriten_startmarke("10.0.0.8"))
+        self.assertEqual("", self.app._konsole_favoriten_startmarke("10.0.0.9"))
+        self.app._save_setting("konsole_favoriten_ohne_port_marke", {"10.0.0.9": 7})
+        self.assertEqual("", self.app._konsole_favoriten_startmarke("10.0.0.9"), "eine kaputte Einstellung gilt als keine")
+
+    def test_die_startmarke_fragt_den_eingestellten_port_und_dann_den_des_katalogs(self) -> None:
+        for eingestellt, antworten, erwartet, gefragt in (
+                (1337, {2121: self.HEUTE}, self.HEUTE, [1337, 2121]),
+                (1337, {1337: self.HEUTE}, self.HEUTE, [1337]),
+                (2121, {}, "", [2121]),
+                (1337, {1337: OSError("zu")}, "", [1337, 2121])):
+            with self.subTest(eingestellt=eingestellt, antworten=antworten):
+                fragen: list = []
+
+                def marke(host, port=2121, zeit=2.0, _a=antworten, _f=fragen):
+                    _f.append(port)
+                    wert = _a.get(port, "")
+                    if isinstance(wert, Exception):
+                        raise wert
+                    return wert
+
+                with mock.patch.object(kd, "startmarke", marke), \
+                        mock.patch.object(self.app, "_ps5_ftp_port", lambda e=eingestellt: e):
+                    self.assertEqual(erwartet, self.app._konsole_startmarke("10.0.0.9"))
+                self.assertEqual(gefragt, fragen)
+
+    def test_der_text_zum_neustart_steht_in_allen_sprachen(self) -> None:
+        texte = STRINGS["dienste.log_favoriten_neustart"]
+        self.assertEqual({"de", "en", "es", "it", "fr"}, set(texte))
+        for sprache, text in texte.items():
+            self.assertTrue(text.startswith("[INFO] ") and "{" not in text and "PS5" in text, sprache)
 
     def test_der_text_zum_laufenden_spiel_steht_in_allen_sprachen(self) -> None:
         for sprache, text in STRINGS["dienste.log_spiel_laeuft"].items():

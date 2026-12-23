@@ -15031,9 +15031,16 @@ class PS5ConverterGUI:
         return {str(s) for s in eintraege} if isinstance(eintraege, (list, tuple)) else set()
 
     def _konsole_favoriten_ohne_port_setzen(self, ip: str, schluessel: set) -> None:
-        """Merkt sich :meth:`_konsole_favoriten_ohne_port` je Adresse (zwei Konsolen = zwei Listen); speichert nur bei Aenderung."""
+        """Merkt sich :meth:`_konsole_favoriten_ohne_port` je Adresse (zwei Konsolen = zwei Listen); speichert nur bei Aenderung.
+
+        Eine geleerte Liste nimmt ihre Startmarke mit (:meth:`_konsole_favoriten_startmarke`).
+        """
         ip = str(ip or "").strip()
-        if not ip or set(schluessel) == self._konsole_favoriten_ohne_port(ip):
+        if not ip:
+            return
+        if not schluessel:
+            self._konsole_favoriten_startmarke_setzen(ip, "")
+        if set(schluessel) == self._konsole_favoriten_ohne_port(ip):
             return
         roh = self._load_setting("konsole_favoriten_ohne_port", {})
         alle = dict(roh) if isinstance(roh, dict) else {}
@@ -15042,6 +15049,46 @@ class PS5ConverterGUI:
         else:
             alle.pop(ip, None)
         self._save_setting("konsole_favoriten_ohne_port", alle)
+
+    def _konsole_favoriten_startmarke(self, ip: str) -> str:
+        """Die Startmarke der Konsole, bei der ihre Merkliste entstand (``konsole_favoriten_ohne_port_marke``) - oder ``""``."""
+        roh = self._load_setting("konsole_favoriten_ohne_port_marke", {})
+        wert = roh.get(str(ip or "").strip(), "") if isinstance(roh, dict) else ""
+        return wert if isinstance(wert, str) else ""
+
+    def _konsole_favoriten_startmarke_setzen(self, ip: str, marke: str) -> None:
+        """Merkt sich :meth:`_konsole_favoriten_startmarke` je Adresse; ``""`` nimmt den Eintrag heraus. Speichert nur bei Aenderung."""
+        ip = str(ip or "").strip()
+        marke = str(marke or "")
+        if not ip or marke == self._konsole_favoriten_startmarke(ip):
+            return
+        roh = self._load_setting("konsole_favoriten_ohne_port_marke", {})
+        alle = dict(roh) if isinstance(roh, dict) else {}
+        if marke:
+            alle[ip] = marke
+        else:
+            alle.pop(ip, None)
+        self._save_setting("konsole_favoriten_ohne_port_marke", alle)
+
+    def _konsole_startmarke(self, host: str) -> str:
+        """Die Startmarke der PS5 (:func:`konsole_dienste.startmarke`) - ueber den eingestellten FTP-Port, sonst den des Katalogs.
+
+        ``""``, wenn auf keinem der beiden ein ftpsrv antwortet, der sie nennt. Gefragt wird, ohne vorher in die Uebersicht
+        zu sehen: Die ist beim Senden der Favoriten schon aelter, und ftpsrv ist oft selbst der Favorit, der gerade erst
+        hinausging. Ein Port, auf dem nichts laeuft, kostet dabei die Wartezeit der Uebersicht (0,6 s) - die PS5 lehnt
+        dort nicht ab, sie antwortet nicht.
+        """
+        port = self._ps5_ftp_port()
+        eintrag = konsole_dienste.dienst("ftpsrv")
+        for nummer in dict.fromkeys((port, eintrag.port if eintrag is not None else port)):
+            try:
+                marke = konsole_dienste.startmarke(host, nummer)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Startmarke nicht lesbar (Port %s: %s)", nummer, exc)
+                marke = ""
+            if marke:
+                return marke
+        return ""
 
     def _konsole_favoriten_nachstarten(self, ip: str, uebersicht, favoriten=None, laeuft_melden: bool = False,
                                        von_selbst: bool = False):
@@ -15069,6 +15116,15 @@ class PS5ConverterGUI:
                 geht dann nicht noch einmal hinaus - eine Zeile sagt es. Bis
                 zum 19.12.2026 startete jeder Programmstart ihn erneut, obwohl
                 er vielleicht noch lief. "Favoriten senden" schickt ihn weiter.
+
+        Die Merkliste gilt, bis die Konsole neu anlaeuft. Das zeigt ihre
+        Startmarke (:meth:`_konsole_startmarke`, seit 23.12.2026): Sie wird mit
+        dem Eintrag gemerkt und verglichen, bevor ein Favorit liegen bleibt.
+        Bis dahin sah das Programm einen Neustart nur daran, dass es den
+        ELF-Loader selbst laden musste - mit einem Autoloader auf der Konsole
+        lief der schon, und der Favorit blieb bis zum Knopfdruck liegen. Ist
+        die Marke nicht lesbar (kein ftpsrv) oder keine gemerkt, bleibt es
+        dabei.
         """
         if not uebersicht.laeuft("elfldr9021"):
             return uebersicht
@@ -15076,6 +15132,23 @@ class PS5ConverterGUI:
             favoriten = self._konsole_favoriten()
         staende = {s.dienst.schluessel: s for s in uebersicht}
         ohne_port = self._konsole_favoriten_ohne_port(ip)
+        marke_alt = self._konsole_favoriten_startmarke(ip) if ohne_port else ""
+        marke_neu = ""
+        marke_fragen = True
+        hinzu: set = set()
+
+        def marke_jetzt() -> str:
+            """Erst gelesen, wenn es darauf ankommt - und nach einem Fehlversuch erst wieder, wenn ein Dienst dazukam
+            (ftpsrv ist oft selbst ein Favorit und laeuft erst, nachdem die Schleife ihn geschickt hat)."""
+            nonlocal marke_neu, marke_fragen
+            if not marke_neu and marke_fragen:
+                marke_neu = self._konsole_startmarke(ip)
+                marke_fragen = False
+            return marke_neu
+
+        def neu_angelaufen() -> bool:
+            return bool(marke_alt and marke_jetzt() and marke_jetzt() != marke_alt)
+
         gestartet = False
         for schluessel in favoriten:
             stand = staende.get(schluessel)
@@ -15088,15 +15161,31 @@ class PS5ConverterGUI:
                     self._konsole_tafel_melden("dienste.log_laeuft_schon", name=name)
                 continue
             if von_selbst and schluessel in ohne_port:
-                self._konsole_tafel_melden("dienste.log_favorit_ohne_port", name=name, port=stand.dienst.port)
-                continue
+                if neu_angelaufen():
+                    # Die Liste stammt von vor dem Neustart: Dann laeuft keiner ihrer Favoriten mehr, alle duerfen hinaus.
+                    ohne_port.clear()
+                    marke_alt = ""
+                    self._konsole_tafel_melden("dienste.log_favoriten_neustart")
+                else:
+                    self._konsole_tafel_melden("dienste.log_favorit_ohne_port", name=name, port=stand.dienst.port)
+                    continue
             ergebnis: dict = {}
             if self._konsole_dienst_starten(schluessel, ip, nur_wenn_aus=True, ergebnis=ergebnis):
                 ohne_port.discard(schluessel)
+                marke_fragen = True
             elif ergebnis.get("gesendet"):
                 ohne_port.add(schluessel)
+                hinzu.add(schluessel)
             gestartet = True
-        self._konsole_favoriten_ohne_port_setzen(ip, ohne_port)
+        if hinzu & ohne_port:
+            # Neue Eintraege gelten fuer DIESEN Lauf der Konsole. Was von vor einem Neustart noch in der Liste stand, faellt
+            # heraus ("Favoriten senden" prueft die Liste sonst nicht); ohne lesbare Marke gilt fuer alle das Bisherige.
+            if neu_angelaufen():
+                ohne_port &= hinzu
+            self._konsole_favoriten_ohne_port_setzen(ip, ohne_port)
+            self._konsole_favoriten_startmarke_setzen(ip, marke_jetzt())
+        else:
+            self._konsole_favoriten_ohne_port_setzen(ip, ohne_port)
         return konsole_dienste.pruefen(ip) if gestartet else uebersicht
 
     #: Schreibt der Takt das Ergebnis der laufenden Suche ins Hauptprotokoll?

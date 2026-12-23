@@ -679,6 +679,53 @@ def laufende_spiele(adresse: str, port: int = 2121, zeit: float = 2.0) -> "list[
     return sorted(gefunden)
 
 
+#: Der Ordner, dessen Aenderungszeit :func:`startmarke` liest: ``/dev`` legt die PS5 bei jedem Start neu an.
+STARTMARKE_ORDNER = "/dev"
+
+_STARTMARKE = re.compile(r"^213[ -](\d{14})(?:\.\d+)?$")
+
+
+def startmarke(adresse: str, port: int = 2121, zeit: float = 2.0) -> str:
+    """Eine Marke, die bis zum naechsten Start der PS5 gleich bleibt - ueber ftpsrv, nur gelesen. ``""``: nicht lesbar.
+
+    Es ist die Aenderungszeit des Ordners ``/dev`` (``MDTM``, 14 Ziffern, Weltzeit). An der PS5 gemessen am 23.12.2026
+    (FW 12.00, ftpsrv 1.16-ng-stable und 1.16.1-ng): ``213 20261223061048`` - die Zeit, zu der die Konsole an diesem Tag
+    anlief (Cooling Center nannte zur selben Zeit eine Laufzeit, die auf 06:10:28 zurueckfuehrt; die Geraetedateien in
+    ``/dev`` und die Ordner der Systemanwendungen unter ``/mnt/sandbox`` tragen 06:10 bis 06:11). Ueber eine halbe Stunde
+    und sechs gesendete Payloads (darunter ein Tausch von ftpsrv selbst) blieb der Wert derselbe.
+
+    Wozu: Das Programm merkt sich Favoriten, die ankamen, deren Port vom PC aus aber zu blieb, und schickt sie nicht noch
+    einmal von selbst - bis die Konsole neu anlaeuft. Das erkannte es bisher nur daran, dass es den ELF-Loader selbst laden
+    musste; laedt ihn ein Autoloader der Konsole, sah es den Neustart nicht.
+
+    Eine Anmeldung ohne Zugangsdaten, ein ``MDTM``, ein ``QUIT`` - nichts wird geschrieben oder geladen. Laeuft kein ftpsrv
+    auf ``port``, kennt er ``MDTM`` nicht oder antwortet er anders als erwartet: ``""`` (dann laesst sich ein Neustart so
+    nicht erkennen).
+
+    Auf den Gruss wartet die Abfrage hoechstens :data:`ZEITSCHRANKE` (wie die Uebersicht), erst danach gilt ``zeit``: Ein
+    Port, auf dem nichts laeuft, lehnt auf der PS5 nicht ab, er antwortet gar nicht - gemessen am 23.12.2026 kostete die
+    Frage dort die vollen 2,0 s, an ftpsrv selbst 12 bis 34 ms.
+    """
+    import ftplib  # erst hier: braucht nur das Senden der Favoriten
+
+    ftp = ftplib.FTP()
+    try:
+        ftp.connect(adresse, port, timeout=min(zeit, ZEITSCHRANKE))
+        if getattr(ftp, "sock", None) is not None:
+            ftp.sock.settimeout(zeit)
+        ftp.login()
+        antwort = str(ftp.sendcmd("MDTM " + STARTMARKE_ORDNER))
+    except ftplib.all_errors + (UnicodeError,):
+        antwort = ""
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors + (AttributeError,):
+            ftp.close()
+    treffer = _STARTMARKE.match(antwort.strip())
+    return treffer.group(1) if treffer else ""
+
+
 def _seite_lesen(adresse: str, port: int, pfad: str, zeit: float,
                  post: "bytes | None" = None) -> str:
     """Der Rumpf einer HTTP-Antwort - gelesen, bis die Konsole schliesst.

@@ -1444,8 +1444,10 @@ class StartwegTests(unittest.TestCase):
 class _FtpAttrappe:
     """Ersetzt ``ftplib.FTP``: haelt fest, was gefragt wurde; ``fehler`` wirft an der genannten Stelle."""
 
-    def __init__(self, namen=(), fehler: str = "", quit_fehler: bool = False) -> None:
+    def __init__(self, namen=(), fehler: str = "", quit_fehler: bool = False, antwort: str = "") -> None:
         self.namen = list(namen)
+        self.antwort = antwort
+        self.wartezeiten: list = []
         self.fehler = fehler
         self.quit_fehler = quit_fehler
         self.befehle: list[tuple] = []
@@ -1459,6 +1461,7 @@ class _FtpAttrappe:
             raise OSError("%s gescheitert" % name)
 
     def connect(self, adresse, port, timeout=None):
+        self.wartezeiten.append(timeout)
         self._schritt("connect", adresse, port)
 
     def login(self):
@@ -1467,6 +1470,13 @@ class _FtpAttrappe:
     def nlst(self, pfad):
         self._schritt("nlst", pfad)
         return list(self.namen)
+
+    def sendcmd(self, befehl):
+        self._schritt("sendcmd", befehl)
+        if self.antwort[:1] in ("4", "5"):
+            import ftplib
+            raise ftplib.error_perm(self.antwort)
+        return self.antwort
 
     def quit(self):
         self.befehle.append(("quit",))
@@ -1520,6 +1530,111 @@ class LaufendeSpieleTests(unittest.TestCase):
         ftp = _FtpAttrappe(self.GEMESSEN, quit_fehler=True)
         self.assertEqual(["PPSA01325"], self._lesen(ftp))
         self.assertEqual(("close",), ftp.befehle[-1])
+
+
+class StartmarkeTests(unittest.TestCase):
+    """Ist die PS5 neu angelaufen? Die Aenderungszeit von ``/dev`` ueber ftpsrv (23.12.2026)."""
+
+    #: Wie an der PS5 gemessen (FW 12.00, ftpsrv 1.16-ng-stable und 1.16.1-ng).
+    GEMESSEN = "213 20261223061048"
+
+    def _lesen(self, attrappe, **werte):
+        import ftplib
+        with mock.patch.object(ftplib, "FTP", attrappe):
+            return kd.startmarke("10.0.0.5", **werte)
+
+    def test_wie_an_der_konsole_gemessen(self):
+        ftp = _FtpAttrappe(antwort=self.GEMESSEN)
+        self.assertEqual("20261223061048", self._lesen(ftp))
+        self.assertEqual([("connect", "10.0.0.5", 2121), ("login",), ("sendcmd", "MDTM /dev"), ("quit",)], ftp.befehle,
+                         "nur gelesen, und am Ende abgemeldet")
+
+    def test_bruchteile_der_sekunde_und_zeilenende_stoeren_nicht(self):
+        for antwort in ("213 20261223061048.123", "213 20261223061048\r\n", "213-20261223061048"):
+            with self.subTest(antwort=antwort):
+                self.assertEqual("20261223061048", self._lesen(_FtpAttrappe(antwort=antwort)))
+
+    def test_eine_andere_antwort_ist_keine_marke(self):
+        for antwort in ("", "550 No such file or directory", "502 Command not implemented", "213 2026122306104",
+                        "213 202612230610480", "200 20261223061048", "213 gestern", "213 20261223061048 /dev"):
+            with self.subTest(antwort=antwort):
+                ftp = _FtpAttrappe(antwort=antwort)
+                self.assertEqual("", self._lesen(ftp))
+                self.assertEqual(("quit",), ftp.befehle[-1])
+
+    def test_der_eingestellte_port_gilt(self):
+        ftp = _FtpAttrappe(antwort=self.GEMESSEN)
+        self._lesen(ftp, port=1337)
+        self.assertEqual(("connect", "10.0.0.5", 1337), ftp.befehle[0])
+
+    def test_ohne_ftpsrv_leer_und_aufgeraeumt(self):
+        for stelle in ("connect", "login", "sendcmd"):
+            with self.subTest(stelle=stelle):
+                ftp = _FtpAttrappe(antwort=self.GEMESSEN, fehler=stelle)
+                self.assertEqual("", self._lesen(ftp))
+                self.assertIn(ftp.befehle[-1][0], ("quit", "close"))
+
+    def test_ein_scheiterndes_quit_schliesst(self):
+        ftp = _FtpAttrappe(antwort=self.GEMESSEN, quit_fehler=True)
+        self.assertEqual("20261223061048", self._lesen(ftp))
+        self.assertEqual(("close",), ftp.befehle[-1])
+
+    def test_auf_den_gruss_wird_nur_kurz_gewartet(self):
+        """Ein Port ohne Dienst antwortet auf der PS5 gar nicht: gemessen 2,0 s je Frage, bis die Wartezeit ablief."""
+        ftp = _FtpAttrappe(antwort=self.GEMESSEN)
+        self._lesen(ftp, zeit=5.0)
+        self.assertEqual([kd.ZEITSCHRANKE], ftp.wartezeiten)
+        ftp = _FtpAttrappe(antwort=self.GEMESSEN)
+        self._lesen(ftp, zeit=0.2)
+        self.assertEqual([0.2], ftp.wartezeiten, "eine kuerzere Vorgabe gilt")
+
+    def test_ein_stummer_port_kostet_nur_die_kurze_wartezeit(self):
+        """Am echten Anschluss: Die Gegenseite nimmt an und schweigt (wie ein Port, hinter dem kein ftpsrv steht)."""
+        import socket
+        import time
+        with socket.socket() as horcher:
+            horcher.bind(("127.0.0.1", 0))
+            horcher.listen(1)
+            beginn = time.monotonic()
+            self.assertEqual("", kd.startmarke("127.0.0.1", horcher.getsockname()[1], zeit=5.0))
+            dauer = time.monotonic() - beginn
+        self.assertGreaterEqual(dauer, kd.ZEITSCHRANKE * 0.8)
+        self.assertLess(dauer, 3.0, "es galt die lange Wartezeit")
+
+    def test_nach_dem_gruss_gilt_die_volle_wartezeit(self):
+        """Am echten Anschluss: ein Server, der gruesst, sich Zeit laesst und dann antwortet."""
+        import socket
+        import threading
+        import time
+
+        def bedienen(horcher) -> None:
+            verbindung, _ = horcher.accept()
+            with verbindung:
+                verbindung.sendall(b"220 bereit\r\n")
+                puffer = b""
+                while True:
+                    stueck = verbindung.recv(1024)
+                    if not stueck:
+                        return
+                    puffer += stueck
+                    while b"\r\n" in puffer:
+                        zeile, puffer = puffer.split(b"\r\n", 1)
+                        if zeile.startswith(b"USER"):
+                            verbindung.sendall(b"230 angemeldet\r\n")
+                        elif zeile.startswith(b"MDTM"):
+                            time.sleep(kd.ZEITSCHRANKE + 0.4)
+                            verbindung.sendall(b"213 20261223061048\r\n")
+                        elif zeile.startswith(b"QUIT"):
+                            verbindung.sendall(b"221 Goodbye\r\n")
+                            return
+
+        with socket.socket() as horcher:
+            horcher.bind(("127.0.0.1", 0))
+            horcher.listen(1)
+            faden = threading.Thread(target=bedienen, args=(horcher,), daemon=True)
+            faden.start()
+            self.assertEqual("20261223061048", kd.startmarke("127.0.0.1", horcher.getsockname()[1], zeit=5.0))
+            faden.join(5)
 
 
 if __name__ == "__main__":

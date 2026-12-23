@@ -63,6 +63,10 @@ on:
       - 'extract_icon_icns.py'
       - 'tests/test_macos_fassung.py'
       - 'tests/test_macos_ausloeser.py'
+      # Die Pruefung des Entpackwerkzeugs im Buendel (Schritt weiter unten)
+      - 'scripts/entpackwerkzeug_im_buendel.py'
+      - 'tests/test_pkg_werkzeug_faeden.py'
+      - 'tests/test_pkg_eboot.py'
       - 'ps5_validator/**'
       - 'requirements.txt'
       - '.github/workflows/macos-buendel.yml'
@@ -302,6 +306,27 @@ jobs:
           "$EXE" convert "$T/Spiel" --to pkg -o "$T/Testspiel.pkg"
           test "$(head -c 4 "$T/Testspiel.pkg" | od -An -c | tr -d ' ')" = '177FIH'
           echo "OK - die Befehlszeile im Buendel baut ein Paket."
+
+      - name: .NET-Laufzeit fuer das Entpackwerkzeug
+        # Das Entpackwerkzeug der Seite "PKG / FPKG" (PS5-PKG-Tool) braucht die .NET-10-Laufzeit. Im Buendel liegt sie nicht,
+        # der Anwender installiert sie selbst; fuer den naechsten Schritt holt sie der Laeufer. Erst hier, nach dem Bau -
+        # sie geht so sicher nicht ins Buendel ein.
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Entpackwerkzeug im fertigen Buendel - mehrere Kerne wie einer?
+        # Seit dem 22.12.2026 entpackt ffpfsc-pkg-tool die Bloecke eines Stuecks auf mehreren Faeden. Gemessen war das nur
+        # unter Windows; die Fassungen osx-arm64 und osx-x64 liefen bis dahin nie. Das Skript baut mit der Dump-Forge-
+        # Befehlszeile aus dem Buendel ein Paket (rund 70 MB), entpackt es mit dem Werkzeug aus dem Buendel mit 1, 2 und 8
+        # Faeden und vergleicht jede Datei per SHA-256. Fehlt eine Voraussetzung oder wird ein Test uebersprungen, ist der
+        # Schritt rot - ein stilles Ueberspringen saehe sonst wie ein Erfolg aus.
+        timeout-minutes: 10
+        run: |
+          set -e
+          dotnet --list-runtimes
+          PS5CONV_KONFIGORDNER="$RUNNER_TEMP/ps5conv_ci" .venv-macos/bin/python \
+            scripts/entpackwerkzeug_im_buendel.py "dist/PS5 Dump & Image Converter.app/Contents"
 
       - name: Abbild ablegen
         uses: actions/upload-artifact@v7
