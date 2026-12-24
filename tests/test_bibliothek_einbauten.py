@@ -47,6 +47,8 @@ pruefumgebung.umlenken("bibliothek_einbauten")
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import bibliothek as bib           # noqa: E402
 from ps5_validator.utils import bibliothek_app              # noqa: E402
+from ps5_validator.utils import shadowmount_api             # noqa: E402
+from ps5_validator.utils import shadowmount_generation as sm_gen  # noqa: E402
 from ps5_validator.utils import titelstart                  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
@@ -301,6 +303,135 @@ class KonsoleTests(unittest.TestCase):
             return fs[pfad]
 
         self.assertIsNone(bib.einbauten_auf_konsole(None, "/x", auflisten=auflisten))
+
+
+class ZusammenlegenTests(unittest.TestCase):
+    """Ab ShadowMount+ 1.7beta14a liegt das fakelib des Backport-Ordners UEBER dem des Spiels (Quelltext, 24.12.2026)."""
+
+    SPIEL = "/data/homebrew/PPSA00002-app"
+    UEBER = "/data/homebrew/backports/PPSA00002"
+
+    def _fs(self, *, im_backport: str = "fakelib", im_spiel: tuple = ("fakelib",)) -> dict:
+        fs = {
+            "/data/homebrew": {"dirs": ["backports", "PPSA00002-app"], "files": []},
+            "/data/homebrew/backports": {"dirs": ["PPSA00002"], "files": []},
+            self.UEBER: {"dirs": [im_backport], "files": []},
+            self.UEBER + "/" + im_backport: {"dirs": [], "files": [("libScePlayGo.sprx", 3), ("FW4", 0)]},
+            self.SPIEL: {"dirs": list(im_spiel), "files": [("eboot.bin", 1)]},
+        }
+        for name in im_spiel:
+            fs[self.SPIEL + "/" + name] = {"dirs": ["fw10"], "files": [("libSceAmpr.sprx", 10)]}
+        return fs
+
+    def _lesen(self, fs: dict, fassung: "str | None", kind: str = "folder") -> tuple:
+        gui = _bare_gui()
+        gefragt: list = []
+
+        def auflisten(_ftp, pfad: str) -> dict:
+            if pfad not in fs:
+                raise OSError("550 %s" % pfad)
+            return fs[pfad]
+
+        def fragen() -> str:
+            gefragt.append(1)
+            return fassung or ""
+
+        eintraege = [{"path": self.SPIEL, "kind": kind, "title_id": "PPSA00002", "ps5": True, "meta": {}},
+                     {"path": self.SPIEL + "2", "kind": kind, "title_id": "PPSA00002", "ps5": True, "meta": {}}]
+        with mock.patch.object(GUI, "_AMPR_GEN_SCANPFADE", ("/data/homebrew",)), \
+                mock.patch.object(gui, "_ampr_ftp_is_dir", lambda _f, p: p in fs), \
+                mock.patch.object(gui, "_ampr_ftp_browse", auflisten):
+            erg = gui._bibliothek_ps5_einbauten(None, eintraege, sm_fassung=fragen)
+        return erg[self.SPIEL], len(gefragt)
+
+    def test_die_schwelle_liegt_bei_1_7beta14(self) -> None:
+        for fassung, soll in (("1.7beta12", False), ("1.7beta13", False), ("1.7beta13a", False), ("1.7beta13b", False),
+                              ("1.17beta13b", False), ("1.7beta14", True), ("1.7beta14a", True), ("1.7beta15", True),
+                              ("1.8", True), ("", True), ("unbekannt", True)):
+            with self.subTest(fassung=fassung):
+                self.assertIs(soll, sm_gen.backport_legt_zusammen(fassung))
+
+    def test_die_beiliegende_fassung_legt_zusammen(self) -> None:
+        """Ohne Antwort der Konsole gilt die Regel der beiliegenden Datei - faellt sie darunter, stimmt die Vorgabe nicht mehr."""
+        dateien = list((PROJEKT / "helloworld").glob("shadowmountplus_v*.elf"))
+        self.assertEqual(1, len(dateien))
+        fassung = dateien[0].stem.partition("_v")[2]
+        self.assertTrue(sm_gen.backport_legt_zusammen(fassung), fassung)
+
+    def test_neue_fassung_zaehlt_das_fakelib_des_spiels_mit(self) -> None:
+        erg, gefragt = self._lesen(self._fs(), "1.7beta14a")
+        self.assertTrue(erg["playgo"], "aus dem Backport-Ordner")
+        self.assertTrue(erg["ampr"], "aus dem fakelib des Spiels")
+        self.assertEqual(["fw4"], erg["backport"], "die Zielfirmware des Backport-Ordners geht vor")
+        self.assertTrue(erg["mit_spiel"])
+        self.assertEqual(self.UEBER, erg["ueber"])
+        self.assertEqual(1, gefragt, "Die Fassung wird einmal gefragt, nicht je Spiel.")
+
+    def test_alte_fassung_zaehlt_nur_den_backport_ordner(self) -> None:
+        erg, _ = self._lesen(self._fs(), "1.7beta13b")
+        self.assertTrue(erg["playgo"])
+        self.assertFalse(erg["ampr"])
+        self.assertNotIn("mit_spiel", erg)
+        self.assertNotIn("spiel_offen", erg)
+
+    def test_fakelib2_im_backport_ordner_bleibt_allein(self) -> None:
+        erg, gefragt = self._lesen(self._fs(im_backport="fakelib2"), "1.7beta14a")
+        self.assertFalse(erg["ampr"])
+        self.assertNotIn("mit_spiel", erg)
+        self.assertEqual(0, gefragt, "Ohne fakelib im Backport-Ordner ist die Fassung egal.")
+
+    def test_fakelib2_im_spiel_zaehlt_nicht_sein_fakelib_schon(self) -> None:
+        erg, _ = self._lesen(self._fs(im_spiel=("fakelib2",)), "1.7beta14a")
+        self.assertFalse(erg["ampr"], "ShadowMount+ liest hier nur <Spiel>/fakelib.")
+        self.assertNotIn("mit_spiel", erg)
+        erg, _ = self._lesen(self._fs(im_spiel=("fakelib", "fakelib2")), "1.7beta14a")
+        self.assertTrue(erg["ampr"])
+        self.assertTrue(erg["mit_spiel"])
+
+    def test_ein_abbild_bleibt_als_offen_gekennzeichnet(self) -> None:
+        erg, _ = self._lesen(self._fs(), "1.7beta14a", kind="ffpkg")
+        self.assertTrue(erg["playgo"])
+        self.assertFalse(erg["ampr"])
+        self.assertTrue(erg["spiel_offen"], "In das Abbild sieht niemand hinein - nicht verschweigen.")
+
+    def test_die_marke_des_spiels_gilt_wenn_der_backport_keine_hat(self) -> None:
+        backport = bib.einbauten_bewerten(["fakelib/libSceAmpr.sprx"])
+        spiel = bib.einbauten_bewerten(["fakelib/fw10/libSceRtc.sprx"])
+        self.assertEqual(["fw10"], bib.einbauten_zusammenlegen(backport, spiel)["backport"])
+        self.assertEqual([], backport["backport"], "Das Original bleibt unveraendert.")
+
+    def test_fakelib2_wird_nie_zusammengelegt(self) -> None:
+        """Auf dem Rechner prueft nur die Funktion selbst - dort fragt kein Aufrufer vorher nach dem Ordner."""
+        backport = bib.einbauten_bewerten(["fakelib2/libScePlayGo.sprx"])
+        spiel = bib.einbauten_bewerten(["fakelib/libSceAmpr.sprx"])
+        for im_spiel in (spiel, None):
+            with self.subTest(spiel=im_spiel is not None):
+                self.assertEqual(backport, bib.einbauten_zusammenlegen(backport, im_spiel))
+
+    def test_die_fassung_der_konsole_wird_gefragt(self) -> None:
+        gui = _bare_gui()
+        antwort = shadowmount_api.Antwort(True, {"status": 0, "shadowmount_version": "1.7beta13"}, "")
+        with mock.patch.object(shadowmount_api, "fassung", return_value=antwort) as frage:
+            self.assertEqual("1.7beta13", gui._bibliothek_sm_fassung("192.0.2.1"))
+            self.assertEqual("", gui._bibliothek_sm_fassung(""))
+        frage.assert_called_once_with(host="192.0.2.1")
+        with mock.patch.object(shadowmount_api, "fassung",
+                               return_value=shadowmount_api.Antwort(False, {}, "nicht erreichbar")):
+            self.assertEqual("", gui._bibliothek_sm_fassung("192.0.2.1"))
+
+    def test_auf_dem_rechner_zaehlen_beide(self) -> None:
+        with tempfile.TemporaryDirectory() as ordner:
+            basis = Path(ordner)
+            gui = _bare_gui()
+            gui._bibliothek_bildspeicher = lambda: bib.Bildspeicher(str(basis / "cover"))
+            pfad = _dump(basis, "PPSA00005-app", {"eboot.bin": b"e", "fakelib/libSceAmpr.sprx": b"a"})
+            ueber = _dump(basis, "backports_PPSA00005", {"fakelib/libScePlayGo.sprx": b"p"})
+            with mock.patch.object(gui, "_bibliothek_backport_ordner", return_value=ueber):
+                erg = gui._bibliothek_einbauten({"path": pfad, "kind": "folder", "title_id": "PPSA00005"})
+                offen = gui._bibliothek_einbauten({"path": str(basis / "x.unbekannt"), "kind": "unbekannt",
+                                                   "title_id": "PPSA00005"})
+        self.assertTrue(erg["ampr"] and erg["playgo"] and erg["mit_spiel"])
+        self.assertTrue(offen["playgo"] and offen["spiel_offen"])
 
 
 class BildspeicherTests(unittest.TestCase):
@@ -609,6 +740,20 @@ class SeitenTests(unittest.TestCase):
                 self.zustand["details"](self._eintrag(pfad))
                 self.assertIn(stueck, feld.cget("text"))
                 self.assertEqual(farbe, str(feld.cget("fg")))
+
+    def test_die_detailzeile_sagt_was_mitzaehlt(self) -> None:
+        """Ab ShadowMount+ 1.7beta14a: das fakelib des Spiels zaehlt mit - oder es ist nicht einsehbar."""
+        feld = self.zustand["zeilen"]["einbauten"]
+        grund = {"zustand": "ok", "ordner": "fakelib", "ampr": True, "ueber": "/data/homebrew/backports/PPSA01325"}
+        for zusatz in ("mit_spiel", "spiel_offen"):
+            with self.subTest(zusatz=zusatz):
+                self.zustand["ansicht"]["einbauten"][self.alle] = dict(grund, **{zusatz: True})
+                self.zustand["details"](self._eintrag(self.alle))
+                self.assertIn(self.app._t("library.einbauten_zusatz." + zusatz), feld.cget("text"))
+                self.assertIn("backports/PPSA01325", feld.cget("text"))
+        self.zustand["ansicht"]["einbauten"][self.alle] = dict(grund)
+        self.zustand["details"](self._eintrag(self.alle))
+        self.assertNotIn("1.7beta14a", feld.cget("text"))
 
     def _chip_texte(self, eintrag: dict) -> list:
         """Die Texte der Chips einer Karte - von links nach rechts, von oben nach unten."""

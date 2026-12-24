@@ -866,7 +866,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   la mention « fakelib2 masque fakelib » apparaît : ShadowMount+ ne lit alors que
   <code>fakelib2</code>. À partir de la 1.7beta14a, ShadowMount+ superpose un <code>fakelib</code> du
   dossier de backport au <code>fakelib</code> du jeu (pour un même nom de fichier, c'est le dossier de
-  backport qui compte) ; l'affichage ne nomme alors toujours que le dossier de backport. Dans une image sur la PS5 (aussi dans un <code>.ffpkg</code>)
+  backport qui compte). L'affichage compte alors les deux ensemble et l'indique entre parenthèses : « plus le
+  fakelib du jeu ». Si une version plus ancienne tourne sur la PS5, seul le dossier de backport compte ; si
+  ShadowMount+ ne répond pas, la règle de la version fournie s'applique. Si le programme ne peut pas regarder dans
+  le jeu à côté du dossier de backport, on lit « le fakelib dans le jeu n’est pas consultable ». Dans une image sur la PS5 (aussi dans un <code>.ffpkg</code>)
   et dans un paquet installé (sans dossier <code>backports</code>), le
   programme ne peut pas regarder – on lit alors « impossible à déterminer », jamais
   « aucune ».</p>
@@ -946,7 +949,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   convertir, supprimer, monter et démonter, <em>Fermer le jeu</em> et la
   copie sur la console sont assurés par l'application <em>PS5 Cooling &amp; System
   Center</em> sur la console (port&nbsp;8086). Elle doit y tourner ;
-  la version 2.17.0 est fournie avec le programme. Pour copier sur la console, déplacer,
+  la version 2.17.1 est fournie avec le programme. Pour copier sur la console, déplacer,
   convertir et supprimer, une fenêtre s'ouvre : elle montre les destinations que la
   console propose (ce qui n'est pas possible est verrouillé et en indique la raison ; un jeu PS4, par exemple, ne peut aller que sur un lecteur USB ou M.2 pour ShadowMount+) et, après
   le démarrage, la progression. Si vous fermez la fenêtre pendant une opération,

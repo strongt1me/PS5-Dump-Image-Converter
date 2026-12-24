@@ -864,7 +864,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the note “fakelib2 hides fakelib” appears: ShadowMount+ then reads only
   <code>fakelib2</code>. From 1.7beta14a, ShadowMount+ lays a <code>fakelib</code> from the
   backport folder over the game's <code>fakelib</code> (for the same file name, the backport
-  folder counts); the display then still names only the backport folder. Into an image on the PS5 (also into an <code>.ffpkg</code>)
+  folder counts). The display then counts both together and says so in brackets: “plus the
+  game’s fakelib”. If an older version runs on the PS5, only the backport folder counts; if
+  ShadowMount+ does not answer, the rule of the bundled version applies. If the program cannot look into the
+  game beside the backport folder, it says “fakelib inside the game cannot be viewed”. Into an image on the PS5 (also into an <code>.ffpkg</code>)
   and into an installed package (without a <code>backports</code> folder), the
   program cannot look &ndash; there it says “cannot be determined”, never
   “none”.</p>
@@ -941,7 +944,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   converting, deleting, mounting and unmounting, <em>Close game</em> and
   copying on the console are done by the app <em>PS5 Cooling &amp; System
   Center</em> on the console (port&nbsp;8086). It must be running there;
-  version 2.17.0 comes with the program. For copying on the console, moving,
+  version 2.17.1 comes with the program. For copying on the console, moving,
   converting and deleting, a window opens: It shows the targets the
   console offers (what does not work is locked and names the reason &ndash; a PS4 game, for example, may only go to a USB or M.2 drive for ShadowMount+) and, after
   the start, the progress. If you close the window during a job,

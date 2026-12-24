@@ -6,6 +6,13 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.11 – in Vorbereitung
+
+- **Behoben:** Die Bibliothek nannte bei Spielen mit Backport-Ordner nur dessen Einbauten. Ab ShadowMount+ 1.7beta14a zählt auch das `fakelib` des Spiels; ein AMPR EMU oder PlayGo dort steht jetzt ebenfalls da. Läuft auf der PS5 eine ältere Fassung, zählt wie bisher nur der Backport-Ordner.
+- **Aktualisiert:** PS5 Cooling & System Center 2.17.0 → 2.17.1 (behebt Fehler bei Spielen mit Backport-Ordner und passt zu ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (neuer Knopf „M2“ für Linux auf einer M.2) und ps5upload 13.1.57 → 14.0.0 (laut Autor bisher nur wenig an einer echten PS5 erprobt).
+
+---
+
 ## v2.0.10 – 24.12.2026
 
 - **Geändert:** Die Bibliothek sieht jetzt aus wie der Bereich „Spiele“ im PS5 Cooling & System Center: dunkelblaue Karten mit Titelbild, Marken und denselben Knöpfen, dazu Suche, Sortierung und die Wahl zwischen Kacheln und Liste.

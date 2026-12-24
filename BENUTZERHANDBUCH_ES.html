@@ -863,7 +863,10 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   aparece el aviso “fakelib2 oculta a fakelib”: ShadowMount+ lee entonces solo
   <code>fakelib2</code>. Desde 1.7beta14a, ShadowMount+ coloca un <code>fakelib</code> de la
   carpeta de backport sobre el <code>fakelib</code> del juego (con el mismo nombre de archivo cuenta la
-  carpeta de backport); la vista sigue mostrando entonces solo la carpeta de backport. En una imagen en la PS5 (también en un <code>.ffpkg</code>)
+  carpeta de backport). La vista cuenta entonces ambas juntas y lo indica entre paréntesis: “más el
+  fakelib del juego”. Si en la PS5 se ejecuta una versión anterior, solo cuenta la carpeta de backport; si
+  ShadowMount+ no responde, se aplica la regla de la versión incluida. Si el programa no puede mirar dentro del
+  juego junto a la carpeta de backport, aparece “el fakelib dentro del juego no se puede ver”. En una imagen en la PS5 (también en un <code>.ffpkg</code>)
   y en un paquete instalado (sin carpeta <code>backports</code>) el
   programa no puede mirar &ndash; ahí figura “no se puede determinar”, nunca
   “ninguna”.</p>
@@ -936,7 +939,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   convertir, eliminar, montar y desmontar, <em>Cerrar juego</em> y
   copiar en la consola los realiza la app <em>PS5 Cooling &amp; System
   Center</em> en la consola (puerto&nbsp;8086). Debe estar ejecutándose allí;
-  la versión 2.17.0 se incluye con el programa. Para copiar en la consola, mover,
+  la versión 2.17.1 se incluye con el programa. Para copiar en la consola, mover,
   convertir y eliminar se abre una ventana: muestra los destinos que ofrece la
   consola (lo que no es posible queda bloqueado e indica el motivo; un juego de PS4, por ejemplo, solo puede ir a una unidad USB o M.2 para ShadowMount+) y, tras
   el inicio, el progreso. Si la ventana se cierra durante una operación,

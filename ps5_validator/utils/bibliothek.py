@@ -851,8 +851,8 @@ def rueckgaengig(protokoll: str,
 #: und ``resolve_backport_path_for_title`` stehen nicht im Diff, ``config.ini.example`` auch nicht - die Reihenfolge hier gilt weiter.
 #: NEU in ``sm_fakelib.c`` (``init_cache_context``, ``rebuild_fakelib_cache``): Gewinnt das ``fakelib`` eines Backport-Ordners, kopiert
 #: der Cache zuerst das ``fakelib`` des SPIELS hinein und den Backport-Ordner darueber (gleicher Dateiname: der Backport gewinnt); ein
-#: ``fakelib2`` bleibt allein. Bis 1.7beta13 blieb das ``fakelib`` des Spiels in dem Fall ungelesen. Die Anzeige der Einbauten
-#: (``_bibliothek_ps5_einbauten``) nennt dann weiter nur den Backport-Ordner - sie kennt die Fassung auf der Konsole nicht.
+#: ``fakelib2`` bleibt allein. Bis 1.7beta13b blieb das ``fakelib`` des Spiels in dem Fall ungelesen. Die Anzeige der Einbauten
+#: rechnet seit dem 24.12.2026 beide zusammen (:func:`einbauten_zusammenlegen`, je nach laufender Fassung).
 #: Ausserdem merkt sich ``sm_scan.c`` ein gescheitertes Backport-Overlay nicht mehr (der naechste Start versucht es neu).
 #: Seit dem 23.12.2026 lag 1.7beta13 bei; Diff 1.7beta12 bis 1.7beta13 gelesen: ``sm_fakelib.c``, ``sm_scan.c``,
 #: ``sm_pkg_backport.c``, ``config.ini.example`` und ``docs/`` unveraendert, neu nur ShellCore-Adressen (Firmware 14.00
@@ -879,9 +879,10 @@ FAKELIB_REIHENFOLGE: tuple[str, ...] = tuple(
 #: Ergebnisse je Abbild; aendert sich die Regel, gelten gemerkte Ergebnisse
 #: mit einer anderen Nummer nicht mehr. 2: seit 27.09.2026 mit
 #: ``ampr_verdeckt``. 3: seit 17.11.2026 mit ``packverfahren`` (LZ4 oder zstd). 4: seit 18.11.2026 ist ``packverfahren``
-#: bei einer fremden ``.pak`` ohne AMPR-Namen leer (vorher "lz4"). Aendert sich
+#: bei einer fremden ``.pak`` ohne AMPR-Namen leer (vorher "lz4"). 5: seit 24.12.2026 mit ``fakelib`` (die Marken dieses
+#: Ordners fuer sich, auch wenn ein ``fakelib2`` daneben liegt). Aendert sich
 #: ``FAKELIB_REIHENFOLGE``, muss die Nummer mit - ``test_einbau_warnungen`` haelt beide zusammen fest.
-EINBAU_REGEL = 4
+EINBAU_REGEL = 5
 
 #: Womit die Wurzeldateien eines zstd-Packs beginnen (``ampr_zstd.index``, ``ampr_zstd-000.pak``) und die eines LZ4-Packs
 #: (``ampr_assets.index``, ``ampr_assets-000.pak``). Eine andere ``.pak`` in der Wurzel zaehlt als Asset-Schicht (so erkennt sie
@@ -938,13 +939,15 @@ def einbauten_bewerten(dateien: Iterable[str], *, ordner: Iterable[str] = (),
 
     Returns:
         ``{"ordner", "verdeckt", "ampr", "playgo", "backport", "assetpack",
-        "packverfahren", "ampr_verdeckt", "regel"}``: der Bibliotheksordner,
+        "packverfahren", "ampr_verdeckt", "fakelib", "regel"}``: der Bibliotheksordner,
         der nach :data:`FAKELIB_REIHENFOLGE` gilt (``""`` ohne), ob er einen
         zweiten verdeckt, die Marken darin, die BACKPORT-Firmwareordner
         (sortiert), ob ein Asset-Pack da ist und womit es gepackt ist
         (``"lz4"``, ``"zstd"``, ohne Pack ``""``; ein Spiel mit beiden gilt
         als zstd), ob ein AMPR EMU nur im **verdeckten** Ordner liegt (dort
-        wirkt er nicht) und :data:`EINBAU_REGEL`.
+        wirkt er nicht), die Marken des Ordners ``fakelib`` fuer sich
+        (``None`` ohne ihn, siehe :func:`einbauten_zusammenlegen`) und
+        :data:`EINBAU_REGEL`.
     """
     inhalt: dict[str, set[str]] = {name: set() for name in FAKELIB_REIHENFOLGE}
     unterordner: dict[str, set[str]] = {name: set() for name in FAKELIB_REIHENFOLGE}
@@ -977,26 +980,65 @@ def einbauten_bewerten(dateien: Iterable[str], *, ordner: Iterable[str] = (),
         if rel:
             _merken(rel.split("/"), False)
 
+    def _marken(name: str) -> dict[str, Any]:
+        marken = inhalt.get(name, set())
+        return {
+            "ampr": AMPR_DATEI.lower() in marken,
+            "playgo": PLAYGO_DATEI.lower() in marken,
+            # Zwei Schreibweisen: ein Ordner ``fw10`` (BackPork Kitchen) und die leere Markierungsdatei ``FW4`` in
+            # fakelib selbst - so legt dieses Programm seinen Satz ab (``ps5_backport.fakelib_dateien``). Bis zum
+            # 29.10.2026 kannte die Bibliothek nur die Ordnerform; ein hier gebauter Backport blieb ohne Marke.
+            "backport": sorted((n for n in unterordner.get(name, set()) | marken
+                                if BACKPORT_ORDNER.fullmatch(n)),
+                               key=lambda n: (len(n), n)),
+        }
+
     gilt = next((name for name in FAKELIB_REIHENFOLGE if name in vorhanden), "")
-    marken = inhalt.get(gilt, set())
-    ampr = AMPR_DATEI.lower() in marken
+    geltend = _marken(gilt)
+    ampr = geltend["ampr"]
     return {
         "ordner": gilt,
         "verdeckt": len(vorhanden) > 1,
-        "ampr": ampr,
-        "playgo": PLAYGO_DATEI.lower() in marken,
-        # Zwei Schreibweisen: ein Ordner ``fw10`` (BackPork Kitchen) und die leere Markierungsdatei ``FW4`` in
-        # fakelib selbst - so legt dieses Programm seinen Satz ab (``ps5_backport.fakelib_dateien``). Bis zum
-        # 29.10.2026 kannte die Bibliothek nur die Ordnerform; ein hier gebauter Backport blieb ohne Marke.
-        "backport": sorted((n for n in unterordner.get(gilt, set()) | marken
-                            if BACKPORT_ORDNER.fullmatch(n)),
-                           key=lambda n: (len(n), n)),
+        **geltend,
         "assetpack": assetpack,
         "packverfahren": ("zstd" if zstd else ("lz4" if lz4 else "")) if assetpack else "",
         "ampr_verdeckt": not ampr and any(
             AMPR_DATEI.lower() in inhalt[name] for name in vorhanden if name != gilt),
+        "fakelib": _marken(_smgen.FAKELIB) if _smgen.FAKELIB in vorhanden else None,
         "regel": EINBAU_REGEL,
     }
+
+
+def einbauten_zusammenlegen(backport: dict[str, Any], spiel: dict[str, Any] | None) -> dict[str, Any]:
+    """Backport-Ordner und Spiel zusammen - so liest ShadowMount+ sie ab 1.7beta14a.
+
+    Nur ``fakelib`` und ``fakelib`` zaehlen zusammen: Ein ``fakelib2`` im Backport-Ordner bleibt allein, und ein
+    ``fakelib2`` im Spiel liest ShadowMount+ nicht, sobald der Backport-Ordner ein ``fakelib`` hat. Bei der Zielfirmware
+    geht der Backport-Ordner vor (gleicher Dateiname: seine Datei gewinnt); nennt er keine, gilt die des Spiels.
+
+    Args:
+        backport: :func:`einbauten_bewerten` des Backport-Ordners.
+        spiel: Dasselbe fuer das Spiel - ``None``, wenn niemand hineinsehen kann (Abbild oder Paket auf der Konsole,
+            unlesbarer Ordner).
+
+    Returns:
+        Eine Kopie von ``backport``; dazu ``"mit_spiel": True``, wenn ein ``fakelib`` des Spiels eingerechnet ist, oder
+        ``"spiel_offen": True``, wenn offen bleibt, ob das Spiel eines hat.
+    """
+    ergebnis = dict(backport)
+    if ergebnis.get("ordner") != _smgen.FAKELIB:
+        return ergebnis
+    if spiel is None:
+        ergebnis["spiel_offen"] = True
+        return ergebnis
+    dazu = spiel.get("fakelib")
+    if not dazu:
+        return ergebnis
+    ergebnis["mit_spiel"] = True
+    for merkmal in ("ampr", "playgo"):
+        ergebnis[merkmal] = bool(ergebnis.get(merkmal) or dazu.get(merkmal))
+    ergebnis["backport"] = list(ergebnis.get("backport") or dazu.get("backport") or ())
+    return ergebnis
 
 
 def einbauten_auf_konsole(ftp: Any, pfad: str, *,

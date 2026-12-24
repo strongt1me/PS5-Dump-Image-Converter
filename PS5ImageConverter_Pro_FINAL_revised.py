@@ -55058,14 +55058,18 @@ class PS5ConverterGUI:
                 # ihrer anzuzeigen (Runde 2, 28.11.2026).
                 return {"zustand": "unbekannt", "grund": "unlesbar"}
             if auswertung.get("ordner"):
+                # Auf dem Rechner gilt die Regel der beiliegenden Fassung: Ab ShadowMount+ 1.7beta14a zaehlen die fakelib des
+                # Backport-Ordners und die des Spiels zusammen.
+                im_spiel = self._bibliothek_einbauten_im_spiel(eintrag, pruefen)
+                if sm_gen.backport_legt_zusammen():
+                    auswertung = bibliothek_bestand.einbauten_zusammenlegen(
+                        auswertung, im_spiel if im_spiel.get("zustand") == "ok" else None)
                 ergebnis = dict(auswertung, zustand="ok", ueber=ueber.replace("\\", "/"))
-                # Der Vorrang gilt nur fuer die fakelib: Ein Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner.
-                # Bis zum 28.11.2026 fehlte es dann in der Einbauten-Zeile und den Kacheln (Gesamtpruefung) - mit Verfahren.
-                if not ergebnis.get("assetpack"):
-                    im_spiel = self._bibliothek_einbauten_im_spiel(eintrag, pruefen)
-                    if im_spiel.get("assetpack"):
-                        ergebnis["assetpack"] = True
-                        ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
+                # Ein Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner. Bis zum 28.11.2026 fehlte es dann in der
+                # Einbauten-Zeile und den Kacheln (Gesamtpruefung) - mit Verfahren.
+                if not ergebnis.get("assetpack") and im_spiel.get("assetpack"):
+                    ergebnis["assetpack"] = True
+                    ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
                 return ergebnis
         return self._bibliothek_einbauten_im_spiel(eintrag, pruefen)
 
@@ -55099,7 +55103,7 @@ class PS5ConverterGUI:
         return ergebnis
 
     def _bibliothek_ps5_einbauten(self, ftp, eintraege, *, generation=None,
-                                  fortschritt=None) -> dict[str, dict]:
+                                  fortschritt=None, sm_fassung=None) -> dict[str, dict]:
         """Die Einbauten der Konsoleneintraege - ueber eine offene FTP-Verbindung.
 
         Nach der Reihenfolge von ShadowMount+ 1.7beta2 (am Quelltext
@@ -55109,9 +55113,14 @@ class PS5ConverterGUI:
         Kennung, gewinnt der des Spiels. Traegt es keinen Bibliotheksordner,
         zaehlt der des Spiels. In ein Abbild oder ein installiertes Paket
         sieht FTP nicht hinein - ohne ``backports`` bleibt die Frage dort offen.
+        Ab ShadowMount+ 1.7beta14a zaehlen die ``fakelib`` beider zusammen
+        (``bibliothek.einbauten_zusammenlegen``).
         Nur Verzeichnislisten, keine Datei wird uebertragen.
 
         Args:
+            sm_fassung: Liefert die Fassung des laufenden ShadowMount+ (leer: unbekannt)
+                oder ``None``. Gefragt wird hoechstens einmal und nur, wenn es einen
+                Backport-Ordner mit ``fakelib`` gibt.
             fortschritt: Die ``SuchlaufAnzeige`` oder ``None``; gemeldet wird die
                 Stufe ``einbauten`` je Eintrag. Beendet wird sie hier nicht - das
                 tut der Lader, der diese Methode ruft.
@@ -55125,6 +55134,7 @@ class PS5ConverterGUI:
             ftp, self._AMPR_GEN_SCANPFADE, ist_ordner=self._ampr_ftp_is_dir,
             auflisten=self._ampr_ftp_browse)
         ergebnisse: dict[str, dict] = {}
+        zusammen: "bool | None" = None
         alle = list(eintraege)
         for nummer, eintrag in enumerate(alle, start=1):
             if generation is not None and generation != getattr(
@@ -55150,14 +55160,20 @@ class PS5ConverterGUI:
                     # Der backports-Ordner geht vor, ist aber nicht lesbar: nicht die verdeckte fakelib des Spiels zeigen (Runde 2).
                     ergebnis = {"zustand": "unbekannt", "grund": "unlesbar"}
                 elif auswertung.get("ordner"):
-                    ergebnis = dict(auswertung, zustand="ok", ueber=orte[0])
-                    # Das Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner (Gesamtpruefung 28.11.2026) - mit Verfahren.
-                    if not ergebnis.get("assetpack") and art == "folder":
+                    if auswertung["ordner"] == sm_gen.FAKELIB and zusammen is None:
+                        zusammen = sm_gen.backport_legt_zusammen(sm_fassung() if sm_fassung else "")
+                    mit_spiel = bool(zusammen) and auswertung["ordner"] == sm_gen.FAKELIB
+                    im_spiel = None
+                    if art == "folder" and (mit_spiel or not auswertung.get("assetpack")):
                         im_spiel = bibliothek_bestand.einbauten_auf_konsole(
                             ftp, pfad, auflisten=self._ampr_ftp_browse, assetpack_datei=pruefen)
-                        if im_spiel is not None and im_spiel.get("assetpack"):
-                            ergebnis["assetpack"] = True
-                            ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
+                    if mit_spiel:
+                        auswertung = bibliothek_bestand.einbauten_zusammenlegen(auswertung, im_spiel)
+                    ergebnis = dict(auswertung, zustand="ok", ueber=orte[0])
+                    # Das Asset-Pack liegt in der Spielwurzel, nicht im Backport-Ordner (Gesamtpruefung 28.11.2026) - mit Verfahren.
+                    if not ergebnis.get("assetpack") and im_spiel is not None and im_spiel.get("assetpack"):
+                        ergebnis["assetpack"] = True
+                        ergebnis["packverfahren"] = im_spiel.get("packverfahren") or ergebnis.get("packverfahren", "")
             if ergebnis is None and art == "folder":
                 auswertung = bibliothek_bestand.einbauten_auf_konsole(
                     ftp, pfad, auflisten=self._ampr_ftp_browse, assetpack_datei=pruefen)
@@ -57159,6 +57175,16 @@ class PS5ConverterGUI:
         dateien = {str(d[0] if isinstance(d, (tuple, list)) else d).lower() for d in inhalt.get("files", [])}
         return "sce_sys" in ordner and "app.pkg" not in dateien
 
+    def _bibliothek_sm_fassung(self, host: str) -> str:
+        """Die Fassung des ShadowMount+, das auf der Konsole laeuft - leer, wenn es nicht antwortet."""
+        if not str(host or "").strip():
+            return ""
+        antwort = shadowmount_api.fassung(host=host)
+        if not antwort.ok:
+            logger.debug("Bibliothek: Fassung von ShadowMount+ auf %s unbekannt (%s)", host, antwort.grund)
+            return ""
+        return str(antwort.daten.get("shadowmount_version") or "").strip()
+
     def _bibliothek_sm_verfuegbar(self, host: str) -> "set[str] | None":
         """Die Title-IDs, die ShadowMount+ gerade als Spiele fuehrt - ``None``, wenn es nicht antwortet.
 
@@ -57490,7 +57516,8 @@ class PS5ConverterGUI:
             if ftp is not None:
                 try:
                     ergebnisse = self._bibliothek_ps5_einbauten(
-                        ftp, offen_einbau, generation=generation, fortschritt=fortschritt)
+                        ftp, offen_einbau, generation=generation, fortschritt=fortschritt,
+                        sm_fassung=lambda: self._bibliothek_sm_fassung(host))
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Bibliothek: Einbauten auf der PS5 (%s)", exc)
             for eintrag in list(offen_einbau):
@@ -59497,6 +59524,10 @@ class PS5ConverterGUI:
             if ergebnis.get("ueber"):
                 zusatz.append(self._t("library.einbauten_zusatz.ueber", ordner="/".join(
                     str(ergebnis["ueber"]).rstrip("/").split("/")[-2:])))
+            if ergebnis.get("mit_spiel"):
+                zusatz.append(self._t("library.einbauten_zusatz.mit_spiel"))
+            elif ergebnis.get("spiel_offen"):
+                zusatz.append(self._t("library.einbauten_zusatz.spiel_offen"))
             if ergebnis.get("verdeckt"):
                 zusatz.append(self._t("library.einbauten_zusatz.verdeckt"))
             elif ergebnis.get("ordner") == "fakelib2":

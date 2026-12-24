@@ -113,6 +113,29 @@ CONFIG_PFAD = "/data/shadowmount/config.ini"
 #: auch mit eigenen ``scanpath``-Eintraegen (``DEFAULT_BACKPORT_SCAN_PATH``).
 BACKPORT_RUECKFALL = "/data/homebrew"
 
+#: Ab hier legt ShadowMount+ das ``fakelib`` eines Backport-Ordners UEBER das ``fakelib`` des Spiels, statt nur den
+#: Backport-Ordner zu lesen (Commit 1454763d vom 23.12.2026; ``init_cache_context`` und ``rebuild_fakelib_cache`` in
+#: ``sm_fakelib.c``). Am Quelltext nachgesehen am 24.12.2026: 1.7beta13a und 1.7beta13b haben es noch nicht, 1.7beta14a ist
+#: die erste veroeffentlichte Fassung damit.
+BACKPORT_ZUSAMMEN_AB = "1.7beta14"
+
+
+def backport_legt_zusammen(fassung: str = "") -> bool:
+    """Zaehlen das ``fakelib`` des Backport-Ordners und das des Spiels in dieser Fassung zusammen?
+
+    Args:
+        fassung: Was die Konsole als ``shadowmount_version`` nennt. Leer oder unlesbar heisst: unbekannt - dann gilt die
+            Regel der Fassung, die dem Programm beiliegt (1.7beta14a, also ja).
+    """
+    from ps5_validator.utils import werkzeug_updates
+    text = str(fassung or "").strip()
+    eintrag = werkzeug_updates.werkzeug("shadowmountplus")
+    if eintrag is not None:
+        # Die Fassung 1.7beta13b traegt die vertippte Marke 1.17beta13b - als Zahl laege sie ueber jeder 1.7.
+        text = dict(eintrag.marke_statt).get(text, text)
+    schluessel = werkzeug_updates.fassungsschluessel(text)
+    return not schluessel or schluessel >= werkzeug_updates.fassungsschluessel(BACKPORT_ZUSAMMEN_AB)
+
 
 def backport_ordner_waehlen(title_id: str, namen: Iterable[str]) -> str:
     """Welchen Ordner unter ``<scanpath>/backports`` ShadowMount+ nimmt.

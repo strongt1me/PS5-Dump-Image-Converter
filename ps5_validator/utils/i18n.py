@@ -3963,6 +3963,9 @@ STRINGS: dict[str, dict[str, str]] = {
     'library.einbau.backport': {'de': 'BACKPORT ({fw})', 'en': 'BACKPORT ({fw})', 'es': 'BACKPORT ({fw})', 'it': 'BACKPORT ({fw})', 'fr': 'BACKPORT ({fw})'},
     'library.einbau.assetpack': {'de': 'Asset-Pack', 'en': 'asset pack', 'es': 'Asset-Pack', 'it': 'Asset-Pack', 'fr': 'Asset-Pack'},
     'library.einbauten_zusatz.ueber': {'de': 'über {ordner}', 'en': 'via {ordner}', 'es': 'a través de {ordner}', 'it': 'tramite {ordner}', 'fr': 'via {ordner}'},
+    # Ab ShadowMount+ 1.7beta14a zaehlen das fakelib des Backport-Ordners und das des Spiels zusammen (24.12.2026).
+    'library.einbauten_zusatz.mit_spiel': {'de': 'dazu fakelib des Spiels, ab ShadowMount+ 1.7beta14a', 'en': 'plus the game’s fakelib, from ShadowMount+ 1.7beta14a on', 'es': 'más el fakelib del juego, a partir de ShadowMount+ 1.7beta14a', 'it': 'più la fakelib del gioco, da ShadowMount+ 1.7beta14a', 'fr': 'plus le fakelib du jeu, à partir de ShadowMount+ 1.7beta14a'},
+    'library.einbauten_zusatz.spiel_offen': {'de': 'fakelib im Spiel nicht einsehbar', 'en': 'fakelib inside the game cannot be viewed', 'es': 'el fakelib dentro del juego no se puede ver', 'it': 'la fakelib nel gioco non è visibile', 'fr': 'le fakelib dans le jeu n’est pas consultable'},
     'library.einbauten_zusatz.fakelib2': {'de': 'aus fakelib2', 'en': 'from fakelib2', 'es': 'desde fakelib2', 'it': 'da fakelib2', 'fr': 'depuis fakelib2'},
     'library.einbauten_zusatz.verdeckt': {'de': 'fakelib2 verdeckt fakelib – ShadowMount+ liest nur fakelib2', 'en': 'fakelib2 hides fakelib – ShadowMount+ only reads fakelib2', 'es': 'fakelib2 oculta a fakelib – ShadowMount+ solo lee fakelib2', 'it': 'fakelib2 nasconde fakelib – ShadowMount+ legge solo fakelib2', 'fr': 'fakelib2 masque fakelib – ShadowMount+ ne lit que fakelib2'},
     'library.marke_ampr': {'de': 'AMPR', 'en': 'AMPR', 'es': 'AMPR', 'it': 'AMPR', 'fr': 'AMPR'},
