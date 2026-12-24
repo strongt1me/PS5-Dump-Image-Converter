@@ -368,9 +368,10 @@ class NachsucheTests(_BaumTest):
         """Der echte Baum aus Eltern, Kind und Enkel: beendet, ohne ``process_iter`` und mit hoechstens einer Elternliste je
         Runde (eine weitere holt sich ``Process.children``)."""
         p, _pids = self._baum_starten()
-        with mock.patch.object(psutil, "process_iter", side_effect=AssertionError("Abfrage je Prozess")), \
+        with mock.patch.object(psutil, "process_iter", side_effect=AssertionError("Abfrage je Prozess")) as je_prozess, \
                 mock.patch.object(psutil, "_ppid_map", wraps=psutil._ppid_map) as karte:
             self.assertTrue(pb._mit_psutil(psutil, p, p.pid, 10.0))
+        je_prozess.assert_not_called()
         self.assertLessEqual(karte.call_count, pb._NACHSUCHEN + 1)
         self.assertGreaterEqual(karte.call_count, 2)
         self._alle_weg()

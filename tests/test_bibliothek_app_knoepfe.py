@@ -282,8 +282,9 @@ class KartenKnoepfeTests(_MitSeite):
         self.assertEqual("da", self.zustand["ansicht"]["app"]["zustand"])
 
     def test_fuer_die_quelle_rechner_wird_die_konsole_nicht_gefragt(self) -> None:
-        with mock.patch.object(APP.cooling_center, "stand", side_effect=AssertionError("ins Netz")):
+        with mock.patch.object(APP.cooling_center, "stand", side_effect=AssertionError("ins Netz")) as stand:
             self.zustand["app_laden"]()
+        stand.assert_not_called()
         self.assertEqual("unbekannt", self.zustand["ansicht"]["app"]["zustand"])
         self.assertEqual([], self.rueckrufe.liste)
 
