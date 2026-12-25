@@ -856,17 +856,22 @@ class FensterTests(unittest.TestCase):
         self._laden("alpha.pkg")
         f = self.f
         f.aktion_var.set("pruefen")
+        # Die Pruefung endet erst, wenn der Balken angesehen ist: Unter Last brauchte das erste Zeichnen 2 s - laenger als die feste
+        # Zeit von 0,6 s, die hier bis zum 25.12.2026 stand.
+        angesehen = threading.Event()
 
         def pruefen(*_a, **_k):
-            time.sleep(0.6)
+            angesehen.wait(20)
             return {"pass": 3, "warn": 0, "fail": 0, "results": []}
 
         with mock.patch.object(wz, "pruefen", side_effect=pruefen):
             f._starten()
-            _pumpen(0.2)
-            self.assertTrue(f._wandert)
-            self.assertEqual("…", f.schritt_var.get())
-            self.assertNotEqual(STRINGS["ps5pkg.status_idle"]["de"], f.status_var.get(), "die Statuszeile nennt den Lauf")
+            try:
+                self.assertTrue(_warten(lambda: f._wandert, 10))
+                self.assertEqual("…", f.schritt_var.get())
+                self.assertNotEqual(STRINGS["ps5pkg.status_idle"]["de"], f.status_var.get(), "die Statuszeile nennt den Lauf")
+            finally:
+                angesehen.set()
             self.assertTrue(_warten(lambda: f._job is None, 10))
         self.assertFalse(f._wandert)
         self.assertEqual("100 %", f.schritt_var.get())
