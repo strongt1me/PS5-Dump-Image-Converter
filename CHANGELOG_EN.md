@@ -2,20 +2,24 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.10):** The library in the look of the PS5 Cooling & System Center with copy, move, convert and delete directly on the console, Dump Forge 0.7.2 with compressed PS4 packages, new payload versions and many fixes.
+> **In short (v2.0.11):** A tidied-up library with “Move” on the computer and a freely chosen PS5 address, plus new versions of the bundled payloads.
 
 ---
 
-## v2.0.11 – in preparation
+## v2.0.11 – 2026-12-25
 
 - **Changed:** The cards of the library now carry only the buttons you need there: on the computer “Copy”, “Move”, “Convert” and “Open path”, for the PS5 “Download to PC” and, on the running game, “Close game”.
 - **New:** “Move” in the library puts a game on the computer into another folder. To another drive it is copied and verified, and only then is the original deleted. Nothing is overwritten.
 - **New:** Library, source “PS5”: you can enter the address of the PS5 by hand (“Connect”), for example for a second console. “Find PS5” still searches the network for it.
 - **Removed:** Starting, deleting, mounting and unmounting, copying and converting on the console, App Dumper and file manager in the library. You find them in the PS5 Cooling & System Center (button 5) and under “Console & payloads”.
 - **Removed:** “Install app …” in the library (putting a homebrew app from its ZIP onto the PS5).
-- **Fixed:** For games with a backport folder the library listed only what that folder contains. From ShadowMount+ 1.7beta14a on, the game's own `fakelib` counts too; an AMPR EMU or PlayGo in it is now listed as well. If an older version runs on the PS5, only the backport folder counts, as before.
+- **Fixed:** For games with a backport folder the library listed only what that folder contains. If the PS5 runs ShadowMount+ 1.7beta14a or newer, the game's own `fakelib` now counts too, including an AMPR EMU or PlayGo in it.
 - **Changed:** “Updates” no longer offers anything newer for NP Fake Signin; the bundled version stays 1.4.
-- **Updated:** PS5 Cooling & System Center 2.17.0 → 2.17.3 (fixes for games with a backport folder and for trophies in dumps of PS4 games, matches ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (new “M2” button for Linux on an M.2), ps5upload 13.1.57 → 14.0.2 (according to its author only little tested on a real PS5 so far), PatchDL 0.3.17 → 0.3.18 (holds back PS4 updates your firmware is too old for), zftpd 1.7.1 → 1.7.2, PrefBar 0.4.0 → 0.4.1, garlic-worker 1.7.11 → 1.7.13, NP Fake Signin 1.3 → 1.4 (rebuilt with a newer SDK) and garlic-savemgr 2.0.8 rebuilt with a newer SDK.
+- **Updated:** PS5 Cooling & System Center 2.17.0 → 2.17.3 (fixes for games with a backport folder and for trophies in dumps of PS4 games, matches ShadowMount+ 1.7beta14a).
+- **Updated:** ps5upload 13.1.57 → 14.0.3 (large uploads no longer start over because of one damaged block; according to its author some of the changes are not tested on a real PS5 yet).
+- **Updated:** Kraken Mount 0.6.2 → 0.6.3 (a backport's `fakelib` now goes over the game's own one instead of replacing it).
+- **Updated:** Linux Flasher 2.0.0 → 2.1.0 (new “M2” button for Linux on an M.2) and PatchDL 0.3.17 → 0.3.18 (holds back PS4 updates your firmware is too old for).
+- **Updated:** zftpd 1.7.1 → 1.7.2, PrefBar 0.4.0 → 0.4.1, garlic-worker 1.7.11 → 1.7.13, NP Fake Signin 1.3 → 1.4 and garlic-savemgr 2.0.8 (the last two rebuilt with a newer SDK).
 
 ---
 
