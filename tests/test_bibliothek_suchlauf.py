@@ -652,13 +652,8 @@ class SuchlaufSeiteTests(unittest.TestCase):
         self.assertEqual("PS5", self.zustand["inhalt"](self._paket_eintrag("pkg", "PPSA01234"))["plattform"])
 
     def test_die_knoepfe_eines_pakets(self) -> None:
-        """Starten wie bei jedem Titel mit gueltiger Kennung; Kopieren nie; Konvertieren nur fuer ein PS4-.pkg.
-
-        Seit v2.0.10 traegt die Karte alle Knoepfe der App: Ein Paket hat keinen AMPR-Einbau, und Verschieben,
-        Loeschen, Ein- und Aushaengen gibt es nur fuer ein Spiel auf der Konsole.
-        """
-        fest = {"info": True, "start": True, "kopieren": False, "verschieben": False, "ampr": False,
-                "loeschen": False, "pfad": True, "einhaengen": False, "aushaengen": False}
+        """Kopieren nie (ein Paket wird installiert, nicht abgelegt); Konvertieren nur fuer ein PS4-.pkg."""
+        fest = {"info": True, "kopieren": False, "verschieben": True, "pfad": True}
         for art, kennung, konvertieren in (("pkg", "CUSA00775", True), ("fpkg", "CUSA00775", False),
                                            ("pkg", "PPSA01234", False)):
             with self.subTest(art=art, kennung=kennung):
@@ -667,7 +662,7 @@ class SuchlaufSeiteTests(unittest.TestCase):
 
     def test_ein_gesperrter_paketknopf_sagt_warum(self) -> None:
         eintrag = self._paket_eintrag("fpkg")
-        for name in ("kopieren", "konvertieren", "ampr"):
+        for name in ("kopieren", "konvertieren"):
             with self.subTest(knopf=name):
                 self.zustand["gesperrt"](name, eintrag)
                 erwartet = self.app._t("library.gesperrt_%s_paket" % name)

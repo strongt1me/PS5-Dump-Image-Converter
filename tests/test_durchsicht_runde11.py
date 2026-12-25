@@ -284,9 +284,9 @@ class TaktTests(unittest.TestCase):
                 self.assertEqual([], spaet, "Nach der Anzeige wird wieder frisch gelesen.")
 
     def test_der_takt_der_ordneruebertragung(self) -> None:
-        """Dieselbe Regel fuer das Holen und Senden von Ordnern in der Bibliothek."""
+        """Dieselbe Regel fuer das Holen, Senden und Verschieben in der Bibliothek (ein gemeinsames Lauffenster)."""
         methode = next(f for f in ast.walk(_baum()) if isinstance(f, ast.FunctionDef)
-                       and f.name == "_bibliothek_ordner_uebertragen")
+                       and f.name == "_bibliothek_lauf")
         takt = next(f for f in ast.walk(methode) if isinstance(f, ast.FunctionDef)
                     and f.name == "_anzeigen")
         zuweisungen = [a for a in takt.body if isinstance(a, ast.Assign)

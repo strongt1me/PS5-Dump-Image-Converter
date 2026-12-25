@@ -599,9 +599,10 @@ footer{
       <li><strong>Questo PC:</strong> cerca nelle cartelle di scansione cartelle dump, immagini e pacchetti e li mostra come schede o elenco – con immagine di copertina, piattaforma, formato, firmware e integrazioni.</li>
       <li><strong>PS5:</strong> mostra i backup nelle posizioni di memorizzazione abituali e i giochi PS5 e PS4 installati.</li>
       <li><strong>Informazioni e metadati</strong> indica versione, SDK e firmware richiesto – e “BACKPORT necessario” quando il gioco richiede più di quanto offra la PS5.</li>
-      <li><strong>Avvia</strong> avvia un titolo sulla console tramite websrv (porta 8080); se lì è in esecuzione un gioco, viene chiuso – il programma lo chiede prima. Il pulsante è bloccato finché proprio quel gioco è già in esecuzione.</li>
-      <li><strong>Copia</strong> invia alla PS5 o scarica da essa, <strong>Converti</strong> prende una voce come origine. Con l'origine PS5, <strong>Copia</strong> può anche copiare sulla console, e <strong>Converti</strong> viene allora eseguito dall'app “PS5 Cooling &amp; System Center” sulla console.</li>
-      <li><strong>Sposta</strong>, <strong>Elimina</strong>, <strong>Apri percorso</strong>, <strong>Monta</strong> e <strong>Smonta</strong> si trovano anch'essi sulle schede, e <strong>Chiudi gioco</strong> sul gioco in esecuzione – per i giochi sulla console tramite l'app (porta 8086), che deve essere in esecuzione lì.</li>
+      <li><strong>Sulle schede del PC:</strong> <strong>Copia</strong> invia il gioco alla PS5, <strong>Sposta</strong> lo porta in un'altra cartella (su un'altra unità con copia verificata, l'originale viene eliminato solo dopo), <strong>Converti</strong> lo prende come origine, <strong>Apri percorso</strong> lo mostra nel gestore di file.</li>
+      <li><strong>Sulle schede della PS5:</strong> <strong>Scarica sul PC</strong> porta un backup sul computer; sul gioco in esecuzione c'è anche <strong>Chiudi gioco</strong> (tramite l'app “PS5 Cooling &amp; System Center”).</li>
+      <li><strong>INDIRIZZO PS5:</strong> invece di far cercare la console, inserisca il suo indirizzo IP e prema <strong>Connetti</strong>, per esempio con una seconda PS5.</li>
+      <li>Avviare, eliminare, montare e smontare sulla console si fa nell'app “PS5 Cooling &amp; System Center” (pulsante 5 della vista CONSOLE).</li>
     </ul>
     <p>Una ricerca più lunga mostra una finestra con barra di avanzamento e percentuale e può essere annullata.</p>
   </div>
@@ -670,7 +671,7 @@ footer{
 
   <div class="frage">
     <h3>Il programma cambia qualcosa sulla mia console?</h3>
-    <p>Solo ciò che si attiva: invia payload (che restano in esecuzione fino al successivo riavvio della console) e trasferisce file via FTP nelle posizioni scelte. Nella libreria non rinomina nulla sulla PS5, legge soltanto l'elenco dei giochi installati e non scrive <strong>nulla nei database di sistema della console</strong>. Per i giochi sulla console, l'app “PS5 Cooling &amp; System Center” esegue spostamento, conversione, eliminazione, montaggio e smontaggio e “Chiudi gioco” – e solo dopo la pressione del pulsante; l'eliminazione mostra prima che cosa verrebbe eliminato.</p>
+    <p>Solo ciò che si attiva: invia payload (che restano in esecuzione fino al successivo riavvio della console) e trasferisce file via FTP nelle posizioni scelte. Nella libreria non rinomina, non sposta e non elimina nulla sulla PS5, legge soltanto l'elenco dei giochi installati e non scrive <strong>nulla nei database di sistema della console</strong>. “Chiudi gioco” chiude il gioco in esecuzione tramite l'app “PS5 Cooling &amp; System Center”, e solo dopo la Sua conferma.</p>
   </div>
 </section>
 

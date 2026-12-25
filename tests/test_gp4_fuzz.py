@@ -15,7 +15,6 @@ Speicherexplosion - aber sechs Stellen, an denen ein beschaedigtes Abbild still 
 from __future__ import annotations
 
 import io
-import json
 import os
 import shutil
 import struct
@@ -40,7 +39,6 @@ from mkpfs import exfat as mkexfat                               # noqa: E402
 from mkpfs.exfat_writer import iter_exfat_image                  # noqa: E402
 
 from ps5_validator.utils import abbild_strom as ast               # noqa: E402
-from ps5_validator.utils import app_paket                         # noqa: E402
 from ps5_validator.utils import archiv_baum as ab                 # noqa: E402
 from ps5_validator.utils import archiv_quelle as aq               # noqa: E402
 from ps5_validator.utils import pfs_bearbeiten as pb              # noqa: E402
@@ -446,75 +444,6 @@ class ZipVersionTests(_Ordner):
         finally:
             baum.schliessen()
 
-    def test_app_paket_meldet_paketfehler(self) -> None:
-        pfad = self._zip(158)
-        with self.assertRaises(app_paket.PaketFehler) as ctx:
-            app_paket.paket_lesen(pfad)
-        self.assertEqual("apppaket.grund_kein_zip", ctx.exception.schluessel)
-
-    def _zip_mit_param(self, param: bytes, aendern=None) -> str:
-        pfad = os.path.join(self.tmp, "param.zip")
-        with zipfile.ZipFile(pfad, "w", zipfile.ZIP_STORED) as z:
-            z.writestr("PPSA99008/eboot.bin", b"\x7fELF" + bytes(100))
-            z.writestr("PPSA99008/sce_sys/param.json", param)
-        if aendern is not None:
-            daten = bytearray(Path(pfad).read_bytes())
-            kopf = daten.rfind(b"PK\x01\x02")              # das Zentralverzeichnis-Element der param.json (als zweites geschrieben)
-            aendern(daten, kopf)
-            Path(pfad).write_bytes(daten)
-        return pfad
-
-    def _paketfehler(self, pfad: str) -> str:
-        with self.assertRaises(app_paket.PaketFehler) as ctx:
-            app_paket.paket_lesen(pfad)
-        return ctx.exception.schluessel
-
-    def test_verschluesselte_param_json_ist_ein_paketfehler(self) -> None:
-        """Pruefrunde 03.12.2026: ``archiv.read`` wirft bei einem verschluesselten Eintrag ``RuntimeError``; der Aufrufer faengt nur ``PaketFehler``."""
-        def verschluesseln(daten, kopf):
-            daten[kopf + 8] |= 0x01                        # allgemeines Bit 0: verschluesselt
-        pfad = self._zip_mit_param(b'{"titleId":"PPSA99008"}', verschluesseln)
-        with zipfile.ZipFile(pfad) as z, self.assertRaises(RuntimeError):
-            z.read("PPSA99008/sce_sys/param.json")        # der Ausgangsfall
-        self.assertEqual("apppaket.grund_param", self._paketfehler(pfad))
-
-    def test_unbekanntes_komprimierverfahren_der_param_json_ist_ein_paketfehler(self) -> None:
-        def verfahren(daten, kopf):
-            daten[kopf + 10] = 99                          # Verfahren 99 kennt ``zipfile`` nicht
-        pfad = self._zip_mit_param(b'{"titleId":"PPSA99008"}', verfahren)
-        with zipfile.ZipFile(pfad) as z, self.assertRaises(NotImplementedError):
-            z.read("PPSA99008/sce_sys/param.json")
-        self.assertEqual("apppaket.grund_param", self._paketfehler(pfad))
-
-    def test_zu_tief_verschachteltes_json_ist_ein_paketfehler(self) -> None:
-        pfad = self._zip_mit_param(b"[" * 300_000)
-        self.assertEqual("apppaket.grund_param", self._paketfehler(pfad))
-
-    def test_riesige_param_json_wird_nicht_gelesen(self) -> None:
-        pfad = self._zip_mit_param(b" " * (app_paket._PARAM_HOECHSTENS + 10))
-        self.assertEqual("apppaket.grund_param", self._paketfehler(pfad))
-
-    def test_gueltige_param_json_ueber_der_grenze_wird_wegen_der_groesse_abgelehnt(self) -> None:
-        """B4: mit blossen Leerzeichen scheiterte schon das JSON-Parsen - hier ist die Datei gueltig, nur zu gross; nur die Grenze lehnt sie ab."""
-        gueltig = b'{"titleId":"PPSA99008"}'
-        klein = self._zip_mit_param(gueltig + b" " * 1000)
-        self.assertEqual("PPSA99008", app_paket.paket_lesen(klein).kennung, "Gegenprobe: knapp unter der Grenze wird sie gelesen")
-        gross = self._zip_mit_param(gueltig + b" " * app_paket._PARAM_HOECHSTENS)
-        with zipfile.ZipFile(gross) as z:
-            self.assertEqual("PPSA99008", json.loads(z.read("PPSA99008/sce_sys/param.json"))["titleId"])
-        self.assertEqual("apppaket.grund_param", self._paketfehler(gross))
-
-    @unittest.skipUnless(hasattr(zipfile, "ZIP_ZSTANDARD"), "dieses Python kennt Zstandard in ZIP nicht")
-    def test_zstd_fehler_der_param_json_ist_ein_paketfehler(self) -> None:
-        """B3: ein Eintrag mit Verfahren 93 (Zstandard) und unbrauchbaren Daten wirft den Fehler des zstd-Moduls, kein ``BadZipFile``."""
-        def verfahren(daten, kopf):
-            daten[kopf + 10] = 93
-        pfad = self._zip_mit_param(b'{"titleId":"PPSA99008"}', verfahren)
-        with zipfile.ZipFile(pfad) as z, self.assertRaises(Exception) as ausnahme:
-            z.read("PPSA99008/sce_sys/param.json")
-        self.assertIs(app_paket._ZstdFehler, type(ausnahme.exception), "der Ausgangsfall ist genau der Fehler, den app_paket kennen muss")
-        self.assertEqual("apppaket.grund_param", self._paketfehler(pfad))
-
     def _zip_mit_ungueltigem_utf8_namen(self) -> str:
         """Ein ZIP, dessen erster Eintrag das UTF-8-Flag (Bit 11) hat, aber einen Namen, der kein UTF-8 ist (``\\xff``)."""
         pfad = self._zip(None)
@@ -542,7 +471,6 @@ class ZipVersionTests(_Ordner):
                 baum.dateien()
         finally:
             baum.schliessen()
-        self.assertEqual("apppaket.grund_kein_zip", self._paketfehler(pfad))
 
     def test_gegenprobe_normales_zip(self) -> None:
         pfad = self._zip(None)
@@ -554,7 +482,6 @@ class ZipVersionTests(_Ordner):
             self.assertEqual(["eboot.bin", "sce_sys/param.json"], sorted(d.rel for d in baum.dateien()))
         finally:
             baum.schliessen()
-        self.assertEqual("PPSA99008", app_paket.paket_lesen(pfad).kennung)
 
 
 def _leser_mit_fat(naechster, cluster_count: int = 100_000, cluster_size: int = 4096) -> "mkexfat.ExfatReader":

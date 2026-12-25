@@ -829,6 +829,15 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   several consoles answer, it asks which one is meant. If the PS5 answers the
   broadcast but its FTP service does not, it says exactly that: Then the
   jailbreak or <code>ftpsrv</code> is missing.</p>
+  <p><strong>Entering the address by hand.</strong> With the source <em>PS5</em>,
+  the row <em>PS5 ADDRESS</em> is below the search instead of the scan folders. Enter
+  the IP address there and press <em>Connect</em> (or the Enter key), for example for
+  a second PS5 or a console in a different network. The program then asks only this
+  console. If it does not answer, the previous connection and its games stay.
+  <em>Find PS5</em> searches the network even if an address already applies. Next to it
+  you can see which address the library is connected to. If the settings contain a
+  different address, the program asks whether the new one should replace it; with
+  <em>No</em>, only the library uses the new address until you close the program.</p>
   <p>The <em>Info &amp; metadata</em> button on a card opens a window
   that gives the version, SDK and the
   <strong>required firmware</strong> for the entry &ndash; also for the installed
@@ -903,67 +912,34 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the program reads the UFS2 image itself (without mounting, without
   administrator rights) and shows cover image, title, version, required firmware
   and the integrations; only a few hundred kilobytes are read in the process.</p>
-  <p><strong>Starting.</strong> The highlighted <em>Start</em> button on the
-  card starts the title on the console &ndash; via
-  <em>websrv</em> (port&nbsp;8080), which comes with the program. If a game is currently running on the
-  PS5, it is ended in the process; the program therefore asks
-  beforehand. If websrv does not answer, it offers to start it via the ELF loader. Whether the start succeeded, the
-  program reads in the console's kernel log (klogsrv, port&nbsp;3232) &ndash; websrv itself reports even a successful
-  start as an error. If klogsrv is not running, the status line only says that the start command arrived; whether the
-  title is running is then shown on the console. Installed titles and images that
-  ShadowMount+ has mounted can be started &ndash; an image only while its source is reachable (for example the USB
-  drive plugged in), also from the source <em>This PC</em>
-  if the same title is on the console. The button needs a valid
-  title ID; if it is missing, the button is locked, and a press on it names the reason in the
-  status line. It is also locked while exactly this game is already running.</p>
-  <p>Every card carries its buttons in this order:
-  <em>Info &amp; metadata</em>; <em>Start</em> (highlighted);
-  <em>Copy</em> and <em>Move</em>; <em>Convert</em>;
-  <em>AMPR &amp; APR-EMU …</em>; <em>Delete</em> and <em>Open path</em>;
-  <em>Mount</em> (called <em>Remount</em> when the title is mounted)
-  and <em>Unmount</em>. The card of the game that is currently running carries the
-  badge <em>running</em> and additionally <em>Close game</em>. What the buttons do depends on
-  the selected source; what does not work for an entry is locked, and a
-  press on it says in the status line why:</p>
+  <p>Every card carries <em>Info &amp; metadata</em> and below it the buttons of its
+  source. The card of the game currently running on the PS5 carries the mark
+  <em>running</em> and additionally <em>Close game</em>. What is not possible for an
+  entry is locked, and pressing it tells you why in the status line:</p>
   <div class="tabelle">
   <table>
-    <thead><tr><th>Button</th><th>This PC</th><th>PS5</th></tr></thead>
+    <thead><tr><th>Button</th><th>Source</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copy</strong></td><td><em>Send to PS5</em> (via FTP, you choose the target on the console beforehand; locked for packages). If the folder is already there, the program asks with three answers: <em>Yes</em> resumes (files that are already there in full size are skipped, started ones continue from where they stopped &ndash; only correct if the same version is there), <em>No</em> rewrites everything, <em>Cancel</em> sends nothing. If the connection breaks in the middle of a file, the program reconnects up to five times and continues writing the file where the console has it; cancelling happens only between two files.</td><td><em>Fetch to this PC</em> (backups only; beforehand it states the number of files, size and the approximate duration &ndash; calculated with the measured line, around 3.4&nbsp;MB/s when fetching and 2.5&nbsp;MB/s when sending). If the app <em>PS5 Cooling &amp; System Center</em> on the console offers copying for the title, a small menu asks which one is meant: <em>Copy on the console …</em> or <em>Fetch to this PC …</em>. An installed title cannot be fetched to the PC, only &ndash; if the app offers it &ndash; copied on the console: It is not a file; <em>Start app dumper</em> shows the way to the PC.</td></tr>
-      <tr><td><strong>Move</strong></td><td>Locked &ndash; this exists only on the console.</td><td>Via the app, to another drive of the console.</td></tr>
-      <tr><td><strong>Convert</strong></td><td><em>Use as source</em>: The entry becomes the source for the conversion. For a PS4 <code>.pkg</code>, it opens the page <em>Task 7 &ndash; PKG / FPKG</em> (PKG) with the file instead; for an <code>.fpkg</code> and a PS5 package it is locked.</td><td>Via the app on the console, into the formats it offers for the title (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), with the app's defaults. Before the start, the program queries the console's pre-check (space, file system). An image can also become a dump folder: in the window, <em>Unpack into a folder …</em> leads there; if the app offers only unpacking for an image (a <code>.ffpfsc</code>, for example), the unpack window opens straight away. The image stays in place &ndash; if both then lie in a folder that ShadowMount+ scans, it reports the same game twice.</td></tr>
-      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>For an image, it opens the AMPR EMU Manager (button&nbsp;9). For a game folder, the button is called <em>LZ4/zstd asset packs …</em> and opens the asset pack window (button&nbsp;11) with the folder already entered. The source of the conversion does not change in the process.</td><td>Opens the <em>Games</em> page of the app &ndash; on Windows on the right in the program, on Linux and macOS in the browser. The dialog for it is on that page.</td></tr>
-      <tr><td><strong>Delete</strong></td><td>Locked &ndash; the program does not delete games on the PC.</td><td>Via the app. A window first names what would be deleted; nothing is deleted until you press <em>Delete</em>. A deletion that has started cannot be cancelled.</td></tr>
-      <tr><td><strong>Open path</strong></td><td>Shows the file or the folder in the system's file manager.</td><td>Copies the path to the clipboard and opens the app's file manager.</td></tr>
-      <tr><td><strong>Mount</strong> / <strong>Remount</strong> / <strong>Unmount</strong></td><td>Locked.</td><td>Via the app, for titles that ShadowMount+ manages &ndash; not while the game is running.</td></tr>
-      <tr><td><strong>Close game</strong></td><td>&ndash;</td><td>Via the app, only for the running game; the program asks beforehand.</td></tr>
+      <tr><td><strong>Copy</strong></td><td>This PC</td><td>Sends the game to the PS5 (via FTP, you choose the target on the console beforehand; locked for packages). If the folder is already there, the program asks with three answers: <em>Yes</em> resumes (files that are already there in full size are skipped, started ones continue from where they stopped &ndash; only correct if the same version is there), <em>No</em> rewrites everything, <em>Cancel</em> sends nothing. If the connection breaks in the middle of a file, the program reconnects up to five times and continues writing the file where the console has it; cancelling happens only between two files. For a game folder, the program first names the number of files, the size and the approximate duration, calculated with the measured line of about 2.5&nbsp;MB/s.</td></tr>
+      <tr><td><strong>Move</strong></td><td>This PC</td><td>Moves the game (folder, image or package) into a folder of your choice. Source and target are shown before the start. On the same drive it is only renamed. To another drive the game is copied, the copy is verified and only then is the original deleted; until then you can cancel, and the original stays as it is. If something with this name already exists at the target, nothing is overwritten. If the target is outside your scan folders, the program offers to add the folder.</td></tr>
+      <tr><td><strong>Convert</strong></td><td>This PC</td><td><em>Use as source</em>: The entry becomes the source for the conversion. For a PS4 <code>.pkg</code>, it opens the page <em>Task 7 &ndash; PKG / FPKG</em> (PKG) with the file instead; for an <code>.fpkg</code> and a PS5 package it is locked.</td></tr>
+      <tr><td><strong>Open path</strong></td><td>This PC</td><td>Shows the file or the folder in the system's file manager.</td></tr>
+      <tr><td><strong>Download to PC</strong></td><td>PS5</td><td>Downloads a backup via FTP into a folder of your choice; for a game folder the program first names the number of files, the size and the approximate duration (measured about 3.4&nbsp;MB/s). An installed game is not a file and cannot be downloaded: back it up to a USB drive with the <em>App Dumper</em> (page <em>Console &amp; payloads</em>).</td></tr>
+      <tr><td><strong>Close game</strong></td><td>PS5</td><td>Closes the running game; the program asks first.</td></tr>
     </tbody>
   </table>
   </div>
-  <p><strong>What the app on the console does.</strong> Moving,
-  converting, deleting, mounting and unmounting, <em>Close game</em> and
-  copying on the console are done by the app <em>PS5 Cooling &amp; System
-  Center</em> on the console (port&nbsp;8086). It must be running there;
-  version 2.17.1 comes with the program. For copying on the console, moving,
-  converting and deleting, a window opens: It shows the targets the
-  console offers (what does not work is locked and names the reason &ndash; a PS4 game, for example, may only go to a USB or M.2 drive for ShadowMount+) and, after
-  the start, the progress. If you close the window during a job,
-  the job continues on the console. <em>Cancel</em> is available for
-  copying, moving, converting and unpacking. If the app does not answer or does not know
-  the title, <em>Move</em>, <em>Convert</em>, <em>AMPR &amp; APR-EMU …</em>,
-  <em>Delete</em>, <em>Open path</em>, <em>Mount</em> and <em>Unmount</em> are
-  locked, and a press on them names the reason in the status line.</p>
-  <p>Below the cards is a row of buttons for what does not belong to a single
-  title:</p>
-  <div class="tabelle">
-  <table>
-    <thead><tr><th>Source</th><th>Buttons</th></tr></thead>
-    <tbody>
-      <tr><td><strong>This PC</strong></td><td><em>Rename all</em> (uniform name form; every row can be seen beforehand, a double click removes it) and <em>Undo</em> (restores the old names). You rename a single entry in the <em>Info &amp; metadata</em> window; <em>Show in Explorer</em> is there too.</td></tr>
-      <tr><td><strong>PS5</strong></td><td><em>Start app dumper</em> (writes an installed application to a USB drive on the console &ndash; this is also how an installed game gets to the PC: you download the folder afterwards), <em>Install app …</em> (brings a homebrew app from its release ZIP to <code>/data/homebrew/&lt;ID&gt;</code>, for example ProsperoEden as <code>PPSA99008</code>; see below), <em>PS5 file manager</em> (Web file manager, port&nbsp;8888, for example to move from the USB drive to the internal SSD) and <em>Rescan</em>.</td></tr>
-    </tbody>
-  </table>
-  </div>
+  <p><strong>What the app on the console contributes.</strong> Which game is running and
+  some marks (such as DLC or an unfinished installation) come from the app <em>PS5 Cooling &amp; System
+  Center</em> on the console (port&nbsp;8086), and it also closes the game. Version
+  2.17.1 is included with the program. If it does not answer, these marks and
+  <em>Close game</em> are missing; everything else works without it. Starting, moving,
+  deleting, mounting and unmounting on the console are done in the app itself
+  (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
+  <p>With the source <em>This PC</em> there are two more buttons below the cards:
+  <em>Rename all</em> (uniform name form; every row can be seen beforehand, a
+  double-click takes it out) and <em>Undo</em> (restores the old names). A single
+  entry is renamed in the <em>Info &amp; metadata</em> window.</p>
   <p>In the <em>List</em> view, the same buttons as on the card are in a strip
   below the list; they apply to the selected row.</p>
   <div class="kasten achtung">
@@ -975,24 +951,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <em>Cancel</em> remembers your wish and ends the transfer only when
     the current file has arrived completely.</p>
   </div>
-  <p><strong>Install app …</strong> takes the release ZIP of a
-  homebrew app, as its author publishes it &ndash; none is
-  bundled. The ZIP must contain exactly one app folder (for example <code>PPSA99008</code>
-  with <code>eboot.bin</code> and <code>sce_sys/param.json</code>). The
-  files go directly from the ZIP via FTP to
-  <code>/data/homebrew/&lt;ID&gt;</code>; nothing is extracted
-  on the PC. If the app is already there, the library asks whether it should
-  update: Only the files from the package are replaced, everything
-  else in the folder stays, nothing is deleted. For ProsperoEden, it also
-  creates the empty folders <code>assets/keys</code>,
-  <code>assets/firmware</code> and <code>assets/roms</code>. Your own files,
-  which you have read out yourself, belong in them, as the app's instructions
-  describe. The program does not obtain such files. The app is started
-  on the console as soon as ShadowMount+ has read in the folder.</p>
-  <p>On the PS5, the library renames nothing, it only reads the list of installed
-  games, and this program writes nothing into the console's
-  system databases; moving, deleting and unmounting are carried out by the
-  app <em>PS5 Cooling &amp; System Center</em> on the console, and only after you press the button.</p>
+  <p>On the PS5, the library renames, moves and deletes nothing, it only reads the list
+  of installed games, and this program writes nothing into the console's system
+  databases.</p>
   <h4>Backing up save data (Garlic Save Manager)</h4>
   <p>Backing up, decrypting and transferring between users is done by the
   <em>Garlic Save Manager</em> with its own interface (port 8082).

@@ -71,6 +71,11 @@ UEBERSPRINGEN: frozenset = frozenset({
 #: Ein fester Name reicht dafür nicht - der Präfix ist bei jedem Spiel anders.
 UEBERSPRINGEN_ENDET_AUF: tuple[str, ...] = ("_ampr_pack",)
 
+#: Zwischenstaende des Programms neben den Spielen: eine Kopie, die noch entsteht, und ein Original, das gerade geloescht wird
+#: (:mod:`bibliothek_verschieben`, ``_paket_ordner_ablegen``). Kein Titel - der Suchlauf uebergeht sie.
+ZWISCHENNAME_NEU = "~ps5neu_"
+ZWISCHENNAME_ALT = "~ps5alt_"
+
 #: So tief geht der Suchlauf höchstens. Ein Dump-Ordner liegt selten mehr
 #: als eine Handvoll Ebenen unter dem gewählten Ort, und ein versehentlich
 #: gewähltes Laufwerkswurzelverzeichnis soll das Fenster nicht minutenlang
@@ -173,7 +178,8 @@ def ordner_durchsuchen(
             if ist_ordner:
                 if eintrag.name in UEBERSPRINGEN and (eintrag.name != "Media" or im_spiel):
                     continue
-                if eintrag.name.endswith(UEBERSPRINGEN_ENDET_AUF):
+                if (eintrag.name.endswith(UEBERSPRINGEN_ENDET_AUF)
+                        or eintrag.name.startswith((ZWISCHENNAME_NEU, ZWISCHENNAME_ALT))):
                     continue
                 if _ist_dump_ordner(eintrag.path):
                     funde.append({
@@ -704,7 +710,7 @@ def _protokoll_schreiben(ordner: str, paare: list[tuple[str, str]]) -> str:
 
 
 #: Das eigene Packprofil neben einem Dump-Ordner (``<Ordner>_ampr_pack.toml``) - es gehoert ueber den Namen zum Spiel.
-_PROFIL_ANHANG = "_ampr_pack.toml"
+PROFIL_ANHANG = "_ampr_pack.toml"
 
 
 def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
@@ -754,12 +760,12 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
             fehler.append((alt, str(exc)))
             continue
         erledigt.append((alt, neu))
-        if os.path.isfile(alt + _PROFIL_ANHANG) and not os.path.exists(neu + _PROFIL_ANHANG):
+        if os.path.isfile(alt + PROFIL_ANHANG) and not os.path.exists(neu + PROFIL_ANHANG):
             try:
-                tun(alt + _PROFIL_ANHANG, neu + _PROFIL_ANHANG)
-                beigaben.append((alt + _PROFIL_ANHANG, neu + _PROFIL_ANHANG))
+                tun(alt + PROFIL_ANHANG, neu + PROFIL_ANHANG)
+                beigaben.append((alt + PROFIL_ANHANG, neu + PROFIL_ANHANG))
             except (OSError, ValueError) as exc:
-                log.warning("Umbenennen: Packprofil %s bleibt zurueck (%s)", alt + _PROFIL_ANHANG, exc)
+                log.warning("Umbenennen: Packprofil %s bleibt zurueck (%s)", alt + PROFIL_ANHANG, exc)
     protokoll = ""
     protokoll_fehler = ""
     if erledigt:

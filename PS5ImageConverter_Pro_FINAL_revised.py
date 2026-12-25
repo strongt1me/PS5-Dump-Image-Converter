@@ -159,7 +159,6 @@ from ps5_validator.utils.payload_versand import _oeffner_ohne_proxy
 from ps5_validator.utils import arbeitsordner
 from ps5_validator.utils import temp_instanzen
 from ps5_validator.utils import app_install
-from ps5_validator.utils import app_paket
 from ps5_validator.ui import bedienzustand
 from ps5_validator.ui import ampr_seite
 from ps5_validator.ui import pkg_fpkg_seite
@@ -181,6 +180,7 @@ from ps5_validator.utils import bibliothek_zeichnen
 from ps5_validator.utils import cooling_center
 from ps5_validator.utils import bibliothek_fortschritt
 from ps5_validator.utils import bibliothek_paket
+from ps5_validator.utils import bibliothek_verschieben
 from ps5_validator.utils import exfat_gezielt
 from ps5_validator import programmname
 from ps5_validator.utils import abbild_metadaten
@@ -216,7 +216,6 @@ from ps5_validator.utils import ausgabename
 from ps5_validator.utils import reste_karte
 from ps5_validator.utils import y2jb_updater
 from ps5_validator.utils import orbit_play
-from ps5_validator.utils import titelstart
 from ps5_validator.utils import shadowmount_api
 from ps5_validator.utils import remoteplay
 from ps5_validator.utils import webansicht
@@ -5944,6 +5943,12 @@ class PS5ConverterGUI:
         # Merger: Ohne Zaehler faellt das Beenden ohne Rueckfrage durch, und ein
         # abgebrochener RETR legt ftpsrv auf der Konsole lahm.
         self._bibliothek_uebertragungen = 0
+        # Adressen, fuer die die Bibliothek in diesem Programmlauf schon gefragt hat, ob sie in die Einstellungen sollen.
+        self._bibliothek_ps5_gefragt: set[str] = set()
+        # Der Eintrag, den die Bibliothek gerade verschiebt ("" = keiner) - er laesst sich solange nicht umbenennen.
+        self._bibliothek_verschiebt = ""
+        #: Der letzte Lauf von "Verschieben": ``(lauf, Faden)`` - siehe ``_bibliothek_verschieben_anhalten``.
+        self._bibliothek_verschiebelauf: "tuple[dict, threading.Thread] | None" = None
         # Laufende AMPR-Mitschnitt-Assistenten: Kennung -> {"fenster",
         # "abbrechen"}. Ihr Faden stellt im finally zurueck, was er an der
         # Konsole umgestellt hat - das Beenden wartet darauf (on_closing,
@@ -18052,6 +18057,8 @@ class PS5ConverterGUI:
                     engine_done.set()
                 except Exception:
                     pass
+        # "Verschieben" in der Bibliothek: Abbruch setzen; der Abbau unten wartet, bis die halbe Kopie weg ist.
+        verschiebt = self._bibliothek_verschieben_anhalten()
 
         # Groesse und Ort merken - hier, nicht spaeter: Der Abbau laeuft in
         # einem eigenen Thread, und ein zerstoertes Fenster beantwortet keine
@@ -18111,6 +18118,9 @@ class PS5ConverterGUI:
             for _asset_faden in list(getattr(self, "_asset_pack_faeden", [])):
                 if _asset_faden.is_alive():
                     _asset_faden.join(30.0)
+            # Und "Verschieben" in der Bibliothek: Es raeumt seine halbe Kopie weg - bei Zehntausenden Dateien dauert das.
+            if verschiebt is not None:
+                verschiebt.join(120.0)
             self._programm_update_beim_beenden()
             self._force_dismount_all()
             self._cleanup_exit_temp_targets(
@@ -37813,7 +37823,7 @@ class PS5ConverterGUI:
 
         # Nicht "ps5conv_": Das Aufraeumen am Ende jeder Aufgabe (_sweep_stale_temp_dirs) loescht solche Ordner nach 12 h - ein
         # liegen gebliebenes fertiges Spiel darf es nicht treffen (Gesamtpruefung 28.11.2026, Runde 4).
-        neu = os.path.join(dst, "~ps5neu_" + uuid.uuid4().hex[:8])
+        neu = os.path.join(dst, bibliothek_bestand.ZWISCHENNAME_NEU + uuid.uuid4().hex[:8])
         fertig = False
         try:
             umbenannt = False
@@ -37894,7 +37904,7 @@ class PS5ConverterGUI:
         """
         beiseite = ""
         if os.path.lexists(ziel):
-            beiseite = os.path.join(os.path.dirname(ziel), "~ps5alt_" + uuid.uuid4().hex[:8])
+            beiseite = os.path.join(os.path.dirname(ziel), bibliothek_bestand.ZWISCHENNAME_ALT + uuid.uuid4().hex[:8])
             os.rename(ziel, beiseite)
         for versuch in range(max(1, versuche)):
             try:
@@ -55654,12 +55664,18 @@ class PS5ConverterGUI:
                             "bibliothek_umbenennungen")
 
     def _bibliothek_umbenannt(self, paare, alte_schluessel: dict) -> None:
-        """Zieht nach, was an einem Namen haengt: Bildspeicher und Quellfeld.
+        """Nach dem Umbenennen: zieht die Pfade nach (:meth:`_bibliothek_pfade_nachziehen`) und schreibt es ins Protokoll."""
+        self._bibliothek_pfade_nachziehen(paare, alte_schluessel)
+        if paare:
+            self._append_to_log(self._t("library.log_umbenannt", anzahl=len(paare)))
+
+    def _bibliothek_pfade_nachziehen(self, paare, alte_schluessel: dict) -> None:
+        """Zieht nach, was an einem Pfad haengt: Bildspeicher, Quellfeld und Suchordner - nach Umbenennen und Verschieben.
 
         Args:
-            paare: ``(bisher, jetzt)`` je umbenanntem Eintrag.
+            paare: ``(bisher, jetzt)`` je Eintrag.
             alte_schluessel: Bildspeicher-Schluessel je bisherigem Pfad -
-                gebildet, **bevor** umbenannt wurde.
+                gebildet, **bevor** umbenannt oder verschoben wurde.
         """
         speicher = self._bibliothek_bildspeicher()
         quelle = ""
@@ -55676,8 +55692,6 @@ class PS5ConverterGUI:
             if quelle and quelle == os.path.normcase(os.path.abspath(bisher)):
                 self.source_path.set(jetzt)
         self._bibliothek_suchordner_nachziehen(paare)
-        if paare:
-            self._append_to_log(self._t("library.log_umbenannt", anzahl=len(paare)))
 
     def _bibliothek_suchordner_nachziehen(self, paare) -> None:
         """Ist ein umbenannter Ordner selbst Suchordner (oder liegt einer darin), folgt der Eintrag dem Namen - sonst faende die naechste
@@ -55691,8 +55705,15 @@ class PS5ConverterGUI:
         if neu != ordner:
             self._save_setting("library_scan_folders", neu)
 
-    def _bibliothek_pfad_in_gebrauch(self, pfad: str) -> bool:
-        """Benutzt die laufende Aufgabe ``pfad`` - als Quelle, als Teil davon oder als (Ordner des) Ergebnisses?"""
+    def _bibliothek_pfad_in_gebrauch(self, pfad: str, *, verschieben: bool = True) -> bool:
+        """Benutzt die laufende Aufgabe ``pfad`` - als Quelle, als Teil davon oder als (Ordner des) Ergebnisses?
+
+        Ein Spiel, das gerade verschoben wird, gilt ebenso als benutzt; ``verschieben=False`` fragt nur nach der Aufgabe
+        (so fragt das Verschieben selbst).
+        """
+        unterwegs = getattr(self, "_bibliothek_verschiebt", "") if verschieben else ""
+        if unterwegs and (pfadvergleich.liegt_in_text(unterwegs, pfad) or pfadvergleich.liegt_in_text(pfad, unterwegs)):
+            return True
         if not getattr(self, "is_running", False):
             return False
         quellen = [str(q) for q in (getattr(self, "_lauf_quelle", ""), *(getattr(self, "_batch_sources", None) or [])) if q]
@@ -55950,7 +55971,6 @@ class PS5ConverterGUI:
 
     def _bibliothek_ordner_uebertragen(self, eltern, *, richtung: str,
                                        oertlich: str, entfernt: str,
-                                       paket: "app_paket.AppPaket | None" = None,
                                        nachher=None) -> None:
         """Holt oder sendet einen ganzen Dump-Ordner - mit Anzeige.
 
@@ -55962,31 +55982,161 @@ class PS5ConverterGUI:
         wie beim Abbruch einer einzelnen Datei, und das Kreuz des Fensters
         ist ein solcher Abbruch: Das Fenster bleibt, bis die Datei fertig ist.
 
-        Seit dem 26.09.2026 auch fuer eine **App aus ihrem ZIP** (``paket``,
-        :mod:`app_paket` - Wunsch: ProsperoEden auf die PS5): dieselbe Anzeige,
-        dieselbe Abbruchregel, nur kommen die Dateien aus dem Archiv.
-
         Args:
             richtung: ``"runter"`` (Konsole -> PC) oder ``"hoch"``.
-            oertlich: Der Ordner auf dem PC (beim Holen: das neue Ziel) -
-                bei ``paket`` das ZIP.
+            oertlich: Der Ordner auf dem PC (beim Holen: das neue Ziel).
             entfernt: Der Ordner auf der Konsole (beim Senden: das neue Ziel).
-            paket: Eine App aus :func:`app_paket.paket_lesen` - dann wird sie
-                installiert statt ein Ordner gesendet.
-            nachher: Wird im Hauptfaden gerufen, wenn alles geklappt hat
-                (etwa ein neuer Suchlauf der Bibliothek).
+            nachher: Wird im Hauptfaden gerufen, wenn alles geklappt hat (das
+                naechste Ergebnis beim Senden nach einer Aufgabe).
+        """
+        ist_download = richtung == "runter"
+
+        def _fort(lauf: dict, fort) -> None:
+            lauf["pct"] = fort.anteil * 100.0
+            lauf["text"] = self._t(
+                "holen.status_file", datei=fort.aktuell, dateien=fort.dateien + 1,
+                gesamt=max(1, fort.dateien_gesamt),
+                menge=konsole_ftp.menge_lesbar(fort.bytes))
+
+        def _holen(host: str, port: int, lauf: dict, _fragen, _abbruch) -> None:
+            try:
+                belegt = os.path.isdir(oertlich) and bool(os.listdir(oertlich))
+            except OSError:
+                belegt = True
+            if belegt and not _fragen("holen.ziel_vorhanden", pfad=oertlich):
+                lauf["nichts"] = True
+                return
+            lauf["text"] = self._t("holen.status_sizing", pfad=entfernt)
+
+            def _zwischen(dateien: int, bytes_: int) -> None:
+                lauf["text"] = self._t("holen.size_running", dateien=dateien,
+                                       menge=konsole_ftp.menge_lesbar(bytes_))
+
+            dateien, bytes_ = konsole_ftp.groesse_schaetzen(
+                host, entfernt, port, melden=_zwischen, abbruch=_abbruch)
+            if not _fragen("library.ordner_holen_frage", dateien=dateien,
+                           menge=konsole_ftp.menge_lesbar(bytes_), ziel=oertlich,
+                           tempo=konsole_ftp.tempo_lesbar(konsole_ftp.TEMPO_RUNTER),
+                           minuten=max(1, int(konsole_ftp.dauer_schaetzen(
+                               bytes_, konsole_ftp.TEMPO_RUNTER) / 60))):
+                lauf["nichts"] = True
+                return
+            self._append_to_log(self._t("holen.log_start", quelle=entfernt,
+                                        ziel=oertlich) + "\n")
+            ergebnis = konsole_ftp.ordner_holen(
+                host, entfernt, oertlich, port, auf_fortschritt=lambda fort: _fort(lauf, fort),
+                abbruch=_abbruch, dateien_gesamt=dateien, bytes_gesamt=bytes_)
+            if ergebnis.abgebrochen:
+                self._append_to_log(self._t("holen.log_cancelled",
+                                            dateien=ergebnis.dateien) + "\n")
+                lauf["fehler"] = self._t("library.ordner_abgebrochen_holen",
+                                         dateien=ergebnis.dateien)
+                return
+            menge = konsole_ftp.menge_lesbar(ergebnis.bytes)
+            self._append_to_log(self._t("holen.log_done", dateien=ergebnis.dateien,
+                                        menge=menge, ziel=oertlich) + "\n")
+            lauf["ergebnis"] = self._t("library.ordner_geholt",
+                                       dateien=ergebnis.dateien, menge=menge,
+                                       ziel=oertlich)
+
+        def _senden(host: str, port: int, lauf: dict, _fragen, _abbruch) -> None:
+            dateien = [p for p in Path(oertlich).rglob("*") if p.is_file()]
+            bytes_ = sum(p.stat().st_size for p in dateien)
+            if not _fragen("library.ordner_senden_frage", dateien=len(dateien),
+                           menge=konsole_ftp.menge_lesbar(bytes_),
+                           tempo=konsole_ftp.tempo_lesbar(konsole_ftp.TEMPO_HOCH),
+                           minuten=max(1, int(konsole_ftp.dauer_schaetzen(
+                               bytes_, konsole_ftp.TEMPO_HOCH) / 60))):
+                lauf["nichts"] = True
+                return
+            # Ein gleichnamiger Ordner auf der Konsole wuerde sonst Datei fuer
+            # Datei ueberschrieben - etwa der Original-Dump des App-Dumpers
+            # (Durchsicht H3-10, aus "Zurueckspielen" mitgenommen).
+            # Seit 10.10.2026 mit Fortsetzen: Ja = was dort schon in voller Groesse liegt ueberspringen und Angefangenes
+            # weiterschreiben, Nein = alles neu schreiben (wie bisher bei "Ja, ueberschreiben"), Abbrechen = nichts tun.
+            fortsetzen = False
+            if konsole_ftp.vorhanden(host, entfernt, port):
+                antwort = _fragen("zurueck.ask_fortsetzen", dreifach=True, ziel=entfernt)
+                if antwort is None:
+                    self._append_to_log(self._t("zurueck.log_kept", ziel=entfernt) + "\n")
+                    lauf["nichts"] = True
+                    return
+                fortsetzen = bool(antwort)
+            self._append_to_log(self._t("zurueck.log_start", quelle=oertlich,
+                                        ziel=entfernt) + "\n")
+            ergebnis = konsole_ftp.ordner_senden(
+                host, oertlich, entfernt, port, auf_fortschritt=lambda fort: _fort(lauf, fort), abbruch=_abbruch,
+                fortsetzen=fortsetzen)
+            if ergebnis.abgebrochen:
+                self._append_to_log(self._t("zurueck.log_cancelled",
+                                            dateien=ergebnis.dateien) + "\n")
+                lauf["fehler"] = self._t("library.ordner_abgebrochen_senden",
+                                         dateien=ergebnis.dateien)
+                return
+            menge = konsole_ftp.menge_lesbar(ergebnis.bytes)
+            self._append_to_log(self._t("zurueck.log_done", dateien=ergebnis.dateien,
+                                        menge=menge, ziel=entfernt) + "\n")
+            if ergebnis.uebersprungen or ergebnis.fortgesetzt or ergebnis.wiederholt:
+                self._append_to_log(self._t("zurueck.log_stats", uebersprungen=ergebnis.uebersprungen,
+                                            fortgesetzt=ergebnis.fortgesetzt,
+                                            wiederholt=ergebnis.wiederholt) + "\n")
+            lauf["ergebnis"] = self._t("library.ordner_gesendet",
+                                       dateien=ergebnis.dateien, menge=menge,
+                                       ziel=entfernt)
+
+        def _arbeit(lauf: dict, fragen, abbruch) -> None:
+            host = self._bibliothek_ps5_adresse()
+            port = self._ps5_ftp_port()
+            try:
+                meldungen: list = []
+                if not self._konsole_ftp_bereit(host, meldungen.append):
+                    lauf["fehler"] = " ".join(str(m).strip() for m in meldungen)
+                    return
+                (_holen if ist_download else _senden)(host, port, lauf, fragen, abbruch)
+            except konsole_ftp.FtpAbgebrochen:
+                lauf["fehler"] = self._t("library.uebertragung_abgebrochen")
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Bibliothek: Ordneruebertragung gescheitert")
+                lauf["fehler"] = self._ftp_fehler_text(exc)
+
+        self._bibliothek_lauf(
+            eltern, self._t("library.uebertragung_titel"),
+            "%s\n→ %s" % ((entfernt, oertlich) if ist_download else (oertlich, entfernt)),
+            self._t("library.uebertragung_start"), _arbeit, faden="bibliothek-ordner",
+            fehler="library.uebertragung_fehler", abbruch="library.ordner_abbruch_vorgemerkt",
+            nachher=None if nachher is None else lambda _oben: nachher())
+
+    def _bibliothek_lauf(self, eltern, titel: str, weg: str, start: str, arbeit, *, faden: str,
+                         fehler: str, abbruch: str, nachher=None) -> None:
+        """Ein laengerer Lauf der Bibliothek in seinem Fenster: Weg, Balken, Stand, "Abbrechen".
+
+        Fuer das Holen und Senden von Ordnern und fuer das Verschieben. Das
+        Kreuz des Fensters ist ein Abbruch; das Fenster bleibt, bis die Arbeit
+        wirklich zu Ende ist. Solange zaehlt ``_bibliothek_uebertragungen`` -
+        daran erkennen Beenden und Neustart, dass noch etwas laeuft.
+
+        Args:
+            weg: Quelle und Ziel, steht oben im Fenster.
+            start: Der Stand, bis die Arbeit ihren ersten meldet.
+            arbeit: ``(lauf, fragen, abbruch) -> None`` im Arbeitsfaden. In
+                ``lauf`` legt sie ab: ``pct`` und ``text`` (Anzeige), dann
+                ``ergebnis`` (Satz am Ende) oder ``fehler``, oder ``nichts``,
+                wenn eine Rueckfrage verneint wurde; ``endspurt`` sperrt den
+                Abbruch. ``fragen(schluessel, **werte)`` stellt eine
+                Rueckfrage (``dreifach=True``: Ja/Nein/Abbrechen),
+                ``abbruch()`` sagt, ob abgebrochen wurde.
+            faden: Name des Arbeitsfadens.
+            fehler: Textschluessel mit ``{error}`` fuer Protokoll und Meldung.
+            abbruch: Textschluessel des Stands nach "Abbrechen".
+            nachher: ``(oben) -> None`` im Fensterfaden, wenn es geklappt hat.
         """
         c = self._COLORS
-        ist_download = richtung == "runter"
-        titel = self._t("library.app_titel" if paket is not None
-                        else "library.uebertragung_titel")
         fenster = self._build_modern_toplevel(titel, 660, 280, min_width=540,
                                               min_height=240, parent=eltern)
         self._build_modern_header(fenster, titel)
         lauf: dict = {"an": True, "pct": 0.0, "fertig": False, "fehler": "",
                       "ergebnis": "", "nichts": False, "ende": False,
-                      "text": self._t("library.uebertragung_start")}
-        weg = "%s\n→ %s" % ((entfernt, oertlich) if ist_download else (oertlich, entfernt))
+                      "endspurt": False, "text": start}
 
         koerper = tk.Frame(fenster, bg=c["bg_main"], padx=16, pady=8)
         tk.Label(koerper, text=weg, bg=c["bg_main"], fg=c["fg_secondary"],
@@ -56002,10 +56152,10 @@ class PS5ConverterGUI:
         knopfreihe = tk.Frame(fenster, bg=c["bg_main"], padx=16, pady=12)
 
         def _abbrechen() -> None:
-            if lauf["fertig"] or not lauf["an"]:
+            if lauf["fertig"] or lauf["endspurt"] or not lauf["an"]:
                 return
             lauf["an"] = False
-            lauf["text"] = self._t("library.ordner_abbruch_vorgemerkt")
+            lauf["text"] = self._t(abbruch)
 
         self._pw.Button(knopfreihe, text=self._t("action.cancel"),
                    command=_abbrechen).pack(side="right")
@@ -56038,174 +56188,27 @@ class PS5ConverterGUI:
                 return
             self._spaeter_nach_ms(fenster, 250, _anzeigen)
 
-        def _fragen(schluessel: str, **werte) -> bool:
+        def _fragen(schluessel: str, dreifach: bool = False, **werte) -> "bool | None":
+            if dreifach:
+                return self._im_hauptfaden(
+                    messagebox.askyesnocancel, titel, self._t(schluessel, **werte),
+                    default="cancel", parent=fenster)
             return bool(self._im_hauptfaden(
                 messagebox.askyesno, titel, self._t(schluessel, **werte),
                 default="no", parent=fenster))
 
-        def _abbruch() -> bool:
-            return not lauf["an"]
-
-        def _fort(fort) -> None:
-            lauf["pct"] = fort.anteil * 100.0
-            lauf["text"] = self._t(
-                "holen.status_file", datei=fort.aktuell, dateien=fort.dateien + 1,
-                gesamt=max(1, fort.dateien_gesamt),
-                menge=konsole_ftp.menge_lesbar(fort.bytes))
-
-        def _holen(host: str, port: int) -> None:
+        def _im_faden() -> None:
             try:
-                belegt = os.path.isdir(oertlich) and bool(os.listdir(oertlich))
-            except OSError:
-                belegt = True
-            if belegt and not _fragen("holen.ziel_vorhanden", pfad=oertlich):
-                lauf["nichts"] = True
-                return
-            lauf["text"] = self._t("holen.status_sizing", pfad=entfernt)
-
-            def _zwischen(dateien: int, bytes_: int) -> None:
-                lauf["text"] = self._t("holen.size_running", dateien=dateien,
-                                       menge=konsole_ftp.menge_lesbar(bytes_))
-
-            dateien, bytes_ = konsole_ftp.groesse_schaetzen(
-                host, entfernt, port, melden=_zwischen, abbruch=_abbruch)
-            if not _fragen("library.ordner_holen_frage", dateien=dateien,
-                           menge=konsole_ftp.menge_lesbar(bytes_), ziel=oertlich,
-                           tempo=konsole_ftp.tempo_lesbar(konsole_ftp.TEMPO_RUNTER),
-                           minuten=max(1, int(konsole_ftp.dauer_schaetzen(
-                               bytes_, konsole_ftp.TEMPO_RUNTER) / 60))):
-                lauf["nichts"] = True
-                return
-            self._append_to_log(self._t("holen.log_start", quelle=entfernt,
-                                        ziel=oertlich) + "\n")
-            ergebnis = konsole_ftp.ordner_holen(
-                host, entfernt, oertlich, port, auf_fortschritt=_fort,
-                abbruch=_abbruch, dateien_gesamt=dateien, bytes_gesamt=bytes_)
-            if ergebnis.abgebrochen:
-                self._append_to_log(self._t("holen.log_cancelled",
-                                            dateien=ergebnis.dateien) + "\n")
-                lauf["fehler"] = self._t("library.ordner_abgebrochen_holen",
-                                         dateien=ergebnis.dateien)
-                return
-            menge = konsole_ftp.menge_lesbar(ergebnis.bytes)
-            self._append_to_log(self._t("holen.log_done", dateien=ergebnis.dateien,
-                                        menge=menge, ziel=oertlich) + "\n")
-            lauf["ergebnis"] = self._t("library.ordner_geholt",
-                                       dateien=ergebnis.dateien, menge=menge,
-                                       ziel=oertlich)
-
-        def _senden(host: str, port: int) -> None:
-            dateien = [p for p in Path(oertlich).rglob("*") if p.is_file()]
-            bytes_ = sum(p.stat().st_size for p in dateien)
-            if not _fragen("library.ordner_senden_frage", dateien=len(dateien),
-                           menge=konsole_ftp.menge_lesbar(bytes_),
-                           tempo=konsole_ftp.tempo_lesbar(konsole_ftp.TEMPO_HOCH),
-                           minuten=max(1, int(konsole_ftp.dauer_schaetzen(
-                               bytes_, konsole_ftp.TEMPO_HOCH) / 60))):
-                lauf["nichts"] = True
-                return
-            # Ein gleichnamiger Ordner auf der Konsole wuerde sonst Datei fuer
-            # Datei ueberschrieben - etwa der Original-Dump des App-Dumpers
-            # (Durchsicht H3-10, aus "Zurueckspielen" mitgenommen).
-            # Seit 10.10.2026 mit Fortsetzen: Ja = was dort schon in voller Groesse liegt ueberspringen und Angefangenes
-            # weiterschreiben, Nein = alles neu schreiben (wie bisher bei "Ja, ueberschreiben"), Abbrechen = nichts tun.
-            fortsetzen = False
-            if konsole_ftp.vorhanden(host, entfernt, port):
-                antwort = self._im_hauptfaden(
-                    messagebox.askyesnocancel, titel, self._t("zurueck.ask_fortsetzen", ziel=entfernt),
-                    default="cancel", parent=fenster)
-                if antwort is None:
-                    self._append_to_log(self._t("zurueck.log_kept", ziel=entfernt) + "\n")
-                    lauf["nichts"] = True
-                    return
-                fortsetzen = bool(antwort)
-            self._append_to_log(self._t("zurueck.log_start", quelle=oertlich,
-                                        ziel=entfernt) + "\n")
-            ergebnis = konsole_ftp.ordner_senden(
-                host, oertlich, entfernt, port, auf_fortschritt=_fort, abbruch=_abbruch,
-                fortsetzen=fortsetzen)
-            if ergebnis.abgebrochen:
-                self._append_to_log(self._t("zurueck.log_cancelled",
-                                            dateien=ergebnis.dateien) + "\n")
-                lauf["fehler"] = self._t("library.ordner_abgebrochen_senden",
-                                         dateien=ergebnis.dateien)
-                return
-            menge = konsole_ftp.menge_lesbar(ergebnis.bytes)
-            self._append_to_log(self._t("zurueck.log_done", dateien=ergebnis.dateien,
-                                        menge=menge, ziel=entfernt) + "\n")
-            if ergebnis.uebersprungen or ergebnis.fortgesetzt or ergebnis.wiederholt:
-                self._append_to_log(self._t("zurueck.log_stats", uebersprungen=ergebnis.uebersprungen,
-                                            fortgesetzt=ergebnis.fortgesetzt,
-                                            wiederholt=ergebnis.wiederholt) + "\n")
-            lauf["ergebnis"] = self._t("library.ordner_gesendet",
-                                       dateien=ergebnis.dateien, menge=menge,
-                                       ziel=entfernt)
-
-        def _app_senden(host: str, port: int) -> None:
-            """Installiert die App aus dem ZIP - eine Frage, die sagt, was geschieht.
-
-            Liegt die App schon auf der Konsole, fragt sie nach dem
-            Aktualisieren: Ersetzt werden nur die Dateien aus dem Paket, alles
-            andere im Ordner bleibt (bei ProsperoEden die eigenen Dateien
-            unter ``assets``). Geloescht wird nichts.
-            """
-            schon_da = konsole_ftp.vorhanden(host, paket.ziel, port)
-            if not _fragen("library.app_frage_aktualisieren" if schon_da
-                           else "library.app_frage",
-                           titel=paket.titel, fassung=paket.fassung or "–",
-                           kennung=paket.kennung, ziel=paket.ziel,
-                           dateien=len(paket.dateien),
-                           menge=konsole_ftp.menge_lesbar(paket.bytes_gesamt),
-                           minuten=max(1, int(konsole_ftp.dauer_schaetzen(
-                               paket.bytes_gesamt, konsole_ftp.TEMPO_HOCH) / 60))):
-                lauf["nichts"] = True
-                return
-            self._append_to_log(self._t("library.app_log_start", titel=paket.titel,
-                                        ziel=paket.ziel) + "\n")
-            ergebnis = app_paket.senden(host, paket, port, auf_fortschritt=_fort,
-                                        abbruch=_abbruch)
-            if ergebnis.abgebrochen:
-                self._append_to_log(self._t("zurueck.log_cancelled",
-                                            dateien=ergebnis.dateien) + "\n")
-                lauf["fehler"] = self._t("library.app_abgebrochen",
-                                         dateien=ergebnis.dateien)
-                return
-            menge = konsole_ftp.menge_lesbar(ergebnis.bytes)
-            self._append_to_log(self._t("library.app_log_done", dateien=ergebnis.dateien,
-                                        menge=menge, ziel=paket.ziel) + "\n")
-            text = self._t("library.app_installiert", titel=paket.titel,
-                           dateien=ergebnis.dateien, menge=menge, ziel=paket.ziel)
-            if paket.zusatzordner:
-                text += "\n\n" + self._t("library.app_zusatzordner", ziel=paket.ziel,
-                                         ordner=", ".join(paket.zusatzordner))
-            lauf["ergebnis"] = text
-
-        def _arbeit() -> None:
-            host = self._bibliothek_ps5_adresse()
-            port = self._ps5_ftp_port()
-            try:
-                meldungen: list = []
-                if not self._konsole_ftp_bereit(host, meldungen.append):
-                    lauf["fehler"] = " ".join(str(m).strip() for m in meldungen)
-                    return
-                if paket is not None:
-                    _app_senden(host, port)
-                elif ist_download:
-                    _holen(host, port)
-                else:
-                    _senden(host, port)
-            except konsole_ftp.FtpAbgebrochen:
-                lauf["fehler"] = self._t("library.uebertragung_abgebrochen")
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("Bibliothek: Ordneruebertragung gescheitert")
-                lauf["fehler"] = self._ftp_fehler_text(exc)
+                arbeit(lauf, _fragen, lambda: not lauf["an"])
+            except Exception as exc:  # noqa: BLE001 - ein Lauf endet nie ohne ein Wort
+                logger.exception("Bibliothek: Lauf %s gescheitert", faden)
+                lauf["fehler"] = str(exc) or type(exc).__name__
             finally:
                 self._bibliothek_uebertragungen = max(
                     0, self._bibliothek_uebertragungen - 1)
                 # Ins Protokoll immer - auch wenn das Fenster schon zu ist.
                 if lauf["fehler"]:
-                    self._append_to_log(self._t("library.uebertragung_fehler",
-                                                error=lauf["fehler"]) + "\n")
+                    self._append_to_log(self._t(fehler, error=lauf["fehler"]) + "\n")
                 # Das Fenster schliesst der Takt (_anzeigen), nicht der Faden.
                 lauf["ende"] = True
 
@@ -56219,126 +56222,146 @@ class PS5ConverterGUI:
             if lauf["nichts"]:
                 return
             if lauf["fehler"]:
-                messagebox.showwarning(titel, self._t("library.uebertragung_fehler",
-                                                      error=lauf["fehler"]),
-                                       parent=oben)
+                messagebox.showwarning(titel, self._t(fehler, error=lauf["fehler"]), parent=oben)
                 return
             messagebox.showinfo(titel, lauf["ergebnis"], parent=oben)
             if nachher is not None:
-                try:
-                    nachher()
-                except Exception as exc:  # noqa: BLE001 - nur ein Nachgang
-                    logger.debug("Bibliothek: Nachgang der Uebertragung (%s)", exc)
+                nachher(oben)
 
         _anzeigen()
         self._bibliothek_uebertragungen += 1
-        threading.Thread(target=_arbeit, daemon=True,
-                         name="bibliothek-ordner").start()
+        arbeiter = threading.Thread(target=_im_faden, daemon=True, name=faden)
+        if faden == "bibliothek-verschieben":         # ein Senden kann daneben laufen - es darf den Platz nicht einnehmen
+            self._bibliothek_verschiebelauf = (lauf, arbeiter)
+        arbeiter.start()
 
-    def _bibliothek_app_dumper(self, melden) -> None:
-        """Schickt den App-Dumper - aus "Spiel holen" uebernommen.
+    def _bibliothek_verschieben_anhalten(self) -> "threading.Thread | None":
+        """Beim Beenden: bricht ein laufendes "Verschieben" ab und nennt den Faden, auf den der Abbau wartet.
 
-        ``ps5-app-dumper`` schreibt die gewaehlte Anwendung auf einen
-        angeschlossenen USB-Datentraeger und kann kein Netzwerk. Danach
-        findet "Neu scannen" den Dump dort, und "Herunterladen" holt ihn.
+        Endete das Programm vorher, bliebe die halbe Kopie im Zielordner
+        liegen - unter einem Namen, den die Bibliothek nicht zeigt. Ist das
+        Original schon beim Loeschen, laeuft das noch zu Ende.
         """
-        titel = self._t("holen.btn_dump")
-        ip = self._bibliothek_ps5_adresse()
-        if not self._ist_plausible_ps5_adresse(ip):
-            messagebox.showwarning(titel, self._t("library.ps5_keine_adresse"),
-                                   parent=self.root)
-            return
-        pfad = self._konsole_payload_datei("ps5-app-dumper*.elf")
-        if not pfad:
-            messagebox.showwarning(titel, self._t("holen.no_dumper"), parent=self.root)
-            return
-        if not messagebox.askokcancel(titel, self._t("holen.hint_dumper"),
-                                      parent=self.root):
-            return
-        melden(self._t("holen.status_dumping"))
+        jetzt = getattr(self, "_bibliothek_verschiebelauf", None)
+        if jetzt is None or not getattr(self, "_bibliothek_verschiebt", ""):
+            return None
+        lauf, arbeiter = jetzt
+        lauf["an"] = False
+        lauf["nichts"] = True                         # keine Meldung mehr ueber einem Fenster, das gerade zugeht
+        return arbeiter
 
-        def _arbeit() -> None:
-            try:
-                self._append_to_log(self._t("holen.log_dumper",
-                                            datei=os.path.basename(pfad)) + "\n")
-                ok, meldung = self._send_payload_to_ps5(ip, pfad)
-                self._append_to_log(str(meldung).rstrip("\n") + "\n")
-                text = self._t("holen.status_dumped" if ok else "holen.status_failed")
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("App-Dumper-Start gescheitert")
-                self._append_to_log(self._t("log.fehler_zeile", text=exc) + "\n")
-                text = self._t("holen.status_failed")
-            self._hauptfaden_planen(melden, text)
+    def _bibliothek_verschieben(self, eltern, eintrag: dict, fertig) -> None:
+        """"Verschieben" auf der Karte eines Spiels am Rechner: Zielordner waehlen, bestaetigen, verschieben.
 
-        threading.Thread(target=_arbeit, daemon=True,
-                         name="bibliothek-dumper").start()
+        Auf demselben Laufwerk ist es ein Umbenennen. Auf ein anderes wird
+        kopiert, die Kopie geprueft und erst dann das Original geloescht
+        (:mod:`bibliothek_verschieben`). Danach ziehen Titelbild, Quellfeld und
+        Suchordner mit; liegt das Ziel in keinem Suchordner, bietet das
+        Programm an, den Ordner aufzunehmen - sonst waere das Spiel aus der
+        Bibliothek verschwunden.
 
-    def _bibliothek_dateimanager(self, melden) -> None:
-        """Oeffnet den Web-Dateimanager der PS5 - und startet ihn vorher, falls noetig.
-
-        Aus "Zurueckspielen" uebernommen, dort zwei Knoepfe ("starten",
-        "oeffnen"). Hier einer, der beides erledigt: Antwortet Port 8888
-        schon, geht die Oberflaeche gleich auf (rechts im Programm, sonst im
-        Browser - :meth:`_webansicht_oeffnen`); sonst wird das Payload geschickt,
-        die Anlaufzeit abgewartet und dann geoeffnet. Mit ihm verschiebt man
-        einen gesendeten Ordner vom USB-Datentraeger auf die interne SSD -
-        dieses Programm schreibt nichts in die Systemdatenbanken der Konsole.
+        Args:
+            fertig: Im Fensterfaden gerufen, wenn das Spiel woanders liegt -
+                die Seite sucht neu.
         """
-        titel = self._t("library.btn_dateimanager")
-        ip = self._bibliothek_ps5_adresse()
-        if not self._ist_plausible_ps5_adresse(ip):
-            messagebox.showwarning(titel, self._t("library.ps5_keine_adresse"),
-                                   parent=self.root)
+        titel = self._t("library.verschieben_titel")
+        # Laeuft schon ein Holen, Senden oder Verschieben, koennte es dasselbe Spiel sein.
+        if self._bibliothek_uebertragungen > 0:
+            messagebox.showinfo(titel, self._t("library.verschieben_laeuft_schon"), parent=eltern)
             return
-        eintrag = konsole_dienste.dienst("webfm")
-        if eintrag is None:
-            messagebox.showwarning(titel, self._t("zurueck.no_webfm"), parent=self.root)
+        quelle = os.path.normpath(str(eintrag["path"]))
+        name = os.path.basename(quelle)
+        zielordner = filedialog.askdirectory(
+            title=self._t("library.verschieben_ziel_waehlen", name=name),
+            initialdir=os.path.dirname(quelle), mustexist=True, parent=eltern)
+        if not zielordner:
             return
-        adresse = konsole_dienste.web_adresse(eintrag, ip)
-        pfad = self._konsole_payload_datei(eintrag.payload_muster)
-        melden(self._t("library.dateimanager_pruefen"))
+        zielordner = os.path.normpath(zielordner)
+        schluessel = {quelle: self._bibliothek_bildspeicher().schluessel(quelle)}
+        menge = konsole_ftp.menge_lesbar
+        umzug: dict = {"ziel": ""}                    # bleibt leer, wenn das Original nicht verschwunden ist
 
-        def _arbeit() -> None:
+        def _in_gebrauch(pfad: str) -> bool:
+            return self._bibliothek_pfad_in_gebrauch(pfad, verschieben=False)
+
+        def _tun(lauf: dict, fragen, abbruch) -> "bibliothek_verschieben.Ergebnis | None":
+            ziel = bibliothek_verschieben.ziel_pruefen(quelle, zielordner, in_gebrauch=_in_gebrauch)
+            weg = {"name": name, "quelle": quelle, "ziel": ziel}
+            if bibliothek_verschieben.gleicher_datentraeger(quelle, zielordner):
+                if not fragen("library.verschieben_frage_gleich", **weg):
+                    return None
+                if bibliothek_verschieben.umbenennen(quelle, ziel):
+                    return bibliothek_verschieben.Ergebnis(ziel)
+
+            def _gezaehlt(dateien: int, bytes_: int) -> None:
+                lauf["text"] = self._t("library.verschieben_zaehlt", dateien=dateien, menge=menge(bytes_))
+
+            bestand = bibliothek_verschieben.messen(quelle, abbruch=abbruch, melden=_gezaehlt)
+            bibliothek_verschieben.platz_pruefen(bestand, zielordner, dateisystem=_doktor_dateisystem(zielordner),
+                                                 lesbar=menge)
+            if not fragen("library.verschieben_frage_kopie", dateien=len(bestand.dateien), menge=menge(bestand.bytes), **weg):
+                return None
+            self._append_to_log(self._t("library.log_verschieben_start", quelle=quelle, ziel=ziel) + "\n")
+
+            def _stand(abschnitt: str, bytes_: int, dateien: int, _datei: str) -> None:
+                # Kopieren und Pruefen lesen je einmal alles - jedes ist die Haelfte des Balkens.
+                anteil = bytes_ / bestand.bytes if bestand.bytes else 1.0
+                lauf["pct"] = {bibliothek_verschieben.KOPIEREN: 50.0 * anteil,
+                               bibliothek_verschieben.PRUEFEN: 50.0 + 50.0 * anteil}.get(abschnitt, 100.0)
+                lauf["endspurt"] = abschnitt == bibliothek_verschieben.LOESCHEN
+                if not abbruch():
+                    lauf["text"] = self._t("library.verschieben_stand_" + abschnitt,
+                                           datei=min(dateien + 1, len(bestand.dateien)), gesamt=len(bestand.dateien),
+                                           menge=menge(bytes_), alles=menge(bestand.bytes))
+
+            return bibliothek_verschieben.durch_kopie(quelle, ziel, bestand, abbruch=abbruch, fortschritt=_stand,
+                                                      in_gebrauch=_in_gebrauch)
+
+        def _arbeit(lauf: dict, fragen, abbruch) -> None:
+            self._bibliothek_verschiebt = quelle
             try:
-                offen = konsole_dienste.port_offen(ip, eintrag.port)
-                if offen and konsole_dienste.port_gehoert_fremdem(ip, eintrag):
-                    # 8888 liefert die Seite von zftpd: Sie unter dem Namen des Dateimanagers zu oeffnen, waere falsch, und
-                    # senden hilft nicht (Port belegt) - Gesamtpruefung 28.11.2026.
-                    self._hauptfaden_planen(melden, self._t("library.dateimanager_port_fremd", port=eintrag.port))
+                ergebnis = _tun(lauf, fragen, abbruch)
+                if ergebnis is None:
+                    lauf["nichts"] = True
                     return
-                if not offen:
-                    if not pfad:
-                        self._hauptfaden_planen(melden, self._t("zurueck.no_webfm"))
-                        return
-                    self._append_to_log(self._t("zurueck.log_webfm",
-                                                datei=os.path.basename(pfad)) + "\n")
-                    # Ein Dienst schliesst die Verbindung zu elfldr nie: mit der allgemeinen Vorgabe (30 s Stille) ging der
-                    # Dateimanager erst nach ueber 30 s auf (Gesamtpruefung 27.11.2026).
-                    ok, meldung = self._send_payload_to_ps5(ip, pfad, lesezeit=konsole_dienste.LESEZEIT)
-                    self._append_to_log(str(meldung).rstrip("\n") + "\n")
-                    if not ok:
-                        self._hauptfaden_planen(melden, self._t("holen.status_failed"))
-                        return
-                    time.sleep(eintrag.anlaufzeit)
-                    offen = konsole_dienste.port_offen(ip, eintrag.port)
-                    self._append_to_log(self._t(
-                        "zurueck.log_webfm_port" if offen
-                        else "zurueck.log_webfm_kein_port", port=eintrag.port) + "\n")
-                if offen:
-                    self._hauptfaden_planen(self._webansicht_oeffnen, adresse,
-                                            eintrag.name_schluessel, "bibliothek")
-                    self._hauptfaden_planen(melden, self._t("library.dateimanager_offen",
-                                                            adresse=adresse))
+                saetze = [self._t("library.verschieben_fertig", name=name, ziel=ergebnis.ziel)]
+                if ergebnis.rest != quelle:
+                    umzug["ziel"] = ergebnis.ziel
+                    zurueck = bibliothek_verschieben.beigabe_mitnehmen(quelle, ergebnis.ziel)
+                    if zurueck:
+                        saetze.append(self._t("library.verschieben_profil_bleibt", pfad=zurueck))
+                if ergebnis.rest:
+                    grund = self._t("library.verschieben." + ergebnis.kennung) if ergebnis.kennung else ergebnis.grund
+                    saetze.append(self._t("library.verschieben_original_bleibt", pfad=ergebnis.rest, grund=grund))
+                lauf["ergebnis"] = "\n\n".join(saetze)
+                self._append_to_log(" ".join([self._t("library.log_verschoben", quelle=quelle, ziel=ergebnis.ziel),
+                                              *saetze[1:]]) + "\n")
+            except (bibliothek_verschieben.Abgebrochen, bibliothek_verschieben.Fehler, OSError) as exc:
+                if isinstance(exc, bibliothek_verschieben.Abgebrochen):
+                    grund = self._t("library.verschieben_abgebrochen")
+                elif isinstance(exc, bibliothek_verschieben.Fehler):
+                    grund = self._t("library.verschieben." + exc.kennung, **exc.werte)
                 else:
-                    self._hauptfaden_planen(melden, self._t(
-                        "library.dateimanager_kein_port", port=eintrag.port))
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("Web-Dateimanager gescheitert")
-                self._append_to_log(self._t("log.fehler_zeile", text=exc) + "\n")
-                self._hauptfaden_planen(melden, self._t("holen.status_failed"))
+                    logger.warning("Bibliothek: %s nicht verschoben (%s)", quelle, exc)
+                    grund = str(exc)
+                rest = getattr(exc, "rest", "")
+                lauf["fehler"] = grund + ("\n\n" + self._t("library.verschieben_rest_bleibt", pfad=rest) if rest else "")
+            finally:
+                self._bibliothek_verschiebt = ""
 
-        threading.Thread(target=_arbeit, daemon=True,
-                         name="bibliothek-dateimanager").start()
+        def _nachher(oben) -> None:
+            if umzug["ziel"]:
+                self._bibliothek_pfade_nachziehen([(quelle, umzug["ziel"])], schluessel)
+            ordner = self._bibliothek_suchordner()
+            if (not any(pfadvergleich.liegt_in_text(zielordner, o) or pfadvergleich.liegt_in_text(umzug["ziel"], o) for o in ordner)
+                    and messagebox.askyesno(titel, self._t("library.verschieben_suchordner", ordner=zielordner, name=name),
+                                            parent=oben)):
+                self._save_setting("library_scan_folders", [*ordner, zielordner])
+            fertig()
+
+        self._bibliothek_lauf(eltern, titel, "%s\n→ %s" % (quelle, zielordner), self._t("library.verschieben_prueft"),
+                              _arbeit, faden="bibliothek-verschieben", fehler="library.verschieben_fehler",
+                              abbruch="library.uebertragung_abbruch_laeuft", nachher=_nachher)
 
     def _bibliothek_bildspeicher(self):
         """Der Bildspeicher der Bibliothek - einmal je Programmlauf.
@@ -56835,7 +56858,8 @@ class PS5ConverterGUI:
 
     def _bibliothek_ps5_scannen(self, melden=None, *, fenster=None,
                                 status=None, fortschritt=None,
-                                abbruch=None) -> tuple[list[dict], str]:
+                                abbruch=None, adresse: str = "",
+                                suchen: bool = False) -> tuple[list[dict], str]:
         """Sucht die Spiele auf der Konsole - ueber FTP.
 
         Seit dem 25.09.2026 (Wunsch des Nutzers: "wenn man auf PS5 klickt,
@@ -56866,6 +56890,8 @@ class PS5ConverterGUI:
             abbruch: ``() -> bool`` - ``True`` beendet die Suche zwischen zwei
                 FTP-Befehlen (nie mitten in einer Uebertragung: ein
                 abgebrochener RETR legt ftpsrv lahm).
+            adresse: Nur diese Konsole (in der Bibliothek von Hand eingetragen).
+            suchen: Das Netz absuchen, auch wenn schon eine Adresse bekannt ist.
 
         Returns:
             ``(eintraege, fehlertext)``. Bei einem Verbindungsfehler ist die
@@ -56881,7 +56907,8 @@ class PS5ConverterGUI:
 
         _f("konsole")
         host, fehler = self._bibliothek_ps5_finden(
-            fenster, status if status is not None else (lambda _text: None))
+            fenster, status if status is not None else (lambda _text: None),
+            adresse=adresse, suchen=suchen, abbruch=_abgebrochen)
         if not host:
             return [], fehler or self._t("library.ps5_nicht_gefunden")
         if _abgebrochen():
@@ -56972,7 +56999,8 @@ class PS5ConverterGUI:
         return (str(getattr(self, "_bibliothek_ps5_host", "") or "").strip()
                 or self._ps5_ip())
 
-    def _bibliothek_ps5_finden(self, fenster, melden) -> tuple[str, str]:
+    def _bibliothek_ps5_finden(self, fenster, melden, *, adresse: str = "", suchen: bool = False,
+                               abbruch: "Callable[[], bool] | None" = None) -> tuple[str, str]:
         """Findet die PS5 von selbst - wie Aufgabe 7 (:meth:`_ampr_gen_adresse_finden`).
 
         In dieser Reihenfolge; es gilt die erste Stelle, an der eine PS5
@@ -56988,10 +57016,20 @@ class PS5ConverterGUI:
         4. Das eigene Netz absuchen (:meth:`_ampr_gen_netz_absuchen`).
 
         Eine Konsole, die nicht in den Einstellungen steht, wird zum
-        Speichern angeboten (:meth:`_ampr_gen_adresse_merken`); fuer diesen
-        Programmlauf gilt sie so oder so (``_bibliothek_ps5_host``).
+        Speichern angeboten (:meth:`_bibliothek_ps5_merken`, je Adresse einmal
+        im Programmlauf); fuer diesen Programmlauf gilt sie so oder so
+        (``_bibliothek_ps5_host``).
 
         Laeuft im Arbeitsfaden - Fragen gehen ueber :meth:`_ampr_gen_frage`.
+
+        Args:
+            adresse: Von Hand eingetragen: Nur sie wird geprueft. Antwortet dort
+                keine PS5, bleibt die bisherige Adresse gueltig.
+            suchen: Der Knopf "PS5 suchen": Rundruf und Netzsuche auch dann, wenn
+                schon eine Adresse bekannt ist; bei mehreren Konsolen fragt er.
+            abbruch: ``() -> bool`` - ``True``, sobald ein neuerer Suchlauf laeuft.
+                Dann wird keine Adresse mehr gesetzt: Sonst zeigte die Liste die
+                Spiele der einen Konsole, und geholt wuerde von der anderen.
 
         Returns:
             ``(adresse, fehlertext)`` - die Adresse leer, wenn keine PS5 antwortet.
@@ -57005,29 +57043,43 @@ class PS5ConverterGUI:
                 kandidaten.append(host)
 
         def _gefunden(host: str) -> tuple[str, str]:
+            if abbruch is not None and abbruch():
+                return "", ""
             self._bibliothek_ps5_host = host
             if host != eingestellt:
-                self._ampr_gen_adresse_merken(fenster, melden, host)
+                self._bibliothek_ps5_merken(fenster, melden, host)
             return host, ""
 
-        for host in kandidaten:
-            melden(self._t("library.ps5_pruefe", host=host))
-            if self._ampr_gen_ist_ps5(host, port):
-                return _gefunden(host)
+        if adresse:
+            melden(self._t("library.ps5_pruefe", host=adresse))
+            if self._ampr_gen_ist_ps5(adresse, port):
+                return _gefunden(adresse)
+            return "", self._t("library.ps5_adresse_stumm", host=adresse, port=port)
+
+        if not suchen:
+            for host in kandidaten:
+                melden(self._t("library.ps5_pruefe", host=host))
+                if self._ampr_gen_ist_ps5(host, port):
+                    return _gefunden(host)
 
         melden(self._t("library.ps5_rundruf"))
         ohne_ftp = []
+        gefunden: list[str] = []
         for konsole in remoteplay.suchen("", zeit=2.0):
-            if (konsole.adresse not in kandidaten
+            if ((suchen or konsole.adresse not in kandidaten)
                     and self._ampr_gen_ist_ps5(konsole.adresse, port)):
-                return _gefunden(konsole.adresse)
+                if not suchen:
+                    return _gefunden(konsole.adresse)
+                gefunden.append(konsole.adresse)
+                continue
             ohne_ftp.append(konsole)
-        if ohne_ftp:
-            return "", self._t("library.ps5_ohne_ftp", host=ohne_ftp[0].adresse,
-                               zustand=self._t(ohne_ftp[0].status_schluessel))
-
-        gefunden = self._ampr_gen_netz_absuchen(port, melden)
+        if not ohne_ftp or suchen:
+            # Auf Zuruf wird immer das ganze Netz abgesucht: Eine zweite Konsole soll zur Wahl stehen.
+            gefunden.extend(h for h in self._ampr_gen_netz_absuchen(port, melden) if h not in gefunden)
         if not gefunden:
+            if ohne_ftp:
+                return "", self._t("library.ps5_ohne_ftp", host=ohne_ftp[0].adresse,
+                                   zustand=self._t(ohne_ftp[0].status_schluessel))
             return "", self._t("library.ps5_nicht_gefunden")
         host = gefunden[0]
         if len(gefunden) > 1:
@@ -57039,6 +57091,27 @@ class PS5ConverterGUI:
             if not host:
                 return "", self._t("library.ps5_nicht_gefunden")
         return _gefunden(host)
+
+    def _bibliothek_ps5_merken(self, fenster, melden, host: str) -> None:
+        """Fragt einmal je Adresse und Programmlauf, ob sie in die Einstellungen soll. Laeuft im Arbeitsfaden.
+
+        Steht dort noch keine, gilt die bekannte Frage aus Aufgabe 7. Steht dort eine andere, wuerde "Ja" sie ersetzen -
+        etwa die der ersten PS5 durch die der zweiten; das sagt eine eigene Frage, und ihre Vorgabe ist "Nein".
+        """
+        if host in self._bibliothek_ps5_gefragt:
+            return
+        self._bibliothek_ps5_gefragt.add(host)
+        bisher = self._ps5_ip()
+        if not bisher:
+            self._ampr_gen_adresse_merken(fenster, melden, host)
+            return
+        if not self._im_hauptfaden(messagebox.askyesno, self._t("library.adresse_merken_titel"),
+                                   self._t("library.adresse_merken_frage", host=host, bisher=bisher),
+                                   default="no", parent=fenster):
+            return
+        if self._ist_plausible_ps5_adresse(host):
+            self._save_setting("ps5_ip", host)
+            melden(self._t("amprgen.addr_saved", host=host))
 
     def _bibliothek_ps5_installiert(self, ftp, vorhandene: list, fortschritt=None,
                                     abbruch=None, host: str = "") -> list[dict]:
@@ -58202,453 +58275,6 @@ class PS5ConverterGUI:
         """Die Saetze von ``cooling_center`` (gesperrte Knoepfe, Ablehnungen der Konsole) in der eingestellten Sprache."""
         return self._modul_texte(cooling_center.MELDUNGEN, "library.app.")
 
-    def _bibliothek_app_auftrag(self, parent: "tk.Misc", art: str, kennung: str, name: str, host: str,
-                                danach: "Callable[[], None] | None" = None, plattform: str = "",
-                                entpackbar: bool = False) -> "tk.Toplevel":
-        """Ein Dateiauftrag der Bibliothek auf der Konsole: Plan holen, Ziel waehlen, starten, Fortschritt zeigen.
-
-        ``art``: ``kopieren``, ``verschieben``, ``konvertieren``, ``entpacken`` oder ``loeschen``. ``entpackbar``: Das
-        Konvertierfenster bietet dann zusaetzlich den Wechsel zum Entpacken an (aus dem Abbild wird ein Dump-Ordner;
-        das Abbild bleibt liegen). Die Arbeit macht das PS5 Cooling &
-        System Center auf der Konsole (``cooling_center``); dieses Fenster fragt, zeigt und bricht auf Wunsch ab. Jede
-        Anfrage laeuft in einem Faden, zurueck ins Fenster geht es ueber ``_spaeter_im_fenster``. Wird das Fenster
-        waehrend eines Auftrags geschlossen, laeuft der Auftrag auf der Konsole weiter - das Fenster sagt es.
-
-        Geloescht wird nur, was der Plan der Konsole nennt, und nur nach dem Druck auf "Loeschen": Die Konsole gibt
-        dafuer eine einmalige Marke aus, ohne die sie ablehnt.
-
-        ``danach`` wird im Fensterfaden gerufen, sobald ein Auftrag zu Ende ist (die Liste hat sich geaendert).
-        """
-        p = bibliothek_app.PALETTE
-        z = self._bibliothek_app_zeichner()
-        leitung = cooling_center.Leitung(host)
-        titel = self._t("library.auftrag_titel_" + art)
-        win = self._build_modern_toplevel(titel, 680, 440, parent=parent)
-        win.configure(bg=p["bg_main"])
-        lage: dict[str, Any] = {"plan": {}, "zeilen": [], "laeuft": False, "ruhe": 0, "ende": False,
-                                "fehlerfolge": 0, "knoepfe": [], "rollt": False, "umsteiger": None}
-        wahl = tk.IntVar(master=win, value=-1)
-        formatwahl = tk.StringVar(master=win, value="")
-
-        rahmen = tk.Frame(win, bg=p["bg_main"], padx=z.px(22), pady=z.px(18))
-        rahmen.pack(fill="both", expand=True)
-        tk.Label(rahmen, text=titel, font=z.schrift_angabe("titel"), bg=p["bg_main"], fg=p["fg_primary"],
-                 anchor="w").pack(fill="x")
-        tk.Label(rahmen, text="%s  ·  %s" % (name, kennung) if name and name != kennung else kennung,
-                 font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_secondary"],
-                 anchor="w").pack(fill="x", pady=(z.px(2), z.px(12)))
-        unten = tk.Frame(rahmen, bg=p["bg_main"])
-        unten.pack(side="bottom", fill="x", pady=(z.px(12), 0))
-        hinweis = tk.Label(rahmen, text="", font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_secondary"],
-                           anchor="w", justify="left", wraplength=z.px(620))
-        hinweis.pack(side="bottom", fill="x", pady=(z.px(8), 0))
-        balken = ttk.Progressbar(rahmen, mode="determinate", maximum=100,
-                                 style="Bibliothek.Horizontal.TProgressbar")
-        # Der Inhalt liegt auf einer Rollflaeche: Eine Konsole mit vier Laufwerken nennt zwoelf Ziele (an der Konsole
-        # gelesen am 23.12.2026) - das braucht bei 125 % mehr Hoehe, als der Arbeitsbereich hat. Der Rollbalken steht nur
-        # da, wenn es etwas zu rollen gibt.
-        bereich = tk.Frame(rahmen, bg=p["bg_main"])
-        bereich.pack(fill="both", expand=True)
-        bereich.grid_columnconfigure(0, weight=1)
-        bereich.grid_rowconfigure(0, weight=1)
-        flaeche = tk.Canvas(bereich, bg=p["bg_main"], highlightthickness=0, bd=0, width=1, height=1)
-        flaeche.grid(row=0, column=0, sticky="nsew")
-        rollbalken = ttk.Scrollbar(bereich, orient="vertical", command=flaeche.yview,
-                                   style="Bibliothek.Vertical.TScrollbar")
-        flaeche.configure(yscrollcommand=rollbalken.set)
-        inhalt = tk.Frame(flaeche, bg=p["bg_main"])
-        inhalt_id = flaeche.create_window((0, 0), window=inhalt, anchor="nw")
-
-        def _rollen_pruefen(_ereignis: Any = None) -> None:
-            """Rollbereich nachfuehren; ohne Bedarf verschwindet der Rollbalken.
-
-            Gerechnet wird mit den Massen des Fensters, nicht mit der Hoehe der Flaeche: Nach einem Groessenwechsel
-            ordnet Tk die Kinder erst an, wenn es das Ereignis verarbeitet hat - bis dahin steht dort die alte Hoehe,
-            und der Rollbalken blitzte auf, obwohl alles hineinpasst.
-            """
-            hoehe = inhalt.winfo_reqheight()
-            flaeche.configure(scrollregion=(0, 0, 0, hoehe))
-            fenster_h = win.winfo_height()
-            if fenster_h <= 1:                  # noch nicht gezeichnet: die gesetzte Geometrie gilt
-                fenster_h = self._fenster_geometrie(win)[1]
-            uebriges = win.winfo_reqheight() - int(float(flaeche.cget("height")))
-            lage["rollt"] = hoehe > fenster_h - uebriges + 1
-            if lage["rollt"]:
-                rollbalken.grid(row=0, column=1, sticky="ns")
-            else:
-                rollbalken.grid_remove()
-                flaeche.yview_moveto(0.0)
-
-        def _flaeche_breit(ereignis: Any) -> None:
-            flaeche.itemconfigure(inhalt_id, width=ereignis.width)
-            _rollen_pruefen()
-
-        def _auftrag_rad(ereignis: Any) -> None:
-            if lage["rollt"]:
-                flaeche.yview_scroll(self._rad_einheiten(ereignis), "units")
-
-        def _in_sicht(ereignis: Any) -> None:
-            """Mit der Tastatur gewaehlt: die Zeile in den sichtbaren Teil der Rollflaeche holen."""
-            hoehe = max(1, inhalt.winfo_reqheight())
-            if not lage["rollt"]:
-                return
-            oben, unten = ereignis.widget.winfo_y(), ereignis.widget.winfo_y() + ereignis.widget.winfo_height()
-            sicht_oben = flaeche.canvasy(0)
-            if oben < sicht_oben:
-                flaeche.yview_moveto(oben / hoehe)
-            elif unten > sicht_oben + flaeche.winfo_height():
-                flaeche.yview_moveto((unten - flaeche.winfo_height()) / hoehe)
-
-        flaeche.bind("<Configure>", _flaeche_breit)
-        inhalt.bind("<Configure>", _rollen_pruefen)
-        an_toplevel_binden(flaeche, "<MouseWheel>", _auftrag_rad)
-        an_toplevel_binden(flaeche, "<Button-4>", lambda _e: lage["rollt"] and flaeche.yview_scroll(-1, "units"))
-        an_toplevel_binden(flaeche, "<Button-5>", lambda _e: lage["rollt"] and flaeche.yview_scroll(1, "units"))
-
-        def _fenster_nachziehen() -> None:
-            """Das Fenster an den Inhalt anpassen, sobald er da ist - hoechstens bis zum Arbeitsbereich, der Rest rollt.
-
-            Der Plan kommt von der Konsole, meist nach den beiden Anlaeufen von ``_build_modern_toplevel`` (80 und
-            400 ms). Ohne diesen Schritt blieb das Fenster bei 680x440 und zeigte von zwoelf Zielen nur die ersten
-            (gemessen am 23.12.2026 mit den an der Konsole gelesenen Plaenen: der Inhalt braucht 788 px, bei 125 %
-            1023 px).
-            """
-            try:
-                win.update_idletasks()
-                flaeche.configure(width=max(1, inhalt.winfo_reqwidth()), height=max(1, inhalt.winfo_reqheight()))
-                self._fenster_auf_inhalt_wachsen(win, 680, 440, True)
-                win.update_idletasks()
-                _rollen_pruefen()
-            except tk.TclError as exc:          # das Fenster ging gerade zu
-                logger.debug("Auftragsfenster nicht anpassbar: %s", exc)
-
-        def _melden(satz: str, rolle: str = "fg_secondary") -> None:
-            hinweis.configure(text=satz, fg=p.get(rolle, p["fg_secondary"]))
-
-        def _fehlertext(exc: "cooling_center.Fehler") -> str:
-            return exc.text(self._bibliothek_app_texte())
-
-        def _im_faden(arbeit: Callable[[], Any], fertig: Callable[[Any, Any], None]) -> None:
-            def _auftrag_lauf() -> None:
-                try:
-                    ergebnis, panne = arbeit(), None
-                except cooling_center.Fehler as exc:
-                    ergebnis, panne = None, exc
-                except Exception as exc:  # noqa: BLE001 - eine unerwartete Antwort darf das Fenster nicht stumm lassen
-                    logger.warning("Bibliothek, Auftrag %s: %s", art, exc)
-                    ergebnis, panne = None, cooling_center.unerwartet(exc)
-                self._spaeter_im_fenster(win, fertig, ergebnis, panne)
-
-            threading.Thread(target=_auftrag_lauf, daemon=True, name="bibliothek-auftrag-" + art).start()
-
-        def _leeren() -> None:
-            for kind in inhalt.winfo_children():
-                kind.destroy()
-            lage["knoepfe"] = []
-
-        def _zeilentext(zeile: dict) -> str:
-            kopf = [zeile["laufwerk"]]
-            if zeile.get("art"):
-                kopf.append(self._t("library.auftrag_art_" + zeile["art"]))
-            if zeile.get("frei"):
-                kopf.append(self._t("library.auftrag_frei", groesse=cooling_center.groesse_text(zeile["frei"])))
-            if zeile.get("neu"):
-                kopf.append(self._t("library.auftrag_ordner_neu"))
-            zeilen = ["  ·  ".join(kopf), zeile.get("ziel") or zeile["pfad"]]
-            if zeile["grund"]:
-                zeilen.append(self._t("library.app." + zeile["grund"]))
-            elif zeile.get("fortsetzen"):
-                zeilen.append(self._t("library.auftrag_fortsetzen"))
-            return "\n".join(zeilen)
-
-        def _ziele_zeigen() -> None:
-            """Die Ziele des Plans als Auswahl - was nicht geht, ist gesperrt und nennt den Grund."""
-            plan = lage["plan"]
-            if art == "kopieren":
-                zeilen = cooling_center.kopierziele(plan, plattform)
-            elif art == "verschieben":
-                zeilen = cooling_center.verschiebeziele(plan)
-            elif art == "entpacken":
-                zeilen = cooling_center.entpackziele(plan)
-            else:
-                zeilen = (cooling_center.konvertierziele(plan, formatwahl.get(), plattform)
-                          if formatwahl.get() else [])
-            lage["zeilen"] = zeilen
-            for kind in list(lage["knoepfe"]):
-                kind.destroy()
-            lage["knoepfe"] = []
-            wahl.set(next((i for i, zeile in enumerate(zeilen) if zeile["geht"]), -1))
-            for nummer, zeile in enumerate(zeilen):
-                knopf = tk.Radiobutton(
-                    inhalt, text=_zeilentext(zeile), variable=wahl, value=nummer, justify="left", anchor="w",
-                    font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_primary"],
-                    selectcolor=p["console_bg"], activebackground=p["bg_main"],
-                    activeforeground=p["fg_primary"], disabledforeground=p["fg_secondary"],
-                    highlightthickness=0, bd=0, state="normal" if zeile["geht"] else "disabled")
-                knopf.pack(fill="x", anchor="w", pady=(0, z.px(6)))
-                knopf.bind("<FocusIn>", _in_sicht, add="+")
-                lage["knoepfe"].append(knopf)
-            _fenster_nachziehen()
-            if not zeilen:
-                _melden(self._t("library.auftrag_kein_ziel"), "fg_warning")
-                los_knopf.configure(state="disabled")
-            elif wahl.get() < 0:
-                _melden(self._t("library.auftrag_kein_ziel_geht"), "fg_warning")
-                los_knopf.configure(state="disabled")
-            else:
-                _melden(self._t("library.auftrag_verschieben_warnung") if art == "verschieben"
-                        else _entpack_hinweis() if art == "entpacken"
-                        else self._t("library.auftrag_ziel_waehlen"))
-                los_knopf.configure(state="normal")
-
-        def _entpack_hinweis() -> str:
-            """Was beim Entpacken entsteht - und dass ShadowMountPlus das Spiel danach zweimal sehen kann."""
-            satz = self._t("library.auftrag_entpacken_hinweis")
-            if str(lage["plan"].get("image_type") or "") == "pfsc":
-                satz += "\n" + self._t("library.auftrag_entpacken_groesser")
-            return satz
-
-        def _zum_entpacken() -> None:
-            """Vom Konvertieren zum Entpacken: dieses Fenster zu, das Entpackfenster auf (ein eigener Auftrag)."""
-            if lage["laeuft"]:
-                return
-            _auftrag_zu()
-            self._bibliothek_app_auftrag(parent, "entpacken", kennung, name, host, danach=danach, plattform=plattform)
-
-        def _formate_zeigen() -> None:
-            """Konvertieren: erst das Format, darunter die Ziele dazu."""
-            formate = cooling_center.konvertierformate(lage["plan"])
-            if entpackbar:
-                # Wie die Seite der App: Aus einem Abbild kann auch ein Dump-Ordner werden.
-                wechsel = tk.Frame(inhalt, bg=p["bg_main"])
-                wechsel.pack(fill="x", pady=(0, z.px(10)))
-                lage["umsteiger"] = bibliothek_raster.KartenKnopf(
-                    wechsel, z, self._t("library.auftrag_zu_entpacken"), stil="geist", command=_zum_entpacken)
-                lage["umsteiger"].pack(side="left")
-            if not formate:
-                _melden(self._t("library.auftrag_kein_format"), "fg_warning")
-                return
-            zeile = tk.Frame(inhalt, bg=p["bg_main"])
-            zeile.pack(fill="x", pady=(0, z.px(10)))
-            tk.Label(zeile, text=self._t("library.auftrag_format"), font=z.schrift_angabe("klein"),
-                     bg=p["bg_main"], fg=p["fg_secondary"]).pack(side="left", padx=(0, z.px(10)))
-            for op, grund in formate:
-                tk.Radiobutton(
-                    zeile, text=op if not grund else "%s (%s)" % (op, grund), variable=formatwahl, value=op,
-                    command=_ziele_zeigen, font=z.schrift_angabe("klein"), bg=p["bg_main"], fg=p["fg_primary"],
-                    selectcolor=p["console_bg"], activebackground=p["bg_main"],
-                    activeforeground=p["fg_primary"], disabledforeground=p["fg_secondary"],
-                    highlightthickness=0, bd=0, state="disabled" if grund else "normal").pack(side="left",
-                                                                                           padx=(0, z.px(12)))
-            formatwahl.set(next((op for op, grund in formate if not grund), ""))
-            _ziele_zeigen()
-
-        def _loeschplan_zeigen() -> None:
-            plan = lage["plan"]
-            zeilen = [self._t("library.auftrag_loeschen_was")]
-            teile = plan.get("items") or []
-            for teil in teile if isinstance(teile, list) else []:
-                satz = teil if isinstance(teil, str) else str(
-                    (teil or {}).get("path") or (teil or {}).get("label") or (teil or {}).get("name") or "")
-                if satz:
-                    zeilen.append("  •  " + satz)
-            if len(zeilen) == 1 and plan.get("path"):
-                zeilen.append("  •  " + str(plan["path"]))
-            if plan.get("size_bytes"):
-                zeilen.append(self._t("library.auftrag_groesse",
-                                      groesse=cooling_center.groesse_text(plan["size_bytes"])))
-            bleibt = plan.get("keeps")
-            if bleibt:
-                zeilen.append(self._t("library.auftrag_bleibt", was=", ".join(str(b) for b in bleibt)
-                                      if isinstance(bleibt, list) else str(bleibt)))
-            if plan.get("note"):
-                zeilen.append(str(plan["note"]))
-            tk.Label(inhalt, text="\n".join(zeilen), font=z.schrift_angabe("klein"), bg=p["bg_main"],
-                     fg=p["fg_primary"], justify="left", anchor="nw", wraplength=z.px(620)).pack(fill="x")
-            _fenster_nachziehen()
-            if plan.get("can_delete") and plan.get("confirm"):
-                _melden(self._t("library.auftrag_loeschen_warnung"), "fg_warning")
-                los_knopf.configure(state="normal")
-            else:
-                _melden(str(plan.get("why") or "") or self._t("library.auftrag_loeschen_nicht"), "fg_error")
-                los_knopf.configure(state="disabled")
-
-        def _plan_holen() -> None:
-            _melden(self._t("library.auftrag_fragt"))
-            los_knopf.configure(state="disabled")
-            holer = {"kopieren": cooling_center.kopierplan, "verschieben": cooling_center.verschiebeplan,
-                     "entpacken": cooling_center.entpackplan,
-                     "konvertieren": cooling_center.konvertierplan, "loeschen": cooling_center.loeschplan}[art]
-            _im_faden(lambda: holer(leitung, kennung), _plan_da)
-
-        def _plan_da(plan: Any, panne: Any) -> None:
-            if panne is not None:
-                _melden(_fehlertext(panne), "fg_error")
-                return
-            lage["plan"] = plan if isinstance(plan, dict) else {}
-            _leeren()
-            if art == "loeschen":
-                _loeschplan_zeigen()
-            elif art == "konvertieren":
-                _formate_zeigen()
-            else:
-                _ziele_zeigen()
-
-        def _auftrag_starten() -> None:
-            if lage["laeuft"] or lage["ende"]:
-                return
-            if art == "loeschen":
-                marke = str(lage["plan"].get("confirm") or "")
-                if not marke:
-                    return
-
-                def arbeit() -> dict:
-                    return cooling_center.loeschen(leitung, kennung, marke)
-            else:
-                nummer, zeilen = wahl.get(), lage["zeilen"]
-                if not 0 <= nummer < len(zeilen) or not zeilen[nummer]["geht"]:
-                    _melden(self._t("library.auftrag_ziel_waehlen"), "fg_warning")
-                    return
-                zeile, op = zeilen[nummer], formatwahl.get()
-
-                def arbeit() -> dict:
-                    if art == "kopieren":
-                        return cooling_center.kopieren(leitung, kennung, zeile["mount"], zeile["art"])
-                    if art == "verschieben":
-                        return cooling_center.verschieben(leitung, kennung, zeile["pfad"])
-                    if art == "entpacken":
-                        return cooling_center.entpacken(leitung, kennung, zeile["pfad"])
-                    # Der Start prueft Platz und Dateisystem nicht, bevor er antwortet - deshalb erst die Vorpruefung.
-                    einwand = cooling_center.pruefung_einwand(
-                        cooling_center.konvertieren_pruefen(leitung, kennung, op, zeile["mount"], zeile["art"]))
-                    if einwand is not None:
-                        raise einwand
-                    return cooling_center.konvertieren(leitung, kennung, op, zeile["mount"], zeile["art"])
-            lage["laeuft"] = True
-            los_knopf.configure(state="disabled")
-            for knopf in lage["knoepfe"]:
-                knopf.configure(state="disabled")
-            if lage["umsteiger"] is not None:
-                lage["umsteiger"].configure(state="disabled")
-            _melden(self._t("library.auftrag_startet"))
-            _im_faden(arbeit, _auftrag_gestartet)
-
-        def _auftrag_gestartet(antwort: Any, panne: Any) -> None:
-            if panne is not None:
-                lage["laeuft"] = False
-                _melden(_fehlertext(panne), "fg_error")
-                if art != "loeschen":          # die Marke eines Loeschplans gilt nur einmal: neu oeffnen statt neu druecken
-                    los_knopf.configure(state="normal")
-                    for knopf, zeile in zip(lage["knoepfe"], lage["zeilen"]):
-                        knopf.configure(state="normal" if zeile["geht"] else "disabled")
-                    if lage["umsteiger"] is not None:
-                        lage["umsteiger"].configure(state="normal")
-                return
-            balken.pack(fill="x", pady=(z.px(10), 0), before=hinweis)
-            if cooling_center.AUFTRAEGE[art]["abbrechen"] is not None:
-                stopp_knopf.pack(side="right", padx=(0, z.px(10)))
-            zu_knopf.configure(text=self._t("library.auftrag_schliessen"))
-            if not _stand_zeigen(antwort if isinstance(antwort, dict) else {}, anfang=True):
-                win.after(1000, _auftrag_takt)
-
-        def _auftrag_takt() -> None:
-            if not lage["ende"]:
-                _im_faden(lambda: cooling_center.AUFTRAEGE[art]["stand"](leitung), _auftrag_stand_da)
-
-        def _auftrag_stand_da(antwort: Any, panne: Any) -> None:
-            if lage["ende"]:
-                return
-            if panne is not None:
-                lage["fehlerfolge"] += 1
-                if lage["fehlerfolge"] >= 5:
-                    _auftrag_ende("verloren", _fehlertext(panne))
-                    return
-            else:
-                lage["fehlerfolge"] = 0
-                if _stand_zeigen(antwort if isinstance(antwort, dict) else {}):
-                    return
-            win.after(1000, _auftrag_takt)
-
-        def _stand_zeigen(antwort: dict, *, anfang: bool = False) -> bool:
-            """Zeigt den Stand; ``True``, wenn der Auftrag zu Ende ist."""
-            stand = cooling_center.auftragsstand(art, antwort)
-            if stand["ruht"]:
-                # Die Antwort auf den Start traegt nicht immer schon einen Stand; dreimal "kein Auftrag" hintereinander
-                # heisst dagegen: Die App wurde neu gestartet, die Rueckmeldung ist weg.
-                lage["ruhe"] += 0 if anfang else 1
-                if lage["ruhe"] >= 3:
-                    _auftrag_ende("verloren", "")
-                    return True
-                return False
-            lage["ruhe"] = 0
-            if stand["ende"]:
-                _auftrag_ende(stand["ende"], stand["fehler"] or stand["hinweis"])
-                return True
-            if stand["prozent"] is None:
-                _melden(self._t("library.auftrag_arbeitet", zustand=stand["zustand"]))
-            else:
-                balken.configure(value=stand["prozent"])
-                satz = self._t("library.auftrag_prueft" if stand["prueft"] else "library.auftrag_laeuft",
-                               prozent=int(stand["prozent"]),
-                               erledigt=cooling_center.groesse_text(stand["erledigt"]),
-                               gesamt=cooling_center.groesse_text(stand["gesamt"]))
-                if stand["tempo"] > 0:
-                    satz += self._t("library.auftrag_tempo", tempo=cooling_center.groesse_text(stand["tempo"]))
-                _melden(satz + "\n" + self._t("library.auftrag_laeuft_weiter"))
-            return False
-
-        def _auftrag_ende(wie: str, einzelheit: str) -> None:
-            lage["ende"], lage["laeuft"] = True, False
-            schluessel = {"fertig": "library.auftrag_fertig_" + art, "abgebrochen": "library.auftrag_abgebrochen",
-                          "verloren": "library.auftrag_verloren"}.get(wie, "library.auftrag_fehler")
-            rolle = {"fertig": "fg_success", "abgebrochen": "fg_warning", "verloren": "fg_warning"}.get(wie, "fg_error")
-            _melden(self._t(schluessel) + ("\n" + einzelheit if einzelheit else ""), rolle)
-            try:
-                if wie == "fertig":
-                    balken.configure(value=100)
-                stopp_knopf.configure(state="disabled")
-            except tk.TclError:
-                pass
-            if danach is not None:
-                danach()
-
-        def _auftrag_stoppen() -> None:
-            abbrechen = cooling_center.AUFTRAEGE[art]["abbrechen"]
-            if abbrechen is None or lage["ende"]:
-                return
-            stopp_knopf.configure(state="disabled")
-
-            def _stopp_da(_antwort: Any, panne: Any) -> None:
-                if panne is not None and not lage["ende"]:
-                    _melden(_fehlertext(panne), "fg_error")
-                    stopp_knopf.configure(state="normal")
-
-            _im_faden(lambda: abbrechen(leitung), _stopp_da)
-
-        def _auftrag_zu() -> None:
-            lage["ende"] = True          # der Takt hoert auf; ein laufender Auftrag laeuft auf der Konsole weiter
-            win.destroy()
-
-        zu_knopf = bibliothek_raster.KartenKnopf(unten, z, self._t("library.auftrag_abbrechen"), stil="geist",
-                                                 command=_auftrag_zu)
-        zu_knopf.pack(side="right")
-        los_knopf = bibliothek_raster.KartenKnopf(
-            unten, z, self._t("library.auftrag_los_" + art), stil="gefahr" if art == "loeschen" else "akzent",
-            fett=art != "loeschen", command=_auftrag_starten)
-        los_knopf.pack(side="right", padx=(0, z.px(10)))
-        stopp_knopf = bibliothek_raster.KartenKnopf(unten, z, self._t("library.auftrag_stoppen"), stil="flaeche",
-                                                    command=_auftrag_stoppen)
-        win.protocol("WM_DELETE_WINDOW", _auftrag_zu)
-        win.bind("<Escape>", lambda _e: _auftrag_zu())
-        # Fuer die Tests: der Zustand und die Schritte des Fensters.
-        win.auftrag = {"lage": lage, "wahl": wahl, "format": formatwahl, "starten": _auftrag_starten,          # type: ignore[attr-defined]
-                       "stoppen": _auftrag_stoppen, "los": los_knopf, "zu": zu_knopf, "stopp": stopp_knopf,
-                       "hinweis": hinweis, "balken": balken, "schliessen": _auftrag_zu, "flaeche": flaeche,
-                       "in_sicht": _in_sicht}
-        _plan_holen()
-        zu_knopf.focus_set()
-        return win
-
     def _bibliothek_symbol_pil(self, groesse: int, farbe: str) -> "Image.Image":
         """Das Zeichen "kein Titelbild": ein Bild mit Berg und Sonne, durchgestrichen.
 
@@ -58917,9 +58543,10 @@ class PS5ConverterGUI:
 
         Von oben nach unten: die Kopfkarte (Titel und Zaehlzeile, Quelle
         Rechner/PS5 und Ansicht, Suche, Filter, Sortierung - ihre Zeilen
-        brechen um, wenn die Seite schmal ist); die Suchordner (nur Rechner);
-        die Karten ueber die ganze Breite oder die Liste mit ihrem Streifen
-        darunter; die Knopfreihe der gewaehlten Quelle; die Statuszeile. Eine
+        brechen um, wenn die Seite schmal ist); darin die Suchordner (Rechner)
+        oder die Adresse der Konsole (PS5); die Karten ueber die ganze Breite
+        oder die Liste mit ihrem Streifen darunter; die Knopfreihe (nur
+        Rechner); die Statuszeile. Eine
         Detailspalte gibt es seit v1.9.58 nicht mehr: "Infos & Metadaten"
         klappt als Fenster am Knopf einer Karte auf (``_info_zeigen``).
         """
@@ -58961,6 +58588,9 @@ class PS5ConverterGUI:
             # "fortschritt": die SuchlaufAnzeige des laufenden Suchlaufs (oder None) -
             # das Fenster mit Balken und Prozent (_anzeige_neu).
             "fortschritt": None,
+            # "verbindung": was neben der PS5-Adresse steht - (Stand, Adresse); "adresse_gesetzt": was die Seite zuletzt
+            # selbst ins Feld geschrieben hat (nur das ersetzt sie wieder, nie eine angefangene Eingabe).
+            "verbindung": ("ohne", ""), "adresse_gesetzt": "",
             # "app": was das PS5 Cooling & System Center ueber die Spiele der Konsole weiss ("zustand": unbekannt, laedt,
             # da, fehlt) - danach richten sich Marken und Knoepfe der Karten (_app_stand_laden); "app_lauf": Zaehler,
             # damit eine verspaetete Antwort eine neuere nicht ueberschreibt.
@@ -59113,6 +58743,62 @@ class PS5ConverterGUI:
         knoepfe_unter_liste(folders_row, folders_btns, ordner_karte, ordner_titel, mindestbreite=z.px(160))
         _rollbalken_nachfuehren()
 
+        # --- PS5-Adresse (nur PS5) ----------------------------------------
+        # An der Stelle der Scan-Ordner: die Adresse der Konsole, auch von Hand (Wunsch vom 25.12.2026 - etwa fuer eine
+        # zweite PS5). Sie gilt fuer die Bibliothek; in die Einstellungen kommt sie nur nach einer Rueckfrage
+        # (_bibliothek_ps5_merken).
+        adress_frame = bibliothek_raster.FlussZeile(kopf, z, abstand=(8, 8))
+        adress_titel = tk.Label(adress_frame, text=self._t("library.adresse_label"),
+                                font=z.schrift_angabe("klein_fett"), bg=c["bg_card"], fg=c["fg_secondary"])
+        self._register_translatable(adress_titel, "library.adresse_label")
+        adress_frame.hinzufuegen(adress_titel)
+        ansicht["adresse_gesetzt"] = self._bibliothek_ps5_adresse()
+        adress_var = tk.StringVar(value=ansicht["adresse_gesetzt"])
+        adress_huelle = tk.Frame(adress_frame, bg=c["bg_card"], width=z.px(260), height=z.px(40))
+        adress_huelle.pack_propagate(False)
+        adress_feld = bibliothek_raster.SuchFeld(adress_huelle, z, adress_var, self._t("library.adresse_platzhalter"),
+                                                 radius=9, polster=(12, 3))
+        adress_feld.pack(fill="both", expand=True)
+        adress_feld.eingabe.bind("<Return>", lambda _e: _adresse_verbinden())
+        adress_frame.hinzufuegen(adress_huelle)
+        adress_knoepfe: dict[str, "bibliothek_raster.KartenKnopf"] = {}
+        for name, schluessel, befehl in (("verbinden", "library.btn_verbinden", lambda: _adresse_verbinden()),
+                                         ("suchen", "library.btn_ps5_suchen", lambda: _rescan_ps5(suchen=True))):
+            knopf = bibliothek_raster.KartenKnopf(adress_frame, z, self._t(schluessel), stil="flaeche",
+                                                  command=befehl, hoehe=32)
+            self._register_translatable(knopf, schluessel)
+            adress_frame.hinzufuegen(knopf)
+            adress_knoepfe[name] = knopf
+        adress_stand = tk.Label(adress_frame, font=z.schrift_angabe("klein"), bg=c["bg_card"], fg=c["fg_secondary"])
+        adress_frame.hinzufuegen(adress_stand)
+
+        def _verbindung_zeigen(stand: str, adresse: str = "") -> None:
+            """Was neben der Adresse steht: ``ohne`` (noch keine oder keine Konsole), ``sucht`` oder ``da``."""
+            ansicht["verbindung"] = (stand, adresse)
+            schluessel, rolle = {"da": ("library.verbunden_mit", "fg_success"),
+                                 "sucht": ("library.verbindung_sucht", "fg_accent")}.get(
+                                     stand, ("library.verbindung_keine", "fg_warning"))
+            try:
+                adress_stand.configure(text="●  " + self._t(schluessel, adresse=adresse), fg=c[rolle])
+            except tk.TclError:
+                pass
+
+        def _adresse_verbinden() -> None:
+            """"Verbinden" (oder Eingabetaste): nur diese Konsole abfragen. Antwortet sie nicht, bleibt die Liste stehen."""
+            adresse = adress_var.get().strip()
+            if not self._ist_plausible_ps5_adresse(adresse):
+                _status("library.ps5_adresse_ungueltig")
+                _punkt("fg_warning")
+                return
+            _rescan_ps5(adresse=adresse)
+
+        def _quellzeile_zeigen() -> None:
+            """Unter der Suche steht, was zur Quelle gehoert: die Scan-Ordner (Rechner) oder die PS5-Adresse."""
+            ps5 = quelle_var.get() == "ps5"
+            (folders_frame if ps5 else adress_frame).pack_forget()
+            # ``after=such_zeile`` stellt die Reihenfolge her: beides sitzt in der Kopfkarte unter der Suche.
+            (adress_frame if ps5 else folders_frame).pack(fill="x", pady=(z.px(12), 0), after=such_zeile)
+
         # --- unten zuerst: Statuszeile, dann die Knopfreihen --------------
         # Vor dem mitwachsenden Inhalt packen: Reicht die Hoehe nicht, gibt
         # pack den zuletzt gepackten Elementen zu wenig - das soll der Inhalt
@@ -59150,8 +58836,7 @@ class PS5ConverterGUI:
                 pass
 
         statuszeile.bind("<Configure>", _status_umbrechen, add="+")
-        reihen = {"pc": tk.Frame(seite, bg=c["bg_main"]),
-                  "ps5": tk.Frame(seite, bg=c["bg_main"])}
+        knopfreihe = tk.Frame(seite, bg=c["bg_main"])
 
         # --- Inhalt: Karten oder Liste -------------------------------------
         # Seit v1.9.58 ueber die ganze Breite: Die Detailspalte rechts ist weg.
@@ -60142,7 +59827,7 @@ class PS5ConverterGUI:
             ansicht["fortschritt"] = anzeige
             return anzeige
 
-        def _rescan() -> None:
+        def _gelesenes_vergessen() -> None:
             # Neu suchen heisst auch: Einbauten neu lesen. Wer zwischendurch
             # AMPR EMU eingebaut hat, saehe sonst den alten Stand. Abbilder
             # kosten dabei nichts - ihr Ergebnis merkt sich der Bildspeicher
@@ -60150,9 +59835,12 @@ class PS5ConverterGUI:
             ansicht["einbauten"].clear()
             self.__dict__.pop("_cover_lesefehler", None)      # was sich vorhin nicht lesen liess, wird neu versucht
             ansicht["einbauten_einzeln"].clear()
+
+        def _rescan() -> None:
             if quelle_var.get() == "ps5":
                 _rescan_ps5()
                 return
+            _gelesenes_vergessen()
             eingetragen = list(folders_list.get(0, "end"))
             folders = [f for f in eingetragen if os.path.isdir(f)]
             # Verschwundene Ordner nicht stillschweigend uebergehen.
@@ -60243,17 +59931,28 @@ class PS5ConverterGUI:
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def _rescan_ps5() -> None:
+        def _rescan_ps5(adresse: str = "", suchen: bool = False) -> None:
             """Sucht auf der Konsole. Laeuft im Hintergrund - FTP braucht Zeit.
 
             Seit dem 25.09.2026 findet der Suchlauf die Konsole selbst (wie
             Aufgabe 7) und zeigt auch ihre installierten Spiele. Was die
             Suche gerade tut, steht dabei in der Statuszeile - sie kann bei
             einer unbekannten Adresse das ganze Netz absuchen.
+
+            ``adresse``: nur diese Konsole ("Verbinden"); ``suchen``: im Netz
+            suchen, auch wenn schon eine Adresse gilt ("PS5 suchen"). Findet
+            sich dabei keine Konsole, bleiben Liste und Verbindung, wie sie sind.
             """
             _status("library.status_scanning")
             ansicht["suchlauf"] += 1
             nummer = ansicht["suchlauf"]
+            vorher, vorher_stand = self._bibliothek_ps5_adresse(), ansicht["verbindung"]
+            if vorher_stand[0] == "sucht":           # der Lauf davor kam nicht zu Ende - seine Anzeige gilt nicht
+                vorher_stand = ansicht.get("verbindung_vorher", ("ohne", ""))
+            ansicht["verbindung_vorher"] = vorher_stand
+            if not adresse and not suchen:
+                _gelesenes_vergessen()
+            _verbindung_zeigen("sucht")
             anzeige = _anzeige_neu("ps5")
 
             def _veraltet() -> bool:
@@ -60276,7 +59975,7 @@ class PS5ConverterGUI:
                     gefunden, fehler = self._bibliothek_ps5_scannen(
                         fenster=self.root,
                         status=lambda text: _status_aus_dem_faden(str(text)),
-                        fortschritt=anzeige.melden, abbruch=_veraltet)
+                        fortschritt=anzeige.melden, abbruch=_veraltet, adresse=adresse, suchen=suchen)
                     if _veraltet():
                         return
 
@@ -60284,9 +59983,23 @@ class PS5ConverterGUI:
                         if nummer != ansicht["suchlauf"]:
                             anzeige.beenden()
                             return          # inzwischen neu gesucht - siehe ansicht
+                        jetzt = self._bibliothek_ps5_adresse()
+                        if fehler and (adresse or suchen) and jetzt == vorher:
+                            # Die neue Konsole antwortet nicht: Es bleibt bei der bisherigen und ihren Spielen.
+                            anzeige.beenden()
+                            _verbindung_zeigen(*vorher_stand)
+                            _status_text(fehler)
+                            _punkt("fg_warning")
+                            return
+                        if adresse or suchen:
+                            _gelesenes_vergessen()
+                        if adresse or suchen or adress_var.get() == ansicht["adresse_gesetzt"]:
+                            ansicht["adresse_gesetzt"] = jetzt
+                            adress_var.set(jetzt)
+                        _verbindung_zeigen("ohne" if fehler else "da", jetzt)
                         all_items.clear()
                         all_items.extend(gefunden)
-                        # Was die Karten ausser Starten und Holen koennen, weiss das Cooling Center der Konsole.
+                        # Welches Spiel laeuft und einige Marken weiss das Cooling Center der Konsole.
                         _app_stand_laden()
                         # _apply_filter startet auch die Titelbilder der Konsole
                         # (ueber EINE Verbindung) - ein zweiter Lader hier liefe
@@ -60343,6 +60056,8 @@ class PS5ConverterGUI:
                 messagebox.showinfo(self._t("library.upload_titel"),
                                     self._t("library.gesperrt_kopieren_paket"), parent=oben)
                 return
+            if _wird_verschoben(eintrag):
+                return
             vorher = status_var.get()
             self._bibliothek_hochladen(
                 oben, eintrag, melden=lambda text: status_var.set(text or vorher))
@@ -60366,33 +60081,6 @@ class PS5ConverterGUI:
                     parent=oben)
                 return
             self._bibliothek_herunterladen(oben, eintrag)
-
-        def _app_installieren() -> None:
-            """Eine Homebrew-App aus ihrem Release-ZIP auf die PS5 (seit 26.09.2026).
-
-            Wunsch des Nutzers: ProsperoEden installieren. Das ZIP waehlt der
-            Anwender, mitgeliefert wird nichts; gelesen und geprueft wird es
-            hier (schnell - nur das Inhaltsverzeichnis und die param.json),
-            uebertragen im Fenster der Ordneruebertragung.
-            """
-            pfad = filedialog.askopenfilename(
-                title=self._t("library.app_zip_waehlen"), parent=oben,
-                filetypes=self._dateitypen([
-                    ("ZIP", "*.zip"), (self._t("filetype.all_files"), "*.*")]))
-            if not pfad:
-                return
-            try:
-                paket = app_paket.paket_lesen(pfad)
-            except app_paket.PaketFehler as fehler:
-                messagebox.showwarning(
-                    self._t("library.app_titel"),
-                    self._t("library.app_kein_paket", datei=os.path.basename(pfad),
-                            grund=self._t(fehler.schluessel, **fehler.werte)),
-                    parent=oben)
-                return
-            self._bibliothek_ordner_uebertragen(
-                oben, richtung="hoch", oertlich=pfad, entfernt=paket.ziel,
-                paket=paket, nachher=_rescan)
 
         def _on_select(_event=None) -> None:
             sel = tree.selection()
@@ -60647,108 +60335,6 @@ class PS5ConverterGUI:
             if eintrag is not None:
                 self._bibliothek_bild_kopieren(eintrag, _status_text)
 
-        def _starten() -> None:
-            """Startet den gewaehlten Titel auf der PS5 - ueber websrv (seit 27.09.2026).
-
-            Wunsch des Nutzers: "einen Knopf, damit man von der Bibliothek aus
-            die Spiele starten kann auf der PS5". Gestartet wird ueber die
-            Title-ID (``titelstart``); das geht fuer installierte Titel und
-            fuer Abbilder, die ShadowMount+ eingebunden und registriert hat -
-            auch aus der Quelle "Rechner", wenn derselbe Titel auf der Konsole
-            liegt. websrv beendet vorher ein laufendes Spiel, deshalb die
-            Rueckfrage.
-            """
-            eintrag = _gewaehlt_oder_melden()
-            if eintrag is None:
-                return
-            meta = _angaben(eintrag)
-            kennung = self._sanitize_title_id(
-                _wert(meta, "title_id") or str(eintrag.get("title_id") or ""))
-            if not self._is_valid_title_id(kennung):
-                messagebox.showinfo(self._t("library.start_titel"),
-                                    self._t("library.start_ohne_kennung"), parent=oben)
-                return
-            host = self._bibliothek_ps5_adresse()
-            if not host:
-                messagebox.showinfo(self._t("library.start_titel"),
-                                    self._t("library.start_ohne_adresse"), parent=oben)
-                return
-            name = _wert(meta, "title") or kennung
-            if not messagebox.askyesno(self._t("library.start_titel"),
-                                       self._t("library.start_frage", name=name,
-                                               kennung=kennung),
-                                       parent=oben):
-                return
-            _start_senden(host, kennung, name, websrv_starten=False)
-
-        def _start_senden(host: str, kennung: str, name: str, *,
-                          websrv_starten: bool) -> None:
-            """Der Start selbst - im Faden, die Konsole antwortet erst danach."""
-            _status("library.start_laeuft", name=name)
-            _punkt("fg_accent")
-
-            def _arbeit() -> None:
-                if websrv_starten and not self._konsole_dienst_starten(
-                        "websrv", host, melden=_dienst_meldung):
-                    self._spaeter_im_fenster(seite, _start_ergebnis, "websrv_fehlt", "",
-                                             host, kennung, name, True)
-                    return
-                # Das Ergebnis kommt aus dem Kernel-Protokoll: websrv antwortet auch auf einen gelungenen Start 503
-                # (an der Konsole gemessen am 05.12.2026, siehe titelstart).
-                ergebnis, einzelheit = titelstart.titel_starten(host, kennung,
-                                                                klog_port=self._ps5_klog_port())
-                self._spaeter_im_fenster(seite, _start_ergebnis, ergebnis, einzelheit,
-                                         host, kennung, name, websrv_starten)
-
-            threading.Thread(target=_arbeit, daemon=True,
-                             name="bibliothek-start").start()
-
-        def _dienst_meldung(schluessel: str, **werte) -> None:
-            """Meldungen des websrv-Starts - aus dem Faden in die Statuszeile."""
-            self._spaeter_im_fenster(seite, _dienst_meldung_zeigen, schluessel, werte)
-
-        def _dienst_meldung_zeigen(schluessel: str, werte: dict) -> None:
-            werte = {k: (self._t(v) if isinstance(v, self._Uebersetzbar) else v)
-                     for k, v in werte.items()}
-            _status_text(self._t(schluessel, **werte).strip())
-
-        def _start_ergebnis(ergebnis: str, einzelheit: str, host: str, kennung: str,
-                            name: str, websrv_versucht: bool) -> None:
-            """Was aus dem Start wurde - in Statuszeile und, wenn noetig, als Meldung."""
-            if ergebnis == titelstart.GESTARTET:
-                _status("library.start_gesendet", name=name)
-                return
-            if ergebnis == titelstart.UNKLAR:
-                # websrv hat den Befehl angenommen, bestaetigen kann nur das Kernel-Protokoll - ohne klogsrv keine
-                # Warnung, nur der ehrliche Stand in der Statuszeile. Der Port ist seit 08.12.2026 der eingestellte (H1-4).
-                _status("library.start_unklar", name=name, port=self._ps5_klog_port())
-                return
-            if ergebnis == titelstart.UNKLAR_KLOG:
-                # klogsrv lief mit und schwieg: der Rat, ihn zu starten, waere hier falsch (H1-4, 08.12.2026).
-                _status("library.start_unklar_klog", name=name)
-                return
-            _status("library.start_gescheitert", name=name)
-            _punkt("fg_warning")
-            if ergebnis == titelstart.NICHT_ERREICHBAR and not websrv_versucht:
-                # websrv nimmt den Startbefehl entgegen. Er liegt dem Programm
-                # bei (helloworld/) und laesst sich wie auf "Konsole &
-                # Payloads" ueber den ELF-Loader schicken - aber nur auf Zuruf.
-                if messagebox.askyesno(self._t("library.start_titel"),
-                                       self._t("library.start_kein_websrv"), parent=oben):
-                    _start_senden(host, kennung, name, websrv_starten=True)
-                return
-            if ergebnis == titelstart.ABGELEHNT:
-                text = self._t("library.start_abgelehnt", kennung=kennung, grund=einzelheit)
-            elif ergebnis == titelstart.UNBEKANNTER_PFAD:
-                text = self._t("library.start_websrv_alt")
-            elif ergebnis == "websrv_fehlt":
-                text = self._t("library.start_websrv_fehlt")
-            elif ergebnis == titelstart.NICHT_ERREICHBAR:
-                text = self._t("library.start_nicht_erreichbar", grund=einzelheit)
-            else:
-                text = self._t("library.start_fehler", grund=einzelheit)
-            messagebox.showwarning(self._t("library.start_titel"), text, parent=oben)
-
         # --- Karten: Inhalt, Aktionen, Infofenster ----------------------------
         def _format_chip_text(eintrag: dict) -> str:
             """Der graue Chip mit dem Format: Dump-Ordner, ffpfsc, PS4 PKG ..."""
@@ -60776,10 +60362,6 @@ class PS5ConverterGUI:
             return (_wert(meta, "title") or str(eintrag.get("name") or "")
                     or os.path.basename(str(eintrag["path"]).rstrip("/\\")))
 
-        def _app_satz(kennung: str) -> str:
-            """Ein Satz von ``cooling_center`` (Grund eines gesperrten Knopfs) in der eingestellten Sprache."""
-            return self._t("library.app." + kennung) if kennung else ""
-
         def _app_spiel(eintrag: dict, meta: "dict | None" = None) -> "dict | None":
             """Das Spiel des Cooling Center zu einem Eintrag der Konsole - ``None`` ohne App oder ohne Treffer."""
             app = ansicht["app"]
@@ -60794,59 +60376,30 @@ class PS5ConverterGUI:
                 return False
             return _titel_kennung(eintrag, meta).upper() == ansicht["app"]["laeuft"]
 
-        def _knopf_lage(eintrag: dict, meta: dict) -> dict[str, tuple[bool, str]]:
+        def _knopf_lage(eintrag: dict) -> dict[str, tuple[bool, str]]:
             """Welche Knoepfe einer Karte greifen - und warum die anderen nicht: ``name -> (greift, Grund)``.
 
-            **Rechner:** Starten (braucht eine gueltige Title-ID, der Start laeuft ueber sie), Kopieren (= auf die PS5
-            senden; ein Paket wird installiert, nicht abgelegt), Konvertieren (Quelle der Umwandlung; ein PS4-Paket
-            geht ins Fenster "PS4 PKG -> ffpfsc"), AMPR (AMPR EMU Manager, bei einem Spielordner das Asset-Pack-Fenster),
+            **Rechner:** Kopieren (= auf die PS5 senden; ein Paket wird installiert, nicht abgelegt), Verschieben (in einen
+            anderen Ordner), Konvertieren (Quelle der Umwandlung; ein PS4-Paket geht ins Fenster "PS4 PKG -> ffpfsc"),
             Pfad oeffnen.
-            Verschieben, Loeschen, Ein- und Aushaengen gibt es nur auf der Konsole.
 
-            **PS5:** Starten wie bisher ueber die Title-ID - nicht, solange das Spiel schon laeuft (ein zweiter Start
-            desselben Titels kann die Konsole abstuerzen lassen). Kopieren heisst "auf den Rechner holen" und, wenn das
-            Cooling Center es anbietet, "auf der Konsole kopieren". Alles Weitere erledigt das Cooling Center; laeuft
-            es nicht oder kennt es den Titel nicht, sind diese Knoepfe gesperrt und nennen den Grund.
+            **PS5:** Am PC herunterladen - nicht bei einem installierten Spiel, das ist keine Datei. "Spiel beenden" traegt
+            nur die Karte des laufenden Spiels (``_karten_inhalt``).
 
             Ob eine Datei noch da ist, wird hier nicht geprueft - eine Platte im Netz koennte jede Karte Sekunden
             kosten; die Funktionen dahinter melden es selbst.
             """
-            gueltig = self._is_valid_title_id(_titel_kennung(eintrag, meta))
-            ohne_id = self._t("library.gesperrt_start")
-            if not eintrag.get("ps5"):
-                paket = _ist_paket(eintrag)
-                nur_konsole = _app_satz("nur_konsole")
-                return {
-                    "start": (gueltig, ohne_id),
-                    "kopieren": (not paket, self._t("library.gesperrt_kopieren_paket")),
-                    "konvertieren": (_paket_umwandelbar(eintrag) if paket else True,
-                                     self._t("library.gesperrt_konvertieren_paket")),
-                    "ampr": (not paket, self._t("library.gesperrt_ampr_paket")),
-                    "pfad": (True, ""),
-                    "verschieben": (False, nur_konsole),
-                    "loeschen": (False, _app_satz("loeschen_rechner")),
-                    "einhaengen": (False, nur_konsole),
-                    "aushaengen": (False, nur_konsole),
-                    "beenden": (False, nur_konsole),
-                }
-            laeuft = _laeuft_gerade(eintrag, meta)
-            holbar = not eintrag.get("installiert")
-            lage: dict[str, tuple[bool, str]] = {
-                "start": (gueltig and not laeuft, _app_satz("start_laeuft") if laeuft else ohne_id),
-                "beenden": (laeuft, _app_satz("beenden_laeuft_nicht"))}
-            spiel = _app_spiel(eintrag, meta)
-            if spiel is None:
-                grund = _app_satz({"da": "app_kennt_nicht", "fehlt": "app_fehlt"}.get(
-                    ansicht["app"]["zustand"], "app_prueft"))
-                for name in cooling_center.APP_KNOEPFE:
-                    lage[name] = (False, grund)
-                lage["kopieren"] = (holbar, self._t("library.gesperrt_kopieren_installiert"))
-                return lage
-            for name, (greift, grund) in cooling_center.knopf_lage(spiel, laeuft=laeuft).items():
-                if name != "start":
-                    lage[name] = (greift, _app_satz(grund))
-            lage["kopieren"] = (holbar or lage["kopieren"][0], lage["kopieren"][1])
-            return lage
+            if eintrag.get("ps5"):
+                return {"holen": (not eintrag.get("installiert"), self._t("library.gesperrt_holen_installiert")),
+                        "beenden": (True, "")}
+            paket = _ist_paket(eintrag)
+            return {
+                "kopieren": (not paket, self._t("library.gesperrt_kopieren_paket")),
+                "verschieben": (True, ""),
+                "konvertieren": (_paket_umwandelbar(eintrag) if paket else True,
+                                 self._t("library.gesperrt_konvertieren_paket")),
+                "pfad": (True, ""),
+            }
 
         def _backport_fw_text(namen) -> str:
             """Die Zielfirmware(n) eines Backports aus den Markierungsnamen: ``FW4`` -> ``4.00``."""
@@ -60939,32 +60492,20 @@ class PS5ConverterGUI:
             """Was eine Karte zeigt: Titel, Plakette, Marken und die Knoepfe samt Zustand - wie die Karten der App."""
             meta = _angaben(eintrag)
             fw_text, fw_art = _firmware_kurztext(eintrag, meta)
-            lage = _knopf_lage(eintrag, meta)
             laeuft = _laeuft_gerade(eintrag, meta)
-            spiel = _app_spiel(eintrag, meta)
-            eingehaengt = bool(spiel and spiel.get("mounted"))
-            ordner = str(eintrag.get("kind") or "") == "folder"
+            quelle = "ps5" if eintrag.get("ps5") else "pc"
+            texte = {"kopieren": "library.karte_kopieren", "verschieben": "library.karte_verschieben",
+                     "konvertieren": "library.karte_konvertieren", "pfad": "library.karte_pfad",
+                     "holen": "library.karte_holen", "beenden": "library.karte_beenden"}
             knopf = bibliothek_raster.KnopfSpec
-            knoepfe_spec = [
-                knopf("info", self._t("library.karte_info"), "auswahl", True, chevron=True),
-                knopf("start", self._t("library.karte_starten"), "akzent", lage["start"][0], fett=True),
-                knopf("kopieren", self._t("library.karte_kopieren"), "flaeche", lage["kopieren"][0]),
-                knopf("verschieben", self._t("library.karte_verschieben"), "flaeche", lage["verschieben"][0]),
-                knopf("konvertieren", self._t("library.karte_konvertieren"), "flaeche",
-                      lage["konvertieren"][0]),
-                knopf("ampr", self._t("library.karte_assetpacks" if ordner else "library.karte_ampr"), "apr",
-                      lage["ampr"][0]),
-                knopf("loeschen", self._t("library.karte_loeschen"), "gefahr", lage["loeschen"][0]),
-                knopf("pfad", self._t("library.karte_pfad"), "flaeche", lage["pfad"][0]),
-                knopf("einhaengen", self._t("library.karte_neu_einhaengen" if eingehaengt
-                                            else "library.karte_einhaengen"), "flaeche", lage["einhaengen"][0]),
-                knopf("aushaengen", self._t("library.karte_aushaengen"), "flaeche", lage["aushaengen"][0]),
-            ]
-            if laeuft:
+            knoepfe_spec = [knopf("info", self._t("library.karte_info"), "auswahl", True, chevron=True)]
+            for name, (greift, _grund) in _knopf_lage(eintrag).items():
                 # Nur das laufende Spiel traegt "Spiel beenden" - und den gruenen Rand samt Marke "laeuft".
-                knoepfe_spec.append(knopf("beenden", self._t("library.karte_beenden"), "flaeche", True))
+                if name != "beenden" or laeuft:
+                    knoepfe_spec.append(knopf(name, self._t(texte[name]), "flaeche", greift))
             return {"titel": _karten_titel(eintrag, meta), "plattform": _plattform_von(eintrag),
                     "chips": _karten_marken(eintrag, meta), "knoepfe": knoepfe_spec,
+                    "knopfzeilen": bibliothek_zeichnen.KNOPFZEILEN[quelle],
                     "laeuft": laeuft, "laeuft_text": self._t("library.karte_laeuft"),
                     "firmware": fw_text, "firmware_art": fw_art}
 
@@ -60978,34 +60519,46 @@ class PS5ConverterGUI:
                 return
             _info_schliessen()
             _kachel_gewaehlt(eintrag)
-            if name == "start":
-                _starten()
-            elif name == "kopieren":
-                _kopieren_gewaehlt(eintrag)
+            if name == "kopieren":
+                _senden()
+            elif name == "verschieben":
+                self._bibliothek_verschieben(oben, eintrag, _verschoben)
             elif name == "konvertieren":
                 _konvertieren(eintrag)
-            elif name == "ampr":
-                _ampr_oeffnen(eintrag)
             elif name == "pfad":
-                _pfad_oeffnen(eintrag)
+                _reveal_in_explorer()
+            elif name == "holen":
+                _holen()
             elif name == "beenden":
                 _app_beenden(eintrag)
-            elif name in ("einhaengen", "aushaengen"):
-                _app_einhaengen(eintrag, name)
-            elif name in ("verschieben", "loeschen"):
-                _app_auftrag(name, eintrag)
+
+        def _verschoben() -> None:
+            """Nach dem Verschieben: Die Scan-Ordner koennen sich geaendert haben, und das Spiel liegt woanders."""
+            folders_list.delete(0, "end")
+            folders_list.insert("end", *self._bibliothek_suchordner())
+            _rollbalken_nachfuehren()
+            ansicht["gewaehlt"] = ""
+            if quelle_var.get() == "pc":
+                _rescan()
+
+        def _wird_verschoben(eintrag: dict) -> bool:
+            """Zieht dieses Spiel gerade um, laesst es sich nicht senden oder umwandeln - die Statuszeile sagt es."""
+            if not self._bibliothek_verschiebt or not pfadvergleich.liegt_in_text(str(eintrag["path"]), self._bibliothek_verschiebt):
+                return False
+            _status("library.verschieben_laeuft_schon")
+            _punkt("fg_warning")
+            return True
 
         def _konvertieren(eintrag: dict) -> None:
             """"Konvertieren": ein PS4-Paket geht ins Fenster "PS4 PKG -> ffpfsc", alles andere wird Quelle der Umwandlung.
 
             Das Fenster kennt seine Quelle nur aus seinem eigenen Feld; der Wunsch wird ueber
             ``_ps4pkg_vorgabe`` hineingereicht (``_show_ps4_pkg_converter`` liest und leert ihn).
-            Ein Paket, das es nicht umwandeln kann (``.fpkg``, PS5), wird nur gewaehlt. Ein Spiel auf der
-            Konsole wandelt das Cooling Center dort um (``_app_auftrag``).
+            Ein Paket, das es nicht umwandeln kann (``.fpkg``, PS5), wird nur gewaehlt.
             """
-            if eintrag.get("ps5"):
-                _app_auftrag("konvertieren", eintrag)
-            elif _paket_umwandelbar(eintrag):
+            if _wird_verschoben(eintrag):
+                return
+            if _paket_umwandelbar(eintrag):
                 self._ps4pkg_vorgabe = str(eintrag["path"])
                 self._show_ps4_pkg_converter()
             elif not _ist_paket(eintrag):
@@ -61013,7 +60566,7 @@ class PS5ConverterGUI:
 
         def _karten_gesperrt(name: str, eintrag: dict) -> None:
             """Ein gesperrter Knopf wurde gedrueckt - die Statuszeile sagt, warum er gesperrt ist."""
-            grund = _knopf_lage(eintrag, _angaben(eintrag)).get(name, (True, ""))[1]
+            grund = _knopf_lage(eintrag).get(name, (True, ""))[1]
             if grund:
                 _status_text(grund)
                 _punkt("fg_warning")
@@ -61022,8 +60575,8 @@ class PS5ConverterGUI:
         def _app_stand_laden() -> None:
             """Fragt das PS5 Cooling & System Center nach seiner Spieleliste und dem laufenden Spiel (im Faden).
 
-            Nur fuer die Quelle "PS5". Antwortet die App nicht, bleiben die Knoepfe gesperrt, die sie braeuchten -
-            ein Druck darauf nennt den Grund in der Statuszeile.
+            Nur fuer die Quelle "PS5". Antwortet die App nicht, fehlen die Marken, die nur sie kennt, und keine Karte
+            gilt als laufend.
             """
             ansicht["app_lauf"] += 1
             nummer = ansicht["app_lauf"]
@@ -61129,112 +60682,6 @@ class PS5ConverterGUI:
 
             _app_im_faden(_beenden_arbeit, _beenden_fertig)
 
-        def _app_einhaengen(eintrag: dict, name: str) -> None:
-            """Einhaengen, neu einhaengen oder aushaengen - ueber ShadowMountPlus, die App wartet darauf (bis 70 s)."""
-            leitung, spiel = _app_leitung(), _app_spiel(eintrag)
-            if leitung is None or spiel is None:
-                return
-            aktion = "unmount" if name == "aushaengen" else ("remount" if spiel.get("mounted") else "mount")
-            titel = _karten_titel(eintrag)
-            _status_text(self._t("library.app_einhaengen_laeuft_" + aktion, name=titel))
-            _punkt("fg_secondary")
-
-            def _einhaengen_fertig(antwort: Any, panne: Any) -> None:
-                if panne is not None:
-                    _app_fehler_melden(panne)
-                else:
-                    _status_text(str((antwort or {}).get("message") or "")
-                                 or self._t("library.app_einhaengen_fertig", name=titel))
-                    _punkt("fg_success")
-                _app_stand_laden()
-
-            _app_im_faden(lambda: cooling_center.einhaengen(leitung, _app_kennung(eintrag), aktion), _einhaengen_fertig)
-
-        def _app_auftrag(art: str, eintrag: dict) -> None:
-            """Kopieren, Verschieben, Konvertieren oder Loeschen auf der Konsole - im Auftragsfenster."""
-            host, spiel = self._bibliothek_ps5_adresse(), _app_spiel(eintrag)
-            if spiel is None or not self._ist_plausible_ps5_adresse(host):
-                return
-            # Bietet die App fuer ein Abbild nur das Entpacken an, oeffnet "Konvertieren" gleich das Entpackfenster;
-            # geht beides, bietet das Konvertierfenster den Wechsel an.
-            if art == "konvertieren":
-                art = cooling_center.konvertier_art(spiel)
-            # Die Plattform geht mit: Fuer ein PS4-Spiel sperrt das Fenster die Ziele im Speicher der Konsole.
-            self._bibliothek_app_auftrag(oben, art, _app_kennung(eintrag), _karten_titel(eintrag), host,
-                                         danach=_rescan, plattform=str(spiel.get("platform") or ""),
-                                         entpackbar=art == "konvertieren" and bool(spiel.get("can_unpack")))
-
-        kopier_menue = tk.Menu(seite, tearoff=0)
-
-        def _kopieren_gewaehlt(eintrag: dict) -> None:
-            """"Kopieren": vom Rechner auf die PS5 senden; von der PS5 auf den Rechner holen oder auf der Konsole kopieren.
-
-            Geht auf der Konsole beides, fragt ein kleines Menue am Mauszeiger, welches gemeint ist.
-            """
-            if not eintrag.get("ps5"):
-                _senden()
-                return
-            spiel = _app_spiel(eintrag)
-            auf_konsole = spiel is not None and bool(spiel.get("can_copy"))
-            if not auf_konsole:
-                _holen()
-                return
-            if eintrag.get("installiert"):
-                _app_auftrag("kopieren", eintrag)
-                return
-            kopier_menue.configure(bg=c["bg_card"], fg=c["fg_primary"], activebackground=c["accent_btn"],
-                                   activeforeground="white")
-            kopier_menue.delete(0, "end")
-            kopier_menue.add_command(label=self._t("library.kopieren_auf_konsole"),
-                                     command=lambda: _app_auftrag("kopieren", eintrag))
-            kopier_menue.add_command(label=self._t("library.kopieren_holen"), command=_holen)
-            try:
-                kopier_menue.tk_popup(seite.winfo_pointerx(), seite.winfo_pointery())
-            finally:
-                kopier_menue.grab_release()
-
-        def _pfad_oeffnen(eintrag: dict) -> None:
-            """"Pfad oeffnen": auf dem Rechner im Dateimanager; auf der Konsole im Dateimanager des Cooling Center.
-
-            Dessen Seite laesst sich nicht auf einen Ordner richten - der Pfad kommt deshalb in die Zwischenablage,
-            und die Statuszeile sagt es.
-            """
-            if not eintrag.get("ps5"):
-                _reveal_in_explorer()
-                return
-            ordner = cooling_center.ordner_von(_app_spiel(eintrag) or {})
-            host = self._bibliothek_ps5_adresse()
-            if not ordner or not self._ist_plausible_ps5_adresse(host):
-                return
-            try:
-                self.root.clipboard_clear()
-                self.root.clipboard_append(ordner)
-            except tk.TclError as exc:
-                logger.debug("Bibliothek: Zwischenablage (%s)", exc)
-            _status_text(self._t("library.app_pfad_kopiert", pfad=ordner))
-            _punkt("fg_secondary")
-            self._webansicht_oeffnen(cooling_center.seitenadresse(host, "files"), "dienst.coolsyscent", "bibliothek")
-
-        def _ampr_oeffnen(eintrag: dict) -> None:
-            """"AMPR & APR-EMU" bzw. "LZ4-/zstd-Asset-Packs": auf dem Rechner der AMPR EMU Manager (Abbild) oder das
-            Asset-Pack-Fenster (Spielordner); fuer ein Spiel auf der Konsole die Seite "Spiele" des Cooling Center
-            (dort liegt der Dialog mit Index, Fassungen, Packen und Mitschnitt)."""
-            if eintrag.get("ps5"):
-                host = self._bibliothek_ps5_adresse()
-                if not self._ist_plausible_ps5_adresse(host):
-                    return
-                _status_text(self._t("library.app_ampr_hinweis", name=_karten_titel(eintrag)))
-                _punkt("fg_secondary")
-                self._webansicht_oeffnen(cooling_center.seitenadresse(host, "games"), "dienst.coolsyscent",
-                                         "bibliothek")
-                return
-            # Am Rechner: Ein Spielordner geht ins Fenster "Asset-Pack pruefen und entpacken" (vorgewaehlt), ein
-            # Abbild zum AMPR EMU Manager. Die Quelle der Umwandlung bleibt, wie sie ist.
-            if str(eintrag.get("kind") or "") == "folder":
-                self._show_asset_pack_werkzeug(str(eintrag["path"]))
-            else:
-                self._konsole_amprmgr_zeigen()
-
         def _info_umschalten(eintrag: dict) -> None:
             """"Infos & Metadaten": aufklappen - oder zuklappen, wenn es zu dieser Karte schon offen ist."""
             if ansicht["info_fuer"] == eintrag["path"]:
@@ -61326,22 +60773,16 @@ class PS5ConverterGUI:
                                   bg=c["bg_card"], fg=c["fg_primary"], anchor="w")
         streifen_zeile.hinzufuegen(streifen_titel, flex=True, min_breite=140)
         streifen_knoepfe: dict[str, "bibliothek_raster.KartenKnopf"] = {}
-        # Dieselben Knoepfe wie auf einer Karte, in derselben Reihenfolge. "Spiel beenden" steht hier immer und greift
-        # nur beim laufenden Spiel (eine Karte zeigt den Knopf nur dann).
-        for name, schluessel, stil, pfeil in (
-                ("info", "library.karte_info", "auswahl", True),
-                ("start", "library.karte_starten", "akzent", False),
-                ("beenden", "library.karte_beenden", "flaeche", False),
-                ("kopieren", "library.karte_kopieren", "flaeche", False),
-                ("verschieben", "library.karte_verschieben", "flaeche", False),
-                ("konvertieren", "library.karte_konvertieren", "flaeche", False),
-                ("ampr", "library.karte_ampr", "apr", False),
-                ("loeschen", "library.karte_loeschen", "gefahr", False),
-                ("pfad", "library.karte_pfad", "flaeche", False),
-                ("einhaengen", "library.karte_einhaengen", "flaeche", False),
-                ("aushaengen", "library.karte_aushaengen", "flaeche", False)):
+        # Dieselben Knoepfe wie auf einer Karte, in derselben Reihenfolge; gezeigt werden die der gewaehlten Zeile
+        # (_streifen_aktualisieren) - "Spiel beenden" also nur beim laufenden Spiel.
+        for name, schluessel in (
+                ("info", "library.karte_info"), ("beenden", "library.karte_beenden"),
+                ("holen", "library.karte_holen"), ("kopieren", "library.karte_kopieren"),
+                ("verschieben", "library.karte_verschieben"), ("konvertieren", "library.karte_konvertieren"),
+                ("pfad", "library.karte_pfad")):
             knopf = bibliothek_raster.KartenKnopf(
-                streifen_zeile, z, self._t(schluessel), stil=stil, chevron=pfeil, fett=(name == "start"),
+                streifen_zeile, z, self._t(schluessel), stil="auswahl" if name == "info" else "flaeche",
+                chevron=name == "info",
                 hoehe=30,                  # so breit wie der Text: fest 190 schnitt "Informations et…" ab (gp5 R14D-1)
                 command=lambda n=name: _streifen_aktion(n),
                 gesperrt_befehl=lambda n=name: _streifen_gesperrt(n))
@@ -61375,28 +60816,30 @@ class PS5ConverterGUI:
             eintrag = ansicht.get("angezeigt")
             try:
                 if eintrag is None:
+                    # Nichts gewaehlt: die Knoepfe der Quelle, gesperrt.
                     streifen_titel.configure(text=self._t("library.no_entry_selected"))
+                    da = {"info", *(n for zeile in bibliothek_zeichnen.KNOPFZEILEN[quelle_var.get()] for n in zeile)}
                     for name, knopf in streifen_knoepfe.items():
                         knopf.configure(state="normal" if name == "info" else "disabled")
+                        streifen_zeile.zeigen(knopf, name in da)
                     return
                 inhalt = _karten_inhalt(eintrag)
                 streifen_titel.configure(text=inhalt["titel"])
                 specs = {spec.name: spec for spec in inhalt["knoepfe"]}
                 for name, knopf in streifen_knoepfe.items():
                     spec = specs.get(name)
-                    if spec is None:            # "Spiel beenden" gibt es nur fuer das laufende Spiel
-                        knopf.configure(state="disabled")
-                    else:
+                    if spec is not None:
                         knopf.configure(text=spec.text, state="normal" if spec.aktiv else "disabled")
+                    streifen_zeile.zeigen(knopf, spec is not None)
             except tk.TclError as exc:
                 logger.debug("Bibliothek: Streifen (%s)", exc)
 
         def _reihe_zeigen() -> None:
-            """Ordnet die Knopfreihe der Quelle und - in der Liste - den Streifen unter dem Inhalt."""
-            for quelle, rahmen in reihen.items():
-                rahmen.pack_forget()
+            """Ordnet die Knopfreihe (nur Rechner) und - in der Liste - den Streifen unter dem Inhalt."""
+            knopfreihe.pack_forget()
             streifen_karte.pack_forget()
-            reihen[quelle_var.get()].pack(side="bottom", fill="x", pady=(8, 0), before=body)
+            if quelle_var.get() == "pc":
+                knopfreihe.pack(side="bottom", fill="x", pady=(8, 0), before=body)
             if ansicht["art"] == "liste":
                 streifen_karte.pack(side="bottom", fill="x", pady=(8, 0), padx=(0, rechts_frei),
                                     before=body)
@@ -61414,41 +60857,26 @@ class PS5ConverterGUI:
             knopf.pack(side="left", padx=(0, 6))
             self._register_translatable(knopf, schluessel)
 
-        # Die beiden Knopfreihen unten - je Quelle eine, nur mit dem, was nicht
-        # zu einem einzelnen Titel gehoert. Was zu einem Titel gehoert (Starten,
-        # Kopieren, Konvertieren, Umbenennen, im Dateimanager zeigen), steht auf
+        # Die Knopfreihe unten - nur fuer den Rechner und nur mit dem, was nicht
+        # zu einem einzelnen Titel gehoert. Was zu einem Titel gehoert (Kopieren,
+        # Verschieben, Konvertieren, Umbenennen, im Dateimanager zeigen), steht auf
         # seiner Karte bzw. in ihrem Infofenster. Auf der Konsole wird nichts
-        # umbenannt; auf dem Rechner gibt es nichts herunterzuladen.
-        knoepfe: dict[str, list] = {"pc": [], "ps5": []}
-        for quelle, belegung in (
-                ("pc", (("library.btn_alle_umbenennen", _umbenennen_alle),
-                        ("library.btn_rueckgaengig",
-                         lambda: self._bibliothek_rueckgaengig(_umbenannt)))),
-                ("ps5", (("holen.btn_dump",
-                          lambda: self._bibliothek_app_dumper(_status_text)),
-                         ("library.btn_app_installieren", _app_installieren),
-                         ("library.btn_dateimanager",
-                          lambda: self._bibliothek_dateimanager(_status_text)),
-                         ("library.rescan_button", _rescan)))):
-            for schluessel, befehl in belegung:
-                knopf = bibliothek_raster.KartenKnopf(
-                    reihen[quelle], z, self._t(schluessel), stil="flaeche", command=befehl,
-                    grund="bg_main", hoehe=30)
-                self._register_translatable(knopf, schluessel)
-                knoepfe[quelle].append(knopf)
-            ansicht["umbrechen"].append(self._knoepfe_umbrechen(reihen[quelle],
-                                                                knoepfe[quelle]))
+        # umbenannt; neu gesucht wird oben mit "Aktualisieren".
+        knoepfe: list = []
+        for schluessel, befehl in (("library.btn_alle_umbenennen", _umbenennen_alle),
+                                   ("library.btn_rueckgaengig",
+                                    lambda: self._bibliothek_rueckgaengig(_umbenannt))):
+            knopf = bibliothek_raster.KartenKnopf(
+                knopfreihe, z, self._t(schluessel), stil="flaeche", command=befehl,
+                grund="bg_main", hoehe=30)
+            self._register_translatable(knopf, schluessel)
+            knoepfe.append(knopf)
+        ansicht["umbrechen"].append(self._knoepfe_umbrechen(knopfreihe, knoepfe))
 
         def _quelle_gewechselt() -> None:
             self._save_setting("library_quelle", quelle_var.get())
             _info_schliessen()
-            # Die Ordnerverwaltung gilt nur fuer den Rechner.
-            if quelle_var.get() == "ps5":
-                folders_frame.pack_forget()
-            else:
-                # ``after=such_zeile`` stellt die urspruengliche Reihenfolge her:
-                # Die Ordnerverwaltung sitzt in der Kopfkarte unter der Suche.
-                folders_frame.pack(fill="x", pady=(z.px(12), 0), after=such_zeile)
+            _quellzeile_zeigen()
             _reihe_zeigen()
             ansicht["angezeigt"] = None
             ansicht["gewaehlt"] = ""
@@ -61497,13 +60925,12 @@ class PS5ConverterGUI:
             farben = c
             self._bibliothek_stile_einrichten()
             z.leeren()
-            for teil in (kopf_karte, such_zeile, such_feld, quelle_gruppe, filter_gruppe, zurueck,
+            for teil in (kopf_karte, such_zeile, such_feld, adress_frame, adress_feld, quelle_gruppe, filter_gruppe, zurueck,
                          sortier_knopf, ansicht_knopf, aktualisieren_knopf,
                          streifen_karte, streifen_zeile, liste_karte, ordner_karte):
                 teil.neu_faerben()
             for kind in (*streifen_knoepfe.values(), *folders_btns.winfo_children(),
-                         *bild_knoepfe.winfo_children(),
-                         *(k for liste in knoepfe.values() for k in liste)):
+                         *adress_knoepfe.values(), *bild_knoepfe.winfo_children(), *knoepfe):
                 neu = getattr(kind, "neu_faerben", None)
                 if neu is not None:
                     neu()
@@ -61518,7 +60945,8 @@ class PS5ConverterGUI:
                 for etikett, rolle in ((sort_gruppe, None), (sort_label, "fg_secondary"),
                                        (ansicht_gruppe, None), (ansicht_label, "fg_secondary"),
                                        (folders_frame, None), (folders_row, None),
-                                       (folders_btns, None), (ordner_titel, "fg_secondary")):
+                                       (folders_btns, None), (ordner_titel, "fg_secondary"),
+                                       (adress_huelle, None), (adress_titel, "fg_secondary"), (adress_stand, None)):
                     etikett.configure(bg=farben["bg_card"])
                     if rolle:
                         etikett.configure(fg=farben[rolle])
@@ -61545,6 +60973,8 @@ class PS5ConverterGUI:
                 gruppe.beschriften()
             _ansicht_knopf_beschriften()
             such_feld.beschriften(self._t("library.such_platzhalter"))
+            adress_feld.beschriften(self._t("library.adresse_platzhalter"))
+            _verbindung_zeigen(*ansicht["verbindung"])
             _apply_filter()
             _detail_neu()
             if ansicht["angezeigt"] is None:
@@ -61552,7 +60982,7 @@ class PS5ConverterGUI:
             _streifen_aktualisieren()
             for verteilen in ansicht["umbrechen"]:
                 verteilen()
-            for fluss in (such_zeile, streifen_zeile):
+            for fluss in (such_zeile, adress_frame, streifen_zeile):
                 fluss.neu_verteilen()
             _detailbreite_anpassen()
 
@@ -61566,7 +60996,6 @@ class PS5ConverterGUI:
                             "farben": _farben_neu, "detail": detail,
                             "cover": cover_label, "liste": tree,
                             "kachelflaeche": kachel_flaeche,
-                            "starten": _starten, "start_knopf": streifen_knoepfe["start"],
                             "raster": raster, "kopf": kopf_karte, "filter": filter_var,
                             "filter_gewaehlt": _filter_gewaehlt, "suche": search_var,
                             "such_feld": such_feld, "sortier_knopf": sortier_knopf,
@@ -61580,8 +61009,12 @@ class PS5ConverterGUI:
                             "ansicht_var": ansicht_var, "listenkarte": liste_karte,
                             "kopf_gruppen": {"quelle": quelle_gruppe, "filter": filter_gruppe},
                             "ansicht_knopf": ansicht_knopf, "ansicht_waehlen": _ansicht_waehlen,
-                            "ansicht_menue": ansicht_menue, "kopier_menue": kopier_menue,
+                            "ansicht_menue": ansicht_menue, "ordnerliste": folders_list,
                             "app_laden": _app_stand_laden, "app_da": _app_stand_da,
+                            "adresse": {"zeile": adress_frame, "text": adress_var, "feld": adress_feld,
+                                        "knoepfe": adress_knoepfe, "stand": adress_stand,
+                                        "verbinden": _adresse_verbinden},
+                            "ordnerzeile": folders_frame, "knopfreihe": knopfreihe,
                             "aktualisieren_knopf": aktualisieren_knopf, "such_zeile": such_zeile}
 
         # Die gemerkte Ansicht herstellen. Beide Flaechen liegen im Raster;
@@ -61599,12 +61032,11 @@ class PS5ConverterGUI:
         _status(schluessel, **werte)
 
         # Der Startzustand muss zur gemerkten Quelle passen: Steht die Wahl
-        # auf der Konsole, gehoert die Ordnerverwaltung weg und gesucht wird
-        # dort - auch dann, wenn ueberhaupt kein Ordner eingetragen ist.
-        if quelle_var.get() == "ps5":
-            folders_frame.pack_forget()
-            _rescan()
-        elif scan_folders:
+        # auf der Konsole, steht dort ihre Adresse statt der Scan-Ordner und
+        # gesucht wird dort - auch dann, wenn kein Ordner eingetragen ist.
+        _verbindung_zeigen("ohne")
+        _quellzeile_zeigen()
+        if quelle_var.get() == "ps5" or scan_folders:
             _rescan()
 
 
@@ -62328,6 +61760,8 @@ class PS5ConverterGUI:
                 if (isinstance(wert, str) and wert.strip()
                         and any(h in str(schluessel).lower() for h in self._BETRIEB_ORDNER_HINWEISE)):
                     ordner.append(wert.strip())
+            # In einen Scan-Ordner der Bibliothek legt "Verschieben" seine Zwischenkopie.
+            ordner.extend(str(o).strip() for o in daten.get("library_scan_folders") or () if isinstance(o, str))
         return [o for o in ordner if o and os.path.isdir(o)]
 
     def _betrieb_pruefen(self, zeilen_je_bauer: dict | None = None):

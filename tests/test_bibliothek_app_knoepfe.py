@@ -1,21 +1,27 @@
 # -*- coding: utf-8 -*-
-"""Die Bibliothek mit den Knoepfen der App "PS5 Cooling & System Center" (seit v2.0.10).
+"""Die Knoepfe der Bibliothek je Quelle, die PS5-Adresse von Hand und das Verschieben am Rechner.
 
-Die Karten der Bibliothek tragen dieselben Knoepfe wie die Karten im Bereich "Spiele" der App. Fuer ein Spiel auf der
-Konsole erledigt die App die Arbeit (Port 8086); antwortet sie nicht oder geht etwas fuer einen Titel nicht, ist der
-Knopf gesperrt und sagt, warum.
+Seit dem 25.12.2026 traegt eine Karte nur noch, was die Bibliothek selbst tut: am Rechner Kopieren, Verschieben,
+Konvertieren und Pfad oeffnen, auf der Konsole "Am PC herunterladen" und beim laufenden Spiel "Spiel beenden". Starten,
+Loeschen, Ein- und Aushaengen macht man im "PS5 Cooling & System Center" (Port 8086); von ihm kommen Marken und die
+Angabe, welches Spiel laeuft.
 
-* ``KartenKnoepfeTests`` - was greift, was gesperrt ist und was ein Druck ausloest (Beenden, Einhaengen, Auftraege,
-  Kopiermenue, Pfad, AMPR), und wie der Zustand der App geholt wird.
-* ``AuftragsfensterTests`` - das Fenster fuer Kopieren, Verschieben, Konvertieren und Loeschen: Plan, Zielwahl, Start,
-  Fortschritt, Ende, Ablehnung, verlorene Rueckmeldung, Abbrechen.
+* ``KartenKnoepfeTests`` - was greift, was gesperrt ist, was ein Druck ausloest, und wie der Zustand der App geholt wird.
+* ``AdresszeileTests`` - eine PS5 von Hand waehlen ("Verbinden") oder suchen lassen ("PS5 suchen").
+* ``VerschiebenTests`` - "Verschieben" am Rechner mit echten Dateien (das Modul selbst: ``test_bibliothek_verschieben.py``).
 
 Keine Konsole, kein Netz: Die Antworten der App sind nachgestellt (``cooling_center`` ist an seinen Funktionen ersetzt;
 die Leitung selbst prueft ``test_cooling_center.py`` gegen einen kleinen HTTP-Dienst).
 """
 from __future__ import annotations
 
+import inspect
+import json
+import os
+import shutil
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -26,7 +32,7 @@ if str(PROJEKT) not in sys.path:
     sys.path.insert(0, str(PROJEKT))
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
-from ps5_validator.utils import bibliothek_app              # noqa: E402
+from ps5_validator.utils import bibliothek_verschieben      # noqa: E402
 from ps5_validator.utils import cooling_center as cc        # noqa: E402
 
 try:
@@ -41,11 +47,11 @@ except Exception:  # noqa: BLE001
 HOST = "10.0.0.5"
 KENNUNG = "PPSA01234"
 PFAD = "/mnt/usb0/homebrew/PPSA01234"
-#: Ein Spielordner, den ShadowMountPlus verwaltet und der eingehaengt ist - damit kann die App alles.
+#: Ein Spiel, wie es die Spieleliste der App nennt.
 SPIEL = {"title_id": KENNUNG, "format": "folder", "path": PFAD, "smp": True, "mounted": True, "can_launch": True,
          "can_copy": True, "can_move": True, "can_convert": True, "can_unpack": False, "can_remount": True}
-ALLE = ("info", "start", "kopieren", "verschieben", "konvertieren", "ampr", "loeschen", "pfad", "einhaengen",
-        "aushaengen")
+RECHNER = ["info", "kopieren", "verschieben", "konvertieren", "pfad"]
+KONSOLE = ["info", "holen"]
 
 
 def _ps5(pfad: str = PFAD, kennung: str = KENNUNG, art: str = "folder", **meta) -> dict:
@@ -128,6 +134,17 @@ class _MitSeite(unittest.TestCase):
         self._app_setzen("unbekannt")
         self.addCleanup(self._app_setzen, "unbekannt")
 
+    def _abwarten(self, bedingung, grenze: float = 20.0) -> bool:
+        """Laesst Tk und die eingeplanten Rueckrufe laufen, bis ``bedingung`` gilt."""
+        ende = time.monotonic() + grenze
+        while time.monotonic() < ende:
+            _WURZEL.update()
+            self.rueckrufe.abarbeiten(mindestens=0)
+            if bedingung():
+                return True
+            time.sleep(0.01)
+        return False
+
     def _app_setzen(self, zustand: str, spiele=(), laeuft: str = "", fw: str = "") -> None:
         ansicht = self.zustand["ansicht"]
         ansicht["app_lauf"] += 1                    # eine Antwort, die noch unterwegs ist, gilt nicht mehr
@@ -145,7 +162,9 @@ class _MitSeite(unittest.TestCase):
         return _pc(pfad, art)
 
     def _status(self) -> str:
-        return str(self.zustand["ansicht"]["status"][1].get("text", ""))
+        """Der Satz der Statuszeile - als Schluessel gemerkt oder als fertiger Text."""
+        schluessel, werte = self.zustand["ansicht"]["status"]
+        return self.app._t(schluessel, **werte) if schluessel else str(werte.get("text", ""))
 
     def _knoepfe(self, eintrag: dict) -> dict:
         return {spec.name: spec.aktiv for spec in self.zustand["inhalt"](eintrag)["knoepfe"]}
@@ -153,77 +172,43 @@ class _MitSeite(unittest.TestCase):
 
 class KartenKnoepfeTests(_MitSeite):
     # --- was greift, was nicht --------------------------------------------------------------------------
-    def test_eine_karte_traegt_die_knoepfe_der_app_in_deren_reihenfolge(self) -> None:
-        for eintrag in (_ps5(), self._rechner("C:\\Spiele\\Testspiel.ffpfsc")):
+    def test_jede_quelle_hat_ihre_knoepfe(self) -> None:
+        for eintrag, namen in ((_ps5(), KONSOLE), (self._rechner("C:\\Spiele\\Testspiel.ffpfsc"), RECHNER)):
             with self.subTest(ps5=bool(eintrag.get("ps5"))):
-                self.assertEqual(list(ALLE), [s.name for s in self.zustand["inhalt"](eintrag)["knoepfe"]])
-                self.assertFalse(self.zustand["inhalt"](eintrag)["laeuft"])
+                inhalt = self.zustand["inhalt"](eintrag)
+                self.assertEqual(namen, [s.name for s in inhalt["knoepfe"]])
+                self.assertTrue(all(s.aktiv for s in inhalt["knoepfe"]))
+                self.assertFalse(inhalt["laeuft"])
+                # Jeder Knopf hat seinen Platz auf der Karte - und keine Zeile bleibt leer.
+                self.assertEqual(namen[1:], [n for zeile in inhalt["knopfzeilen"] for n in zeile])
 
-    def test_ohne_app_bleibt_was_das_programm_selbst_kann(self) -> None:
-        """Starten und "auf den Rechner holen" brauchen die App nicht - alles andere ist gesperrt und sagt, warum."""
-        eintrag = _ps5()
-        for zustand, grund in (("fehlt", "app_fehlt"), ("unbekannt", "app_prueft"), ("laedt", "app_prueft")):
-            with self.subTest(zustand=zustand):
-                self._app_setzen(zustand)
-                knoepfe = self._knoepfe(eintrag)
-                self.assertEqual({"info", "start", "kopieren"}, {n for n, an in knoepfe.items() if an})
-                for name in ("verschieben", "konvertieren", "ampr", "loeschen", "pfad", "einhaengen", "aushaengen"):
-                    self.zustand["gesperrt"](name, eintrag)
-                    self.assertEqual(self.app._t("library.app." + grund), self._status(), name)
+    def test_die_knoepfe_heissen_wie_abgesprochen(self) -> None:
+        texte = lambda e: [s.text for s in self.zustand["inhalt"](e)["knoepfe"]]        # noqa: E731
+        self.assertEqual(["Infos & Metadaten", "Am PC herunterladen"], texte(_ps5()))
+        self.assertEqual(["Infos & Metadaten", "Kopieren", "Verschieben", "Konvertieren", "Pfad öffnen"],
+                         texte(self._rechner("C:\\Spiele\\Testspiel.ffpfsc")))
 
-    def test_die_app_kennt_den_titel_nicht(self) -> None:
-        self._app_setzen("da", [dict(SPIEL, title_id="PPSA09999", path="/mnt/usb0/homebrew/PPSA09999")])
-        eintrag = _ps5()
-        self.assertEqual({"info", "start", "kopieren"}, {n for n, an in self._knoepfe(eintrag).items() if an})
-        self.zustand["gesperrt"]("loeschen", eintrag)
-        self.assertEqual(self.app._t("library.app.app_kennt_nicht"), self._status())
+    def test_die_knoepfe_der_konsole_brauchen_die_app_nicht(self) -> None:
+        for zustand, spiele in (("fehlt", ()), ("unbekannt", ()), ("laedt", ()), ("da", ()), ("da", [SPIEL])):
+            with self.subTest(zustand=zustand, spiele=len(spiele)):
+                self._app_setzen(zustand, spiele)
+                self.assertEqual({"info": True, "holen": True}, self._knoepfe(_ps5()))
 
-    def test_mit_app_greift_was_die_app_anbietet(self) -> None:
-        self._app_setzen("da", [SPIEL])
-        self.assertEqual(set(ALLE), {n for n, an in self._knoepfe(_ps5()).items() if an})
-        # Nicht eingehaengt: Aushaengen ist gesperrt, und der Knopf daneben heisst "Einhaengen" statt "Neu einhaengen".
-        self._app_setzen("da", [dict(SPIEL, mounted=False)])
-        inhalt = self.zustand["inhalt"](_ps5())
-        texte = {s.name: s.text for s in inhalt["knoepfe"]}
-        self.assertEqual(self.app._t("library.karte_einhaengen"), texte["einhaengen"])
-        self.assertFalse(self._knoepfe(_ps5())["aushaengen"])
-        self.zustand["gesperrt"]("aushaengen", _ps5())
-        self.assertEqual(self.app._t("library.app.nicht_eingehaengt"), self._status())
-        self._app_setzen("da", [SPIEL])
-        texte = {s.name: s.text for s in self.zustand["inhalt"](_ps5())["knoepfe"]}
-        self.assertEqual(self.app._t("library.karte_neu_einhaengen"), texte["einhaengen"])
-
-    def test_ein_installiertes_paket_laesst_sich_nicht_holen_oder_verschieben(self) -> None:
-        paket = {"title_id": "CUSA00001", "format": "pkg", "path": "/user/app/CUSA00001", "smp": False,
-                 "can_launch": True, "can_copy": False, "can_move": False, "can_convert": False,
-                 "can_unpack": False, "can_remount": False}
-        self._app_setzen("da", [paket])
+    def test_ein_installiertes_spiel_laesst_sich_nicht_herunterladen(self) -> None:
         eintrag = dict(_ps5("/user/appmeta/CUSA00001", "CUSA00001", "installiert"), installiert=True)
-        knoepfe = self._knoepfe(eintrag)
-        for name in ("kopieren", "verschieben", "konvertieren", "einhaengen", "aushaengen"):
-            self.assertFalse(knoepfe[name], name)
-        self.assertTrue(knoepfe["start"])
-        self.zustand["gesperrt"]("verschieben", eintrag)
-        self.assertEqual(self.app._t("library.app.verschieben_pkg"), self._status())
+        self.assertEqual({"info": True, "holen": False}, self._knoepfe(eintrag))
+        self.zustand["gesperrt"]("holen", eintrag)
+        self.assertEqual(self.app._t("library.gesperrt_holen_installiert"), self._status())
 
-    def test_das_laufende_spiel_traegt_spiel_beenden_und_startet_nicht_noch_einmal(self) -> None:
+    def test_nur_das_laufende_spiel_traegt_spiel_beenden(self) -> None:
         anderes = _ps5("/mnt/usb0/homebrew/PPSA05555", "PPSA05555")
         self._app_setzen("da", [SPIEL, dict(SPIEL, title_id="PPSA05555", path=anderes["path"])], laeuft=KENNUNG)
         inhalt = self.zustand["inhalt"](_ps5())
         self.assertTrue(inhalt["laeuft"])
         self.assertEqual(self.app._t("library.karte_laeuft"), inhalt["laeuft_text"])
-        self.assertEqual(list(ALLE) + ["beenden"], [s.name for s in inhalt["knoepfe"]])
-        knoepfe = self._knoepfe(_ps5())
-        self.assertTrue(knoepfe["beenden"])
-        for name in ("start", "einhaengen", "aushaengen"):
-            self.assertFalse(knoepfe[name], name)
-        self.zustand["gesperrt"]("start", _ps5())
-        self.assertEqual(self.app._t("library.app.start_laeuft"), self._status())
-        # Das andere Spiel: kein "Spiel beenden" auf der Karte; im Streifen der Liste nennt der Knopf den Grund.
-        self.assertNotIn("beenden", self._knoepfe(anderes))
+        self.assertEqual({"info": True, "holen": True, "beenden": True}, self._knoepfe(_ps5()))
+        self.assertEqual({"info": True, "holen": True}, self._knoepfe(anderes))
         self.assertFalse(self.zustand["inhalt"](anderes)["laeuft"])
-        self.zustand["gesperrt"]("beenden", anderes)
-        self.assertEqual(self.app._t("library.app.beenden_laeuft_nicht"), self._status())
 
     def test_marken_der_app_und_firmware_ueber_der_der_konsole(self) -> None:
         self._app_setzen("da", [dict(SPIEL, disc="in", dlc=[{"id": "a"}, {"id": "b"}])], fw="12.00")
@@ -239,16 +224,6 @@ class KartenKnoepfeTests(_MitSeite):
         self._app_setzen("fehlt")
         ohne = self.zustand["inhalt"](_ps5(required_firmware="13.00.00.00"))["chips"]
         self.assertIn((self.app._t("library.marke_fw", fw="13.00"), "neutral"), ohne)
-
-    def test_am_rechner_sagen_die_konsolenknoepfe_dass_es_sie_nur_dort_gibt(self) -> None:
-        eintrag = self._rechner("C:\\Spiele\\Testspiel.ffpfsc")
-        knoepfe = self._knoepfe(eintrag)
-        self.assertEqual({"info", "start", "kopieren", "konvertieren", "ampr", "pfad"},
-                         {n for n, an in knoepfe.items() if an})
-        for name, grund in (("verschieben", "nur_konsole"), ("einhaengen", "nur_konsole"),
-                            ("aushaengen", "nur_konsole"), ("loeschen", "loeschen_rechner")):
-            self.zustand["gesperrt"](name, eintrag)
-            self.assertEqual(self.app._t("library.app." + grund), self._status(), name)
 
     # --- der Zustand der App ------------------------------------------------------------------------------
     def test_der_zustand_der_app_kommt_aus_dem_faden(self) -> None:
@@ -321,497 +296,384 @@ class KartenKnoepfeTests(_MitSeite):
         self.assertEqual("Die Konsole meldet: Kein Spiel läuft.", self._status())
         self.assertEqual(KENNUNG, self.zustand["ansicht"]["app"]["laeuft"])
 
-    def test_einhaengen_waehlt_die_aktion_nach_dem_zustand(self) -> None:
-        eintrag = _ps5()
-        faelle = ((True, "einhaengen", "remount"), (False, "einhaengen", "mount"), (True, "aushaengen", "unmount"))
-        for eingehaengt, knopf, aktion in faelle:
-            with self.subTest(knopf=knopf, eingehaengt=eingehaengt), \
-                    mock.patch.object(APP.cooling_center, "einhaengen",
-                                      return_value={"ok": True, "message": "Erledigt."}) as einhaengen, \
-                    mock.patch.object(APP.cooling_center, "stand", return_value={"spiele": [SPIEL]}):
-                self._app_setzen("da", [dict(SPIEL, mounted=eingehaengt)])
-                self.zustand["aktion"](knopf, eintrag)
-                self.assertEqual(self.app._t("library.app_einhaengen_laeuft_" + aktion, name="Testspiel"),
-                                 self._status())
-                self.rueckrufe.abarbeiten()
-                self.assertEqual((KENNUNG, aktion), einhaengen.call_args[0][1:])
-                self.assertEqual("Erledigt.", self._status(), "Der Satz der App steht in der Statuszeile.")
+    def test_am_pc_herunterladen_holt_das_spiel(self) -> None:
+        self.zustand["eintraege"][:] = [_ps5()]
+        self.addCleanup(self.zustand["eintraege"].clear)
+        with mock.patch.object(APP.filedialog, "askdirectory", return_value="C:\\Ziel"), \
+                mock.patch.object(self.app, "_bibliothek_ordner_uebertragen") as ordner:
+            self.zustand["aktion"]("holen", _ps5())
+        ordner.assert_called_once()
+        self.assertEqual("runter", ordner.call_args[1]["richtung"])
+        self.assertEqual(PFAD, ordner.call_args[1]["entfernt"])
 
-    def test_verschieben_loeschen_und_konvertieren_oeffnen_das_auftragsfenster(self) -> None:
-        self._app_setzen("da", [SPIEL])
-        for art in ("verschieben", "loeschen", "konvertieren"):
-            with self.subTest(art=art), mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
-                self.zustand["aktion"](art, _ps5())
-                fenster.assert_called_once()
-                self.assertEqual((art, KENNUNG, "Testspiel", HOST), fenster.call_args[0][1:5])
-                self.assertTrue(callable(fenster.call_args[1]["danach"]), "Danach liest die Seite die Konsole neu.")
+    def test_die_uebrigen_knoepfe_des_rechners(self) -> None:
+        eintrag = self._rechner("C:\\Spiele\\Testspiel.ffpfsc")
+        with mock.patch.object(self.app, "_bibliothek_hochladen") as hoch, \
+                mock.patch.object(self.app, "_bibliothek_verschieben") as schieben, \
+                mock.patch.object(APP, "_system_im_dateimanager_zeigen", return_value=True) as ordner:
+            self.zustand["eintraege"][:] = [eintrag]
+            self.addCleanup(self.zustand["eintraege"].clear)
+            for name, ziel in (("kopieren", hoch), ("verschieben", schieben), ("pfad", ordner)):
+                with self.subTest(knopf=name):
+                    self.zustand["aktion"](name, eintrag)
+                    ziel.assert_called_once()
+        self.assertEqual(eintrag, schieben.call_args[0][1])
 
-    def test_konvertieren_oeffnet_fuer_ein_nur_entpackbares_abbild_das_entpackfenster(self) -> None:
-        # Wie die Karte der App: can_unpack ohne can_convert -> Entpack-Dialog. Geht beides, bietet das
-        # Konvertierfenster den Wechsel an.
-        faelle = ((dict(SPIEL, can_convert=False, can_unpack=True), "entpacken", False),
-                  (dict(SPIEL, can_convert=True, can_unpack=True), "konvertieren", True),
-                  (dict(SPIEL, can_convert=True, can_unpack=False), "konvertieren", False))
-        for spiel, art, entpackbar in faelle:
-            with self.subTest(art=art, entpackbar=entpackbar), \
-                    mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
-                self._app_setzen("da", [spiel])
-                self.assertTrue(self._knoepfe(_ps5())["konvertieren"], "Der Knopf der Karte greift.")
-                self.zustand["aktion"]("konvertieren", _ps5())
-                self.assertEqual(art, fenster.call_args[0][1])
-                self.assertEqual(entpackbar, fenster.call_args[1]["entpackbar"])
-        self._app_setzen("da", [dict(SPIEL, can_unpack=True)])
-        with mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
-            self.zustand["aktion"]("verschieben", _ps5())
-        self.assertFalse(fenster.call_args[1]["entpackbar"], "Den Wechsel gibt es nur im Konvertierfenster.")
-
-    def test_das_auftragsfenster_bekommt_die_plattform_des_spiels(self) -> None:
-        self._app_setzen("da", [dict(SPIEL, platform="PS4")])
-        with mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
-            self.zustand["aktion"]("verschieben", _ps5())
-        self.assertEqual("PS4", fenster.call_args[1]["plattform"],
-                         "Fuer ein PS4-Spiel sperrt das Fenster die Ziele im Speicher der Konsole.")
-
-    def test_kopieren_fragt_wohin_wenn_beides_geht(self) -> None:
-        self._app_setzen("da", [SPIEL])
-        menue = self.zustand["kopier_menue"]
-        with mock.patch.object(tk.Menu, "tk_popup") as zeigen, \
-                mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:      # ein echtes Menue haelt Windows an
-            self.zustand["aktion"]("kopieren", _ps5())
-            zeigen.assert_called_once()
-            self.assertEqual([self.app._t("library.kopieren_auf_konsole"), self.app._t("library.kopieren_holen")],
-                             [menue.entrycget(i, "label") for i in range(menue.index("end") + 1)])
-            fenster.assert_not_called()
-            menue.invoke(0)
-            self.assertEqual("kopieren", fenster.call_args[0][1])
-
-    def test_kopieren_eines_installierten_titels_geht_gleich_an_die_app(self) -> None:
-        paket = dict(SPIEL, title_id="CUSA00001", path="/user/app/CUSA00001", format="pkg")
-        self._app_setzen("da", [paket])
-        eintrag = dict(_ps5("/user/appmeta/CUSA00001", "CUSA00001", "installiert"), installiert=True)
-        with mock.patch.object(tk.Menu, "tk_popup") as zeigen, \
-                mock.patch.object(self.app, "_bibliothek_app_auftrag") as fenster:
-            self.zustand["aktion"]("kopieren", eintrag)
-        zeigen.assert_not_called()
-        self.assertEqual(("kopieren", "CUSA00001"), fenster.call_args[0][1:3])
-
-    def test_pfad_oeffnen_auf_der_konsole_kopiert_den_pfad_und_zeigt_den_dateimanager_der_app(self) -> None:
-        self._app_setzen("da", [SPIEL])
-        with mock.patch.object(self.app.root, "clipboard_clear"), \
-                mock.patch.object(self.app.root, "clipboard_append") as ablage, \
-                mock.patch.object(self.app, "_webansicht_oeffnen") as web:
-            self.zustand["aktion"]("pfad", _ps5())
-        ablage.assert_called_once_with(PFAD)
-        web.assert_called_once_with("http://%s:8086/?seite=files" % HOST, "dienst.coolsyscent", "bibliothek")
-        self.assertEqual(self.app._t("library.app_pfad_kopiert", pfad=PFAD), self._status())
-
-    def test_der_ampr_knopf_verstellt_die_quelle_der_umwandlung_nicht(self) -> None:
-        self._app_setzen("da", [SPIEL])
+    def test_ein_spiel_das_gerade_umzieht_wird_weder_gesendet_noch_umgewandelt(self) -> None:
+        eintrag = self._rechner("C:\\Spiele\\Testspiel.ffpfsc")
+        self.app._bibliothek_verschiebt = eintrag["path"]
+        self.addCleanup(setattr, self.app, "_bibliothek_verschiebt", "")
         vorher = self.app.source_path.get()
-        with mock.patch.object(self.app, "_webansicht_oeffnen") as web, \
-                mock.patch.object(self.app, "_show_asset_pack_werkzeug") as packfenster, \
-                mock.patch.object(self.app, "_konsole_amprmgr_zeigen") as manager:
-            self.zustand["aktion"]("ampr", _ps5())
-            web.assert_called_once_with("http://%s:8086/?seite=games" % HOST, "dienst.coolsyscent", "bibliothek")
-            self.zustand["aktion"]("ampr", self._rechner("C:\\Spiele\\Testspiel", "folder"))
-            packfenster.assert_called_once_with("C:\\Spiele\\Testspiel")
-            manager.assert_not_called()
-            self.zustand["aktion"]("ampr", self._rechner("C:\\Spiele\\Testspiel.ffpfsc"))
-            manager.assert_called_once_with()
+        with mock.patch.object(self.app, "_bibliothek_hochladen") as hoch:
+            self.zustand["eintraege"][:] = [eintrag]
+            self.addCleanup(self.zustand["eintraege"].clear)
+            for name in ("kopieren", "konvertieren"):
+                self.zustand["aktion"](name, eintrag)
+                self.assertEqual(self.app._t("library.verschieben_laeuft_schon"), self._status(), name)
+        hoch.assert_not_called()
         self.assertEqual(vorher, self.app.source_path.get())
-
-    def test_ein_spielordner_nennt_den_knopf_asset_packs(self) -> None:
-        texte = {s.name: s.text for s in self.zustand["inhalt"](self._rechner("C:\\Spiele\\Testspiel", "folder"))["knoepfe"]}
-        self.assertEqual(self.app._t("library.karte_assetpacks"), texte["ampr"])
-        texte = {s.name: s.text for s in self.zustand["inhalt"](self._rechner("C:\\Spiele\\T.ffpfsc"))["knoepfe"]}
-        self.assertEqual(self.app._t("library.karte_ampr"), texte["ampr"])
+        self.assertTrue(self.app._ansicht_ist_konsole(), "Die Seite bleibt stehen.")
+        self.assertTrue(self.app._bibliothek_pfad_in_gebrauch(eintrag["path"]), "Loeschen und Umbenennen sperrt es auch.")
+        self.assertFalse(self.app._bibliothek_pfad_in_gebrauch(eintrag["path"], verschieben=False))
 
 
-class AuftragsfensterTests(_MitSeite):
-    KOPIERPLAN = {"targets": [
-        {"mount": "/mnt/usb0", "label": "USB 0", "free_bytes": 5 * 2 ** 30, "source_here": True,
-         "homebrew": {"path": "/mnt/usb0/homebrew/Testspiel", "exists": True}},
-        {"mount": "/mnt/ext1", "label": "M.2", "free_bytes": 900 * 2 ** 30,
-         "homebrew": {"path": "/mnt/ext1/homebrew/Testspiel"}},
-    ]}
+class AdresszeileTests(_MitSeite):
+    """Die Zeile "PS5-ADRESSE" unter der Suche - nur bei der Quelle "PS5"."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.danach = mock.Mock()
-        self.takte: list = []
+        self.zeile = self.zustand["adresse"]
+        self.aufrufe: list = []
+        self.antwort: tuple = ([], "")
+        self.host = [HOST]
+        for ziel, ersatz in (("_bibliothek_ps5_scannen", self._scannen),
+                             ("_bibliothek_ps5_adresse", lambda: self.host[0]),
+                             ("_bibliothek_ps5_bilder_nachladen", lambda *_a, **_k: None)):
+            flicken = mock.patch.object(self.app, ziel, ersatz)
+            flicken.start()
+            self.addCleanup(flicken.stop)
+        flicken = mock.patch.object(APP.cooling_center, "stand", side_effect=cc.Fehler("nicht_erreichbar", grund="aus"))
+        flicken.start()
+        self.addCleanup(flicken.stop)
+        self.zeile["text"].set(self.zustand["ansicht"]["adresse_gesetzt"])       # was ein Test davor eintrug, gilt nicht
+        self.zustand["quelle"].set("ps5")
+        self.zustand["quelle_gewechselt"]()
+        self._fertig(1)
+        self.addCleanup(self._zurueck)
 
-    def _fenster(self, art: str, **mehr):
-        win = self.app._bibliothek_app_auftrag(_WURZEL, art, KENNUNG, "Testspiel", HOST, danach=self.danach, **mehr)
-        self.addCleanup(lambda: win.winfo_exists() and win.destroy())
-        win.after = lambda _ms, rueckruf=None, *a: self.takte.append(rueckruf)        # der Sekundentakt wartet im Test nicht
-        self.rueckrufe.abarbeiten()                 # der Plan ist da
-        return win, win.auftrag
+    def _zurueck(self) -> None:
+        self.zustand["quelle"].set("pc")
+        self.zustand["quelle_gewechselt"]()
+        self._abwarten(lambda: not any(t.name == "bibliothek-ps5" for t in threading.enumerate()))
+        self.zustand["eintraege"].clear()
 
-    def _takt(self) -> None:
-        """Ein Sekundentakt: Stand fragen, Antwort ins Fenster."""
-        self.assertTrue(self.takte, "Das Fenster fragt nicht mehr nach.")
-        self.takte.pop(0)()
-        self.rueckrufe.abarbeiten()
+    def _scannen(self, **wie):
+        self.aufrufe.append(wie)
+        eintraege, fehler = self.antwort
+        if not fehler and wie.get("adresse"):
+            self.host[0] = wie["adresse"]
+        return list(eintraege), fehler
 
-    def _hinweis(self, a: dict) -> tuple:
-        return str(a["hinweis"].cget("text")), str(a["hinweis"].cget("fg"))
+    def _fertig(self, laeufe: int) -> None:
+        self.assertTrue(self._abwarten(lambda: len(self.aufrufe) == laeufe and "Verbinde" not in self._stand()),
+                        "Der Suchlauf wurde nicht fertig: " + self._stand())
 
-    def test_ein_ps4_spiel_sperrt_das_ziel_im_speicher_der_konsole(self) -> None:
-        # Wie an der Konsole gelesen (23.12.2026): Der Plan fuehrt das Ziel im Speicher der Konsole auch fuer ein
-        # PS4-Spiel, und auf dem Laufwerk des Originals dessen eigenen Pfad.
-        plan = {"source": "/mnt/usb0/homebrew/Testspiel", "targets": [
-            {"mount": "/user", "label": "Interne SSD", "homebrew": {"path": "/data/homebrew/Testspiel"},
-             "kraken": {"path": "/data/Kraken-Games/Testspiel"}},
-            {"mount": "/mnt/usb0", "label": "USB 0", "source_here": True,
-             "homebrew": {"path": "/mnt/usb0/homebrew/Testspiel", "exists": True}}]}
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=plan):
-            _win, a = self._fenster("kopieren", plattform="PS4")
-        wahlknoepfe = a["lage"]["knoepfe"]
-        self.assertEqual(["disabled", "normal", "disabled"], [str(k.cget("state")) for k in wahlknoepfe])
-        self.assertIn(self.app._t("library.app.ziel_ps4"), wahlknoepfe[0].cget("text"))
-        self.assertIn(self.app._t("library.app.ziel_hier"), wahlknoepfe[2].cget("text"))
-        self.assertEqual(1, a["wahl"].get(), "Vorgewaehlt ist das Ziel fuer Kraken Mount - dort darf ein PS4-Spiel hin.")
+    def _stand(self) -> str:
+        return str(self.zeile["stand"].cget("text"))
+
+    def test_die_zeile_zeigt_adresse_und_verbindung(self) -> None:
+        self.assertEqual(HOST, self.zeile["text"].get())
+        self.assertIn(self.app._t("library.verbunden_mit", adresse=HOST), self._stand())
+        self.assertEqual(("", False), (self.aufrufe[0]["adresse"], self.aufrufe[0]["suchen"]))
+        self.assertEqual(["Verbinden", "PS5 suchen"], [str(k.cget("text")) for k in self.zeile["knoepfe"].values()])
+
+    def test_verbinden_fragt_nur_die_eingetragene_konsole(self) -> None:
+        self.antwort = ([_ps5()], "")
+        self.zeile["text"].set("  10.0.0.9 ")
+        self.zeile["knoepfe"]["verbinden"].invoke()
+        self._fertig(2)
+        self.assertEqual(("10.0.0.9", False), (self.aufrufe[1]["adresse"], self.aufrufe[1]["suchen"]))
+        self.assertIn(self.app._t("library.verbunden_mit", adresse="10.0.0.9"), self._stand())
+        self.assertEqual("10.0.0.9", self.zeile["text"].get())
+        self.assertEqual([PFAD], [e["path"] for e in self.zustand["eintraege"]])
+        self.assertNotIn("ps5_ip", self._einstellungen, "Ungefragt wird nichts gespeichert.")
+
+    def test_antwortet_die_konsole_nicht_bleibt_alles_stehen(self) -> None:
+        self.zustand["eintraege"][:] = [_ps5()]
+        self.antwort = ([], "Dort antwortet keine PS5.")
+        self.zeile["text"].set("10.0.0.9")
+        self.zeile["verbinden"]()
+        self._fertig(2)
+        self.assertEqual("Dort antwortet keine PS5.", self._status())
+        self.assertEqual([PFAD], [e["path"] for e in self.zustand["eintraege"]], "Die Spiele der anderen bleiben da.")
+        self.assertIn(self.app._t("library.verbunden_mit", adresse=HOST), self._stand())
+        self.assertEqual("10.0.0.9", self.zeile["text"].get(), "Die Eingabe bleibt zum Verbessern stehen.")
+
+    def test_eine_unsinnige_adresse_wird_nicht_angefragt(self) -> None:
+        for text in ("", "10.0.0", "10.0.0.", "10.0.0.999", "ps5."):
+            with self.subTest(text=text):
+                self.zeile["text"].set(text)
+                self.zeile["verbinden"]()
+                self.assertEqual(self.app._t("library.ps5_adresse_ungueltig"), self._status())
+        self.assertEqual(1, len(self.aufrufe))
+
+    def test_ps5_suchen_sucht_im_netz(self) -> None:
+        self.zeile["knoepfe"]["suchen"].invoke()
+        self._fertig(2)
+        self.assertEqual(("", True), (self.aufrufe[1]["adresse"], self.aufrufe[1]["suchen"]))
+
+    def test_ohne_konsole_steht_nicht_verbunden(self) -> None:
+        self.antwort = ([], "Keine PS5 gefunden.")
+        self.zustand["neu_suchen"]()
+        self._fertig(2)
+        self.assertIn(self.app._t("library.verbindung_keine"), self._stand())
+        self.assertEqual([], self.zustand["eintraege"])
+
+    def test_die_zeile_folgt_dem_sprachwechsel(self) -> None:
+        self.app._current_language = "en"
+        try:
+            self.app._apply_language()
+            _WURZEL.update()
+            self.assertIn("Connected to " + HOST, self._stand())
+        finally:
+            self.app._current_language = "de"
+            self.app._apply_language()
+            _WURZEL.update()
+
+
+class VerschiebenTests(_MitSeite):
+    """"Verschieben" am Rechner: Fenster, Fragen, Nachziehen - mit echten Dateien im Temp-Ordner."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.wurzel = tempfile.mkdtemp(prefix="ps5conv_verschieben_")
+        self.addCleanup(shutil.rmtree, self.wurzel, True)
+        self.von, self.nach = os.path.join(self.wurzel, "von"), os.path.join(self.wurzel, "nach")
+        self.spiel = os.path.join(self.von, "PPSA01234")
+        os.makedirs(os.path.join(self.spiel, "sce_sys"))
+        os.makedirs(self.nach)
+        for name, inhalt in (("eboot.bin", b"E" * 5000), ("sce_sys/param.json", b"{}")):
+            with open(os.path.join(self.spiel, name), "wb") as f:
+                f.write(inhalt)
+        self._einstellungen["library_scan_folders"] = [self.von, self.nach]
+        self.addCleanup(self._einstellungen.__setitem__, "library_scan_folders", [])
+        self.fertig = mock.Mock()
+        self.fragen: list = []
+        self.antworten: dict = {}
+        self.meldungen: list = []
+
+    def _frage(self, _titel, text, **_k):
+        self.fragen.append(text)
+        return next((a for teil, a in self.antworten.items() if teil in text), True)
+
+    def _schieben(self, ziel: str | None = None, *, gleich: bool = True, pfad: str | None = None, **ersatz) -> None:
+        """Ein ganzer Durchgang. ``gleich=False`` tut so, als laege das Ziel auf einem anderen Laufwerk."""
+        flicken = [mock.patch.object(APP.filedialog, "askdirectory", return_value=self.nach if ziel is None else ziel),
+                   mock.patch.object(APP.messagebox, "askyesno", self._frage),
+                   mock.patch.object(APP.messagebox, "showinfo", lambda _t, text, **_k: self.meldungen.append(("info", text))),
+                   mock.patch.object(APP.messagebox, "showwarning", lambda _t, text, **_k: self.meldungen.append(("warnung", text))),
+                   mock.patch.object(self.app, "_im_hauptfaden", lambda was, *a, **k: was(*a, **k)),
+                   # Das Lauffenster haelt seinen Takt ueber _spaeter_nach_ms - hier echt, ueber update().
+                   mock.patch.object(bibliothek_verschieben, "gleicher_datentraeger", return_value=gleich)]
+        flicken += [mock.patch.object(bibliothek_verschieben, name, wert) for name, wert in ersatz.items()]
+        for f in flicken:
+            f.start()
+        try:
+            self.app._bibliothek_verschieben(_WURZEL, _pc(pfad or self.spiel, "folder"), self.fertig)
+            self.assertTrue(self._abwarten(lambda: self.app._bibliothek_uebertragungen == 0 and not any(
+                w.winfo_class() == "Toplevel" and w.title() == self.app._t("library.verschieben_titel")
+                for w in _WURZEL.winfo_children())), "Das Fenster blieb offen.")
+        finally:
+            for f in reversed(flicken):
+                f.stop()
+        self.assertEqual("", self.app._bibliothek_verschiebt)
+
+    def _ist_umgezogen(self) -> bool:
+        neu = os.path.join(self.nach, "PPSA01234")
+        return (not os.path.exists(self.spiel) and os.path.getsize(os.path.join(neu, "eboot.bin")) == 5000
+                and os.path.isfile(os.path.join(neu, "sce_sys", "param.json")) and os.listdir(self.von) == [])
+
+    def test_auf_demselben_laufwerk_wird_umbenannt(self) -> None:
+        self.app.source_path.set(self.spiel)
+        self.addCleanup(self.app.source_path.set, "")
+        kopie = mock.Mock(side_effect=AssertionError("kopiert"))
+        self._schieben(durch_kopie=kopie)
+        kopie.assert_not_called()
+        neu = os.path.join(self.nach, "PPSA01234")
+        self.assertTrue(self._ist_umgezogen())
+        self.assertEqual([self.app._t("library.verschieben_frage_gleich", name="PPSA01234", quelle=self.spiel, ziel=neu)],
+                         self.fragen, "Quelle und Ziel stehen vorher da - und das Ziel ist schon ein Scan-Ordner.")
+        self.assertEqual([("info", self.app._t("library.verschieben_fertig", name="PPSA01234", ziel=neu))], self.meldungen)
+        self.fertig.assert_called_once_with()
+        self.assertEqual(neu, self.app.source_path.get(), "Stand das Spiel als Quelle da, zieht das Feld mit.")
+
+    def test_auf_ein_anderes_laufwerk_wird_kopiert_und_geprueft(self) -> None:
+        self._schieben(gleich=False)
+        self.assertTrue(self._ist_umgezogen())
+        self.assertIn("2 Datei(en)", self.fragen[0])
+        self.assertEqual(1, len(self.fragen))
+        self.assertEqual("info", self.meldungen[0][0])
+
+    def test_nein_laesst_alles_liegen(self) -> None:
+        for gleich in (True, False):
+            with self.subTest(gleich=gleich):
+                self.antworten = {"verschieben?": False}
+                self._schieben(gleich=gleich)
+                self.assertTrue(os.path.isdir(self.spiel))
+                self.assertEqual([], os.listdir(self.nach))
+        self.assertEqual([], self.meldungen)
+        self.fertig.assert_not_called()
+
+    def test_ohne_ziel_geschieht_nichts(self) -> None:
+        self._schieben("")
+        self.assertEqual(([], []), (self.fragen, self.meldungen))
+        self.assertTrue(os.path.isdir(self.spiel))
+
+    def test_am_ziel_wird_nichts_ueberschrieben(self) -> None:
+        belegt = os.path.join(self.nach, "PPSA01234")
+        os.makedirs(belegt)
+        self._schieben()
+        self.assertEqual([], self.fragen, "Was nicht geht, wird nicht erst gefragt.")
+        self.assertEqual("warnung", self.meldungen[0][0])
+        self.assertIn(self.app._t("library.verschieben.ziel_gibt_es", pfad=belegt), self.meldungen[0][1])
+        self.assertTrue(os.path.isfile(os.path.join(self.spiel, "eboot.bin")))
+        self.assertEqual([], os.listdir(belegt))
+
+    def test_abbrechen_beim_kopieren(self) -> None:
+        def _kopie(quelle, ziel, bestand, *, abbruch, fortschritt, in_gebrauch):
+            fortschritt(bibliothek_verschieben.KOPIEREN, 100, 0, "eboot.bin")
+            ende = time.monotonic() + 15
+            while not abbruch() and time.monotonic() < ende:
+                time.sleep(0.01)
+            self.assertTrue(abbruch(), "Der Knopf kam im Faden nicht an.")
+            raise bibliothek_verschieben.Abgebrochen()
+
+        echt = self.app._build_modern_toplevel
+        titel = self.app._t("library.verschieben_titel")
+
+        def _fenster(text, *a, **k):
+            fenster = echt(text, *a, **k)
+            if text == titel:
+                fenster.after(400, lambda: self._druecken(fenster, self.app._t("action.cancel")))
+            return fenster
+
+        with mock.patch.object(self.app, "_build_modern_toplevel", _fenster):
+            self._schieben(gleich=False, durch_kopie=_kopie)
+        self.assertEqual("warnung", self.meldungen[0][0])
+        self.assertIn(self.app._t("library.verschieben_abgebrochen"), self.meldungen[0][1])
+        self.fertig.assert_not_called()
+
+    def test_eine_liegen_gebliebene_halbe_kopie_steht_in_der_meldung(self) -> None:
+        def _kopie(*_a, **_k):
+            fehler = bibliothek_verschieben.Abgebrochen()
+            fehler.rest = r"D:\Ziel\~ps5neu_ab12cd34"
+            raise fehler
+
+        self._schieben(gleich=False, durch_kopie=_kopie)
+        self.assertIn(self.app._t("library.verschieben_rest_bleibt", pfad=r"D:\Ziel\~ps5neu_ab12cd34"), self.meldungen[0][1])
+
+    def test_beim_beenden_wird_abgebrochen_und_gewartet(self) -> None:
+        """Sonst bliebe die halbe Kopie im Zielordner - unter einem Namen, den die Bibliothek nicht zeigt."""
+        self.assertIsNone(self.app._bibliothek_verschieben_anhalten(), "Es laeuft nichts.")
+        lage: dict = {}
+
+        def _kopie(quelle, ziel, bestand, *, abbruch, fortschritt, in_gebrauch):
+            ende = time.monotonic() + 15
+            while not abbruch() and time.monotonic() < ende:
+                time.sleep(0.01)
+            lage["abgebrochen"] = abbruch()
+            raise bibliothek_verschieben.Abgebrochen()
+
+        echt = self.app._build_modern_toplevel
+
+        def _fenster(*a, **k):
+            fenster = echt(*a, **k)
+            if a[0] == self.app._t("library.verschieben_titel"):
+                fenster.after(400, _zugehen)
+            return fenster
+
+        def _zugehen():
+            # Daneben wird gerade ein anderes Spiel gesendet: Angehalten wird trotzdem das Verschieben.
+            self.app._bibliothek_lauf(_WURZEL, "Senden", "a", "b", lambda lauf, *_a: lauf.update(nichts=True),
+                                      faden="bibliothek-ordner", fehler="library.uebertragung_fehler",
+                                      abbruch="library.ordner_abbruch_vorgemerkt")
+            lage.update(faden=self.app._bibliothek_verschieben_anhalten())
+
+        with mock.patch.object(self.app, "_build_modern_toplevel", _fenster):
+            self._schieben(gleich=False, durch_kopie=_kopie)
+        self.assertTrue(lage["abgebrochen"])
+        self.assertEqual("bibliothek-verschieben", lage["faden"].name)
+        lage["faden"].join(5)
+        self.assertFalse(lage["faden"].is_alive())
+        self.assertEqual([], self.meldungen, "Kein Dialog mehr ueber einem Fenster, das zugeht.")
+        quelltext = inspect.getsource(APP.PS5ConverterGUI.on_closing)
+        self.assertLess(quelltext.index("_bibliothek_verschieben_anhalten()"), quelltext.index("verschiebt.join("))
+        self.assertLess(quelltext.index("verschiebt.join("), quelltext.index("self.root.destroy"))
+
+    def test_die_diagnose_sucht_reste_auch_in_den_scan_ordnern(self) -> None:
+        datei = os.path.join(self.wurzel, "paths.json")              # nie die wirkliche Einstellungsdatei
+        with open(datei, "w", encoding="utf-8") as f:
+            json.dump({"library_scan_folders": [self.nach, 7, os.path.join(self.wurzel, "fehlt")]}, f)
+        with mock.patch.object(self.app, "_get_config_path", return_value=datei):
+            ordner = self.app._betrieb_ordner_sammeln()
+        self.assertIn(self.nach, ordner)
+        self.assertNotIn(os.path.join(self.wurzel, "fehlt"), ordner)
 
     @staticmethod
-    def _plan_vier_laufwerke() -> dict:
-        """Zwoelf Ziele, wie die Konsole sie am 23.12.2026 nannte: vier Laufwerke, je drei Arten."""
-        return {"source": "/mnt/usb0/homebrew/Testspiel", "targets": [
-            {"mount": mount, "label": name, "free_bytes": 400 * 2 ** 30,
-             "homebrew": {"path": basis + "/homebrew/Testspiel"}, "kraken": {"path": basis + "/Kraken-Games/Testspiel"},
-             "backup": {"path": basis + "/PS5-Sicherung/Spiele/Testspiel"}}
-            for mount, name, basis in (("/user", "Interne SSD", "/data"), ("/mnt/ext1", "M.2-Erweiterung 2", "/mnt/ext1"),
-                                       ("/mnt/usb0", "usb0", "/mnt/usb0"), ("/mnt/usb1", "usb1", "/mnt/usb1"))]}
+    def _druecken(fenster, text: str) -> None:
+        offen = [fenster]
+        while offen:
+            w = offen.pop()
+            offen += w.winfo_children()
+            if hasattr(w, "invoke") and str(w.cget("text")) == text:
+                w.invoke()
+                return
+        raise AssertionError("Kein Knopf " + text)
 
-    def _fenster_auf_schirm(self, breite: int, hoehe: int):
-        """Das Kopierfenster mit zwoelf Zielen auf einem Bildschirm dieser Groesse - der Plan kommt nach dem Bau."""
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self._plan_vier_laufwerke()), \
-                mock.patch.object(self.app, "_arbeitsbereich_fenster", return_value=(0, 0, breite, hoehe)), \
-                mock.patch.object(self.app, "_bildschirm_fuer_fenster", return_value=(breite, hoehe)):
-            win, a = self._fenster("kopieren")
-            win.update()                        # Tk ordnet die Kinder erst nach dem Groessenereignis des Fensters an
-        return win, a
+    def test_was_vom_original_bleibt_steht_in_der_meldung(self) -> None:
+        def _kopie(quelle, ziel, bestand, **_k):
+            shutil.copytree(quelle, ziel)
+            return bibliothek_verschieben.Ergebnis(ziel, quelle, "egal", "in_gebrauch")
 
-    def test_das_fenster_waechst_wenn_der_plan_der_konsole_da_ist(self) -> None:
-        # Der Plan kommt von der Konsole - nach den Wachstumsanlaeufen des Fensterbaus. Bis 23.12.2026 blieb das
-        # Fenster dann bei 680x440 und zeigte von zwoelf Zielen nur die ersten.
-        win, a = self._fenster_auf_schirm(1920, 3000)
-        self.assertEqual(12, len(a["lage"]["knoepfe"]))
-        _breite, hoehe, _x, _y = self.app._fenster_geometrie(win)
-        self.assertGreater(hoehe, 440, "Das Fenster ist mit dem Inhalt gewachsen.")
-        self.assertGreaterEqual(hoehe, win.winfo_reqheight())
-        self.assertFalse(a["lage"]["rollt"], "Passt alles hinein, rollt nichts.")
-        self.assertFalse(a["flaeche"].master.grid_slaves(row=0, column=1), "... und der Rollbalken steht nicht da.")
-        letzte = a["lage"]["knoepfe"][-1]
-        self.assertLessEqual(letzte.winfo_y() + letzte.winfo_height(), a["flaeche"].winfo_height() + 1,
-                             "Auch das letzte Ziel ist ganz zu sehen.")
+        self.app.source_path.set(self.spiel)
+        self.addCleanup(self.app.source_path.set, "")
+        self._schieben(gleich=False, durch_kopie=_kopie)
+        self.assertIn(self.app._t("library.verschieben_original_bleibt", pfad=self.spiel,
+                                  grund=self.app._t("library.verschieben.in_gebrauch")), self.meldungen[0][1])
+        self.assertEqual(self.spiel, self.app.source_path.get(), "Das Original ist noch da - das Quellfeld bleibt.")
+        self.fertig.assert_called_once_with()
 
-    def test_die_zielliste_rollt_wenn_der_bildschirm_nicht_reicht(self) -> None:
-        import types
-        win, a = self._fenster_auf_schirm(1280, 620)
-        _breite, hoehe, _x, _y = self.app._fenster_geometrie(win)
-        self.assertLessEqual(hoehe, 620 - 80, "Das Fenster bleibt im Arbeitsbereich.")
-        self.assertTrue(a["lage"]["rollt"], "Zwoelf Ziele passen nicht - die Liste rollt.")
-        flaeche = a["flaeche"]
-        self.assertTrue(flaeche.master.grid_slaves(row=0, column=1), "Der Rollbalken steht da.")
-        letzte = a["lage"]["knoepfe"][-1]
-        self.assertGreater(letzte.winfo_y() + letzte.winfo_height(), flaeche.winfo_height(),
-                           "Das letzte Ziel liegt unter dem sichtbaren Teil ...")
-        self.assertEqual(0, int(flaeche.canvasy(0)))
-        a["in_sicht"](types.SimpleNamespace(widget=letzte))                 # ... mit der Tastatur erreicht
-        win.update_idletasks()
-        self.assertGreaterEqual(int(flaeche.canvasy(0)) + flaeche.winfo_height() + 1,
-                                letzte.winfo_y() + letzte.winfo_height(), "... und rollt dann in Sicht.")
-        los = a["los"]
-        self.assertLessEqual(los.winfo_rooty() + los.winfo_height(), win.winfo_rooty() + win.winfo_height(),
-                             "Der Startknopf bleibt im Fenster.")
+    def test_ein_ziel_ausserhalb_der_scan_ordner_wird_angeboten(self) -> None:
+        self._einstellungen["library_scan_folders"] = [self.von]
+        self.antworten = {"Scan-Ordner": False}
+        self._schieben()
+        self.assertEqual(self.app._t("library.verschieben_suchordner", ordner=self.nach, name="PPSA01234"), self.fragen[1])
+        self.assertEqual([self.von], self._einstellungen["library_scan_folders"], "Nein: Die Liste bleibt.")
+        zurueck = os.path.join(self.nach, "PPSA01234")
+        self.antworten, self.fragen = {}, []
+        aussen = os.path.join(self.wurzel, "aussen")
+        os.makedirs(aussen)
+        self._schieben(aussen, pfad=zurueck)
+        self.assertEqual([self.von, aussen], self._einstellungen["library_scan_folders"])
 
-    def test_kopieren_vom_plan_bis_fertig(self) -> None:
-        p = bibliothek_app.PALETTE
-        stand = mock.Mock(side_effect=[
-            {"state": "copying", "total_bytes": 1000, "done_bytes": 500, "checked_bytes": 0, "bytes_per_s": 2048},
-            {"state": "done"}])
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN) as plan, \
-                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}) as start, \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand}):
-            win, a = self._fenster("kopieren")
-            self.assertEqual((HOST, KENNUNG), (plan.call_args[0][0].host, plan.call_args[0][1]))
-            wahlknoepfe = a["lage"]["knoepfe"]
-            self.assertEqual(["disabled", "normal"], [str(k.cget("state")) for k in wahlknoepfe],
-                             "Was nicht geht, ist gesperrt.")
-            self.assertIn(self.app._t("library.app.ziel_gibt_es"), wahlknoepfe[0].cget("text"), "... und sagt, warum.")
-            self.assertEqual(1, a["wahl"].get(), "Vorgewaehlt ist das erste Ziel, das geht.")
-            self.assertEqual("normal", str(a["los"].cget("state")))
-            self.assertEqual("", a["balken"].winfo_manager())
-            a["starten"]()
-            self.assertEqual("disabled", str(a["los"].cget("state")), "Kein zweiter Start.")
-            self.rueckrufe.abarbeiten()
-            self.assertEqual((KENNUNG, "/mnt/ext1", "homebrew"), start.call_args[0][1:])
-            self.assertEqual("pack", a["balken"].winfo_manager())
-            self.assertEqual("pack", a["stopp"].winfo_manager(), "Kopieren laesst sich abbrechen.")
-            self.assertEqual(self.app._t("library.auftrag_schliessen"), a["zu"].cget("text"))
-            self._takt()
-            self.assertEqual(25.0, float(a["balken"].cget("value")), "Schreiben und Pruefen zaehlen je zur Haelfte.")
-            self.assertIn("25", self._hinweis(a)[0])
-            self.danach.assert_not_called()
-            self._takt()
-            text, farbe = self._hinweis(a)
-            self.assertTrue(text.startswith(self.app._t("library.auftrag_fertig_kopieren")), text)
-            self.assertEqual(p["fg_success"], farbe)
-            self.assertEqual(100.0, float(a["balken"].cget("value")))
-            self.danach.assert_called_once_with()
-            self.assertEqual([], self.takte, "Nach dem Ende fragt das Fenster nicht weiter.")
-            a["starten"]()
-            self.assertEqual(1, start.call_count, "Ein beendeter Auftrag startet nicht noch einmal.")
+    def test_waehrend_einer_uebertragung_gibt_es_kein_zweites_fenster(self) -> None:
+        self.app._bibliothek_uebertragungen = 1
+        try:
+            with mock.patch.object(APP.messagebox, "showinfo") as hinweis, \
+                    mock.patch.object(APP.filedialog, "askdirectory") as waehlen:
+                self.app._bibliothek_verschieben(_WURZEL, _pc(self.spiel, "folder"), self.fertig)
+            waehlen.assert_not_called()
+            self.assertEqual(self.app._t("library.verschieben_laeuft_schon"), hinweis.call_args[0][1])
+        finally:
+            self.app._bibliothek_uebertragungen = 0
 
-    def test_kein_ziel_geht(self) -> None:
-        plan = {"targets": [self.KOPIERPLAN["targets"][0]]}
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=plan), \
-                mock.patch.object(APP.cooling_center, "kopieren") as start:
-            _win, a = self._fenster("kopieren")
-            self.assertEqual("disabled", str(a["los"].cget("state")))
-            self.assertEqual(self.app._t("library.auftrag_kein_ziel_geht"), self._hinweis(a)[0])
-            a["starten"]()
-            start.assert_not_called()
-
-    def test_der_plan_laesst_sich_nicht_holen(self) -> None:
-        with mock.patch.object(APP.cooling_center, "kopierplan",
-                               side_effect=cc.Fehler("nicht_erreichbar", grund="Zeit abgelaufen")):
-            _win, a = self._fenster("kopieren")
-        text, farbe = self._hinweis(a)
-        self.assertEqual(self.app._t("library.app.nicht_erreichbar", grund="Zeit abgelaufen"), text)
-        self.assertEqual(bibliothek_app.PALETTE["fg_error"], farbe)
-        self.assertEqual("disabled", str(a["los"].cget("state")))
-
-    def test_eine_ablehnung_beim_start_laesst_einen_neuen_versuch_zu(self) -> None:
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
-                mock.patch.object(APP.cooling_center, "kopieren",
-                                  side_effect=cc.Fehler("abgelehnt", code="busy", text="Es läuft schon ein Auftrag.")):
-            _win, a = self._fenster("kopieren")
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-        self.assertEqual("Die Konsole meldet: Es läuft schon ein Auftrag.", self._hinweis(a)[0])
-        self.assertFalse(a["lage"]["laeuft"])
-        self.assertEqual("normal", str(a["los"].cget("state")))
-        self.assertEqual(["disabled", "normal"], [str(k.cget("state")) for k in a["lage"]["knoepfe"]])
-        self.assertEqual("", a["balken"].winfo_manager())
-        self.danach.assert_not_called()
-
-    def test_loeschen_geht_nur_mit_der_marke_des_plans(self) -> None:
-        plan = {"kind": "smp", "name": "Testspiel", "path": PFAD, "size_bytes": 3 * 2 ** 30, "items": [PFAD],
-                "can_delete": True, "confirm": "m" * 32}
-        stand = mock.Mock(return_value={"state": "done"})
-        with mock.patch.object(APP.cooling_center, "loeschplan", return_value=plan), \
-                mock.patch.object(APP.cooling_center, "loeschen", return_value={"state": "deleting"}) as start, \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["loeschen"], {"stand": stand}):
-            _win, a = self._fenster("loeschen")
-            self.assertEqual("normal", str(a["los"].cget("state")))
-            self.assertEqual(self.app._t("library.auftrag_loeschen_warnung"), self._hinweis(a)[0])
-            start.assert_not_called()               # das Oeffnen des Fensters loescht nichts
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            self.assertEqual((KENNUNG, "m" * 32), start.call_args[0][1:])
-            self.assertEqual("", a["stopp"].winfo_manager(), "Ein Loeschen kann die App nicht abbrechen.")
-            self._takt()
-            self.assertTrue(self._hinweis(a)[0].startswith(self.app._t("library.auftrag_fertig_loeschen")))
-            self.danach.assert_called_once_with()
-
-    def test_was_der_plan_nicht_freigibt_wird_nicht_geloescht(self) -> None:
-        for plan, erwartet in (({"can_delete": False, "why": "Das Spiel läuft gerade."}, "Das Spiel läuft gerade."),
-                               ({"can_delete": True}, self.app._t("library.auftrag_loeschen_nicht"))):
-            with self.subTest(plan=plan), mock.patch.object(APP.cooling_center, "loeschplan", return_value=plan), \
-                    mock.patch.object(APP.cooling_center, "loeschen") as start:
-                win, a = self._fenster("loeschen")
-                self.assertEqual("disabled", str(a["los"].cget("state")))
-                self.assertEqual(erwartet, self._hinweis(a)[0])
-                a["starten"]()
-                self.assertEqual([], self.rueckrufe.liste)
-                start.assert_not_called()
-                win.destroy()
-
-    def test_konvertieren_prueft_vor_dem_start(self) -> None:
-        plan = {"ops": ["exfat", "ffpfsc"], "targets": [
-            {"mount": "/mnt/ext1", "label": "M.2",
-             "homebrew": {"ffpfsc": {"path": "/mnt/ext1/homebrew/T.ffpfsc"}, "exfat": {"path": "/mnt/ext1/homebrew/T.exfat"}}}]}
-        with mock.patch.object(APP.cooling_center, "konvertierplan", return_value=plan), \
-                mock.patch.object(APP.cooling_center, "konvertieren", return_value={"ok": True}) as start, \
-                mock.patch.object(APP.cooling_center, "konvertieren_pruefen") as pruefen:
-            _win, a = self._fenster("konvertieren")
-            self.assertEqual(cc.KONVERTIER_FORMATE[0], a["format"].get(), "Vorgewaehlt ist das erste Format der App.")
-            self.assertEqual(0, a["wahl"].get())
-            pruefen.return_value = {"can_start": False, "checks": [{"level": "error", "text": "Zu wenig Platz."}]}
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            start.assert_not_called()
-            self.assertEqual("Die Konsole meldet: Zu wenig Platz.", self._hinweis(a)[0])
-            self.assertEqual("normal", str(a["los"].cget("state")))
-            pruefen.return_value = {"can_start": True, "checks": [{"level": "ok", "text": "Platz reicht."}]}
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            self.assertEqual((KENNUNG, cc.KONVERTIER_FORMATE[0], "/mnt/ext1", "homebrew"), start.call_args[0][1:])
-            self.assertEqual(start.call_args[0][1:], pruefen.call_args[0][1:], "Geprueft wird, was gestartet wird.")
-
-    def test_entpacken_vom_plan_bis_fertig(self) -> None:
-        p = bibliothek_app.PALETTE
-        plan = {"ok": True, "op": "unpack", "title_id": KENNUNG, "image_type": "pfsc", "destinations": [
-            {"path": "/mnt/usb0/homebrew", "drive": "USB 0", "free_bytes": 5 * 2 ** 30, "here": True, "exists": True,
-             "target": "/mnt/usb0/homebrew/" + KENNUNG},
-            {"path": "/mnt/ext1/etaHEN/games", "drive": "M.2", "free_bytes": 900 * 2 ** 30, "exists": False,
-             "target": "/mnt/ext1/etaHEN/games/" + KENNUNG},
-            {"path": "/data/homebrew", "drive": "Intern", "exists": True, "target_exists": True,
-             "target": "/data/homebrew/" + KENNUNG}]}
-        stand = mock.Mock(side_effect=[
-            {"state": "transferring", "operation": "unpack", "progress_percent": 40, "total_bytes": 1000,
-             "processed_bytes": 400},
-            {"state": "completed", "operation": "unpack"}])
-        with mock.patch.object(APP.cooling_center, "entpackplan", return_value=plan) as holen, \
-                mock.patch.object(APP.cooling_center, "entpacken", return_value={"state": "preparing"}) as start, \
-                mock.patch.object(APP.cooling_center, "verschieben") as verschieben, \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["entpacken"], {"stand": stand}):
-            _win, a = self._fenster("entpacken")
-            self.assertEqual((HOST, KENNUNG), (holen.call_args[0][0].host, holen.call_args[0][1]))
-            self.assertEqual(self.app._t("library.auftrag_los_entpacken"), a["los"].cget("text"))
-            knoepfe = a["lage"]["knoepfe"]
-            self.assertEqual(["normal", "normal", "disabled"], [str(k.cget("state")) for k in knoepfe],
-                             "Der Ordner des Abbilds ist ein Ziel: Der Dump-Ordner entsteht daneben.")
-            self.assertIn("/mnt/usb0/homebrew/" + KENNUNG, knoepfe[0].cget("text"),
-                          "Die Zeile nennt den Ordner, der entsteht.")
-            self.assertIn(self.app._t("library.auftrag_ordner_neu"), knoepfe[1].cget("text"))
-            self.assertNotIn(self.app._t("library.auftrag_ordner_neu"), knoepfe[0].cget("text"))
-            self.assertIn(self.app._t("library.app.ziel_gibt_es"), knoepfe[2].cget("text"))
-            text = self._hinweis(a)[0]
-            self.assertIn(self.app._t("library.auftrag_entpacken_hinweis"), text,
-                          "Das Abbild bleibt - ShadowMountPlus kann das Spiel danach zweimal sehen.")
-            self.assertIn(self.app._t("library.auftrag_entpacken_groesser"), text, "Ein .ffpfsc wird entpackt groesser.")
-            self.assertIsNone(a["lage"]["umsteiger"])
-            knoepfe[1].invoke()
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            self.assertEqual((KENNUNG, "/mnt/ext1/etaHEN/games"), start.call_args[0][1:],
-                             "Gesendet wird der Ordner des Plans, nicht der Ordner, der entsteht.")
-            verschieben.assert_not_called()
-            self.assertEqual("pack", a["stopp"].winfo_manager(), "Entpacken laesst sich abbrechen.")
-            self._takt()
-            self.assertEqual(40.0, float(a["balken"].cget("value")))
-            self._takt()
-            text, farbe = self._hinweis(a)
-            self.assertTrue(text.startswith(self.app._t("library.auftrag_fertig_entpacken")), text)
-            self.assertEqual(p["fg_success"], farbe)
-            self.danach.assert_called_once_with()
-
-    def test_ein_unkomprimiertes_abbild_bekommt_den_satz_zur_groesse_nicht(self) -> None:
-        plan = {"ok": True, "op": "unpack", "title_id": KENNUNG, "image_type": "exfatfs", "destinations": [
-            {"path": "/mnt/ext1/homebrew", "drive": "M.2", "exists": True, "target": "/mnt/ext1/homebrew/" + KENNUNG}]}
-        with mock.patch.object(APP.cooling_center, "entpackplan", return_value=plan):
-            _win, a = self._fenster("entpacken")
-            text = self._hinweis(a)[0]
-            self.assertIn(self.app._t("library.auftrag_entpacken_hinweis"), text)
-            self.assertNotIn(self.app._t("library.auftrag_entpacken_groesser"), text)
-
-    def test_das_konvertierfenster_bietet_den_wechsel_zum_entpacken_nur_wenn_die_app_es_kann(self) -> None:
-        plan = {"ops": ["ffpfsc"], "targets": [
-            {"mount": "/mnt/ext1", "label": "M.2", "homebrew": {"ffpfsc": {"path": "/mnt/ext1/homebrew/T.ffpfsc"}}}]}
-        with mock.patch.object(APP.cooling_center, "konvertierplan", return_value=plan), \
-                mock.patch.object(APP.cooling_center, "konvertieren", return_value={"ok": True}), \
-                mock.patch.object(APP.cooling_center, "konvertieren_pruefen") as pruefen:
-            _ohne, ohne = self._fenster("konvertieren")
-            self.assertIsNone(ohne["lage"]["umsteiger"], "Ohne can_unpack gibt es den Wechsel nicht.")
-            win, a = self._fenster("konvertieren", entpackbar=True, plattform="PS5")
-            umsteiger = a["lage"]["umsteiger"]
-            self.assertEqual(self.app._t("library.auftrag_zu_entpacken"), umsteiger.cget("text"))
-            # Waehrend eines Starts ist der Wechsel gesperrt; lehnt die Konsole ab, geht er wieder.
-            pruefen.return_value = {"can_start": False, "checks": [{"level": "error", "text": "Zu wenig Platz."}]}
-            a["starten"]()
-            self.assertEqual("disabled", umsteiger.cget("state"))
-            with mock.patch.object(self.app, "_bibliothek_app_auftrag") as neu:
-                umsteiger.invoke()
-                neu.assert_not_called()
-            self.rueckrufe.abarbeiten()
-            self.assertEqual("normal", umsteiger.cget("state"))
-            with mock.patch.object(self.app, "_bibliothek_app_auftrag") as neu:
-                umsteiger.invoke()
-            self.assertFalse(win.winfo_exists(), "Das Konvertierfenster geht zu ...")
-            self.assertEqual(("entpacken", KENNUNG, "Testspiel", HOST), neu.call_args[0][1:5],
-                             "... und das Entpackfenster auf.")
-            self.assertEqual((self.danach, "PS5"), (neu.call_args[1]["danach"], neu.call_args[1]["plattform"]))
-
-    def test_beim_nachpruefen_nennt_das_fenster_das_zurueckgelesene(self) -> None:
-        # An der Konsole gelesen (23.12.2026): Nach dem Kopieren stand dort "51 % - 323.0 MiB von 323.0 MiB".
-        stand = mock.Mock(side_effect=[
-            {"state": "copying", "total_bytes": 2 ** 20, "done_bytes": 2 ** 20, "checked_bytes": 2 ** 19}])
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
-                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}), \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand}):
-            _win, a = self._fenster("kopieren")
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            self._takt()
-            erste = self._hinweis(a)[0].split("\n")[0]
-            self.assertEqual(self.app._t("library.auftrag_prueft", prozent=75, erledigt="512.0 KiB", gesamt="1.0 MiB"),
-                             erste)
-
-    def test_dreimal_kein_auftrag_heisst_die_rueckmeldung_ist_weg(self) -> None:
-        stand = mock.Mock(return_value={"state": "idle"})
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
-                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}), \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand}):
-            _win, a = self._fenster("kopieren")
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            for _ in range(2):
-                self._takt()
-                self.assertFalse(a["lage"]["ende"])
-            self._takt()
-        self.assertTrue(a["lage"]["ende"])
-        text, farbe = self._hinweis(a)
-        self.assertEqual(self.app._t("library.auftrag_verloren"), text)
-        self.assertEqual(bibliothek_app.PALETTE["fg_warning"], farbe)
-        self.danach.assert_called_once_with()
-
-    def test_fuenf_fehlgeschlagene_nachfragen_in_folge(self) -> None:
-        panne = cc.Fehler("nicht_erreichbar", grund="aus")
-        stand = mock.Mock(side_effect=[panne] * 2 + [{"state": "copying", "total_bytes": 10, "done_bytes": 5}]
-                          + [panne] * 5)
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
-                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}), \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand}):
-            _win, a = self._fenster("kopieren")
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            for _ in range(7):
-                self._takt()
-                self.assertFalse(a["lage"]["ende"], "Eine Antwort dazwischen setzt die Zaehlung zurueck.")
-            self._takt()
-        self.assertTrue(a["lage"]["ende"])
-        self.assertIn(self.app._t("library.app.nicht_erreichbar", grund="aus"), self._hinweis(a)[0])
-
-    def test_abbrechen_fragt_die_app_und_schliessen_beendet_nur_das_fenster(self) -> None:
-        stand = mock.Mock(side_effect=[{"state": "copying", "total_bytes": 10, "done_bytes": 5},
-                                       {"state": "cancelled"}])
-        abbrechen = mock.Mock(return_value={"ok": True})
-        with mock.patch.object(APP.cooling_center, "kopierplan", return_value=self.KOPIERPLAN), \
-                mock.patch.object(APP.cooling_center, "kopieren", return_value={"ok": True}), \
-                mock.patch.dict(APP.cooling_center.AUFTRAEGE["kopieren"], {"stand": stand, "abbrechen": abbrechen}):
-            win, a = self._fenster("kopieren")
-            a["starten"]()
-            self.rueckrufe.abarbeiten()
-            self._takt()
-            a["stoppen"]()
-            self.assertEqual("disabled", str(a["stopp"].cget("state")))
-            self.rueckrufe.abarbeiten()
-            self.assertEqual(HOST, abbrechen.call_args[0][0].host)
-            self._takt()
-            self.assertTrue(self._hinweis(a)[0].startswith(self.app._t("library.auftrag_abgebrochen")))
-            # Ein zweites Fenster: Schliessen mitten im Auftrag fragt die App nicht - der Auftrag laeuft dort weiter.
-            abbrechen.reset_mock()
-            stand.side_effect = [{"state": "copying", "total_bytes": 10, "done_bytes": 5}]
-            win2, b = self._fenster("kopieren")
-            b["starten"]()
-            self.rueckrufe.abarbeiten()
-            b["schliessen"]()
-            self.assertTrue(b["lage"]["ende"])
-            self.assertFalse(win2.winfo_exists())
-            abbrechen.assert_not_called()
-        win.destroy()
+    def test_die_laufende_aufgabe_haelt_ihr_spiel_fest(self) -> None:
+        with mock.patch.object(self.app, "_bibliothek_pfad_in_gebrauch",
+                               side_effect=lambda _p, *, verschieben=True: not verschieben) as gefragt:
+            self._schieben()
+        self.assertTrue(all(a[1] == {"verschieben": False} for a in gefragt.call_args_list))
+        self.assertIn(self.app._t("library.verschieben.in_gebrauch"), self.meldungen[0][1])
+        self.assertTrue(os.path.isdir(self.spiel))
 
 
 if __name__ == "__main__":

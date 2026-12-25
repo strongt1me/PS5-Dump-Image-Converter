@@ -713,7 +713,7 @@ class KartenRasterTests(unittest.TestCase):
             "titel": eintrag["meta"]["title"], "plattform": "PS5",
             "chips": self.chips.get(pfad, [("Dump-Ordner", "neutral")]),
             "knoepfe": [raster.KnopfSpec("info", "Infos & Metadaten", "auswahl", True, chevron=True),
-                        raster.KnopfSpec("start", "Starten", "akzent", True, fett=True),
+                        raster.KnopfSpec("verschieben", "Verschieben", "flaeche", True),
                         raster.KnopfSpec("kopieren", "Kopieren", "flaeche", (pfad, "kopieren") not in self.sperren),
                         raster.KnopfSpec("konvertieren", "Konvertieren", "flaeche",
                                          (pfad, "konvertieren") not in self.sperren)]}
@@ -759,15 +759,19 @@ class KartenRasterTests(unittest.TestCase):
         self.assertEqual(karte.y + a.poster_y, poster_y)
 
     # --- Knoepfe wie in der App ----------------------------------------------------------------------
-    ALLE = ("info", "start", "kopieren", "verschieben", "konvertieren", "ampr", "loeschen", "pfad", "einhaengen",
-            "aushaengen")
+    ALLE = ("info", "kopieren", "verschieben", "konvertieren", "pfad")
+    PS5 = ("info", "holen")
 
     def _alle_knoepfe(self, eintrag: dict, laeuft: bool = False) -> dict:
-        stile = {"info": "auswahl", "start": "akzent", "ampr": "apr", "loeschen": "gefahr"}
-        namen = self.ALLE + (("beenden",) if laeuft else ())
+        """Eine Karte des Rechners - mit ``laeuft`` (gibt es nur dort) eine der Konsole."""
+        ps5 = self.quelle == "ps5"
+        namen = (self.PS5 if ps5 else self.ALLE) + (("beenden",) if laeuft else ())
         return {"titel": eintrag["meta"]["title"], "plattform": "PS5", "chips": [("Dump-Ordner", "neutral")],
                 "laeuft": laeuft, "laeuft_text": "laeuft",
-                "knoepfe": [raster.KnopfSpec(name, name, stile.get(name, "flaeche"), True) for name in namen]}
+                "knopfzeilen": raster.zeichnen.KNOPFZEILEN[self.quelle],
+                "knoepfe": [raster.KnopfSpec(name, name, "auswahl" if name == "info" else "flaeche", True) for name in namen]}
+
+    quelle = "pc"
 
     def test_alle_knoepfe_stehen_in_den_zeilen_der_app(self) -> None:
         self.raster._inhalt = self._alle_knoepfe
@@ -785,8 +789,21 @@ class KartenRasterTests(unittest.TestCase):
                 if len(knoepfe) == 2:
                     self.assertEqual(a.knopf_luecke, knoepfe[1].x - (knoepfe[0].x + knoepfe[0].b))
                     self.assertLessEqual(abs(knoepfe[0].b - knoepfe[1].b), 1, "Zwei Knoepfe teilen sich die Zeile.")
-        self.assertTrue(all(lage[name].spec.klein for name in self.ALLE[2:]), "Die kleinen Zeilen: kleinere Schrift.")
-        self.assertFalse(lage["info"].spec.klein or lage["start"].spec.klein)
+        self.assertTrue(all(lage[name].spec.klein for name in self.ALLE[1:]), "Die kleinen Zeilen: kleinere Schrift.")
+        self.assertFalse(lage["info"].spec.klein)
+
+    def test_die_karten_der_konsole_haben_ihre_eigene_knopfzeile(self) -> None:
+        self.raster._inhalt = self._alle_knoepfe
+        self._setzen(2)
+        hoch = self.raster.kartenhoehe
+        self.quelle = "ps5"
+        self._setzen(2)
+        self.assertEqual([("info",), ("holen",)], [namen for _y, _h, namen in self.raster._auf.zeilen])
+        self.assertEqual(self.raster._auf.innen_breite, self._knopf(0, "holen").b, "Ein Knopf allein fuellt die Zeile.")
+        self.assertLess(self.raster.kartenhoehe, hoch, "Eine Zeile weniger als am Rechner.")
+        self.quelle = "pc"
+        self._setzen(2)
+        self.assertEqual(hoch, self.raster.kartenhoehe)
 
     def test_jeder_der_neuen_knoepfe_loest_seine_aktion_aus(self) -> None:
         self.raster._inhalt = self._alle_knoepfe
@@ -807,6 +824,7 @@ class KartenRasterTests(unittest.TestCase):
         self.assertEqual(self.raster._auf.innen_breite, self._knopf(0, "kopieren").b)
 
     def test_das_laufende_spiel_traegt_die_marke_und_spiel_beenden(self) -> None:
+        self.quelle = "ps5"
         self.raster._inhalt = lambda e: self._alle_knoepfe(e, laeuft=e["title_id"] == "PPSA00001")
         self._setzen(3)
         ruhend, laufend = self.raster.karten[0], self.raster.karten[1]
@@ -816,13 +834,13 @@ class KartenRasterTests(unittest.TestCase):
         self.assertIn("beenden", [k.spec.name for k in laufend.knoepfe])
         self.assertNotIn("beenden", [k.spec.name for k in ruhend.knoepfe])
         self.assertEqual({laufend.h}, {k.h for k in self.raster.karten}, "Alle Karten bleiben gleich hoch.")
-        beenden, start = self._knopf(1, "beenden"), self._knopf(1, "start")
-        self.assertGreater(beenden.y, start.y + start.h)
-        self.assertLess(beenden.y + beenden.h, self._knopf(1, "kopieren").y)
-        self.assertEqual(self._knopf(0, "kopieren").y, self._knopf(1, "kopieren").y,
-                         "Die Karten ohne den Knopf lassen seine Zeile frei.")
+        beenden, holen = self._knopf(1, "beenden"), self._knopf(1, "holen")
+        self.assertGreater(beenden.y, holen.y + holen.h)
+        self.assertEqual((holen.b, holen.h), (beenden.b, beenden.h))
+        self.assertEqual(self._knopf(0, "holen").y, holen.y, "Die Karten ohne den Knopf lassen seine Zeile unten frei.")
 
     def test_endet_das_spiel_werden_alle_karten_wieder_niedriger(self) -> None:
+        self.quelle = "ps5"
         lage = {"laeuft": True}
         self.raster._inhalt = lambda e: self._alle_knoepfe(e, laeuft=lage["laeuft"] and e["title_id"] == "PPSA00001")
         eintraege = self._setzen(3)
@@ -976,10 +994,10 @@ class KartenRasterTests(unittest.TestCase):
     def test_treffer_findet_karte_und_knopf(self) -> None:
         self._setzen(9)
         karte = self.raster.karten[1]
-        start = self._knopf(1, "start")
+        start = self._knopf(1, "verschieben")
         gefunden, knopf = self.raster.treffer(start.x + 3, start.y + 3)
         self.assertIs(karte, gefunden)
-        self.assertEqual("start", knopf.spec.name)
+        self.assertEqual("verschieben", knopf.spec.name)
         gefunden, knopf = self.raster.treffer(karte.x + 3, karte.y + 3)
         self.assertIs(karte, gefunden)
         self.assertIsNone(knopf, "Auf dem Titelbild ist kein Knopf.")
@@ -993,10 +1011,10 @@ class KartenRasterTests(unittest.TestCase):
 
     def test_jeder_knopf_loest_seine_aktion_aus(self) -> None:
         eintraege = self._setzen(4)
-        for name in ("info", "start", "kopieren", "konvertieren"):
+        for name in ("info", "kopieren", "verschieben", "konvertieren"):
             knopf = self._knopf(2, name)
             self.raster.klick(knopf.x + 4, knopf.y + 4)
-        self.assertEqual([("aktion", n, eintraege[2]["path"]) for n in ("info", "start", "kopieren", "konvertieren")],
+        self.assertEqual([("aktion", n, eintraege[2]["path"]) for n in ("info", "kopieren", "verschieben", "konvertieren")],
                          self.ereignisse)
 
     def test_ein_klick_auf_die_karte_waehlt_sie_und_loest_keinen_knopf_aus(self) -> None:
@@ -1017,7 +1035,7 @@ class KartenRasterTests(unittest.TestCase):
 
     def test_druecken_und_woanders_loslassen_loest_nichts_aus(self) -> None:
         self._setzen(3)
-        knopf = self._knopf(0, "start")
+        knopf = self._knopf(0, "verschieben")
         self.raster._druecken_bei(knopf.x + 4, knopf.y + 4)
         self.assertEqual("gedrueckt", knopf.zustand)
         self.raster._loslassen_bei(knopf.x + 4, knopf.y - 60)
@@ -1027,7 +1045,7 @@ class KartenRasterTests(unittest.TestCase):
     def test_der_doppelklick_startet_nur_auf_der_karte(self) -> None:
         eintraege = self._setzen(3)
         karte = self.raster.karten[0]
-        start = self._knopf(0, "start")
+        start = self._knopf(0, "verschieben")
         self.raster.flaeche.canvasx = lambda x: x      # keine Rollung
         self.raster.flaeche.canvasy = lambda y: y
         self.raster._doppelt(_ereignis(karte.x + 10, karte.y + 10))
@@ -1038,7 +1056,7 @@ class KartenRasterTests(unittest.TestCase):
         self._setzen(3)
         self.raster.flaeche.canvasx = lambda x: x
         self.raster.flaeche.canvasy = lambda y: y
-        knopf = self._knopf(0, "start")
+        knopf = self._knopf(0, "verschieben")
         self.raster._bewegt(_ereignis(knopf.x + 4, knopf.y + 4))
         self.assertEqual("hover", knopf.zustand)
         self.assertEqual("hand2", str(self.raster.flaeche.cget("cursor")))
@@ -1411,7 +1429,7 @@ class KartenRasterTests(unittest.TestCase):
         aufrufe: list = []
         echt = c.configure
         c.configure = lambda *a, **k: (aufrufe.append(k) if "cursor" in k else None) or echt(*a, **k)
-        knopf = self._knopf(0, "start")
+        knopf = self._knopf(0, "verschieben")
         for dx in (4, 6, 8):
             self.raster._bewegt(_ereignis(knopf.x + dx, knopf.y + 4))
         self.assertEqual([{"cursor": "hand2"}], aufrufe, "Dreimal derselbe Knopf: ein einziges Mal gesetzt.")
@@ -1433,16 +1451,16 @@ class KartenRasterTests(unittest.TestCase):
     def test_ein_druck_ueberlebt_das_neuzeichnen_der_knoepfe(self) -> None:
         """Eine Einbaupruefung meldet sich oft genau dann, wenn jemand klickt - der Klick ging verloren."""
         eintraege = self._setzen(3)
-        alt = self._knopf(0, "start")
+        alt = self._knopf(0, "verschieben")
         self.raster._druecken_bei(alt.x + 4, alt.y + 4)
         self.assertEqual("gedrueckt", alt.zustand)
         self.chips[eintraege[0]["path"]] = [("Dump-Ordner", "neutral"), ("AMPR EMU", "ampr")]
         self.raster.aktualisieren(eintraege[0])
-        neu = self._knopf(0, "start")
+        neu = self._knopf(0, "verschieben")
         self.assertIsNot(alt, neu, "Die Knoepfe sind neu gezeichnet worden.")
         self.assertEqual("gedrueckt", neu.zustand)
         self.raster._loslassen_bei(neu.x + 4, neu.y + 4)
-        self.assertEqual([("aktion", "start", eintraege[0]["path"])], self.ereignisse)
+        self.assertEqual([("aktion", "verschieben", eintraege[0]["path"])], self.ereignisse)
 
     def test_der_hover_ueberlebt_das_neuzeichnen_der_knoepfe(self) -> None:
         eintraege = self._setzen(3)

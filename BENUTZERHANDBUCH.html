@@ -840,6 +840,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   mehrere Konsolen, fragt sie, welche gemeint ist. Meldet sich die PS5 auf
   den Rundruf, ihr FTP-Dienst aber nicht, sagt sie genau das: Dann fehlen
   Jailbreak oder <code>ftpsrv</code>.</p>
+  <p><strong>Die Adresse von Hand eintragen.</strong> Bei der Quelle <em>PS5</em>
+  steht unter der Suche statt der Scan-Ordner die Zeile <em>PS5-ADRESSE</em>. Tragen
+  Sie dort die IP-Adresse ein und drücken Sie <em>Verbinden</em> (oder die
+  Eingabetaste), etwa für eine zweite PS5 oder eine Konsole in einem anderen Netz.
+  Das Programm fragt dann nur diese Konsole. Antwortet sie nicht, bleiben die
+  bisherige Verbindung und ihre Spiele stehen. <em>PS5 suchen</em> sucht im Netz,
+  auch wenn schon eine Adresse gilt. Daneben steht, mit welcher Adresse die
+  Bibliothek verbunden ist. Steht in den Einstellungen eine andere Adresse, fragt
+  das Programm, ob die neue sie ersetzen soll; bei <em>Nein</em> benutzt nur die
+  Bibliothek die neue Adresse, bis Sie das Programm beenden.</p>
   <p>Der Knopf <em>Infos &amp; Metadaten</em> auf einer Karte klappt ein Fenster
   auf, das zu dem Eintrag Fassung, SDK und die
   <strong>benötigte Firmware</strong> nennt &ndash; auch bei den installierten
@@ -915,71 +925,35 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   liest das Programm das UFS2-Abbild selbst (ohne Einhängen, ohne
   Administratorrechte) und zeigt Titelbild, Titel, Fassung, verlangte Firmware
   und die Einbauten; dabei werden nur wenige hundert Kilobyte gelesen.</p>
-  <p><strong>Starten.</strong> Der hervorgehobene Knopf <em>Starten</em> auf der
-  Karte startet den Titel auf der Konsole &ndash; über
-  <em>websrv</em> (Port&nbsp;8080), der dem Programm beiliegt. Läuft auf der
-  PS5 gerade ein Spiel, wird es dabei beendet; das Programm fragt deshalb
-  vorher. Antwortet websrv nicht, bietet es an, ihn über den ELF-Loader zu
-  starten. Ob der Start gelungen ist, liest das Programm im Kernel-Protokoll
-  der Konsole nach (klogsrv, Port&nbsp;3232) &ndash; websrv selbst meldet auch
-  einen gelungenen Start als Fehler. Läuft klogsrv nicht, sagt die Statuszeile
-  nur, dass der Startbefehl angekommen ist; ob der Titel läuft, sehen Sie dann
-  auf der Konsole. Starten lassen sich installierte Titel und Abbilder, die
-  ShadowMount+ eingebunden hat &ndash; ein Abbild nur, solange seine Quelle
-  erreichbar ist (etwa das USB-Laufwerk angesteckt), auch aus der Quelle <em>Rechner</em>,
-  wenn derselbe Titel auf der Konsole liegt. Der Knopf braucht eine gültige
-  Title-ID; fehlt sie, ist er gesperrt, und ein Druck darauf nennt in der
-  Statuszeile den Grund. Gesperrt ist er auch, solange genau dieses Spiel schon
-  läuft.</p>
-  <p>Jede Karte trägt ihre Knöpfe in dieser Reihenfolge:
-  <em>Infos &amp; Metadaten</em>; <em>Starten</em> (hervorgehoben);
-  <em>Kopieren</em> und <em>Verschieben</em>; <em>Konvertieren</em>;
-  <em>AMPR &amp; APR-EMU …</em>; <em>Löschen</em> und <em>Pfad öffnen</em>;
-  <em>Einhängen</em> (heißt <em>Neu einhängen</em>, wenn der Titel eingehängt
-  ist) und <em>Aushängen</em>. Die Karte des gerade laufenden Spiels trägt die
-  Marke <em>läuft</em> und zusätzlich <em>Spiel beenden</em>. Was die Knöpfe tun, richtet sich nach
-  der gewählten Quelle; was für einen Eintrag nicht geht, ist gesperrt, und ein
-  Druck darauf sagt in der Statuszeile warum:</p>
+  <p>Jede Karte trägt <em>Infos &amp; Metadaten</em> und darunter die Knöpfe ihrer
+  Quelle. Die Karte des gerade laufenden Spiels auf der PS5 trägt die Marke
+  <em>läuft</em> und zusätzlich <em>Spiel beenden</em>. Was für einen Eintrag nicht
+  geht, ist gesperrt, und ein Druck darauf sagt in der Statuszeile warum:</p>
   <div class="tabelle">
   <table>
-    <thead><tr><th>Knopf</th><th>Rechner</th><th>PS5</th></tr></thead>
+    <thead><tr><th>Knopf</th><th>Quelle</th><th>Was er tut</th></tr></thead>
     <tbody>
-      <tr><td><strong>Kopieren</strong></td><td><em>Auf PS5 senden</em> (per FTP, das Ziel auf der Konsole wählen Sie vorher; bei Paketen gesperrt). Liegt der Ordner dort schon, fragt das Programm mit drei Antworten: <em>Ja</em> setzt fort (Dateien, die dort schon in voller Größe liegen, werden übersprungen, angefangene ab der Stelle weitergeschrieben &ndash; nur richtig, wenn dort dieselbe Fassung liegt), <em>Nein</em> schreibt alles neu, <em>Abbrechen</em> sendet nichts. Reißt die Verbindung mitten in einer Datei ab, verbindet sich das Programm bis zu fünfmal neu und schreibt die Datei dort weiter, wo die Konsole sie hat; abgebrochen wird nur zwischen zwei Dateien.</td><td><em>Auf den Rechner holen</em> (nur Sicherungen; nennt vorher Dateizahl, Größe und die ungefähre Dauer &ndash; gerechnet mit der gemessenen Leitung, rund 3,4&nbsp;MB/s beim Holen und 2,5&nbsp;MB/s beim Senden). Bietet die App <em>PS5 Cooling &amp; System Center</em> auf der Konsole das Kopieren für den Titel an, fragt ein kleines Menü, was gemeint ist: <em>Auf der Konsole kopieren …</em> oder <em>Auf den Rechner holen …</em>. Ein installierter Titel lässt sich nicht auf den Rechner holen, nur &ndash; wenn die App es anbietet &ndash; auf der Konsole kopieren: Er ist keine Datei; den Weg auf den Rechner zeigt <em>App-Dumper starten</em>.</td></tr>
-      <tr><td><strong>Verschieben</strong></td><td>Gesperrt &ndash; das gibt es nur auf der Konsole.</td><td>Über die App auf ein anderes Laufwerk der Konsole.</td></tr>
-      <tr><td><strong>Konvertieren</strong></td><td><em>Als Quelle übernehmen</em>: Der Eintrag wird die Quelle für die Umwandlung. Bei einer PS4-<code>.pkg</code> öffnet es stattdessen die Seite <em>Aufgabe 7 &ndash; PKG / FPKG</em> (PKG) mit der Datei; bei einer <code>.fpkg</code> und einem PS5-Paket ist es gesperrt.</td><td>Über die App auf der Konsole in die Formate, die sie für den Titel anbietet (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), mit den Vorgaben der App. Vor dem Start fragt das Programm die Vorprüfung der Konsole ab (Platz, Dateisystem). Aus einem Abbild kann auch ein Dump-Ordner werden: Im Fenster führt <em>In einen Ordner entpacken …</em> dorthin; bietet die App für ein Abbild nur das Entpacken an (etwa bei einer <code>.ffpfsc</code>), öffnet sich gleich das Entpackfenster. Das Abbild bleibt liegen &ndash; liegen danach beide in einem Ordner, den ShadowMount+ durchsucht, meldet es dasselbe Spiel zweimal.</td></tr>
-      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>Bei einem Abbild öffnet es den AMPR EMU Manager (Knopf&nbsp;9). Bei einem Spielordner heißt der Knopf <em>LZ4-/zstd-Asset-Packs …</em> und öffnet das Asset-Pack-Fenster (Knopf&nbsp;11) mit dem Ordner schon eingetragen. Die Quelle der Umwandlung ändert sich dabei nicht.</td><td>Öffnet die Seite <em>Spiele</em> der App &ndash; unter Windows rechts im Programm, unter Linux und macOS im Browser. Der Dialog dazu liegt auf dieser Seite.</td></tr>
-      <tr><td><strong>Löschen</strong></td><td>Gesperrt &ndash; das Programm löscht auf dem Rechner keine Spiele.</td><td>Über die App. Ein Fenster nennt vorher, was gelöscht würde; gelöscht wird erst nach dem Druck auf <em>Löschen</em>. Abbrechen lässt sich ein begonnenes Löschen nicht.</td></tr>
-      <tr><td><strong>Pfad öffnen</strong></td><td>Zeigt die Datei bzw. den Ordner im Dateimanager des Systems.</td><td>Kopiert den Pfad in die Zwischenablage und öffnet den Dateimanager der App.</td></tr>
-      <tr><td><strong>Einhängen</strong> / <strong>Neu einhängen</strong> / <strong>Aushängen</strong></td><td>Gesperrt.</td><td>Über die App, für Titel, die ShadowMount+ verwaltet &ndash; nicht, solange das Spiel läuft.</td></tr>
-      <tr><td><strong>Spiel beenden</strong></td><td>&ndash;</td><td>Über die App, nur beim laufenden Spiel; das Programm fragt vorher.</td></tr>
+      <tr><td><strong>Kopieren</strong></td><td>Rechner</td><td>Sendet das Spiel an die PS5 (per FTP, das Ziel auf der Konsole wählen Sie vorher; bei Paketen gesperrt). Liegt der Ordner dort schon, fragt das Programm mit drei Antworten: <em>Ja</em> setzt fort (Dateien, die dort schon in voller Größe liegen, werden übersprungen, angefangene ab der Stelle weitergeschrieben &ndash; nur richtig, wenn dort dieselbe Fassung liegt), <em>Nein</em> schreibt alles neu, <em>Abbrechen</em> sendet nichts. Reißt die Verbindung mitten in einer Datei ab, verbindet sich das Programm bis zu fünfmal neu und schreibt die Datei dort weiter, wo die Konsole sie hat; abgebrochen wird nur zwischen zwei Dateien. Bei einem Spielordner nennt das Programm vorher Dateizahl, Größe und die ungefähre Dauer, gerechnet mit der gemessenen Leitung von rund 2,5&nbsp;MB/s.</td></tr>
+      <tr><td><strong>Verschieben</strong></td><td>Rechner</td><td>Verschiebt das Spiel (Ordner, Abbild oder Paket) in einen Ordner Ihrer Wahl. Vor dem Start stehen Quelle und Ziel da. Auf demselben Laufwerk wird nur umbenannt. Auf ein anderes Laufwerk wird kopiert, die Kopie geprüft und erst danach das Original gelöscht; so lange lässt es sich abbrechen, und das Original bleibt, wie es ist. Gibt es am Ziel schon etwas mit diesem Namen, wird nichts überschrieben. Liegt das Ziel außerhalb Ihrer Scan-Ordner, bietet das Programm an, den Ordner aufzunehmen.</td></tr>
+      <tr><td><strong>Konvertieren</strong></td><td>Rechner</td><td><em>Als Quelle übernehmen</em>: Der Eintrag wird die Quelle für die Umwandlung. Bei einer PS4-<code>.pkg</code> öffnet es stattdessen die Seite <em>Aufgabe 7 &ndash; PKG / FPKG</em> (PKG) mit der Datei; bei einer <code>.fpkg</code> und einem PS5-Paket ist es gesperrt.</td></tr>
+      <tr><td><strong>Pfad öffnen</strong></td><td>Rechner</td><td>Zeigt die Datei bzw. den Ordner im Dateimanager des Systems.</td></tr>
+      <tr><td><strong>Am PC herunterladen</strong></td><td>PS5</td><td>Lädt eine Sicherung per FTP in einen Ordner Ihrer Wahl; bei einem Spielordner nennt das Programm vorher Dateizahl, Größe und die ungefähre Dauer (gemessen rund 3,4&nbsp;MB/s). Ein installiertes Spiel ist keine Datei und lässt sich nicht herunterladen: Sichern Sie es mit dem <em>App Dumper</em> (Seite <em>Konsole &amp; Payloads</em>) auf einen USB-Datenträger.</td></tr>
+      <tr><td><strong>Spiel beenden</strong></td><td>PS5</td><td>Beendet das laufende Spiel; das Programm fragt vorher.</td></tr>
     </tbody>
   </table>
   </div>
-  <p><strong>Was die App auf der Konsole erledigt.</strong> Verschieben,
-  Konvertieren, Löschen, Ein- und Aushängen, <em>Spiel beenden</em> und das
-  Kopieren auf der Konsole erledigt die App <em>PS5 Cooling &amp; System
-  Center</em> auf der Konsole (Port&nbsp;8086). Sie muss dort laufen; die
-  Fassung 2.17.1 liegt dem Programm bei. Für das Kopieren auf der Konsole, für Verschieben,
-  Konvertieren und Löschen öffnet sich ein Fenster: Es zeigt die Ziele, die die
-  Konsole anbietet (was nicht geht, ist gesperrt und nennt den Grund &ndash; ein PS4-Spiel darf zum Beispiel für ShadowMount+ nur auf ein USB- oder M.2-Laufwerk), und nach
-  dem Start den Fortschritt. Schließen Sie das Fenster während eines Auftrags,
-  läuft der Auftrag auf der Konsole weiter. <em>Abbrechen</em> gibt es für
-  Kopieren, Verschieben, Konvertieren und Entpacken. Antwortet die App nicht oder kennt
-  sie den Titel nicht, sind <em>Verschieben</em>, <em>Konvertieren</em>,
-  <em>AMPR &amp; APR-EMU …</em>, <em>Löschen</em>, <em>Pfad öffnen</em>,
-  <em>Einhängen</em> und <em>Aushängen</em> gesperrt, und ein Druck darauf nennt
-  den Grund in der Statuszeile.</p>
-  <p>Unter den Karten steht eine Knopfreihe mit dem, was nicht zu einem einzelnen
-  Titel gehört:</p>
-  <div class="tabelle">
-  <table>
-    <thead><tr><th>Quelle</th><th>Knöpfe</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Rechner</strong></td><td><em>Alle umbenennen</em> (einheitliche Namensform; jede Zeile ist vorher zu sehen, ein Doppelklick nimmt sie heraus) und <em>Rückgängig</em> (stellt die alten Namen wieder her). Einen einzelnen Eintrag benennen Sie im Fenster <em>Infos &amp; Metadaten</em> um; dort steht auch <em>Im Explorer anzeigen</em>.</td></tr>
-      <tr><td><strong>PS5</strong></td><td><em>App-Dumper starten</em> (schreibt eine installierte Anwendung auf einen USB-Datenträger an der Konsole &ndash; so kommt auch ein installiertes Spiel auf den Rechner: den Ordner holen Sie danach herunter), <em>App installieren …</em> (bringt eine Homebrew-App aus ihrem Release-ZIP nach <code>/data/homebrew/&lt;ID&gt;</code>, etwa ProsperoEden als <code>PPSA99008</code>; siehe unten), <em>Dateimanager der PS5</em> (Web-Dateimanager, Port&nbsp;8888, etwa um vom USB-Datenträger auf die interne SSD zu verschieben) und <em>Neu scannen</em>.</td></tr>
-    </tbody>
-  </table>
-  </div>
+  <p><strong>Was die App auf der Konsole beiträgt.</strong> Welches Spiel läuft und
+  einige Marken (etwa DLC oder eine unfertige Installation) nennt die App <em>PS5 Cooling &amp; System
+  Center</em> auf der Konsole (Port&nbsp;8086), und sie beendet auch das Spiel. Die
+  Fassung 2.17.1 liegt dem Programm bei. Antwortet sie nicht, fehlen diese Marken und
+  <em>Spiel beenden</em>; alles andere geht ohne sie. Starten, Verschieben, Löschen,
+  Ein- und Aushängen auf der Konsole erledigen Sie in der App selbst
+  (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
+  <p>Bei der Quelle <em>Rechner</em> stehen unter den Karten zwei weitere Knöpfe:
+  <em>Alle umbenennen</em> (einheitliche Namensform; jede Zeile ist vorher zu sehen,
+  ein Doppelklick nimmt sie heraus) und <em>Rückgängig</em> (stellt die alten Namen
+  wieder her). Einen einzelnen Eintrag benennen Sie im Fenster <em>Infos &amp;
+  Metadaten</em> um.</p>
   <p>In der Darstellung <em>Liste</em> stehen dieselben Knöpfe wie auf der Karte in einem Streifen
   unter der Liste; sie gelten für die gewählte Zeile.</p>
   <div class="kasten achtung">
@@ -991,25 +965,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <em>Abbrechen</em> Ihren Wunsch und beendet die Übertragung erst, wenn
     die laufende Datei vollständig angekommen ist.</p>
   </div>
-  <p><strong>App installieren …</strong> nimmt das Release-ZIP einer
-  Homebrew-App, so wie ihr Autor es veröffentlicht &ndash; mitgeliefert wird
-  keine. Im ZIP muss genau ein App-Ordner liegen (etwa <code>PPSA99008</code>
-  mit <code>eboot.bin</code> und <code>sce_sys/param.json</code>). Die
-  Dateien gehen direkt aus dem ZIP per FTP nach
-  <code>/data/homebrew/&lt;ID&gt;</code>, entpackt wird auf dem Rechner
-  nichts. Liegt die App schon dort, fragt die Bibliothek, ob sie
-  aktualisieren soll: Ersetzt werden nur die Dateien aus dem Paket, alles
-  andere im Ordner bleibt, gelöscht wird nichts. Für ProsperoEden legt sie
-  außerdem die leeren Ordner <code>assets/keys</code>,
-  <code>assets/firmware</code> und <code>assets/roms</code> an. Hinein
-  gehören Ihre eigenen, selbst ausgelesenen Dateien, wie die Anleitung der
-  App es beschreibt. Solche Dateien beschafft das Programm nicht. Gestartet wird
-  die App auf der Konsole, sobald ShadowMount+ den Ordner eingelesen
-  hat.</p>
-  <p>Auf der PS5 benennt die Bibliothek nichts um, die Liste der installierten
-  Spiele liest sie nur, und dieses Programm schreibt nichts in die
-  Systemdatenbanken der Konsole; Verschieben, Löschen und Aushängen führt die
-  App <em>PS5 Cooling &amp; System Center</em> auf der Konsole aus, und nur nach Ihrem Druck auf den Knopf.</p>
+  <p>Auf der PS5 benennt, verschiebt und löscht die Bibliothek nichts, die Liste der
+  installierten Spiele liest sie nur, und dieses Programm schreibt nichts in die
+  Systemdatenbanken der Konsole.</p>
   <h4>Spielstände sichern (Garlic Save Manager)</h4>
   <p>Sichern, entschlüsseln und zwischen Benutzern übertragen macht der
   <em>Garlic Save Manager</em> mit seiner eigenen Oberfläche (Port 8082).

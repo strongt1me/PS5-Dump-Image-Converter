@@ -433,8 +433,8 @@ def _methode(name: str):
 class AufrufstellenTests(unittest.TestCase):
     """Jede Stelle, die eine Weboberflaeche der Konsole oeffnet, geht ueber die Seite."""
 
-    def test_die_drei_stellen_oeffnen_im_programm(self):
-        for name in ("_konsole_tafel_web", "_konsole_webdienst_oeffnen", "_bibliothek_dateimanager"):
+    def test_die_stellen_oeffnen_im_programm(self):
+        for name in ("_konsole_tafel_web", "_konsole_webdienst_oeffnen"):
             quelltext = ast.unparse(_methode(name))
             with self.subTest(methode=name):
                 self.assertIn("_webansicht_oeffnen", quelltext)

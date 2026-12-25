@@ -599,9 +599,10 @@ footer{
       <li><strong>Rechner:</strong> durchsucht Ihre Scan-Ordner nach Dump-Ordnern, Abbildern und Paketen und zeigt sie als Karten oder Liste – mit Titelbild, Plattform, Format, Firmware und Einbauten.</li>
       <li><strong>PS5:</strong> zeigt die Sicherungen an den üblichen Ablageorten und die installierten PS5- und PS4-Spiele.</li>
       <li><strong>Infos &amp; Metadaten</strong> nennt Fassung, SDK und benötigte Firmware – und „BACKPORT nötig“, wenn das Spiel mehr verlangt, als Ihre PS5 hat.</li>
-      <li><strong>Starten</strong> startet einen Titel über websrv (Port 8080) auf der Konsole; läuft dort gerade ein Spiel, wird es beendet – das Programm fragt vorher. Solange genau dieses Spiel schon läuft, ist der Knopf gesperrt.</li>
-      <li><strong>Kopieren</strong> sendet an die PS5 oder lädt von ihr herunter, <strong>Konvertieren</strong> übernimmt einen Eintrag als Quelle. Bei der Quelle PS5 kann <strong>Kopieren</strong> auch auf der Konsole kopieren, und <strong>Konvertieren</strong> erledigt dann die App „PS5 Cooling &amp; System Center“ auf der Konsole.</li>
-      <li><strong>Verschieben</strong>, <strong>Löschen</strong>, <strong>Pfad öffnen</strong>, <strong>Einhängen</strong> und <strong>Aushängen</strong> stehen ebenfalls auf den Karten, beim laufenden Spiel auch <strong>Spiel beenden</strong> – für Spiele auf der Konsole über die App (Port 8086), die dort laufen muss.</li>
+      <li><strong>Auf den Karten am Rechner:</strong> <strong>Kopieren</strong> sendet das Spiel an die PS5, <strong>Verschieben</strong> bringt es in einen anderen Ordner (auf ein anderes Laufwerk mit geprüfter Kopie, das Original wird erst danach gelöscht), <strong>Konvertieren</strong> übernimmt es als Quelle, <strong>Pfad öffnen</strong> zeigt es im Dateimanager.</li>
+      <li><strong>Auf den Karten der PS5:</strong> <strong>Am PC herunterladen</strong> holt eine Sicherung auf den Rechner, beim laufenden Spiel steht dort auch <strong>Spiel beenden</strong> (über die App „PS5 Cooling &amp; System Center“).</li>
+      <li><strong>PS5-ADRESSE:</strong> Statt die Konsole suchen zu lassen, tragen Sie ihre IP-Adresse selbst ein und drücken <strong>Verbinden</strong>, etwa bei einer zweiten PS5.</li>
+      <li>Starten, Löschen, Ein- und Aushängen auf der Konsole macht die App „PS5 Cooling &amp; System Center“ (Knopf 5 der Ansicht KONSOLE).</li>
     </ul>
     <p>Ein längerer Suchlauf zeigt ein Fenster mit Balken und Prozent und lässt sich abbrechen.</p>
   </div>
@@ -670,7 +671,7 @@ footer{
 
   <div class="frage">
     <h3>Verändert das Programm etwas an meiner Konsole?</h3>
-    <p>Nur, was Sie auslösen: Es sendet Payloads (sie laufen bis zum nächsten Neustart der Konsole) und überträgt Dateien per FTP an die Orte, die Sie wählen. In der Bibliothek benennt es auf der PS5 nichts um, die Liste der installierten Spiele liest es nur, und es schreibt <strong>nichts in die Systemdatenbanken</strong> der Konsole. Für Spiele auf der Konsole führt die App „PS5 Cooling &amp; System Center“ Verschieben, Konvertieren, Löschen, Ein- und Aushängen und „Spiel beenden“ aus – und nur nach Ihrem Druck auf den Knopf; Löschen zeigt vorher, was gelöscht würde.</p>
+    <p>Nur, was Sie auslösen: Es sendet Payloads (sie laufen bis zum nächsten Neustart der Konsole) und überträgt Dateien per FTP an die Orte, die Sie wählen. In der Bibliothek benennt, verschiebt und löscht es auf der PS5 nichts, die Liste der installierten Spiele liest es nur, und es schreibt <strong>nichts in die Systemdatenbanken</strong> der Konsole. „Spiel beenden“ beendet das laufende Spiel über die App „PS5 Cooling &amp; System Center“, und nur nach Ihrem Ja.</p>
   </div>
 </section>
 

@@ -601,14 +601,20 @@ class FindenTests(unittest.TestCase):
         gui._ampr_gen_netz_absuchen = lambda _port, _melde: (
             gui.netz_gefragt.append(True) or list(netz))
         gui.gemerkt = []
+        gui.geschrieben = {}
+        gui._save_setting = lambda k, v: gui.geschrieben.__setitem__(k, v)
+        gui._bibliothek_ps5_gefragt = set()
         gui._ampr_gen_adresse_merken = lambda _f, _m, host: gui.gemerkt.append(host) or True
         gui.rundruf = list(rundruf)
         return gui
 
-    def _finden(self, gui):
+    def _finden(self, gui, antwort: bool = False, **wie):
+        """Der Suchlauf; ``antwort`` ist die auf "soll sie die Adresse in den Einstellungen ersetzen?"."""
         meldungen: list = []
+        gui.fragen = []
+        gui._im_hauptfaden = lambda was, _titel, text, **k: gui.fragen.append((text, k.get("default"))) or antwort
         with mock.patch.object(remoteplay, "suchen", lambda *_a, **_k: list(gui.rundruf)):
-            host, fehler = gui._bibliothek_ps5_finden(None, meldungen.append)
+            host, fehler = gui._bibliothek_ps5_finden(None, meldungen.append, **wie)
         return host, fehler, meldungen
 
     def test_die_gespeicherte_adresse_zuerst(self) -> None:
@@ -643,8 +649,52 @@ class FindenTests(unittest.TestCase):
         host, fehler, meldungen = self._finden(gui)
         self.assertEqual(("10.0.0.7", ""), (host, fehler))
         self.assertEqual([True], gui.netz_gefragt)
-        self.assertEqual(["10.0.0.7"], gui.gemerkt)
+        self.assertEqual([], gui.gemerkt, "In den Einstellungen steht schon eine andere - das ist eine eigene Frage.")
+        self.assertEqual([(gui._t("library.adresse_merken_frage", host="10.0.0.7", bisher="10.0.0.5"), "no")], gui.fragen)
+        self.assertEqual({}, gui.geschrieben, "Nein heisst: Die Adresse in den Einstellungen bleibt.")
         self.assertTrue(meldungen, "Die Suche sagt, was sie tut.")
+
+    # --- von Hand eingetragen und "PS5 suchen" (seit dem 25.12.2026) --------------------------------------
+    def test_von_hand_gilt_nur_diese_adresse(self) -> None:
+        gui = self._gui(gespeichert="10.0.0.5", antworten={"10.0.0.5", "10.0.0.8"}, netz=["10.0.0.5"])
+        host, fehler, _m = self._finden(gui, adresse="10.0.0.8")
+        self.assertEqual(("10.0.0.8", ""), (host, fehler))
+        self.assertEqual("10.0.0.8", gui._bibliothek_ps5_adresse(), "Die Bibliothek benutzt sie ab jetzt.")
+        self.assertEqual({}, gui.geschrieben)
+
+    def test_eine_stumme_adresse_laesst_alles_wie_es_ist(self) -> None:
+        gui = self._gui(gespeichert="10.0.0.5", antworten={"10.0.0.5"}, netz=["10.0.0.5"])
+        host, fehler, _m = self._finden(gui, adresse="10.0.0.8")
+        self.assertEqual("", host)
+        self.assertEqual(gui._t("library.ps5_adresse_stumm", host="10.0.0.8", port=gui._ps5_ftp_port()), fehler)
+        self.assertEqual("10.0.0.5", gui._bibliothek_ps5_adresse())
+        self.assertEqual(([], []), (gui.netz_gefragt, gui.fragen), "Keine andere Konsole suchen als die genannte.")
+
+    def test_ja_ersetzt_die_adresse_in_den_einstellungen_und_gefragt_wird_einmal(self) -> None:
+        gui = self._gui(gespeichert="10.0.0.5", antworten={"10.0.0.8", "10.0.0.5"})
+        self._finden(gui, antwort=True, adresse="10.0.0.8")
+        self.assertEqual(1, len(gui.fragen))
+        self.assertEqual({"ps5_ip": "10.0.0.8"}, gui.geschrieben)
+        self._finden(gui, antwort=True, adresse="10.0.0.8")
+        self.assertEqual([], gui.fragen, "Je Adresse und Programmlauf eine Frage.")
+        self._finden(gui, antwort=True, adresse="10.0.0.5")
+        self.assertEqual([], gui.fragen, "Die aus den Einstellungen ist keine Frage wert.")
+
+    def test_ps5_suchen_sucht_im_netz_auch_wenn_eine_adresse_gilt(self) -> None:
+        gui = self._gui(gespeichert="10.0.0.5", antworten={"10.0.0.5", "10.0.0.9", "10.0.0.7"},
+                        rundruf=[remoteplay.Konsole(adresse="10.0.0.9", name="PS5", status=200)],
+                        netz=["10.0.0.5", "10.0.0.7", "10.0.0.9"])
+        wahl: list = []
+        gui._ampr_gen_frage = lambda _f, _t, _w, auswahl, *_a, **_k: wahl.append([a[0] for a in auswahl]) or "10.0.0.7"
+        host, fehler, _m = self._finden(gui, suchen=True)
+        self.assertEqual(("10.0.0.7", ""), (host, fehler))
+        self.assertEqual([["10.0.0.9", "10.0.0.5", "10.0.0.7"]], wahl, "Jede Konsole einmal, keine doppelt.")
+
+    def test_ein_ueberholter_suchlauf_setzt_keine_adresse(self) -> None:
+        gui = self._gui(gespeichert="10.0.0.5", antworten={"10.0.0.8"})
+        self.assertEqual(("", ""), self._finden(gui, adresse="10.0.0.8", abbruch=lambda: True)[:2])
+        self.assertEqual("10.0.0.5", gui._bibliothek_ps5_adresse())
+        self.assertEqual([], gui.fragen)
 
     def test_nichts_gefunden(self) -> None:
         gui = self._gui(gespeichert="10.0.0.5")
@@ -674,7 +724,7 @@ class AdresseTests(unittest.TestCase):
         self.assertEqual("10.0.0.9", gui._bibliothek_ps5_adresse())
 
     def test_alle_stellen_der_bibliothek_nehmen_sie(self) -> None:
-        """Titelbilder, Holen, Senden, App-Dumper, Dateimanager - dieselbe Adresse.
+        """Titelbilder, Holen, Senden, Spiel beenden - dieselbe Adresse.
 
         Sonst fand die Bibliothek die Konsole, und gleich danach fanden die
         Titelbilder sie nicht, weil die Adresse nicht gespeichert war.
@@ -684,7 +734,7 @@ class AdresseTests(unittest.TestCase):
         for knoten in ast.walk(baum):
             if (isinstance(knoten, ast.FunctionDef) and knoten.name.startswith("_bibliothek")
                     and knoten.name not in ("_bibliothek_ps5_adresse",
-                                            "_bibliothek_ps5_finden")):
+                                            "_bibliothek_ps5_finden", "_bibliothek_ps5_merken")):
                 text = ast.unparse(knoten)
                 with self.subTest(methode=knoten.name):
                     self.assertNotIn("_load_setting('ps5_ip'", text)
@@ -809,18 +859,16 @@ class SeiteTests(unittest.TestCase):
                          self.zustand["inhalt"](ohne)["chips"][0])
         self.assertNotEqual(self.app._t("library.chip_installiert_ps5"), self.app._t("library.chip_ohne_quelle"))
 
-    def test_kopieren_gibt_es_fuer_ein_installiertes_spiel_nicht(self) -> None:
+    def test_ein_installiertes_spiel_laesst_sich_nicht_herunterladen(self) -> None:
         """Ein installiertes Spiel ist keine Datei in einer Ablage - der Knopf ist gesperrt und sagt warum."""
         eintrag = self._installiert()
         self.zustand["eintraege"].append(eintrag)
-        specs = {s.name: s for s in self.zustand["inhalt"](eintrag)["knoepfe"]}
-        self.assertFalse(specs["kopieren"].aktiv)
-        self.assertFalse(specs["konvertieren"].aktiv, "Auch Konvertieren geht nur mit Eintraegen auf dem Rechner.")
-        self.assertTrue(specs["info"].aktiv)
+        self.assertEqual([("info", True), ("holen", False)],
+                         [(s.name, s.aktiv) for s in self.zustand["inhalt"](eintrag)["knoepfe"]])
         with mock.patch.object(self.app, "_bibliothek_herunterladen") as laden:
-            self.zustand["gesperrt"]("kopieren", eintrag)
+            self.zustand["gesperrt"]("holen", eintrag)
         laden.assert_not_called()
-        self.assertEqual(self.app._t("library.gesperrt_kopieren_installiert"),
+        self.assertEqual(self.app._t("library.gesperrt_holen_installiert"),
                          self.zustand["ansicht"]["status"][1]["text"])
 
     def test_holen_laedt_ein_installiertes_spiel_nicht(self) -> None:
@@ -830,7 +878,7 @@ class SeiteTests(unittest.TestCase):
         self.zustand["eintraege"].append(eintrag)
         with mock.patch.object(self.app, "_bibliothek_herunterladen") as laden, \
                 mock.patch.object(messagebox, "showinfo") as hinweis:
-            self.zustand["aktion"]("kopieren", eintrag)
+            self.zustand["aktion"]("holen", eintrag)
         laden.assert_not_called()
         hinweis.assert_called_once()
         self.assertEqual(self.app._t("library.installiert_nicht_holen",
@@ -881,9 +929,9 @@ class SeiteTests(unittest.TestCase):
                    "ps5": True, "ablage": "/data/homebrew", "title_id": "PPSA00009"}
         self.zustand["eintraege"].append(eintrag)
         specs = {s.name: s for s in self.zustand["inhalt"](eintrag)["knoepfe"]}
-        self.assertTrue(specs["kopieren"].aktiv)
+        self.assertTrue(specs["holen"].aktiv)
         with mock.patch.object(self.app, "_bibliothek_herunterladen") as laden:
-            self.zustand["aktion"]("kopieren", eintrag)
+            self.zustand["aktion"]("holen", eintrag)
         laden.assert_called_once()
         self.assertEqual(eintrag["path"], self.zustand["ansicht"]["gewaehlt"], "Die Karte ist dabei gewaehlt.")
 
@@ -959,7 +1007,8 @@ class TexteTests(unittest.TestCase):
         # Ob ein geschuetztes Leerzeichen ("Aufgabe&nbsp;7") oder ein gewoehnliches dasteht, ist Satzbild, nicht Inhalt.
         abschnitt = abschnitt.replace("&nbsp;", " ")
         for stelle in ("installierten Spiele", "per PKG", "PS4", "Rundruf",
-                       "FTP-Profile", "Aufgabe 7", "nur Sicherungen",
+                       "FTP-Profile", "Aufgabe 7", "Ein installiertes Spiel ist keine Datei und lässt sich nicht herunterladen",
+                       "PS5-ADRESSE", "Am PC herunterladen",
                        "PS4-Systemsoftware", "APP_VER", "neu gemastertes Paket",
                        "die Konsole selbst zu diesem Titel führt",
                        STRINGS["library.art_installiert_ps4"]["de"]):

@@ -21,9 +21,6 @@ Bewacht wird:
 * Konsole: ``backports``-Ordner zuerst, dann der Dump-Ordner; nur Listen.
 * Anzeige: Detailzeile, Marken auf der Kachel (ueber das Bild gelegt, sie
   verschieben nichts), Spalte der Liste.
-* Starten: Rueckfrage vorher, websrv ueber ``titelstart``, bei "nicht
-  erreichbar" websrv nur auf Zuruf starten; das Kernel-Protokoll liest mit
-  (Port aus den Einstellungen), ein offenes Ergebnis warnt nicht.
 """
 from __future__ import annotations
 
@@ -49,7 +46,6 @@ from ps5_validator.utils import bibliothek as bib           # noqa: E402
 from ps5_validator.utils import bibliothek_app              # noqa: E402
 from ps5_validator.utils import shadowmount_api             # noqa: E402
 from ps5_validator.utils import shadowmount_generation as sm_gen  # noqa: E402
-from ps5_validator.utils import titelstart                  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 
 try:
@@ -641,13 +637,6 @@ class TexteTests(unittest.TestCase):
         self.assertNotIn("_container_dateien", direkt)
         self.assertIn("_einbauten_anstossen", direkt)
 
-    def test_der_start_fragt_vorher(self) -> None:
-        baum = ast.parse(HAUPTDATEI.read_text(encoding="utf-8"))
-        starten = next(k for k in ast.walk(baum)
-                       if isinstance(k, ast.FunctionDef) and k.name == "_starten")
-        text = ast.unparse(starten)
-        self.assertLess(text.index("askyesno"), text.index("_start_senden("))
-
 
 # ---------------------------------------------------------------------------
 # Die Seite am wirklichen Programm
@@ -964,139 +953,6 @@ class SeitenTests(unittest.TestCase):
         self.assertEqual("AMPR · PlayGo · BACKPORT", zellen[self.alle])
         self.assertEqual("–", zellen[self.ohne])
         self.assertEqual("?", zellen[self.ffpkg])
-
-
-@unittest.skipUnless(_TK_DA, "ohne Anzeige kein Fenster")
-class StartTests(unittest.TestCase):
-    """Der Knopf "Auf PS5 starten" - ohne Konsole, websrv nachgebaut."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.app = GUI(_WURZEL)
-        cls.app._current_language = "de"
-        cls._laden = mock.patch.object(
-            cls.app, "_load_setting",
-            side_effect=lambda k, v=None, _alt=cls.app._load_setting:
-            {"library_scan_folders": [], "library_quelle": "pc",
-             "library_ansicht": "kacheln"}.get(k, _alt(k, v)))
-        cls._laden.start()
-        cls._speichern = mock.patch.object(cls.app, "_save_setting", lambda k, v: None)
-        cls._speichern.start()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.app._konsole_seite_setzen("uebersicht")
-        cls.app._ansicht_setzen("umwandeln")
-        _WURZEL.update()
-        cls._speichern.stop()
-        cls._laden.stop()
-
-    def setUp(self) -> None:
-        self.app._ansicht_setzen("konsole")
-        self.app._konsole_seite_setzen("bibliothek")
-        _WURZEL.update()
-        self.zustand = self.app._bibliothek
-        self.eintrag = {"path": "C:/x/PPSA01325-app", "kind": "folder", "size": None,
-                        "meta": {"title": "Astro Bot", "title_id": "PPSA01325"}}
-        self.zustand["eintraege"][:] = [self.eintrag]
-        self.zustand["ansicht"]["gewaehlt"] = self.eintrag["path"]
-        adresse = mock.patch.object(self.app, "_bibliothek_ps5_adresse",
-                                    return_value="192.0.2.1")
-        adresse.start()
-        self.addCleanup(adresse.stop)
-
-    def tearDown(self) -> None:
-        self.zustand["ansicht"]["gewaehlt"] = ""
-        self.zustand["eintraege"].clear()
-
-    def _status(self) -> str:
-        return self.zustand["ansicht"]["status"][0]
-
-    def test_nein_heisst_keine_anfrage(self) -> None:
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=False), \
-                mock.patch.object(APP.titelstart, "titel_starten") as starten:
-            self.zustand["starten"]()
-        starten.assert_not_called()
-
-    def test_ja_startet_ueber_websrv(self) -> None:
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=True) as frage, \
-                mock.patch.object(APP.titelstart, "titel_starten",
-                                  return_value=(titelstart.GESTARTET, "")) as starten:
-            self.zustand["starten"]()
-            self.assertTrue(_schleife_bis(lambda: self._status() == "library.start_gesendet"))
-        starten.assert_called_once_with("192.0.2.1", "PPSA01325", klog_port=self.app._ps5_klog_port())
-        self.assertIn("PPSA01325", frage.call_args[0][1])
-        self.assertIn("beendet", frage.call_args[0][1], "Die Rueckfrage warnt nicht.")
-
-    def test_ohne_websrv_wird_er_nur_auf_zuruf_gestartet(self) -> None:
-        antworten = iter([(titelstart.NICHT_ERREICHBAR, "refused"),
-                          (titelstart.GESTARTET, "")])
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=True) as frage, \
-                mock.patch.object(APP.titelstart, "titel_starten",
-                                  side_effect=lambda *_a, **_k: next(antworten)) as starten, \
-                mock.patch.object(self.app, "_konsole_dienst_starten",
-                                  return_value=True) as dienst:
-            self.zustand["starten"]()
-            self.assertTrue(_schleife_bis(lambda: self._status() == "library.start_gesendet"))
-        self.assertEqual(2, frage.call_count, "Start und websrv - je eine Frage.")
-        dienst.assert_called_once()
-        self.assertEqual(("websrv", "192.0.2.1"), dienst.call_args[0][:2])
-        self.assertEqual(2, starten.call_count)
-
-    def test_abgelehnt_sagt_es(self) -> None:
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=True), \
-                mock.patch.object(APP.messagebox, "showwarning") as warnung, \
-                mock.patch.object(APP.titelstart, "titel_starten",
-                                  return_value=(titelstart.ABGELEHNT, "0x80940033")):
-            self.zustand["starten"]()
-            self.assertTrue(_schleife_bis(lambda: warnung.called))
-        self.assertIn("PPSA01325", warnung.call_args[0][1])
-        self.assertIn("0x80940033", warnung.call_args[0][1], "Der Code der Konsole fehlt in der Meldung.")
-        self.assertEqual("library.start_gescheitert", self._status())
-
-    def test_offenes_ergebnis_warnt_nicht(self) -> None:
-        """websrv sagt 503 auch bei gelungenem Start (05.12.2026) - ohne Aussage des Kernel-Protokolls keine Warnung,
-        nur der Stand in der Statuszeile."""
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=True), \
-                mock.patch.object(APP.messagebox, "showwarning") as warnung, \
-                mock.patch.object(APP.titelstart, "titel_starten",
-                                  return_value=(titelstart.UNKLAR, "HTTP 503, kein Kernel-Protokoll")):
-            self.zustand["starten"]()
-            self.assertTrue(_schleife_bis(lambda: self._status() == "library.start_unklar"))
-        warnung.assert_not_called()
-
-    def test_der_knopf_steht_auf_der_karte_und_im_streifen(self) -> None:
-        """Die Detailspalte gibt es nicht mehr: "Starten" ist der Akzentknopf jeder Karte
-        und - fuer die Liste - der des Streifens darunter."""
-        specs = {s.name: s for s in self.zustand["inhalt"](self.eintrag)["knoepfe"]}
-        self.assertEqual("Starten", specs["start"].text)
-        self.assertEqual("akzent", specs["start"].stil)
-        self.assertTrue(specs["start"].aktiv)
-        knopf = self.zustand["start_knopf"]
-        self.assertIs(knopf, self.zustand["streifen_knoepfe"]["start"])
-        self.zustand["details"](self.eintrag)
-        _WURZEL.update_idletasks()
-        self.assertEqual("Starten", knopf.cget("text"))
-        self.assertEqual("normal", str(knopf.cget("state")))
-        self.assertEqual("akzent", knopf.stil)
-        self.assertIs(self.zustand["streifen"].innen, knopf.master.master)
-
-    def test_ohne_title_id_ist_starten_gesperrt_und_sagt_warum(self) -> None:
-        ohne = {"path": "C:/x/ohne-kennung", "kind": "folder", "size": None,
-                "meta": {"title": "Ohne Kennung"}}
-        specs = {s.name: s for s in self.zustand["inhalt"](ohne)["knoepfe"]}
-        self.assertFalse(specs["start"].aktiv)
-        self.zustand["gesperrt"]("start", ohne)
-        self.assertEqual(self.app._t("library.gesperrt_start"), self.zustand["ansicht"]["status"][1]["text"])
-
-    def test_der_knopf_der_karte_startet_ueber_dieselbe_funktion(self) -> None:
-        """Eine Karte waehlen und starten: die Rueckfrage kommt, ein Nein schickt nichts."""
-        with mock.patch.object(APP.messagebox, "askyesno", return_value=False) as frage, \
-                mock.patch.object(APP.titelstart, "titel_starten") as starten:
-            self.zustand["aktion"]("start", self.eintrag)
-        frage.assert_called_once()
-        starten.assert_not_called()
-        self.assertEqual(self.eintrag["path"], self.zustand["ansicht"]["gewaehlt"])
 
 
 if __name__ == "__main__":

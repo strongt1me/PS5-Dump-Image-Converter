@@ -44,7 +44,6 @@ from ps5_validator.utils import ps4pkg_updates                  # noqa: E402
 from ps5_validator.utils import ps5_pkg_optionen                # noqa: E402
 from ps5_validator.utils import ps5_pkg_werkzeug                # noqa: E402
 from ps5_validator.utils import reste_karte                     # noqa: E402
-from ps5_validator.utils import titelstart                      # noqa: E402
 
 HAUPT = PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"
 SPRACHEN = ("de", "en", "es", "it", "fr")
@@ -509,8 +508,12 @@ class GroesseFalschTests(unittest.TestCase):
 
     def test_beide_uebertragungswege_nutzen_den_text(self) -> None:
         quelle = HAUPT.read_text(encoding="utf-8")
-        self.assertNotIn('lauf["fehler"] = str(exc)', quelle)
         self.assertEqual(2, quelle.count('lauf["fehler"] = self._ftp_fehler_text(exc)'))
+        for name in ("_bibliothek_uebertragen", "_bibliothek_ordner_uebertragen"):
+            methode = quelle[quelle.index("    def %s(" % name):]
+            methode = methode[:methode.index("\n    def ", 10)]
+            self.assertIn('lauf["fehler"] = self._ftp_fehler_text(exc)', methode, name)
+            self.assertNotIn('lauf["fehler"] = str(exc)', methode, name)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -845,35 +848,6 @@ class ResteGruendeTests(unittest.TestCase):
         quelle = HAUPT.read_text(encoding="utf-8")
         self.assertIn('if grund in reste_karte.GRUENDE:', quelle)
         self.assertIn('grund = self._t("reste.grund." + grund)', quelle)
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# H1-4 Bibliothek "Starten": klogsrv
-# ---------------------------------------------------------------------------------------------------------------------
-class StartUnklarTests(unittest.TestCase):
-
-    def test_klogsrv_lief_mit_und_schwieg(self) -> None:
-        import test_titelstart as tts                             # noqa: PLC0415 - dessen nachgebaute Dienste
-        websrv = tts._Websrv(self)
-        websrv.handler.antwort = 503
-        klog = tts._Klogsrv(self, websrv, "", "")
-        ergebnis, einzelheit = titelstart.titel_starten("127.0.0.1", "PPSA01325", port=websrv.port, zeit=5,
-                                                        klog_port=klog.port, klog_wartezeit=0.5)
-        self.assertTrue(klog.verbunden.is_set())
-        self.assertEqual(titelstart.UNKLAR_KLOG, ergebnis, einzelheit)
-
-    def test_texte(self) -> None:
-        for sprache in SPRACHEN:
-            with self.subTest(sprache=sprache):
-                ohne = i18n.translate(sprache, "library.start_unklar", name="Spiel", port=4711)
-                self.assertIn("4711", ohne)
-                self.assertNotIn("3232", ohne)
-                mit = i18n.translate(sprache, "library.start_unklar_klog", name="Spiel")
-                self.assertNotIn("klogsrv", mit)
-                self.assertNotEqual("library.start_unklar_klog", mit)
-        quelle = HAUPT.read_text(encoding="utf-8")
-        self.assertIn('_status("library.start_unklar", name=name, port=self._ps5_klog_port())', quelle)
-        self.assertIn("ergebnis == titelstart.UNKLAR_KLOG", quelle)
 
 
 if __name__ == "__main__":

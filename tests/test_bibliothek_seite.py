@@ -520,14 +520,13 @@ class SeitenQuelltextTests(unittest.TestCase):
                          "Dieselbe Firmware nicht bei jedem Takt schreiben.")
 
     def test_die_schaetzung_nimmt_die_richtung(self) -> None:
-        """Holen mit TEMPO_RUNTER, Senden und App mit TEMPO_HOCH - gemessen am 26.09.2026.
+        """Holen mit TEMPO_RUNTER, Senden mit TEMPO_HOCH - gemessen am 26.09.2026.
 
-        Bis dahin rechneten alle drei ohne Angabe mit den festen 1,1 MB/s des
+        Bis dahin rechneten beide ohne Angabe mit den festen 1,1 MB/s des
         alten Rechners, und die Rueckfragen nannten diese Zahl woertlich.
         """
         methode = _methode("_bibliothek_ordner_uebertragen")
-        erwartet = {"_holen": "TEMPO_RUNTER", "_senden": "TEMPO_HOCH",
-                    "_app_senden": "TEMPO_HOCH"}
+        erwartet = {"_holen": "TEMPO_RUNTER", "_senden": "TEMPO_HOCH"}
         for name, tempo in erwartet.items():
             inner = next(k for k in ast.walk(methode)
                          if isinstance(k, ast.FunctionDef) and k.name == name)
@@ -547,9 +546,12 @@ class SeitenQuelltextTests(unittest.TestCase):
     def test_die_ordneruebertragung_schliesst_ueber_den_takt(self) -> None:
         """Der Faden legt nur ``ende`` ab; ein after() aus ihm kaeme nur mit
         laufender Hauptschleife an (Durchsicht H3-14)."""
-        methode = _methode("_bibliothek_ordner_uebertragen")
+        for name in ("_bibliothek_ordner_uebertragen", "_bibliothek_verschieben"):
+            self.assertIn("self._bibliothek_lauf(", ast.unparse(_methode(name)), name)
+            self.assertNotIn("_spaeter_im_fenster", _aufgerufen(_methode(name)), name)
+        methode = _methode("_bibliothek_lauf")
         arbeit = next(k for k in ast.walk(methode)
-                      if isinstance(k, ast.FunctionDef) and k.name == "_arbeit")
+                      if isinstance(k, ast.FunctionDef) and k.name == "_im_faden")
         self.assertNotIn("_spaeter_im_fenster", _aufgerufen(arbeit))
         self.assertIn("lauf['ende'] = True", ast.unparse(arbeit))
         self.assertIn("_abschluss", _aufgerufen(next(
@@ -869,29 +871,26 @@ class SeiteTests(unittest.TestCase):
         waehlbar._on_enter()                    # die Maus betritt ihn neu: er leuchtet wieder
         self.assertTrue(waehlbar._hovering)
 
-    def test_die_knopfreihen_gehoeren_zur_quelle(self) -> None:
+    def test_die_knopfreihe_gehoert_zum_rechner(self) -> None:
+        """Unten stehen nur die Werkzeuge, die zu keinem einzelnen Titel gehoeren - und die gibt es nur am Rechner."""
         zustand = self._seite()
-        texte = {q: [k.cget("text") for k in knoepfe]
-                 for q, knoepfe in zustand["knoepfe"].items()}
-        # Seit v1.9.58 stehen unten nur noch die Werkzeuge, die zu keinem einzelnen Titel
-        # gehoeren; Starten, Kopieren, Konvertieren und die Einzelaktionen sind auf der Karte.
-        self.assertEqual([self.app._t(s) for s in (
-            "library.btn_alle_umbenennen", "library.btn_rueckgaengig")], texte["pc"])
-        self.assertEqual([self.app._t(s) for s in (
-            "holen.btn_dump", "library.btn_app_installieren",
-            "library.btn_dateimanager", "library.rescan_button")], texte["ps5"])
-        pc, ps5 = (zustand["knoepfe"][q][0].master for q in ("pc", "ps5"))
-        self.assertTrue(self._gezeigt(pc))
-        self.assertFalse(self._gezeigt(ps5))
+        reihe, ordner, adresse = zustand["knopfreihe"], zustand["ordnerzeile"], zustand["adresse"]["zeile"]
+        self.assertEqual([self.app._t(s) for s in ("library.btn_alle_umbenennen", "library.btn_rueckgaengig")],
+                         [str(k.cget("text")) for k in zustand["knoepfe"]])
+        self.assertTrue(self._gezeigt(reihe))
+        self.assertEqual((True, False), (self._gezeigt(ordner), self._gezeigt(adresse)))
         with mock.patch.object(self.app, "_bibliothek_ps5_scannen", return_value=([], "")):
             zustand["quelle"].set("ps5")
             zustand["quelle_gewechselt"]()
             try:
-                self.assertTrue(self._gezeigt(ps5))
-                self.assertFalse(self._gezeigt(pc))
+                self.assertFalse(self._gezeigt(reihe), "Auf der Konsole gibt es keine Werkzeuge - oben steht Aktualisieren.")
+                self.assertEqual((False, True), (self._gezeigt(ordner), self._gezeigt(adresse)),
+                                 "Statt der Scan-Ordner steht dort die Adresse der PS5.")
             finally:
                 zustand["quelle"].set("pc")
                 zustand["quelle_gewechselt"]()
+        self.assertTrue(self._gezeigt(reihe))
+        self.assertEqual((True, False), (self._gezeigt(ordner), self._gezeigt(adresse)))
 
     def test_die_firmware_zeile_sagt_wann_backport_noetig_ist(self) -> None:
         zustand = self._seite()
@@ -1135,7 +1134,7 @@ class SeiteTests(unittest.TestCase):
 
     def test_die_seite_folgt_dem_sprachwechsel(self) -> None:
         zustand = self._seite()
-        pc = zustand["knoepfe"]["pc"]
+        pc = zustand["knoepfe"]
         gruppen = zustand["kopf_gruppen"]
         eintrag = _eintrag("x")
         self.app._current_language = "en"
@@ -1152,10 +1151,10 @@ class SeiteTests(unittest.TestCase):
                              [c.cget("text") for c in gruppen["filter"].chips])
             self.assertEqual("Title, title ID, content ID or path",
                              zustand["such_feld"]._platz.cget("text"))
-            # Seit v2.0.10 alle Knoepfe der App, in deren Reihenfolge.
-            self.assertEqual(["Info & metadata", "Start", "Copy", "Move", "Convert", "AMPR & APR-EMU …", "Delete",
-                              "Open path", "Mount", "Unmount"],
+            self.assertEqual(["Info & metadata", "Copy", "Move", "Convert", "Open path"],
                              [s.text for s in zustand["inhalt"](eintrag)["knoepfe"]])
+            self.assertEqual(["Connect", "Find PS5"],
+                             [str(k.cget("text")) for k in zustand["adresse"]["knoepfe"].values()])
             self.assertIn("Title", zustand["sortier_knopf"].cget("text"))
             self.assertEqual("Tiles", zustand["ansicht_knopf"].cget("text"))
             self.assertEqual("Refresh", zustand["aktualisieren_knopf"].cget("text"))
@@ -1164,8 +1163,7 @@ class SeiteTests(unittest.TestCase):
             self.app._apply_language()
             _WURZEL.update()
         self.assertEqual("Alle umbenennen", pc[0].cget("text"))
-        self.assertEqual(["Infos & Metadaten", "Starten", "Kopieren", "Verschieben", "Konvertieren",
-                          "AMPR & APR-EMU …", "Löschen", "Pfad öffnen", "Einhängen", "Aushängen"],
+        self.assertEqual(["Infos & Metadaten", "Kopieren", "Verschieben", "Konvertieren", "Pfad öffnen"],
                          [s.text for s in zustand["inhalt"](eintrag)["knoepfe"]])
         self.assertEqual("Kacheln", zustand["ansicht_knopf"].cget("text"))
 

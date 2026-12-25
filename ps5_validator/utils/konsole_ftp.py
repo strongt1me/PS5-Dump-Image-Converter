@@ -1331,7 +1331,7 @@ def menge_lesbar(bytes_: int) -> str:
 #: dem Rechner des Nutzers (seit dem Umzug vom 23.09.2026), jeweils mit dem
 #: Ordner der eben installierten App ProsperoEden (58 Dateien, 99,2 MB):
 #: Holen mit :func:`ordner_holen` zweimal 3,48 und 3,89 MB/s (alle Dateien per
-#: SHA-256 gegen das ZIP geprueft), Senden mit ``app_paket.senden`` 2,57 MB/s.
+#: SHA-256 gegen das ZIP geprueft), Senden derselben Dateien 2,57 MB/s.
 #: Abgerundet auf die langsamere Messung - lieber etwas zu lang geschaetzt.
 #: Auf dem alten Rechner (2,4-GHz-WLAN, 20.09.2026) waren es 0,80 beim Holen
 #: und 1,11 MB/s beim Senden; bis zum 26.09.2026 rechnete die Schaetzung in

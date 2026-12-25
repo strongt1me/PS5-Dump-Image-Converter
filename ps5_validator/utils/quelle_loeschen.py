@@ -40,7 +40,7 @@ def _norm(pfad: str) -> str:
     return os.path.normcase(os.path.abspath(pfad))
 
 
-def _ist_verknuepfung(pfad: str) -> bool:
+def ist_verknuepfung(pfad: str) -> bool:
     """Symbolische Verknuepfung oder Junction (unter Windows ``is_junction``)."""
     try:
         if os.path.islink(pfad):
@@ -93,8 +93,8 @@ def unter_sammelordner(voll: str) -> bool:
     return voll.rstrip("/").rpartition("/")[0] in _SAMMELORDNER_POSIX
 
 
-def _gefaehrlich(pfad: str) -> bool:
-    """Wurzel eines Laufwerks oder Einhaengepunkt, ein Benutzer- oder Systemordner: solche Pfade gelten nie als Quelle.
+def geschuetzter_ort(pfad: str) -> bool:
+    """Wurzel eines Laufwerks oder Einhaengepunkt, ein Benutzer- oder Systemordner: Das wird nie geloescht oder verschoben.
 
     Unter Linux und macOS ist ein USB-Stick kein Laufwerksbuchstabe, sondern ein Ordner (``/Volumes/STICK``, ``/media/anna/STICK``).
     Lag ein Dump direkt in dessen Wurzel, haette "Quelle nach Erfolg loeschen" den ganzen Stick geleert (R2-A3).
@@ -112,12 +112,10 @@ def _gefaehrlich(pfad: str) -> bool:
     heim = os.path.expanduser("~")
     if pfadvergleich.gleicher_ort(voll, heim):
         return True
-    teile = [t for t in voll.replace("\\", "/").split("/") if t and not t.endswith(":")]
-    # Ein Ordner direkt unter der Wurzel (/home, D:\Spiele) ist nie die Quelle eines Laufs; eine Datei dort (D:\Spiel.ffpkg) schon.
-    if len(teile) < 2 and not os.path.isfile(voll):
-        return True
     eltern = os.path.dirname(voll)
     name = os.path.basename(voll).lower()
+    if _direkt_unter_wurzel(voll) and (os.name != "nt" or name in _GESCHUETZTE_NAMEN):      # /opt, C:\Windows, D:\Downloads
+        return True
     if _onedrive(name) and pfadvergleich.gleicher_ort(eltern, heim):
         return True
     if name not in _GESCHUETZTE_NAMEN:
@@ -125,6 +123,17 @@ def _gefaehrlich(pfad: str) -> bool:
     if _onedrive(os.path.basename(eltern)) and pfadvergleich.gleicher_ort(os.path.dirname(eltern), heim):
         return True
     return pfadvergleich.gleicher_ort(eltern, heim) or pfadvergleich.gleicher_ort(eltern, os.path.dirname(heim))
+
+
+def _direkt_unter_wurzel(voll: str) -> bool:
+    """Ein Ordner direkt unter der Wurzel (``/home``, ``D:\\Spiele``); eine Datei dort (``D:\\Spiel.ffpkg``) zaehlt nicht."""
+    teile = [t for t in voll.replace("\\", "/").split("/") if t and not t.endswith(":")]
+    return len(teile) < 2 and not os.path.isfile(voll)
+
+
+def _gefaehrlich(pfad: str) -> bool:
+    """Was nach einem Lauf nie als Quelle geloescht wird: ein geschuetzter Ort oder ein Ordner direkt unter der Wurzel."""
+    return geschuetzter_ort(pfad) or _direkt_unter_wurzel(_norm(pfad))
 
 
 def _ineinander(aussen: str, innen: str) -> bool:
@@ -148,7 +157,7 @@ def pruefen(quelle: str, ergebnis: str, stempel: "tuple | None") -> str:
     """Darf die Quelle geloescht werden? ``""`` = ja, sonst der Grund als Schluessel (``quelle_loeschen.grund.<Schluessel>``)."""
     if not quelle or not os.path.lexists(quelle):
         return "quelle_fehlt"
-    if _ist_verknuepfung(quelle):
+    if ist_verknuepfung(quelle):
         return "verknuepfung"
     if _gefaehrlich(quelle):
         return "geschuetzt"

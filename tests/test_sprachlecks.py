@@ -675,8 +675,10 @@ class VorlagenHabenSchluesselTests(unittest.TestCase):
         ("ps5_validator.utils.werkzeug_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.ampr_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.sdk_werkzeuge", "SAETZE", "ftp.fehler."),
-        # 23.12.2026: die Saetze der Bibliothek zum PS5 Cooling & System Center (Knopfgruende, Ziele, Marken, Fehler).
+        # 23.12.2026: die Saetze der Bibliothek zum PS5 Cooling & System Center (Marken, Fehler).
         ("ps5_validator.utils.cooling_center", "MELDUNGEN", "library.app."),
+        # 25.12.2026: warum sich ein Spiel nicht verschieben laesst.
+        ("ps5_validator.utils.bibliothek_verschieben", "MELDUNGEN", "library.verschieben."),
     )
 
     def test_jedes_modul_hat_seine_schluessel(self):

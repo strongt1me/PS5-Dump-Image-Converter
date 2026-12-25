@@ -96,13 +96,13 @@ class TexteTests(unittest.TestCase):
                 ("library.kopf_einbauten", {"count"}),
                 ("library.filter_alle", set()), ("library.filter_ps5", set()),
                 ("library.filter_ps4", set()), ("library.filter_einbau", set()),
-                ("library.karte_info", set()), ("library.karte_starten", set()),
+                ("library.karte_info", set()), ("library.karte_holen", set()), ("library.karte_verschieben", set()),
                 ("library.karte_kopieren", set()), ("library.karte_konvertieren", set()),
                 ("library.chip_ordner", set()), ("library.chip_installiert_ps4", set()),
                 ("library.chip_installiert_ps5", set()), ("library.chip_unbekannt", set()),
                 ("library.chip_ampr_verdeckt", set()),
-                ("library.gesperrt_start", set()), ("library.gesperrt_kopieren_installiert", set()),
-                ("library.gesperrt_konvertieren", set())):
+                ("library.verbunden_mit", {"adresse"}), ("library.adresse_merken_frage", {"host", "bisher"}),
+                ("library.gesperrt_holen_installiert", set()), ("library.gesperrt_konvertieren_paket", set())):
             for sprache in ("de", "en"):
                 with self.subTest(schluessel=schluessel, sprache=sprache):
                     text = STRINGS[schluessel][sprache]
@@ -113,7 +113,7 @@ class TexteTests(unittest.TestCase):
     def test_die_alten_texte_der_werkzeugzeile_sind_weg(self) -> None:
         """Die Trefferzahl und der Sortierknopf mit Beschriftung gingen in die Kopfkarte auf."""
         for schluessel in ("library.anzahl_titel", "library.anzahl_treffer", "library.sortiert_nach",
-                           "library.search_label", "library.btn_starten", "library.upload_knopf",
+                           "library.search_label", "library.btn_starten", "library.karte_starten", "library.upload_knopf",
                            "library.download_knopf"):
             # Nicht assertNotIn(schluessel, STRINGS): Bei einem Fehlschlag druckt das den ganzen Katalog.
             self.assertFalse(schluessel in STRINGS, schluessel + " wird nirgends mehr gebraucht.")
@@ -467,24 +467,20 @@ class SeitenTests(unittest.TestCase):
         try:
             self.assertEqual("pack", streifen.winfo_manager())
             knoepfe = zustand["streifen_knoepfe"]
-            # Seit v2.0.10 dieselben Knoepfe wie auf einer Karte, in deren Reihenfolge ("Spiel beenden" steht hier
-            # immer und greift nur beim laufenden Spiel).
-            self.assertEqual(["info", "start", "beenden", "kopieren", "verschieben", "konvertieren", "ampr",
-                              "loeschen", "pfad", "einhaengen", "aushaengen"], list(knoepfe))
+            # Dieselben Knoepfe wie auf einer Karte der Quelle, in deren Reihenfolge.
+            self.assertEqual(["info", "beenden", "holen", "kopieren", "verschieben", "konvertieren", "pfad"], list(knoepfe))
+            zustand["ansicht"]["angezeigt"] = None
+            zustand["streifen_neu"]()
             self.assertEqual("normal", str(knoepfe["info"].cget("state")))
-            for name in list(knoepfe)[1:]:
+            for name in ("kopieren", "verschieben", "konvertieren", "pfad"):
                 self.assertEqual("disabled", str(knoepfe[name].cget("state")), "Nichts gewaehlt: nichts zu tun.")
-            self.zustand["details"](self.eintraege[0])
+            zustand["details"](self.eintraege[0])
             _WURZEL.update_idletasks()
-            for name in ("start", "kopieren", "konvertieren", "ampr", "pfad"):
+            for name in ("kopieren", "verschieben", "konvertieren", "pfad"):
                 self.assertEqual("normal", str(knoepfe[name].cget("state")), name)
-            for name in ("beenden", "verschieben", "loeschen", "einhaengen", "aushaengen"):
-                self.assertEqual("disabled", str(knoepfe[name].cget("state")),
-                                 name + ": Das gibt es nur fuer ein Spiel auf der Konsole.")
-                zustand["gesperrt"](name, self.eintraege[0])
-                grund = "library.app.loeschen_rechner" if name == "loeschen" else "library.app.nur_konsole"
-                self.assertEqual(self.app._t(grund), zustand["ansicht"]["status"][1]["text"],
-                                 name + ": Ein Druck auf den gesperrten Knopf sagt, warum.")
+                self.assertEqual("place", knoepfe[name].winfo_manager(), name)
+            for name in ("holen", "beenden"):
+                self.assertEqual("", knoepfe[name].winfo_manager(), name + ": gibt es nur fuer ein Spiel der Konsole.")
         finally:
             zustand["ansicht_waehlen"]("kacheln")
         self.assertEqual("", streifen.winfo_manager())

@@ -599,9 +599,10 @@ footer{
       <li><strong>Cet ordinateur :</strong> parcourt vos dossiers d’analyse à la recherche de dossiers dump, d’images et de paquets et les affiche sous forme de cartes ou de liste – avec jaquette, plateforme, format, firmware et intégrations.</li>
       <li><strong>PS5 :</strong> montre les sauvegardes aux emplacements de stockage habituels ainsi que les jeux PS5 et PS4 installés.</li>
       <li><strong>Infos et métadonnées</strong> indique la version, le SDK et le firmware requis – et « BACKPORT requis » lorsque le jeu exige plus que ce que votre PS5 offre.</li>
-      <li><strong>Démarrer</strong> lance un titre sur la console via websrv (port 8080) ; si un jeu y est en cours, il est fermé – le programme demande d’abord. Le bouton est bloqué tant que ce même jeu est déjà en cours.</li>
-      <li><strong>Copier</strong> envoie vers la PS5 ou télécharge depuis elle, <strong>Convertir</strong> reprend une entrée comme source. Avec la source PS5, <strong>Copier</strong> peut aussi copier sur la console, et <strong>Convertir</strong> passe alors par l’application « PS5 Cooling &amp; System Center » sur la console.</li>
-      <li><strong>Déplacer</strong>, <strong>Supprimer</strong>, <strong>Ouvrir le chemin</strong>, <strong>Monter</strong> et <strong>Démonter</strong> figurent aussi sur les cartes, ainsi que <strong>Fermer le jeu</strong> pour le jeu en cours – pour les jeux sur la console, via l’application (port 8086), qui doit y être en cours d’exécution.</li>
+      <li><strong>Sur les cartes de l’ordinateur :</strong> <strong>Copier</strong> envoie le jeu vers la PS5, <strong>Déplacer</strong> le met dans un autre dossier (vers un autre lecteur avec une copie vérifiée, l’original n’est supprimé qu’ensuite), <strong>Convertir</strong> le reprend comme source, <strong>Ouvrir le chemin</strong> l’affiche dans le gestionnaire de fichiers.</li>
+      <li><strong>Sur les cartes de la PS5 :</strong> <strong>Télécharger sur le PC</strong> rapatrie une sauvegarde sur l’ordinateur ; le jeu en cours porte aussi <strong>Fermer le jeu</strong> (via l’application « PS5 Cooling &amp; System Center »).</li>
+      <li><strong>ADRESSE DE LA PS5 :</strong> au lieu de faire chercher la console, saisissez vous-même son adresse IP et appuyez sur <strong>Connecter</strong>, par exemple pour une deuxième PS5.</li>
+      <li>Démarrer, supprimer, monter et démonter sur la console se fait dans l’application « PS5 Cooling &amp; System Center » (bouton 5 de la vue CONSOLE).</li>
     </ul>
     <p>Une recherche plus longue affiche une fenêtre avec une barre de progression et un pourcentage, et peut être annulée.</p>
   </div>
@@ -670,7 +671,7 @@ footer{
 
   <div class="frage">
     <h3>Le programme modifie-t-il quelque chose sur ma console ?</h3>
-    <p>Uniquement ce que vous déclenchez : il envoie des payloads (ils fonctionnent jusqu’au prochain redémarrage de la console) et transfère des fichiers par FTP vers les emplacements que vous choisissez. Dans la bibliothèque, il ne renomme rien sur la PS5, il ne lit que la liste des jeux installés, et il n’écrit <strong>rien dans les bases de données système de la console</strong>. Pour les jeux sur la console, l’application « PS5 Cooling &amp; System Center » exécute le déplacement, la conversion, la suppression, le montage et le démontage ainsi que « Fermer le jeu » – et seulement après votre appui sur le bouton ; la suppression montre d’abord ce qui serait supprimé.</p>
+    <p>Uniquement ce que vous déclenchez : il envoie des payloads (ils fonctionnent jusqu’au prochain redémarrage de la console) et transfère des fichiers par FTP vers les emplacements que vous choisissez. Dans la bibliothèque, il ne renomme, ne déplace et ne supprime rien sur la PS5, il ne fait que lire la liste des jeux installés, et il n’écrit <strong>rien dans les bases de données système de la console</strong>. « Fermer le jeu » ferme le jeu en cours via l’application « PS5 Cooling &amp; System Center », et seulement après votre accord.</p>
   </div>
 </section>
 

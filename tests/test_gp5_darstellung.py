@@ -335,11 +335,11 @@ class BibliothekStatuszeileTests(_MitFenster):
         self.ruhen(0.8)
         zeile = self._statuslabel()
         self.assertIsNotNone(zeile, "Statuszeile der Bibliothek nicht gefunden")
-        name = "Call of Duty®: Black Ops Cold War – Cross-Gen Bundle"
         for sprache in SPRACHEN:
-            for schluessel, werte in (("library.start_unklar", {"port": 3232}), ("library.start_unklar_klog", {})):
+            for schluessel, werte in (("library.gesperrt_holen_installiert", {}), ("library.ps5_nicht_gefunden", {}),
+                                      ("library.ps5_ohne_ftp", {"host": "10.0.0.5", "zustand": "PlayStation 5, eingeschaltet"})):
                 with self.subTest(sprache=sprache, schluessel=schluessel):
-                    text = i18n.translate(sprache, schluessel, name=name, **werte)
+                    text = i18n.translate(sprache, schluessel, **werte)
                     self.root.setvar(str(zeile.cget("textvariable")), text)
                     self.ruhen(0.2)
                     self.assertLessEqual(zeile.winfo_reqwidth(), zeile.winfo_width() + 2,

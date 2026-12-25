@@ -827,6 +827,15 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   varias consolas, pregunta cuál es la que se quiere. Si la PS5 responde a
   la difusión pero su servicio FTP no, lo indica exactamente así: entonces faltan
   el jailbreak o <code>ftpsrv</code>.</p>
+  <p><strong>Introducir la dirección a mano.</strong> Con el origen <em>PS5</em>, bajo
+  la búsqueda aparece la fila <em>DIRECCIÓN DE LA PS5</em> en lugar de las carpetas de
+  escaneo. Introduzca allí la dirección IP y pulse <em>Conectar</em> (o la tecla
+  Intro), por ejemplo para una segunda PS5 o una consola de otra red. El programa
+  consulta entonces solo esa consola. Si no responde, se conservan la conexión anterior
+  y sus juegos. <em>Buscar PS5</em> busca en la red aunque ya haya una dirección
+  vigente. Al lado se indica a qué dirección está conectada la biblioteca. Si en los
+  ajustes figura otra dirección, el programa pregunta si la nueva debe sustituirla; con
+  <em>No</em>, solo la biblioteca usa la nueva dirección hasta que cierre el programa.</p>
   <p>El botón <em>Información y metadatos</em> de una tarjeta despliega una ventana
   que indica para la entrada la versión, el SDK y el
   <strong>firmware requerido</strong> &ndash; también en los juegos
@@ -899,66 +908,34 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   el programa lee por sí mismo la imagen UFS2 (sin montar, sin
   derechos de administrador) y muestra la carátula, el título, la versión, el firmware requerido
   y las integraciones; para ello solo se leen unos pocos cientos de kilobytes.</p>
-  <p><strong>Iniciar.</strong> El botón resaltado <em>Iniciar</em> de la
-  tarjeta inicia el título en la consola &ndash; mediante
-  <em>websrv</em> (puerto&nbsp;8080), que se incluye con el programa. Si en la
-  PS5 se está ejecutando un juego, este se cierra; por eso el programa pregunta
-  antes. Si websrv no responde, ofrece iniciarlo a través del ELF-Loader. Si el inicio ha funcionado, el programa lo
-  comprueba en el registro del kernel de la consola (klogsrv, puerto&nbsp;3232) &ndash; el propio websrv indica incluso
-  un inicio correcto como error. Si klogsrv no se está ejecutando, la barra de estado solo indica que la orden de inicio
-  ha llegado; si el título se está ejecutando se ve entonces en la consola. Se pueden iniciar los títulos instalados y las imágenes que
-  ShadowMount+ ha montado &ndash; una imagen solo mientras su origen esté accesible (por ejemplo, la unidad USB
-  conectada), también desde el origen <em>Este PC</em>,
-  si el mismo título está en la consola. El botón necesita un Title-ID válido; si falta, queda bloqueado y al pulsarlo la barra de estado indica
-  el motivo. También queda bloqueado mientras ese mismo juego ya se esté ejecutando.</p>
-  <p>Cada tarjeta lleva sus botones en este orden:
-  <em>Información y metadatos</em>; <em>Iniciar</em> (resaltado);
-  <em>Copiar</em> y <em>Mover</em>; <em>Convertir</em>;
-  <em>AMPR &amp; APR-EMU …</em>; <em>Eliminar</em> y <em>Abrir ruta</em>;
-  <em>Montar</em> (se llama <em>Volver a montar</em> cuando el título está montado)
-  y <em>Desmontar</em>. La tarjeta del juego que se está ejecutando en ese momento lleva la
-  etiqueta <em>en curso</em> y, además, <em>Cerrar juego</em>. Lo que hacen los botones depende del
-  origen elegido; lo que no es posible para una entrada queda bloqueado, y al
-  pulsarlo la barra de estado indica por qué:</p>
+  <p>Cada tarjeta lleva <em>Información y metadatos</em> y debajo los botones de su
+  origen. La tarjeta del juego que se está ejecutando en la PS5 lleva la marca
+  <em>en curso</em> y además <em>Cerrar juego</em>. Lo que no es posible para una
+  entrada está bloqueado, y al pulsarlo la línea de estado indica el motivo:</p>
   <div class="tabelle">
   <table>
-    <thead><tr><th>Botón</th><th>Este PC</th><th>PS5</th></tr></thead>
+    <thead><tr><th>Botón</th><th>Origen</th><th>Qué hace</th></tr></thead>
     <tbody>
-      <tr><td><strong>Copiar</strong></td><td><em>Enviar a la PS5</em> (por FTP; el destino en la consola se elige antes; bloqueado para paquetes). Si la carpeta ya está allí, el programa pregunta con tres respuestas: <em>Sí</em> continúa (los archivos que ya están allí con el tamaño completo se omiten, los empezados se siguen escribiendo desde el punto en que quedaron &ndash; solo es correcto si allí está la misma versión), <em>No</em> lo escribe todo de nuevo, <em>Cancelar</em> no envía nada. Si la conexión se interrumpe en mitad de un archivo, el programa se reconecta hasta cinco veces y sigue escribiendo el archivo donde lo tiene la consola; solo se cancela entre dos archivos.</td><td><em>Traer al PC</em> (solo copias de seguridad; indica antes el número de archivos, el tamaño y la duración aproximada &ndash; calculada con la línea medida, unos 3,4&nbsp;MB/s al obtener y 2,5&nbsp;MB/s al enviar). Si la app <em>PS5 Cooling &amp; System Center</em> de la consola ofrece copiar el título, un pequeño menú pregunta qué se quiere: <em>Copiar en la consola …</em> o <em>Traer al PC …</em>. Un título instalado no se puede traer al PC, solo &ndash; si la app lo ofrece &ndash; copiar en la consola: no es un archivo; el camino hacia el PC lo muestra <em>Iniciar App-Dumper</em>.</td></tr>
-      <tr><td><strong>Mover</strong></td><td>Bloqueado &ndash; solo existe en la consola.</td><td>Mediante la app, a otra unidad de la consola.</td></tr>
-      <tr><td><strong>Convertir</strong></td><td><em>Usar como origen</em>: la entrada pasa a ser el origen de la conversión. En un <code>.pkg</code> de PS4 abre en su lugar la página <em>Tarea 7 &ndash; PKG / FPKG</em> (PKG) con el archivo; en un <code>.fpkg</code> y un paquete de PS5 está bloqueado.</td><td>Mediante la app en la consola, a los formatos que esta ofrece para el título (<code>.ffpfsc</code>, <code>.exfat</code>, <code>.ffpkg</code>), con los valores predeterminados de la app. Antes de empezar, el programa consulta la comprobación previa de la consola (espacio, sistema de archivos). Una imagen también puede convertirse en una carpeta de dump: en la ventana, <em>Descomprimir en una carpeta …</em> lleva allí; si la app solo ofrece descomprimir una imagen (por ejemplo, una <code>.ffpfsc</code>), se abre directamente la ventana de descompresión. La imagen se queda donde está &ndash; si después ambas están en una carpeta que ShadowMount+ examina, este muestra el mismo juego dos veces.</td></tr>
-      <tr><td><strong>AMPR &amp; APR-EMU …</strong></td><td>En una imagen abre el AMPR EMU Manager (botón&nbsp;9). En una carpeta de juego, el botón se llama <em>Asset packs LZ4/zstd …</em> y abre la ventana Asset Pack (botón&nbsp;11) con la carpeta ya introducida. El origen de la conversión no cambia con ello.</td><td>Abre la página <em>Juegos</em> de la app &ndash; en Windows a la derecha en el programa, en Linux y macOS en el navegador. El diálogo correspondiente está en esa página.</td></tr>
-      <tr><td><strong>Eliminar</strong></td><td>Bloqueado &ndash; el programa no elimina juegos en el PC.</td><td>Mediante la app. Una ventana indica antes lo que se eliminaría; solo se elimina tras pulsar <em>Eliminar</em>. Una eliminación ya iniciada no se puede cancelar.</td></tr>
-      <tr><td><strong>Abrir ruta</strong></td><td>Muestra el archivo o la carpeta en el gestor de archivos del sistema.</td><td>Copia la ruta al portapapeles y abre el gestor de archivos de la app.</td></tr>
-      <tr><td><strong>Montar</strong> / <strong>Volver a montar</strong> / <strong>Desmontar</strong></td><td>Bloqueado.</td><td>Mediante la app, para los títulos que gestiona ShadowMount+ &ndash; no mientras el juego se esté ejecutando.</td></tr>
-      <tr><td><strong>Cerrar juego</strong></td><td>&ndash;</td><td>Mediante la app, solo en el juego que se está ejecutando; el programa pregunta antes.</td></tr>
+      <tr><td><strong>Copiar</strong></td><td>Este PC</td><td>Envía el juego a la PS5 (por FTP; el destino en la consola se elige antes; bloqueado para paquetes). Si la carpeta ya está allí, el programa pregunta con tres respuestas: <em>Sí</em> continúa (los archivos que ya están allí con el tamaño completo se omiten, los empezados se siguen escribiendo desde el punto en que quedaron &ndash; solo es correcto si allí está la misma versión), <em>No</em> lo escribe todo de nuevo, <em>Cancelar</em> no envía nada. Si la conexión se interrumpe en mitad de un archivo, el programa se reconecta hasta cinco veces y sigue escribiendo el archivo donde lo tiene la consola; solo se cancela entre dos archivos. Con una carpeta de juego, el programa indica antes el número de archivos, el tamaño y la duración aproximada, calculada con la conexión medida de unos 2,5&nbsp;MB/s.</td></tr>
+      <tr><td><strong>Mover</strong></td><td>Este PC</td><td>Mueve el juego (carpeta, imagen o paquete) a la carpeta que elija. Antes de empezar se muestran el origen y el destino. En la misma unidad solo se renombra. A otra unidad se copia, se comprueba la copia y solo después se borra el original; hasta entonces se puede cancelar y el original queda como está. Si en el destino ya hay algo con ese nombre, no se sobrescribe nada. Si el destino está fuera de sus carpetas de escaneo, el programa ofrece añadir la carpeta.</td></tr>
+      <tr><td><strong>Convertir</strong></td><td>Este PC</td><td><em>Usar como origen</em>: la entrada pasa a ser el origen de la conversión. En un <code>.pkg</code> de PS4 abre en su lugar la página <em>Tarea 7 &ndash; PKG / FPKG</em> (PKG) con el archivo; en un <code>.fpkg</code> y un paquete de PS5 está bloqueado.</td></tr>
+      <tr><td><strong>Abrir ruta</strong></td><td>Este PC</td><td>Muestra el archivo o la carpeta en el gestor de archivos del sistema.</td></tr>
+      <tr><td><strong>Descargar al PC</strong></td><td>PS5</td><td>Descarga una copia de seguridad por FTP a la carpeta que elija; con una carpeta de juego, el programa indica antes el número de archivos, el tamaño y la duración aproximada (medidos unos 3,4&nbsp;MB/s). Un juego instalado no es un archivo y no se puede descargar: guárdelo en una unidad USB con el <em>App Dumper</em> (página <em>Consola y payloads</em>).</td></tr>
+      <tr><td><strong>Cerrar juego</strong></td><td>PS5</td><td>Cierra el juego en curso; el programa pregunta antes.</td></tr>
     </tbody>
   </table>
   </div>
-  <p><strong>Lo que hace la app en la consola.</strong> Mover,
-  convertir, eliminar, montar y desmontar, <em>Cerrar juego</em> y
-  copiar en la consola los realiza la app <em>PS5 Cooling &amp; System
-  Center</em> en la consola (puerto&nbsp;8086). Debe estar ejecutándose allí;
-  la versión 2.17.1 se incluye con el programa. Para copiar en la consola, mover,
-  convertir y eliminar se abre una ventana: muestra los destinos que ofrece la
-  consola (lo que no es posible queda bloqueado e indica el motivo; un juego de PS4, por ejemplo, solo puede ir a una unidad USB o M.2 para ShadowMount+) y, tras
-  el inicio, el progreso. Si la ventana se cierra durante una operación,
-  esta continúa en la consola. <em>Cancelar</em> existe para
-  copiar, mover, convertir y descomprimir. Si la app no responde o no conoce
-  el título, <em>Mover</em>, <em>Convertir</em>, <em>AMPR &amp; APR-EMU …</em>,
-  <em>Eliminar</em>, <em>Abrir ruta</em>, <em>Montar</em> y <em>Desmontar</em>
-  quedan bloqueados, y al pulsarlos la barra de estado indica el motivo.</p>
-  <p>Bajo las tarjetas hay una fila de botones con lo que no pertenece a un título
-  concreto:</p>
-  <div class="tabelle">
-  <table>
-    <thead><tr><th>Origen</th><th>Botones</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Este PC</strong></td><td><em>Renombrar todos</em> (forma de nombre uniforme; cada fila se ve antes, un doble clic la quita) y <em>Deshacer</em> (restablece los nombres antiguos). Una entrada individual se renombra en la ventana <em>Información y metadatos</em>; allí también está <em>Mostrar en el Explorador de archivos</em>.</td></tr>
-      <tr><td><strong>PS5</strong></td><td><em>Iniciar App-Dumper</em> (escribe una aplicación instalada en una unidad USB conectada a la consola &ndash; así también un juego instalado llega al PC: la carpeta se descarga después), <em>Instalar app …</em> (lleva una app homebrew desde su ZIP de release a <code>/data/homebrew/&lt;ID&gt;</code>, por ejemplo ProsperoEden como <code>PPSA99008</code>; véase más abajo), <em>Gestor de archivos de la PS5</em> (gestor de archivos web, puerto&nbsp;8888, por ejemplo para mover desde la unidad USB al SSD interno) y <em>Volver a escanear</em>.</td></tr>
-    </tbody>
-  </table>
-  </div>
+  <p><strong>Lo que aporta la app en la consola.</strong> Qué juego se está ejecutando y
+  algunas marcas (como DLC o una instalación sin terminar) los indica la app <em>PS5 Cooling &amp; System
+  Center</em> en la consola (puerto&nbsp;8086), que también cierra el juego. La versión
+  2.17.1 se incluye con el programa. Si no responde, faltan esas marcas y
+  <em>Cerrar juego</em>; todo lo demás funciona sin ella. Iniciar, mover, eliminar,
+  montar y desmontar en la consola se hace en la propia app
+  (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
+  <p>Con el origen <em>Este PC</em> hay dos botones más bajo las tarjetas:
+  <em>Renombrar todos</em> (formato de nombre uniforme; cada fila se ve antes, un doble
+  clic la excluye) y <em>Deshacer</em> (restablece los nombres anteriores). Una entrada
+  individual se renombra en la ventana <em>Información y metadatos</em>.</p>
   <p>En la vista <em>Lista</em>, los mismos botones que en la tarjeta están en una franja
   bajo la lista; valen para la fila elegida.</p>
   <div class="kasten achtung">
@@ -970,24 +947,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <em>Cancelar</em> recuerda la petición y finaliza la transferencia solo cuando
     el archivo en curso ha llegado por completo.</p>
   </div>
-  <p><strong>Instalar app …</strong> toma el ZIP de release de una
-  app homebrew tal como lo publica su autor &ndash; no se incluye
-  ninguna. En el ZIP debe haber exactamente una carpeta de app (por ejemplo <code>PPSA99008</code>
-  con <code>eboot.bin</code> y <code>sce_sys/param.json</code>). Los
-  archivos van directamente desde el ZIP por FTP a
-  <code>/data/homebrew/&lt;ID&gt;</code>; en el PC no se descomprime
-  nada. Si la app ya está allí, la biblioteca pregunta si debe
-  actualizar: solo se sustituyen los archivos del paquete, todo lo
-  demás de la carpeta se conserva, no se elimina nada. Para ProsperoEden crea
-  además las carpetas vacías <code>assets/keys</code>,
-  <code>assets/firmware</code> y <code>assets/roms</code>. En ellas
-  van los archivos propios, extraídos por uno mismo, tal como lo describe la guía de la
-  app. El programa no proporciona tales archivos. La app se inicia
-  en la consola en cuanto ShadowMount+ ha leído la carpeta.</p>
-  <p>En la PS5, la biblioteca no renombra nada, la lista de juegos instalados
-  solo la lee, y este programa no escribe nada en las
-  bases de datos del sistema de la consola; mover, eliminar y desmontar los ejecuta la
-  app <em>PS5 Cooling &amp; System Center</em> en la consola, y solo tras pulsar el botón.</p>
+  <p>En la PS5, la biblioteca no renombra, no mueve ni borra nada, la lista de juegos
+  instalados solo la lee, y este programa no escribe nada en las bases de datos del
+  sistema de la consola.</p>
   <h4>Guardar partidas (Garlic Save Manager)</h4>
   <p>Guardar, descifrar y transferir entre usuarios lo hace el
   <em>Garlic Save Manager</em> con su propia interfaz (puerto 8082).

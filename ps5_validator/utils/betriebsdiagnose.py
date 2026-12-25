@@ -351,7 +351,7 @@ def pruefe_reste(lage: Restelage) -> list[Befund]:
     if zwischen:
         befunde.append(Befund(
             WARNUNG, "paket_zwischenstand_liegt",
-            "%d Zwischenordner aus dem Ablegen eines Spielordners (Aufgaben 5/6) liegen im Ziel - darin kann ein fertiges Spiel "
+            "%d Zwischenstaende aus dem Ablegen eines Spielordners (Aufgaben 5/6) oder aus \"Verschieben\" in der Bibliothek liegen im Ziel - darin kann ein fertiges Spiel "
             "oder der vorige Ordner stecken (einer halben Kopie fehlt die eboot.bin, sie kommt zuletzt): erst ansehen und "
             "umbenennen, nicht ungeprueft loeschen: %s" % (
                 len(zwischen), "; ".join("%s (%s%s)" % (r.pfad, "mind. " if r.unvollstaendig else "", _lesbar(r.bytes))

@@ -637,10 +637,10 @@ class RasterRechnenTests(unittest.TestCase):
 
 
 class KartenMasseTests(unittest.TestCase):
-    """Der Aufbau einer Karte - seit v2.0.10 der der Seite "Spiele" im PS5 Cooling & System Center."""
+    """Der Aufbau einer Karte - seit v2.0.10 nach der Seite "Spiele" im PS5 Cooling & System Center."""
 
     def test_die_aufteilung_bei_100_prozent(self) -> None:
-        """Die Zahlen der App (Karte 269 x 686 bei vier Spalten) - als Dokumentation und Waechter."""
+        """Die Masse der App (Karte 269 breit bei vier Spalten) - als Dokumentation und Waechter."""
         a = z.KartenMasse(faktor=1.0).aufteilen(269)
         self.assertEqual(269, a.breite)
         self.assertEqual((1, 267), (a.poster_y, a.poster_hoehe), "Quadratisch, vom Kartenrand an.")
@@ -649,38 +649,41 @@ class KartenMasseTests(unittest.TestCase):
         self.assertEqual(38, a.titel_hoehe, "Platz fuer zwei Zeilen.")
         self.assertEqual(328, a.chips_y)
         self.assertEqual(49, a.chips_hoehe, "Zwei Chipzeilen samt Abstand.")
-        self.assertEqual((386, 433, 480), (a.info_y, a.start_y, a.aktion_y))
-        self.assertEqual((38, 38, 33), (a.knopf_hoehe, a.start_hoehe, a.aktion_hoehe))
-        self.assertEqual(685, a.hoehe, "In der App 686,2 - Bruchteile eines Pixels gibt es hier nicht.")
+        self.assertEqual((386, 433), (a.info_y, a.aktion_y))
+        self.assertEqual((38, 33), (a.knopf_hoehe, a.aktion_hoehe))
+        self.assertEqual(521, a.hoehe)
+        konsole = z.KartenMasse(faktor=1.0, knopfzeilen=z.KNOPFZEILEN["ps5"]).aufteilen(269)
+        self.assertEqual(521 - 33 - 6, konsole.hoehe, "Eine Knopfzeile und ihre Luecke weniger.")
 
-    def test_die_knopfzeilen_stehen_wie_in_der_app(self) -> None:
+    def test_die_knopfzeilen_je_quelle(self) -> None:
+        """Seit dem 25.12.2026 traegt eine Karte nur noch, was die Bibliothek selbst tut."""
         a = z.KartenMasse(faktor=1.0).aufteilen(269)
-        self.assertEqual([("info",), ("start",), ("kopieren", "verschieben"), ("konvertieren",), ("ampr",),
-                          ("loeschen", "pfad"), ("einhaengen", "aushaengen")], [namen for _y, _h, namen in a.zeilen])
-        self.assertEqual([386, 433, 480, 519, 558, 597, 636], [y for y, _h, _namen in a.zeilen])
-        self.assertEqual([38, 38, 33, 33, 33, 33, 33], [h for _y, h, _namen in a.zeilen])
+        self.assertEqual([(386, 38, ("info",)), (433, 33, ("kopieren", "verschieben")), (472, 33, ("konvertieren", "pfad"))],
+                         list(a.zeilen))
         self.assertEqual(6, a.knopf_luecke, "Zwischen zwei Knoepfen einer Zeile und zwischen den kleinen Zeilen.")
+        konsole = z.KartenMasse(faktor=1.0, knopfzeilen=z.KNOPFZEILEN["ps5"]).aufteilen(269)
+        self.assertEqual([(386, 38, ("info",)), (433, 33, ("holen",))], list(konsole.zeilen))
 
-    def test_spiel_beenden_schiebt_eine_zeile_unter_starten_ein(self) -> None:
-        ohne = z.KartenMasse(faktor=1.0).aufteilen(269)
-        mit = z.KartenMasse(faktor=1.0, beenden=True).aufteilen(269)
+    def test_spiel_beenden_haengt_unten_eine_zeile_an(self) -> None:
+        zeilen = z.KNOPFZEILEN["ps5"]
+        ohne = z.KartenMasse(faktor=1.0, knopfzeilen=zeilen).aufteilen(269)
+        mit = z.KartenMasse(faktor=1.0, beenden=True, knopfzeilen=zeilen).aufteilen(269)
         self.assertNotIn((z.KNOPF_BEENDEN,), [namen for _y, _h, namen in ohne.zeilen])
-        self.assertEqual((ohne.start_y + ohne.start_hoehe + 17, 36, (z.KNOPF_BEENDEN,)), mit.zeilen[2])
-        verschiebung = mit.aktion_y - ohne.aktion_y
-        self.assertEqual(17 + 36, verschiebung)
-        self.assertEqual(ohne.hoehe + verschiebung, mit.hoehe)
-        self.assertEqual((ohne.poster_hoehe, ohne.titel_y, ohne.chips_y, ohne.info_y, ohne.start_y),
-                         (mit.poster_hoehe, mit.titel_y, mit.chips_y, mit.info_y, mit.start_y),
-                         "Ueber dem Knopf verschiebt sich nichts.")
+        letzte_y, letzte_h, _namen = ohne.zeilen[-1]
+        self.assertEqual(list(ohne.zeilen) + [(letzte_y + letzte_h + ohne.knopf_luecke, 33, (z.KNOPF_BEENDEN,))], list(mit.zeilen),
+                         "Die uebrigen Knoepfe bleiben, wo sie sind.")
+        self.assertEqual(ohne.hoehe + 6 + 33, mit.hoehe)
+        self.assertEqual((ohne.poster_hoehe, ohne.titel_y, ohne.chips_y, ohne.info_y, ohne.aktion_y),
+                         (mit.poster_hoehe, mit.titel_y, mit.chips_y, mit.info_y, mit.aktion_y))
 
     def test_alle_bereiche_folgen_aufeinander_ohne_ueberlappung(self) -> None:
         for faktor in (1.0, 1.25, 1.5, 2.0, 3.0):
             for breite in (200, 269, 330, 480):
-                for beenden in (False, True):
+                for quelle, beenden in (("pc", False), ("ps5", False), ("ps5", True)):
                     m = z.KartenMasse(faktor=faktor, titel_zeile=int(19 * faktor), chip_zeile=int(22 * faktor),
-                                      beenden=beenden)
+                                      beenden=beenden, knopfzeilen=z.KNOPFZEILEN[quelle])
                     a = m.aufteilen(breite)
-                    with self.subTest(faktor=faktor, breite=breite, beenden=beenden):
+                    with self.subTest(faktor=faktor, breite=breite, quelle=quelle, beenden=beenden):
                         self.assertLessEqual(a.poster_y + a.poster_hoehe, a.titel_y)
                         self.assertLessEqual(a.titel_y + a.titel_hoehe, a.chips_y)
                         self.assertLessEqual(a.chips_y + a.chips_hoehe, a.info_y)
@@ -688,7 +691,7 @@ class KartenMasseTests(unittest.TestCase):
                         for y, hoehe, namen in a.zeilen:
                             self.assertGreaterEqual(y, unten, namen)
                             unten = y + hoehe
-                        self.assertEqual((a.info_y, a.start_y), (a.zeilen[0][0], a.zeilen[1][0]))
+                        self.assertEqual((a.info_y, a.aktion_y), (a.zeilen[0][0], a.zeilen[1][0]))
                         self.assertEqual(unten + m.px(15) + m.randbreite, a.hoehe)
                         self.assertEqual(breite - 2 * m.polster, a.innen_breite)
 

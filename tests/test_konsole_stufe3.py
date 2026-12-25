@@ -820,14 +820,11 @@ class TexteTests(unittest.TestCase):
     #: mehr als eigene Fenster - beide sind in der Bibliothek aufgegangen.
     #: Hier stehen die Schluessel, die sie von dort weiter benutzt.
     SCHLUESSEL = (
-        "holen.hint_dumper", "holen.btn_dump", "holen.no_dumper",
-        "holen.status_dumping", "holen.status_dumped", "holen.status_sizing",
-        "holen.status_file", "holen.status_failed", "holen.size_running",
-        "holen.ziel_vorhanden", "holen.log_dumper", "holen.log_start",
+        "holen.status_sizing", "holen.status_file", "holen.size_running",
+        "holen.ziel_vorhanden", "holen.log_start",
         "holen.log_done", "holen.log_cancelled",
-        "zurueck.ask_fortsetzen", "zurueck.log_stats", "zurueck.log_kept", "zurueck.no_webfm",
+        "zurueck.ask_fortsetzen", "zurueck.log_stats", "zurueck.log_kept",
         "zurueck.log_start", "zurueck.log_done", "zurueck.log_cancelled",
-        "zurueck.log_webfm", "zurueck.log_webfm_port", "zurueck.log_webfm_kein_port",
         "konsoleftp.log_ftp_aus", "konsoleftp.log_ftp_stumm",
         "library.ordner_abbruch_vorgemerkt",
     )
@@ -1028,6 +1025,34 @@ class FensterTests(unittest.TestCase):
             self.assertFalse(messen.called, "Nach Nein lief die Uebertragung an.")
             self.assertEqual(b"alt", Path(belegt, "alt.bin").read_bytes())
             self.assertFalse(self._lebt(fenster))
+
+    def test_nach_dem_senden_eines_ordners_laeuft_der_nachgang(self):
+        """"Nach Erfolg an die PS5 senden" haengt das naechste Ergebnis an ``nachher`` - nur, wenn alles ankam."""
+        import tempfile
+
+        for abgebrochen in (False, True):
+            ergebnis = kf.Fortschritt(dateien=1, bytes=3, abgebrochen=abgebrochen)
+            nachgang = mock.Mock()
+            gesehen = threading.Event()                  # sonst ist das Fenster unter Last zu, bevor der Helfer es findet
+
+            def _senden(*_a, _antwort=ergebnis, _frei=gesehen, **_k):
+                _frei.wait(10)
+                return _antwort
+
+            with self.subTest(abgebrochen=abgebrochen), tempfile.TemporaryDirectory() as ordner:
+                Path(ordner, "eboot.bin").write_bytes(b"abc")
+                with mock.patch.object(kf, "vorhanden", return_value=False), \
+                        mock.patch.object(kf, "ordner_senden", _senden), \
+                        mock.patch.object(self.app, "_konsole_ftp_bereit", lambda *_a: True), \
+                        mock.patch.object(self.app, "_im_hauptfaden", lambda *_a, **_k: True), \
+                        mock.patch.object(self.modul.messagebox, "showinfo") as gut, \
+                        mock.patch.object(self.modul.messagebox, "showwarning") as schlecht:
+                    fenster = self._uebertragungsfenster(
+                        richtung="hoch", oertlich=ordner, entfernt="/mnt/usb0/PPSA01234", nachher=nachgang)
+                    gesehen.set()
+                    self._warten_bis_zu(fenster)
+                self.assertEqual((0, 1) if abgebrochen else (1, 0), (gut.call_count, schlecht.call_count))
+                self.assertEqual([] if abgebrochen else [mock.call()], nachgang.call_args_list)
 
     def test_ein_fertiger_download_bleibt_wenn_das_umbenennen_scheitert(self):
         """H9-7: Scheiterte nur das Umbenennen der fertigen .part, loeschte

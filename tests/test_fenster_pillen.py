@@ -40,7 +40,7 @@ HAUPTDATEI = PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py"
 FENSTER_METHODEN = (
     "_platz_dialog", "_ordner_einbau_dialog", "_start_shutdown_countdown",
     "_render_pkg_merger_window", "_render_param_manifest_editor",
-    "_bibliothek_umbenennen_fenster", "_bibliothek_ordner_uebertragen", "_bibliothek_ziel_waehlen",
+    "_bibliothek_umbenennen_fenster", "_bibliothek_lauf", "_bibliothek_ziel_waehlen",
     "_bibliothek_uebertragen", "_render_diagnostic_report_window", "_render_self_inspector_window",
     "_show_pkg_entpacken", "_render_pkg_reader_window", "_show_downloads_manager",
     "_ampr_gen_fassungen_fenster", "_ampr_gen_dialog", "_show_ampr_generation",

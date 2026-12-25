@@ -933,13 +933,16 @@ def chips_mit_rest(breiten: list[int], rest_breite, verfuegbar: int, abstand: in
     return zeilen, 0                                    # unerreichbar: gezeigt=0 passt immer (ein Chip steht allein)
 
 
-#: Die Knopfzeilen einer Karte von oben nach unten (Namen der ``KnopfSpec``). Eine Zeile mit einem Namen fuellt die Breite,
-#: eine mit zweien teilt sie. Anordnung und Reihenfolge wie im Bereich "Spiele" der Cooling-Center-App (gemessen am
-#: 23.12.2026 an der laufenden Seite, 1440 x 900): "Infos & Metadaten", "Starten", dann die kleinen Knoepfe.
-KNOPFZEILEN_GROSS: tuple[tuple[str, ...], ...] = (("info",), ("start",))
-KNOPFZEILEN_KLEIN: tuple[tuple[str, ...], ...] = (
-    ("kopieren", "verschieben"), ("konvertieren",), ("ampr",), ("loeschen", "pfad"), ("einhaengen", "aushaengen"))
-#: Der Knopf, den nur das laufende Spiel hat - er steht unter "Starten".
+#: Der grosse Knopf jeder Karte: "Infos & Metadaten".
+KNOPF_INFO = "info"
+#: Die kleinen Knopfzeilen darunter, je Quelle, von oben nach unten (Namen der ``KnopfSpec``). Eine Zeile mit einem Namen
+#: fuellt die Breite, eine mit zweien teilt sie. Seit dem 25.12.2026 traegt eine Karte nur noch, was die Bibliothek selbst
+#: tut; Starten, Loeschen, Ein- und Aushaengen erledigt auf der Konsole das PS5 Cooling & System Center.
+KNOPFZEILEN: dict[str, tuple[tuple[str, ...], ...]] = {
+    "pc": (("kopieren", "verschieben"), ("konvertieren", "pfad")),
+    "ps5": (("holen",),),
+}
+#: Der Knopf, den nur das laufende Spiel hat - er steht unter den anderen.
 KNOPF_BEENDEN = "beenden"
 
 
@@ -957,13 +960,11 @@ class KartenAufteilung:
     chips_y: int
     chips_hoehe: int
     info_y: int
-    start_y: int
     aktion_y: int          # die erste Zeile der kleinen Knoepfe
     knopf_hoehe: int       # der Knopf "Infos & Metadaten"
-    start_hoehe: int
     aktion_hoehe: int      # ein kleiner Knopf
     poster_y: int = 0      # Oberkante des Titelbilds: der Kartenrand
-    #: Alle Knopfzeilen: ``(y, hoehe, (name, ...))`` - siehe ``KNOPFZEILEN_GROSS`` und ``KNOPFZEILEN_KLEIN``.
+    #: Alle Knopfzeilen: ``(y, hoehe, (name, ...))`` - siehe ``KNOPFZEILEN``.
     zeilen: tuple = ()
     knopf_luecke: int = 6  # zwischen zwei Knoepfen einer Zeile
 
@@ -973,7 +974,7 @@ class KartenMasse:
     """Die Masse einer Karte bei einer Anzeigeskalierung.
 
     Alle Werte sind auf 100 % (96 dpi) geschrieben, wie sie an der Seite der
-    App gemessen sind (Karte 269 x 686 bei vier Spalten), und werden mit
+    App gemessen sind (Karte 269 breit bei vier Spalten), und werden mit
     ``faktor`` auf den Schirm umgerechnet (``tk scaling`` geteilt durch
     96/72). Zeilenhoehen kommen gemessen herein - eine Schrift ist je System
     anders hoch.
@@ -984,9 +985,11 @@ class KartenMasse:
     chip_zeile: int = 22           # gemessene Hoehe eines Chips (Pixel, schon skaliert)
     titel_zeilen: int = 2
     chip_zeilen: int = 2
-    #: Eine Zeile mehr unter "Starten": "Spiel beenden". Nur wenn eine der gezeigten Karten das laufende Spiel ist - alle
-    #: Karten des Rasters sind gleich hoch, die uebrigen lassen die Zeile frei.
+    #: Eine Zeile mehr ganz unten: "Spiel beenden". Nur wenn eine der gezeigten Karten das laufende Spiel ist - alle Karten des
+    #: Rasters sind gleich hoch, die uebrigen lassen die Zeile frei (unten, damit kein Loch zwischen ihren Knoepfen klafft).
     beenden: bool = False
+    #: Die kleinen Knopfzeilen der gezeigten Karten (``KNOPFZEILEN`` der Quelle).
+    knopfzeilen: tuple[tuple[str, ...], ...] = KNOPFZEILEN["pc"]
 
     def px(self, wert: float) -> int:
         return int(round(wert * self.faktor))
@@ -1054,32 +1057,28 @@ class KartenMasse:
         titel_h = self.titel_zeile * self.titel_zeilen
         chips_y = titel_y + titel_h + luft
         chips_h = self.chip_zeile * self.chip_zeilen + self.chip_abstand * (self.chip_zeilen - 1)
-        knopf_h, start_h, aktion_h = self.px(38), self.px(38), self.px(33)
+        knopf_h, aktion_h = self.px(38), self.px(33)
         luecke = self.px(6)
         zeilen: list[tuple[int, int, tuple[str, ...]]] = []
         y = chips_y + chips_h + luft
         info_y = y
-        zeilen.append((y, knopf_h, KNOPFZEILEN_GROSS[0]))
-        y += knopf_h + luft
-        start_y = y
-        zeilen.append((y, start_h, KNOPFZEILEN_GROSS[1]))
-        y += start_h
-        if self.beenden:
-            y += self.px(8) + luft                                   # in der App: 8 Pixel Abstand zusaetzlich zur Luecke
-            beenden_h = self.px(36)                                  # flacher als die anderen: Polster 8 statt 11
-            zeilen.append((y, beenden_h, (KNOPF_BEENDEN,)))
-            y += beenden_h
+        zeilen.append((y, knopf_h, (KNOPF_INFO,)))
+        y += knopf_h
         y += luft
         aktion_y = y
-        for nummer, namen in enumerate(KNOPFZEILEN_KLEIN):
+        for nummer, namen in enumerate(self.knopfzeilen):
             if nummer:
                 y += luecke
             zeilen.append((y, aktion_h, namen))
+            y += aktion_h
+        if self.beenden:
+            y += luecke
+            zeilen.append((y, aktion_h, (KNOPF_BEENDEN,)))
             y += aktion_h
         hoehe = y + self.px(15) + rb
         return KartenAufteilung(
             breite=b, hoehe=hoehe, innen_x=innen_x, innen_breite=innen_b, poster_hoehe=poster,
             titel_y=titel_y, titel_hoehe=titel_h, chips_y=chips_y, chips_hoehe=chips_h,
-            info_y=info_y, start_y=start_y, aktion_y=aktion_y, knopf_hoehe=knopf_h,
-            start_hoehe=start_h, aktion_hoehe=aktion_h, poster_y=poster_y,
+            info_y=info_y, aktion_y=aktion_y, knopf_hoehe=knopf_h,
+            aktion_hoehe=aktion_h, poster_y=poster_y,
             zeilen=tuple(zeilen), knopf_luecke=luecke)

@@ -301,11 +301,12 @@ class Zeichner:
             return "knopf_klein"
         return "knopf_fett" if spec.fett or spec.stil == "akzent" else "knopf"
 
-    def karten_masse(self, beenden: bool = False) -> "zeichnen.KartenMasse":
+    def karten_masse(self, beenden: bool = False,
+                     knopfzeilen: tuple[tuple[str, ...], ...] = zeichnen.KNOPFZEILEN["pc"]) -> "zeichnen.KartenMasse":
         """Die Masse der Karten des Rasters bei der Schrift dieses Zeichners."""
         chip_h = max(self.px(22), self.zeilenhoehe("chip") + self.px(8))
         return zeichnen.KartenMasse(faktor=self.faktor, titel_zeile=self.zeilenhoehe("titel") + self.px(2),
-                                    chip_zeile=chip_h, beenden=beenden)
+                                    chip_zeile=chip_h, beenden=beenden, knopfzeilen=knopfzeilen)
 
     def karten_ueberstand(self, masse: "zeichnen.KartenMasse") -> int:
         """Wie weit das Bild einer Karte (``karten_bild``) rundum ueber die Karte hinausragt."""
@@ -956,6 +957,7 @@ class FlussZeile(tk.Frame):
     * ``flex``: das Kind waechst, bis die Zeile voll ist (Suchfeld); als
       Mindestbreite gilt ``min_breite``.
     * ``rechts``: das Kind sitzt am rechten Rand seiner Zeile.
+    * :meth:`zeigen` blendet ein Kind aus und wieder ein; sein Platz schliesst sich.
     """
 
     def __init__(self, master: tk.Misc, zeichner: Zeichner, *, grund: str = "bg_card",
@@ -971,8 +973,18 @@ class FlussZeile(tk.Frame):
     def hinzufuegen(self, widget: tk.Misc, *, flex: bool = False, rechts: bool = False,
                     min_breite: float = 0, max_breite: float = 0) -> None:
         """``max_breite`` (bei 100 %, 0 = keine): Weiter waechst ein ``flex``-Kind nicht - der Rest der Zeile bleibt frei."""
-        self._kinder.append({"w": widget, "flex": flex, "rechts": rechts, "min": min_breite, "max": max_breite})
+        self._kinder.append({"w": widget, "flex": flex, "rechts": rechts, "min": min_breite, "max": max_breite,
+                             "zeigen": True})
         widget.bind("<Configure>", self._kind_geaendert, add="+")
+
+    def zeigen(self, widget: tk.Misc, an: bool) -> None:
+        """Blendet ein Kind der Zeile ein oder aus."""
+        for kind in self._kinder:
+            if kind["w"] is widget and kind["zeigen"] != bool(an):
+                kind["zeigen"] = bool(an)
+                if not an:
+                    widget.place_forget()
+                self.neu_verteilen()
 
     def _kind_geaendert(self, _e: Any = None) -> None:
         self.after_idle(self._verteilen)
@@ -994,7 +1006,7 @@ class FlussZeile(tk.Frame):
             return
         if breite <= 1:
             return
-        sichtbar = [k for k in self._kinder if k["w"].winfo_exists()]
+        sichtbar = [k for k in self._kinder if k["zeigen"] and k["w"].winfo_exists()]
         masse = tuple((k["w"].winfo_reqwidth(), k["w"].winfo_reqheight()) for k in sichtbar)
         if self._letzte == (breite, masse):
             return
@@ -1178,11 +1190,11 @@ class KartenRaster:
         eltern: Wohin der Rahmen (Flaeche + Rollbalken) kommt.
         inhalt: ``(eintrag) -> dict`` mit ``titel``, ``plattform`` (``"PS4"``,
             ``"PS5"`` oder ``""``), ``chips`` (``[(text, art), ...]``) und
-            ``knoepfe`` (``[KnopfSpec, ...]``; wo jeder steht, sagt sein Name -
-            siehe ``bibliothek_zeichnen.KNOPFZEILEN_GROSS`` und
-            ``KNOPFZEILEN_KLEIN``); optional ``laeuft`` (das Spiel laeuft gerade:
-            gruener Rand, Plakette oben rechts) - nur dann steht ein Knopf
-            ``beenden`` unter "Starten".
+            ``knoepfe`` (``[KnopfSpec, ...]``; wo jeder steht, sagt sein Name)
+            und ``knopfzeilen`` (``bibliothek_zeichnen.KNOPFZEILEN`` der Quelle,
+            ohne Angabe die des Rechners); optional ``laeuft`` (das Spiel laeuft
+            gerade: gruener Rand, Plakette oben rechts) - nur dann steht ein
+            Knopf ``beenden`` unter den anderen.
         aktion: ``(name, eintrag)`` - ein Knopf wurde gedrueckt.
         bei_auswahl: ``(eintrag)`` - Klick auf die Karte selbst.
         bei_start: ``(eintrag)`` - Doppelklick auf die Karte.
@@ -1233,6 +1245,8 @@ class KartenRaster:
         self._auf: zeichnen.KartenAufteilung | None = None
         #: Eine der gezeigten Karten hat den Knopf "Spiel beenden": Alle Karten bekommen die Zeile dafuer.
         self._beenden = False
+        #: Die kleinen Knopfzeilen der gezeigten Karten: Alle stammen aus einer Quelle, die erste Karte sagt welche.
+        self._knopfzeilen = zeichnen.KNOPFZEILEN["pc"]
         self._hover: tuple[Karte, GezeichneterKnopf] | None = None
         self._druck: tuple[Karte, GezeichneterKnopf] | None = None
         self._druck_gesperrt: tuple[Karte, GezeichneterKnopf] | None = None   # Druck auf einen gesperrten Knopf
@@ -1278,7 +1292,7 @@ class KartenRaster:
         return int(self.balken.winfo_reqwidth()) + self._z.px(self.BALKEN_LUECKE)
 
     def _masse_neu(self) -> zeichnen.KartenMasse:
-        return self._z.karten_masse(beenden=self._beenden)
+        return self._z.karten_masse(beenden=self._beenden, knopfzeilen=self._knopfzeilen)
 
     @staticmethod
     def _hat_beenden(inhalt: dict) -> bool:
@@ -1388,6 +1402,8 @@ class KartenRaster:
         for karte in self.karten:                       # vor der Aufteilung: sie haengt am Knopf "Spiel beenden"
             karte.inhalt = self._inhalt(karte.eintrag) or {}
         self._beenden = any(self._hat_beenden(karte.inhalt) for karte in self.karten)
+        self._knopfzeilen = next((karte.inhalt["knopfzeilen"] for karte in self.karten if karte.inhalt.get("knopfzeilen")),
+                                 zeichnen.KNOPFZEILEN["pc"])
         spalten, kb = self._layout(breite)
         self.spalten, self.kartenbreite = spalten, kb
         m, a = self._masse, self._auf
@@ -1577,7 +1593,7 @@ class KartenRaster:
             da = [specs[name] for name in namen if name in specs]
             if not da:
                 continue
-            klein = namen in zeichnen.KNOPFZEILEN_KLEIN
+            klein = namen in self._knopfzeilen
             teil_b = (b - gap * (len(da) - 1)) // len(da)
             x = x0
             for nummer, spec in enumerate(da):

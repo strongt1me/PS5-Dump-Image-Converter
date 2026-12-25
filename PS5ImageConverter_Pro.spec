@@ -388,6 +388,7 @@ a = Analysis(
         'ps5_validator.utils.cooling_center',
         'ps5_validator.utils.bibliothek_fortschritt',
         'ps5_validator.utils.bibliothek_paket',
+        'ps5_validator.utils.bibliothek_verschieben',
         'ps5_validator.utils.ufs2_leser',
         'ps5_validator.utils.ablegen_admin',
         'ps5_validator.utils.hinweisfeld',

@@ -8,6 +8,11 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ## v2.0.11 – in Vorbereitung
 
+- **Geändert:** Die Karten der Bibliothek tragen nur noch die Knöpfe, die du dort brauchst: am Rechner „Kopieren“, „Verschieben“, „Konvertieren“ und „Pfad öffnen“, bei der PS5 „Am PC herunterladen“ und beim laufenden Spiel „Spiel beenden“.
+- **Neu:** „Verschieben“ in der Bibliothek bringt ein Spiel am Rechner in einen anderen Ordner. Auf ein anderes Laufwerk wird kopiert und geprüft, erst danach wird das Original gelöscht. Überschrieben wird dabei nichts.
+- **Neu:** Bibliothek, Quelle „PS5“: Die Adresse der PS5 kannst du von Hand eintragen („Verbinden“), etwa für eine zweite Konsole. „PS5 suchen“ sucht sie wie bisher im Netz.
+- **Entfernt:** Starten, Löschen, Ein- und Aushängen, Kopieren und Konvertieren auf der Konsole, App-Dumper und Dateimanager in der Bibliothek. Du findest sie im PS5 Cooling & System Center (Knopf 5) und unter „Konsole & Payloads“.
+- **Entfernt:** „App installieren …“ in der Bibliothek (eine Homebrew-App aus ihrem ZIP auf die PS5 bringen).
 - **Behoben:** Die Bibliothek nannte bei Spielen mit Backport-Ordner nur dessen Einbauten. Ab ShadowMount+ 1.7beta14a zählt auch das `fakelib` des Spiels; ein AMPR EMU oder PlayGo dort steht jetzt ebenfalls da. Läuft auf der PS5 eine ältere Fassung, zählt wie bisher nur der Backport-Ordner.
 - **Aktualisiert:** PS5 Cooling & System Center 2.17.0 → 2.17.1 (behebt Fehler bei Spielen mit Backport-Ordner und passt zu ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (neuer Knopf „M2“ für Linux auf einer M.2) und ps5upload 13.1.57 → 14.0.0 (laut Autor bisher nur wenig an einer echten PS5 erprobt).
 

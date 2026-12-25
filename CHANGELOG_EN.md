@@ -8,6 +8,11 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ## v2.0.11 – in preparation
 
+- **Changed:** The cards of the library now carry only the buttons you need there: on the computer “Copy”, “Move”, “Convert” and “Open path”, for the PS5 “Download to PC” and, on the running game, “Close game”.
+- **New:** “Move” in the library puts a game on the computer into another folder. To another drive it is copied and verified, and only then is the original deleted. Nothing is overwritten.
+- **New:** Library, source “PS5”: you can enter the address of the PS5 by hand (“Connect”), for example for a second console. “Find PS5” still searches the network for it.
+- **Removed:** Starting, deleting, mounting and unmounting, copying and converting on the console, App Dumper and file manager in the library. You find them in the PS5 Cooling & System Center (button 5) and under “Console & payloads”.
+- **Removed:** “Install app …” in the library (putting a homebrew app from its ZIP onto the PS5).
 - **Fixed:** For games with a backport folder the library listed only what that folder contains. From ShadowMount+ 1.7beta14a on, the game's own `fakelib` counts too; an AMPR EMU or PlayGo in it is now listed as well. If an older version runs on the PS5, only the backport folder counts, as before.
 - **Updated:** PS5 Cooling & System Center 2.17.0 → 2.17.1 (fixes for games with a backport folder, matches ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (new “M2” button for Linux on an M.2) and ps5upload 13.1.57 → 14.0.0 (according to its author only little tested on a real PS5 so far).
 

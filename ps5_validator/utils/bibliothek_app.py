@@ -165,10 +165,9 @@ class AppZeichner(Zeichner):
     def knopf_farben(self, stil: str, zustand: str = "normal") -> dict[str, Any]:
         """Farben eines Knopfs.
 
-        Stile: ``akzent`` ("Starten"), ``flaeche`` (die uebrigen Knoepfe einer Karte), ``apr`` (blauer Rand, "AMPR &
-        APR-EMU"), ``gefahr`` (rote Schrift, "Loeschen"), ``geist`` (ohne Flaeche, "Aktualisieren"), ``auswahl``
-        (Klappliste), ``chip`` und ``chip_an`` (Filter). Ein gesperrter Knopf ist in der App derselbe Knopf mit 42 %
-        Deckkraft ("Starten": 55 %).
+        Stile: ``akzent`` (der blaue Knopf), ``flaeche`` (die Knoepfe einer Karte), ``geist`` (ohne Flaeche,
+        "Aktualisieren"), ``auswahl`` (Klappliste), ``chip`` und ``chip_an`` (Filter). Ein gesperrter Knopf ist in der
+        App derselbe Knopf mit 42 % Deckkraft (``akzent``: 55 %).
         """
         if stil == "akzent":
             links, rechts, text, schein = AKZENT_LINKS, AKZENT_RECHTS, "#ffffff", AKZENT_SCHEIN
@@ -204,17 +203,13 @@ class AppZeichner(Zeichner):
             if zustand == "gesperrt":
                 rand, text = _ueber(KOPF_BAND, rand, 0.42), _ueber(KOPF_BAND, text, 0.42)
             return {"fuellung": fuellung, "rand": rand, "text": text, "glow": ""}
-        # flaeche, apr, gefahr - und jeder unbekannte Stil
+        # flaeche - und jeder unbekannte Stil
         aktiv = zustand in ("hover", "gedrueckt")
         fuellung = KNOPF_HOVER if aktiv else KNOPF
         if zustand == "gedrueckt":
             fuellung = _ueber(fuellung, "#000000", 0.14)
         rand = _ueber(fuellung, "#ffffff", 0.22 if aktiv else 0.09)
         text = TINTE
-        if stil == "apr":
-            rand, text = _ueber(fuellung, "#3987e5", 0.45), "#9cc4ff"
-        elif stil == "gefahr":
-            text = "#ff9b9b"
         if zustand == "gesperrt":
             fuellung, rand, text = (_ueber(KARTE_GRUND, f, 0.42) for f in (fuellung, rand, text))
         return {"fuellung": fuellung, "rand": rand, "text": text, "glow": ""}
@@ -229,10 +224,11 @@ class AppZeichner(Zeichner):
         return {"fuellung": fuellung, "rand": _ueber(fuellung, ton, d_rand), "text": text, "gestrichelt": False}
 
     # --- Karten ----------------------------------------------------------------------------------------
-    def karten_masse(self, beenden: bool = False) -> zeichnen.KartenMasse:
+    def karten_masse(self, beenden: bool = False,
+                     knopfzeilen: tuple[tuple[str, ...], ...] = zeichnen.KNOPFZEILEN["pc"]) -> zeichnen.KartenMasse:
         f = self.faktor
         return zeichnen.KartenMasse(faktor=f, titel_zeile=max(self.zeilenhoehe("titel"), int(18.85 * f + 0.5)),
-                                    chip_zeile=int(21.75 * f + 0.5), beenden=beenden)
+                                    chip_zeile=int(21.75 * f + 0.5), beenden=beenden, knopfzeilen=knopfzeilen)
 
     def karten_ueberstand(self, masse: zeichnen.KartenMasse) -> int:
         return masse.leuchtrand

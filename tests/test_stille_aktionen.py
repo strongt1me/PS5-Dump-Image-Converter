@@ -96,6 +96,10 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     # RESTE_ZEITBUDGET_S hart auf 3 s begrenzt (danach "mind. X" im Bericht), geschieht nur, wenn der Anwender den
     # Bericht erzeugt, und das Ergebnis ist der Bericht selbst - eine eigene Meldung waere Laerm.
     ("betriebsdiagnose.py", "_groesse", "os.walk"),
+    # "Verschieben" der Bibliothek (25.12.2026): Die Anzeige macht der Aufrufer, nicht diese Hilfsfunktion - ``durch_kopie``
+    # meldet den Abschnitt LOESCHEN, bevor das Original geht (Lauffenster: "Original wird geloescht"), und nach "Abbrechen"
+    # steht dort "wird abgebrochen", solange die halbe Kopie weggeraeumt wird.
+    ("bibliothek_verschieben.py", "_ordner", "shutil.rmtree"),
     # zstd-Packweg (06.11.2026): ``lose_bytes`` zaehlt die Groesse der loesen Dateien fuer den Platzbedarf und laeuft
     # einmal, unmittelbar nach ``dateien_auswaehlen`` - das den Durchgang meldet ("Spielordner wird durchgesehen").
     # Gemessen am Spiel Teardown (5.103 Dateien): 0,65 s warm, 7 s kalt; ein zweiter Durchgang laeuft dann aus dem Cache.
