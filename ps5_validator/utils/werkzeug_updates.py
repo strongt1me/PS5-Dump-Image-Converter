@@ -694,8 +694,11 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
        hinweis="updates.hinweis_spiegel"),
     _p("etahen", "etaHEN", "spiegel:etaHEN@etaHEN/etaHEN", "etaHEN-*.elf", _d("etaHEN-{f}.bin", "etaHEN-{f}.elf"), modus="tag",
        hinweis="updates.hinweis_spiegel"),
-    _p("np-fake-signin", "NP Fake Signin", "earthonion/np-fake-signin", "np-fake-signin-v*.elf",
-       _d("np-fake-signin-ps5.elf", "np-fake-signin-v{f}.elf")),
+    # Bleibt auf 1.4 (Nutzer 25.12.2026): Die v1.5 auf GitHub ist aus dem oeffentlichen Quelltext gebaut, in dem der HMAC-Schluessel nur
+    # aus Nullen besteht (nachgerechnet: Die Signatur ihrer auth.dat passt zum Nullschluessel, die der 1.4 nicht). Das Projekt liegt
+    # laut README jetzt auf git.etawen.dev; diese Seite fragt das Programm nicht ab.
+    _ohne("np-fake-signin", "NP Fake Signin", "np-fake-signin-v*.elf", "updates.hinweis_bleibt",
+          seite="https://git.etawen.dev/earthonion/np-fake-signin/releases"),
     _p("garlic-savemgr", "garlic-savemgr", "earthonion/garlic-savemgr", "garlic-savemgr_v*.elf",
        _d("garlic-savemgr.elf", "garlic-savemgr_v{f}.elf")),
     _p("garlic-worker", "garlic-worker", "earthonion/garlic-worker", "garlic-worker-ps5_*.elf",

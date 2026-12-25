@@ -249,6 +249,7 @@ RELEASES = {
         ('latest', True, '2026-04-09', ['garlic-worker-ps4.elf', 'garlic-worker-ps5.elf']),
     ],
     'earthonion/np-fake-signin': [
+        ('v1.5', False, '2026-12-25', ['np-fake-signin-ps4.elf', 'np-fake-signin-ps5.elf']),
         ('1.1', False, '2026-02-02', ['np-fake-signin-ps4.elf', 'np-fake-signin-ps5.elf']),
         ('1.0', False, '2026-02-01', ['np-fake-signin-ps4.elf', 'np-fake-signin-ps5.elf']),
         ('0.2_beta', True, '2026-01-31', ['np-fake-signin-ps4.elf', 'np-fake-signin-ps5.elf']),
@@ -409,10 +410,10 @@ AMPR = [("0.4.2.1", "test-pack"), ("0.4.2.1", "test-nopack"), ("0.4.2.1", "test-
         ("0.3.6.6", "debug"), ("0.3.6.6", "no debug")]
 
 #: Was die Tabelle fuer diese festen Daten urteilen muss (alles andere: ``aktuell``; Eintraege ohne Vergleich
-#: - ``ART_KEINE`` - sind ``ohne_quelle``). Die drei ersten haben eine mitgelieferte Fassung, die auf der
+#: - ``ART_KEINE`` - sind ``ohne_quelle``). Die beiden ersten haben eine mitgelieferte Fassung, die auf der
 #: Freigaben-Seite ihres Autors (noch) nicht steht.
 ERWARTET_ABWEICHUNG = {
-    "game-compressor": wu.STATUS_NEUER, "np-fake-signin": wu.STATUS_NEUER, "garlic-savemgr": wu.STATUS_NEUER,
+    "game-compressor": wu.STATUS_NEUER, "garlic-savemgr": wu.STATUS_NEUER,
 }
 
 #: Eine Quelle, die gefragt wird und keine Freigabe hat - so stand DPI v2 bis zum 23.11.2026 in der Tabelle. Seitdem ist DPI v2 ein
@@ -753,7 +754,7 @@ class TabelleTests(unittest.TestCase):
         ohne_vergleich = {w.seite for w in wu.WERKZEUGE if w.art == wu.ART_KEINE and w.seite}
         self.assertTrue(ohne_vergleich, "Es gibt Eintraege mit Link und ohne Vergleich")
         for seite in ohne_vergleich:
-            repo = seite.split("github.com/", 1)[1].rsplit("/releases", 1)[0]
+            repo = seite.split("://", 1)[1].split("/", 1)[1].rsplit("/releases", 1)[0]      # auch git.etawen.dev (NP Fake Signin)
             self.assertNotIn(repo, zu_fragen)
         # Eine vollstaendige Pruefung braucht rund 50 Anfragen; GitHub erlaubt ohne Anmeldung 60 je Stunde. Gezaehlt werden nur die
         # Quellen auf GitHub - Codeberg (AnyPad) hat eine eigene Grenze (seit 23.11.2026 so gezaehlt; damals 58 GitHub-Quellen).
@@ -935,7 +936,7 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual(wu.STATUS_OHNE_QUELLE, self.nach["dpiv2"].status)
         self.assertIn("OnionBuddies/onionHEN-dpiv2-plugin", self.nach["dpiv2"].werkzeug.seite)
         self.assertNotIn("OnionBuddies/onionHEN-dpiv2-plugin", wu.quellen(wu.WERKZEUGE))
-        for schluessel in ("game-compressor", "np-fake-signin", "garlic-savemgr"):
+        for schluessel in ("game-compressor", "garlic-savemgr"):
             self.assertGreater(wu.fassungsschluessel(self.nach[schluessel].lokal),
                                wu.fassungsschluessel(self.nach[schluessel].neu))
 
@@ -1139,15 +1140,25 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual(wu.STATUS_OHNE_QUELLE, self.nach["onionhen"].status)
         self.assertNotIn("aydencharles/onionHEN", wu.quellen(wu.WERKZEUGE))
 
+    def test_np_fake_signin_1_5_wird_nicht_angeboten(self) -> None:
+        """Nutzer 25.12.2026: Die v1.5 auf GitHub ist mit einem Schluessel aus Nullen gebaut. Sie steht in den festen Freigaben (FakeNetz)
+        und ist neuer als die mitgelieferte Datei - angeboten wird sie trotzdem nicht, GitHub wird dafuer nicht einmal gefragt."""
+        self.assertIn("v1.5", [f[0] for f in RELEASES["earthonion/np-fake-signin"]], "sonst misst diese Pruefung nichts")
+        w, befund = wu.werkzeug("np-fake-signin"), self.nach["np-fake-signin"]
+        self.assertEqual((wu.ART_KEINE, "", "updates.hinweis_bleibt"), (w.art, w.quelle, w.hinweis))
+        self.assertEqual((wu.STATUS_OHNE_QUELLE, False), (befund.status, befund.ladbar))
+        self.assertNotIn("earthonion/np-fake-signin", wu.quellen(wu.WERKZEUGE))
+        self.assertTrue(befund.seite.startswith("https://git.etawen.dev/"), "der Link fuehrt nicht zur v1.5 auf GitHub")
+
     def test_zusammenfassung_zaehlt_je_status(self) -> None:
         zaehler = wu.zusammenfassung(self.befunde)
         self.assertEqual(len(self.befunde), sum(zaehler.values()))
-        # Drei Fassungen, die ihr Autor (noch) nicht so veroeffentlicht hat, dazu LibProsperoPkg 2.6.0 (Eigenbau).
-        self.assertEqual(4, zaehler.get(wu.STATUS_NEUER))
+        # Zwei Fassungen, die ihr Autor (noch) nicht so veroeffentlicht hat, dazu LibProsperoPkg 2.6.0 (Eigenbau).
+        self.assertEqual(3, zaehler.get(wu.STATUS_NEUER))
         self.assertNotIn(wu.STATUS_UNKLAR, zaehler)                        # DPI v2 (keine Freigabe) wird seit 23.11.2026 nicht gefragt
         # davon YT-Blocker (Sammlung, kein Einzel-ELF), Byepervisor Reborn (kein Release), ps5-ultrapack (bleibt bewusst auf 2.5.1) und
-        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0)
-        self.assertEqual(15, zaehler.get(wu.STATUS_OHNE_QUELLE))
+        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0), seit 25.12.2026 NP Fake Signin (bleibt auf 1.4)
+        self.assertEqual(16, zaehler.get(wu.STATUS_OHNE_QUELLE))
         self.assertGreaterEqual(zaehler.get(wu.STATUS_NEU_HINWEIS, 0), 1)  # 7-Zip 26.04
         self.assertNotIn(wu.STATUS_FEHLER, zaehler)
         self.assertNotIn(wu.STATUS_NEU, zaehler)

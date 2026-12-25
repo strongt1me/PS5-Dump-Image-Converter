@@ -14,7 +14,8 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Removed:** Starting, deleting, mounting and unmounting, copying and converting on the console, App Dumper and file manager in the library. You find them in the PS5 Cooling & System Center (button 5) and under “Console & payloads”.
 - **Removed:** “Install app …” in the library (putting a homebrew app from its ZIP onto the PS5).
 - **Fixed:** For games with a backport folder the library listed only what that folder contains. From ShadowMount+ 1.7beta14a on, the game's own `fakelib` counts too; an AMPR EMU or PlayGo in it is now listed as well. If an older version runs on the PS5, only the backport folder counts, as before.
-- **Updated:** PS5 Cooling & System Center 2.17.0 → 2.17.3 (fixes for games with a backport folder and for trophies in dumps of PS4 games, matches ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (new “M2” button for Linux on an M.2), ps5upload 13.1.57 → 14.0.2 (according to its author only little tested on a real PS5 so far), PatchDL 0.3.17 → 0.3.18 (holds back PS4 updates your firmware is too old for), zftpd 1.7.1 → 1.7.2, PrefBar 0.4.0 → 0.4.1, garlic-worker 1.7.11 → 1.7.12 and garlic-savemgr 2.0.8 rebuilt with a newer SDK.
+- **Changed:** “Updates” no longer offers anything newer for NP Fake Signin; the bundled version stays 1.4.
+- **Updated:** PS5 Cooling & System Center 2.17.0 → 2.17.3 (fixes for games with a backport folder and for trophies in dumps of PS4 games, matches ShadowMount+ 1.7beta14a), Linux Flasher 2.0.0 → 2.1.0 (new “M2” button for Linux on an M.2), ps5upload 13.1.57 → 14.0.2 (according to its author only little tested on a real PS5 so far), PatchDL 0.3.17 → 0.3.18 (holds back PS4 updates your firmware is too old for), zftpd 1.7.1 → 1.7.2, PrefBar 0.4.0 → 0.4.1, garlic-worker 1.7.11 → 1.7.13, NP Fake Signin 1.3 → 1.4 (rebuilt with a newer SDK) and garlic-savemgr 2.0.8 rebuilt with a newer SDK.
 
 ---
 
