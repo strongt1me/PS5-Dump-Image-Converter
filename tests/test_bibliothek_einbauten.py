@@ -44,6 +44,7 @@ pruefumgebung.umlenken("bibliothek_einbauten")
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import bibliothek as bib           # noqa: E402
 from ps5_validator.utils import bibliothek_app              # noqa: E402
+from ps5_validator.utils import kraken_api                  # noqa: E402
 from ps5_validator.utils import shadowmount_api             # noqa: E402
 from ps5_validator.utils import shadowmount_generation as sm_gen  # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
@@ -346,6 +347,64 @@ class ZusammenlegenTests(unittest.TestCase):
                               ("1.8", True), ("", True), ("unbekannt", True)):
             with self.subTest(fassung=fassung):
                 self.assertIs(soll, sm_gen.backport_legt_zusammen(fassung))
+
+    def test_die_schwelle_von_kraken_mount_liegt_bei_0_6_3(self) -> None:
+        for kraken, soll in (("0.5.1", False), ("0.6.2", False), ("0.6.3", True), ("0.6.10", True), ("0.7.0", True), ("", True)):
+            with self.subTest(kraken=kraken):
+                self.assertIs(soll, sm_gen.backport_legt_zusammen("", kraken))
+        self.assertTrue(sm_gen.backport_legt_zusammen("1.7beta14a", "0.6.2"), "laeuft ShadowMount+, zaehlt nur dessen Fassung")
+        self.assertFalse(sm_gen.backport_legt_zusammen("1.7beta13", "0.6.3"))
+
+    def _mit_kraken(self, stand, *, sm: str = "", fs: "dict | None" = None, title_id: str = "PPSA00002") -> tuple:
+        gui = _bare_gui()
+        fs = fs or self._fs()
+        gefragt: list = []
+
+        def auflisten(_ftp, pfad: str) -> dict:
+            if pfad not in fs:
+                raise OSError("550 %s" % pfad)
+            return fs[pfad]
+
+        def kraken():
+            gefragt.append(1)
+            return stand
+
+        eintraege = [{"path": self.SPIEL, "kind": "folder", "title_id": title_id, "ps5": True, "meta": {}}] * 2
+        with mock.patch.object(GUI, "_AMPR_GEN_SCANPFADE", ("/data/homebrew",)), \
+                mock.patch.object(gui, "_ampr_ftp_is_dir", lambda _f, p: p in fs), \
+                mock.patch.object(gui, "_ampr_ftp_browse", auflisten):
+            erg = gui._bibliothek_ps5_einbauten(None, eintraege, sm_fassung=lambda: sm, kraken_stand=kraken)
+        return erg[self.SPIEL], len(gefragt)
+
+    def test_bindet_kraken_mount_ein_gilt_dessen_fassung(self) -> None:
+        erg, gefragt = self._mit_kraken(kraken_api.Stand("0.6.3", False))
+        self.assertTrue(erg["ampr"] and erg["mit_spiel"])
+        self.assertEqual(1, gefragt, "einmal, nicht je Spiel")
+        erg, _ = self._mit_kraken(kraken_api.Stand("0.6.2", False))
+        self.assertFalse(erg["ampr"], "bis 0.6.2 zaehlte nur der Backport-Ordner")
+        self.assertNotIn("mit_spiel", erg)
+
+    def test_laeuft_shadowmount_wird_kraken_mount_nicht_gefragt(self) -> None:
+        erg, gefragt = self._mit_kraken(kraken_api.Stand("0.6.2", True), sm="1.7beta14a")
+        self.assertEqual(0, gefragt)
+        self.assertTrue(erg["mit_spiel"])
+        self.assertNotIn("kraken_ampr", erg)
+
+    def test_kraken_mount_mit_eigener_ampr_emu_steht_dabei(self) -> None:
+        ohne_backport = {self.SPIEL: {"dirs": ["fakelib"], "files": [("eboot.bin", 1)]},
+                         self.SPIEL + "/fakelib": {"dirs": [], "files": [("libSceAmpr.sprx", 10)]}}
+        ohne_ampr = {self.SPIEL: {"dirs": [], "files": [("eboot.bin", 1)]}}
+        an = kraken_api.Stand("0.6.3", True)
+        for name, stand, fs, title_id, soll in (
+                ("an", an, ohne_backport, "PPSA00002", True), ("an, Backport", an, None, "PPSA00002", True),
+                ("aus", kraken_api.Stand("0.6.3", False), ohne_backport, "PPSA00002", False),
+                ("fuer dieses Spiel aus", kraken_api.Stand("0.6.3", True, frozenset({"PPSA00002"})), ohne_backport, "PPSA00002", False),
+                ("Einstellungen unbekannt", kraken_api.Stand("0.6.3"), ohne_backport, "PPSA00002", False),
+                ("Kraken Mount laeuft nicht", None, ohne_backport, "PPSA00002", False),
+                ("Spiel ohne AMPR EMU", an, ohne_ampr, "PPSA00002", False),
+                ("PS4-Spiel", an, ohne_backport, "CUSA00002", False)):
+            with self.subTest(name):
+                self.assertIs(soll, bool(self._mit_kraken(stand, fs=fs, title_id=title_id)[0].get("kraken_ampr")))
 
     def test_die_beiliegende_fassung_legt_zusammen(self) -> None:
         """Ohne Antwort der Konsole gilt die Regel der beiliegenden Datei - faellt sie darunter, stimmt die Vorgabe nicht mehr."""
@@ -734,7 +793,7 @@ class SeitenTests(unittest.TestCase):
         """Ab ShadowMount+ 1.7beta14a: das fakelib des Spiels zaehlt mit - oder es ist nicht einsehbar."""
         feld = self.zustand["zeilen"]["einbauten"]
         grund = {"zustand": "ok", "ordner": "fakelib", "ampr": True, "ueber": "/data/homebrew/backports/PPSA01325"}
-        for zusatz in ("mit_spiel", "spiel_offen"):
+        for zusatz in ("mit_spiel", "spiel_offen", "kraken_ampr"):
             with self.subTest(zusatz=zusatz):
                 self.zustand["ansicht"]["einbauten"][self.alle] = dict(grund, **{zusatz: True})
                 self.zustand["details"](self._eintrag(self.alle))

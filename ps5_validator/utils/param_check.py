@@ -50,7 +50,7 @@ import os
 import re
 import stat
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Iterator
 
 from ps5_validator.utils.param_manifest import APPLICATION_DRM_TYPES
 from ps5_validator.utils.sicherung import sicherung_anlegen
@@ -1385,6 +1385,71 @@ SFO_TITEL_SPRACHEN = (
 )
 
 
+def _sfo_eintraege(roh: bytes) -> "Iterator[tuple[str, int, bytes] | None]":
+    """Die Eintraege einer ``param.sfo`` der Reihe nach: (Name, Format, Rohwert); ``None`` fuer einen, der nicht in die Datei passt."""
+    groesse = len(roh)
+    if groesse < 20 or roh[:4] != b"\x00PSF":
+        return
+
+    def zahl(stelle: int, breite: int = 4) -> int:
+        return int.from_bytes(roh[stelle:stelle + breite], "little")
+
+    schluessel, daten, anzahl = zahl(8), zahl(12), zahl(16)
+    if anzahl > (groesse - 20) // 16 or not 20 + anzahl * 16 <= schluessel <= daten <= groesse:
+        return
+    for nummer in range(anzahl):
+        eintrag = 20 + nummer * 16
+        name_ab, fmt, laenge, wert_ab = zahl(eintrag, 2), zahl(eintrag + 2, 2), zahl(eintrag + 4), zahl(eintrag + 12)
+        name_start, wert_start = schluessel + name_ab, daten + wert_ab
+        name_ende = roh.find(b"\x00", name_start, daten)
+        if name_start >= daten or name_ende < 0 or wert_start + laenge > groesse:
+            yield None
+            continue
+        yield roh[name_start:name_ende].decode("utf-8", "replace"), fmt, roh[wert_start:wert_start + laenge]
+
+
+#: Was ein PS4-Paket in seiner ``param.sfo`` tragen muss: Feld, Form, Pflicht, Beispiel. Dieselben Regeln wie ``sfo_check`` in Kraken Mount
+#: (``ps4fake.rs``, gelesen am 25.12.2026; von ps4mount uebernommen) - es nimmt ein Paket mit anderen Angaben nicht an.
+SFO_PAKETFELDER: "tuple[tuple[str, re.Pattern[str], bool, str], ...]" = (
+    ("TITLE_ID", re.compile(r"[A-Z]{4}[0-9]{5}"), True, "CUSA00000"),
+    ("CONTENT_ID", re.compile(r"[A-Z]{2}[0-9]{4}-[A-Z]{4}[0-9]{5}_[0-9]{2}-[A-Z0-9]{16}"), True, "UP0000-CUSA00000_00-0000000000000000"),
+    ("APP_VER", re.compile(r"[0-9]{2}\.[0-9]{2}"), False, "01.00"),
+    ("VERSION", re.compile(r"[0-9]{2}\.[0-9]{2}"), False, "01.00"),
+)
+
+
+def sfo_paketmaengel(roh: bytes) -> "list[tuple[str, str | None, str]]":
+    """Die Kennungen und Fassungen, mit denen diese ``param.sfo`` nicht in ein PS4-Paket darf - ``[]``, wenn alles stimmt.
+
+    ps4mount meldet, dass eine ``param.sfo`` mit kaputten Feldern eine Konsole ausgeschaltet hat (dort die Kennungen von Zusatzinhalten;
+    die leert Dump Forge seit 0.7.1 selbst). Diese vier uebernimmt Dump Forge ungeprueft: Mit ``APP_VER`` "1.14" oder "abc" baut 0.7.2
+    ohne Meldung (gemessen 25.12.2026). Dass eine falsch geschriebene Fassung allein der Konsole schadet, ist nicht belegt: Itemzflow 1.14
+    wird mit ``APP_VER`` "1.14" verteilt.
+
+    Returns:
+        Je Mangel (Feld, Wert, Beispiel der richtigen Form); Wert ``None``: Das Feld fehlt. Passen Title-ID und Content-ID nicht zusammen,
+        steht die Content-ID mit der Form da, die zur Title-ID gehoerte. Eine unlesbare Datei: ``[("", None, "")]``.
+    """
+    eintraege = list(_sfo_eintraege(roh))
+    if not eintraege or None in eintraege:
+        return [("", None, "")]
+    werte: "dict[str, str]" = {}
+    for name, fmt, wert in (e for e in eintraege if e is not None):
+        # Der erste gilt, wie bei Kraken Mount; eine Zahl ist hier nie richtig.
+        werte.setdefault(name, "#%d" % int.from_bytes(wert[:4], "little") if fmt == 0x0404
+                         else wert.split(b"\x00", 1)[0].decode("utf-8", "replace"))
+    maengel: "list[tuple[str, str | None, str]]" = []
+    for feld, form, pflicht, beispiel in SFO_PAKETFELDER:
+        wert_text = werte.get(feld)
+        if (wert_text is None and pflicht) or (wert_text is not None and not form.fullmatch(wert_text)):
+            maengel.append((feld, wert_text, beispiel))
+    if not any(feld in ("TITLE_ID", "CONTENT_ID") for feld, _wert, _beispiel in maengel):
+        kennung, inhalt = werte["TITLE_ID"], werte["CONTENT_ID"]
+        if inhalt[7:16] != kennung:
+            maengel.append(("CONTENT_ID", inhalt, inhalt[:7] + kennung + inhalt[16:]))
+    return maengel
+
+
 def sfo_werte(roh: bytes) -> "dict[str, Any]":
     """Die Text- und Zahlenfelder einer ``param.sfo``: Text als ``str``, Zahlen als ``int`` mit Vorzeichen.
 
@@ -1400,28 +1465,13 @@ def sfo_werte(roh: bytes) -> "dict[str, Any]":
       Unterschied (Gegenpruefung 01.12.2026, A-3).
     """
     werte: "dict[str, Any]" = {}
-    groesse = len(roh)
-    if groesse < 20 or roh[:4] != b"\x00PSF":
-        return werte
-
-    def zahl(stelle: int, breite: int = 4) -> int:
-        return int.from_bytes(roh[stelle:stelle + breite], "little")
-
-    schluessel, daten, anzahl = zahl(8), zahl(12), zahl(16)
-    if anzahl > (groesse - 20) // 16 or not 20 + anzahl * 16 <= schluessel <= daten <= groesse:
-        return werte
-    for nummer in range(anzahl):
-        eintrag = 20 + nummer * 16
-        name_ab, fmt, laenge, wert_ab = zahl(eintrag, 2), zahl(eintrag + 2, 2), zahl(eintrag + 4), zahl(eintrag + 12)
-        name_start, wert_start = schluessel + name_ab, daten + wert_ab
-        name_ende = roh.find(b"\x00", name_start, daten)
-        if name_start >= daten or name_ende < 0 or wert_start + laenge > groesse:
+    for eintrag in _sfo_eintraege(roh):
+        if eintrag is None:
             continue
-        name = roh[name_start:name_ende].decode("utf-8", "replace")
-        wert = roh[wert_start:wert_start + laenge]
+        name, fmt, wert = eintrag
         if fmt == 0x0204:
             werte[name] = wert.split(b"\x00", 1)[0].decode("utf-8", "replace")
-        elif fmt == 0x0404 and laenge == 4:
+        elif fmt == 0x0404 and len(wert) == 4:
             werte[name] = int.from_bytes(wert, "little", signed=True)
         else:
             # Auch hier gilt der letzte: Ein Eintrag anderer Art (binaer) verdraengt einen frueheren Text desselben

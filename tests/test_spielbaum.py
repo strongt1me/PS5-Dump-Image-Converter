@@ -7,9 +7,11 @@ die Ueberlagerung, der Stempel und die Auswahl aus einer Liste gegen den Gang du
 """
 from __future__ import annotations
 
+import concurrent.futures
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -28,7 +30,10 @@ from mkpfs.exfat_writer import iter_exfat_image              # noqa: E402
 from mkpfs.utils import is_ignored_name                      # noqa: E402
 
 from ps5_validator.utils import ampr_zstdpack as z           # noqa: E402
+from ps5_validator.utils import forge_cli                    # noqa: E402
 from ps5_validator.utils import spielbaum as sb              # noqa: E402
+
+_FORGE = forge_cli.werkzeug_suchen([str(Path(__file__).resolve().parent.parent)])
 
 
 def _zufall(n: int, startwert: int = 1) -> bytes:
@@ -294,6 +299,53 @@ class ExfatBaumTests(_Grundlage):
             fh.write(b"\0" * 4096)
         with self.assertRaises(Exception):
             sb.ExfatBaum(kaputt).dateien()
+
+
+@unittest.skipUnless(_FORGE, "fuer diese Plattform liegt keine Dump-Forge-Befehlszeile bei")
+class Ufs2ImPfsTests(_Grundlage):
+    """Eine ``.ffpfsc``, wie Dump Forge sie als Vorgabe baut: Das PFS traegt nur eine Datei, eine ``.ffpkg`` (UFS2) mit dem Spiel."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.abbild = os.path.join(self.tmp, "spiel.ffpfsc")
+        lauf = subprocess.run([_FORGE, "convert", self.ordner, "--to", "ffpfsc", "-o", self.abbild], capture_output=True,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.assertEqual(0, lauf.returncode, lauf.stderr[-300:])
+
+    def test_ohne_huelle_zeigt_das_pfs_nur_die_eine_datei(self) -> None:
+        with sb.PfsBaum(self.abbild) as baum:
+            self.assertEqual([".ffpkg"], [os.path.splitext(d.rel)[1] for d in baum.dateien()])
+            self.assertEqual("pfs", baum.art)
+
+    def test_mit_huelle_liest_ufs2baum_das_spiel(self) -> None:
+        with sb.Ufs2Baum(self.abbild, huelle=sb.PfsBaum(self.abbild)) as baum:
+            gelesen = {d.rel: _inhalt(d) for d in baum.dateien()}
+        self.assertEqual(SPIEL, {rel: daten for rel, daten in gelesen.items() if rel in SPIEL})
+        self.assertFalse([rel for rel in gelesen if rel not in SPIEL and not rel.startswith("sce_sys/")], "Forge ergaenzt nur Metadaten")
+
+    def test_mehrere_faeden_lesen_zugleich(self) -> None:
+        with sb.Ufs2Baum(self.abbild, huelle=sb.PfsBaum(self.abbild)) as baum:
+            dateien = [d for d in baum.dateien() if d.rel in SPIEL] * 3
+            with concurrent.futures.ThreadPoolExecutor(4) as vorrat:
+                for datei, daten in zip(dateien, vorrat.map(_inhalt, dateien)):
+                    self.assertEqual(SPIEL[datei.rel], daten, datei.rel)
+
+    def test_schliessen_gibt_die_datei_frei(self) -> None:
+        baum = sb.Ufs2Baum(self.abbild, huelle=sb.PfsBaum(self.abbild))
+        baum.dateien()
+        baum.schliessen()
+        os.remove(self.abbild)
+        self.assertFalse(os.path.exists(self.abbild))
+
+    def test_ein_pfs_mit_mehreren_dateien_hat_keine_innere_ansicht(self) -> None:
+        ziel = os.path.join(self.tmp, "flach.ffpfs")
+        self.assertEqual(0, subprocess.run([_FORGE, "convert", self.ordner, "--to", "ffpfs", "-o", ziel], capture_output=True,
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode)
+        with sb.PfsBaum(ziel) as baum:
+            if len(baum.dateien()) == 1:
+                self.skipTest("Forge packt auch hier ein Abbild ein")
+            with self.assertRaises(sb.BaumFehler):
+                baum.innere_ansicht()
 
 
 class UeberlagerTests(_Grundlage):

@@ -1016,10 +1016,10 @@ def einbauten_bewerten(dateien: Iterable[str], *, ordner: Iterable[str] = (),
 
 
 def einbauten_zusammenlegen(backport: dict[str, Any], spiel: dict[str, Any] | None) -> dict[str, Any]:
-    """Backport-Ordner und Spiel zusammen - so liest ShadowMount+ sie ab 1.7beta14a.
+    """Backport-Ordner und Spiel zusammen - so lesen sie ShadowMount+ ab 1.7beta14a und Kraken Mount ab 0.6.3.
 
     Nur ``fakelib`` und ``fakelib`` zaehlen zusammen: Ein ``fakelib2`` im Backport-Ordner bleibt allein, und ein
-    ``fakelib2`` im Spiel liest ShadowMount+ nicht, sobald der Backport-Ordner ein ``fakelib`` hat. Bei der Zielfirmware
+    ``fakelib2`` im Spiel liest keiner von beiden, sobald der Backport-Ordner ein ``fakelib`` hat. Bei der Zielfirmware
     geht der Backport-Ordner vor (gleicher Dateiname: seine Datei gewinnt); nennt er keine, gilt die des Spiels.
 
     Args:

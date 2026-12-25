@@ -121,9 +121,11 @@ from ps5_validator.utils import programm_update
 from ps5_validator.utils import dlc_emu
 from ps5_validator.utils import exfat_werkzeuge
 from ps5_validator.utils import fake_signieren
+from ps5_validator.utils import ps4_paket_signieren
 from ps5_validator.utils import file_io
 from ps5_validator.utils import forge_cli
 from ps5_validator.utils import klog_hinweise
+from ps5_validator.utils import kraken_api
 from ps5_validator.utils import programm_sdk
 from ps5_validator.utils import umbeschriften
 from ps5_validator.utils import quellbericht
@@ -37980,6 +37982,7 @@ class PS5ConverterGUI:
             except (TypeError, ValueError):
                 return vorgabe
 
+        signaturwarnung = ""
         try:
             if format_ == pkg_quelle.ZIEL_PAKET:
                 kraken = str(self._load_setting(ps5_pkg_optionen.FORGE_KRAKEN,
@@ -37992,6 +37995,14 @@ class PS5ConverterGUI:
                     kerne=_zahl(ps5_pkg_optionen.KRAKEN_KERNE, 0), entpacken=entpacken, sony_metadaten=sony_metadaten,
                     zeile=zeile, fortschritt=fortschritt, abbruch=lambda: not self.is_running,
                     popen_extra=self._werkzeug_popen_extra())
+                grund = self._ps4_kennung_grund(erg.pfad)
+                if grund:                            # die Quelle liess sich vorher nicht lesen: so kommt das Paket nicht ins Ziel
+                    self._append_to_log(self._t('log.auto.0088', v0=grund))
+                    return False
+                if self.is_running:
+                    signaturwarnung = self._ps4_paket_nachsignieren(
+                        exe, erg.pfad, quelle, kraken=kraken, melden=zeile, fortschritt=fortschritt,
+                        abbruch=lambda: not self.is_running, popen_extra=self._werkzeug_popen_extra())
             else:
                 erg = forge_cli.bauen(
                     exe, quelle, os.path.join(temp, stamm + "." + format_), format=format_,
@@ -38041,6 +38052,8 @@ class PS5ConverterGUI:
             pruefung = self._t("ps5pkg.forge_check_fast", n=len(erg.pruefungen), menge=self._fmt_bytes(erg.geprueft_bytes),
                                gesamt=self._fmt_bytes(erg.gesamt_bytes), proben=erg.proben)
         self._append_to_log(self._t("pkgquelle.log_forge_fertig", pfad=endgueltig, pruefung=pruefung))
+        if signaturwarnung:
+            self._append_to_log(signaturwarnung + "\n")
         warnung = forge_cli.playgo_warnung(erg, self._t)
         if warnung:
             # Weniger PlayGo-Chunks als das Spiel nutzt: an der Konsole wartet es dann auf einen "Download" (Forum 14.12.2026).
@@ -38059,6 +38072,10 @@ class PS5ConverterGUI:
         laeuft das Paket nicht). Die Kaestchen AMPR EMU, PlayGo, DLC EMU und BACKPORT wirken hier nicht - Forge baut die Quelle, wie
         sie ist, und laesst seit Forge 0.6.0 die AMPR-Laufzeit weg (Kraken Mount stellt sie bereit). Beides steht im Protokoll.
         """
+        grund = self._ps4_kennung_grund(src)
+        if grund:                                    # vor allen Rueckfragen und vor dem langen Bau
+            self._append_to_log(self._t('log.auto.0088', v0=grund))
+            return False
         if self._integration_gewaehlt():
             self._append_to_log(self._t("pkgquelle.log_einbau_wirkt_nicht",
                                         liste=", ".join(self._einbau_liste()) or "-"))
@@ -42170,6 +42187,68 @@ class PS5ConverterGUI:
                            grund=forge_cli.fehler_verstaendlich(konsole_ftp.meldung_text(tausch.fehler, self._t), self._t)))
         elif tausch.fehler:
             logger.debug("NG-Fassung im Abbild nicht lesbar (%s): %s", abbild, tausch.fehler)
+
+    def _ps4_kennung_grund(self, quelle: str) -> str:
+        """Warum aus ``quelle`` kein PS4-Paket werden darf: falsch geformte Kennungen oder Fassungen in der ``param.sfo`` - sonst ``""``.
+
+        Dump Forge uebernimmt sie ungeprueft, Kraken Mount nimmt so ein Paket nicht an, und laut ps4mount hat eine beschaedigte
+        ``param.sfo`` eine Konsole ausgeschaltet (:func:`param_check.sfo_paketmaengel`). Gefragt wird vor dem Bau (Ordner oder Abbild) und
+        am fertigen Paket, bevor es ins Ziel kommt. Eine unlesbare Quelle haelt den Bau nicht auf: Das Paket selbst wird noch geprueft.
+        """
+        try:
+            maengel = ps4_paket_signieren.falsche_kennungen(quelle)
+        except Exception:  # noqa: BLE001 - die Pruefung darf nie den Bau eines gesunden Spiels verhindern
+            logger.warning("Kennungen der param.sfo nicht lesbar: %s", quelle, exc_info=True)
+            return ""
+        teile = []
+        for feld, wert, beispiel in maengel:
+            if not feld:
+                teile.append(self._t("ps4sign.kennung_kaputt"))
+            elif wert is None:
+                teile.append(self._t("ps4sign.kennung_fehlt", feld=feld, beispiel=beispiel))
+            else:
+                sichtbar = "".join(z if z.isprintable() else "·" for z in wert[:40])
+                teile.append(self._t("ps4sign.kennung_wert", feld=feld, wert=sichtbar, beispiel=beispiel))
+        return self._t("ps4sign.kennung_abgelehnt", liste="; ".join(teile)) if teile else ""
+
+    def _ps4_paket_nachsignieren(self, exe: str, paket: str, quelle: str, *, kraken: str, melden: Callable[[str], None],
+                                 fortschritt: Callable[[int, str], None] | None = None,
+                                 abbruch: Callable[[], bool] | None = None, popen_extra: dict | None = None) -> str:
+        """Nach einem PS4-Paket von Dump Forge: einfache ELF darin signieren, Kopien eines Dumpers herausnehmen.
+
+        Dump Forge bis 0.7.2 signiert nur die Programme von PS5-Spielen; ein PS4-Paket mit einer einfachen ELF startet nicht
+        (CE-100008-9). Die Arbeit und die Messung: :mod:`ps4_paket_signieren`. Ohne Rueckfrage, wie Forge es bei PS5-Spielen tut - die
+        Quelle bleibt unberuehrt. Fuer beide Wege, die Forge Pakete bauen lassen: Aufgaben 5 und 6 (:meth:`_forge_umwandeln`, auch
+        Sammelkonvertierung und Kommandozeile) und die Seite "PKG / FPKG" (``Ps5PkgFenster._lauf_bauen_forge``).
+
+        Returns:
+            Eine Warnung fuer das Ende des Laufs, wenn im Paket etwas unsigniert bleibt, sonst ``""``.
+
+        Raises:
+            ps5_pkg_werkzeug.Fehler: ``abgebrochen``.
+        """
+        def vorher(programme: int, kopien: int) -> None:
+            if programme:
+                melden(self._t("ps4sign.start", count=programme))
+            if kopien:
+                melden(self._t("ps4sign.start_kopien", count=kopien))
+
+        erg = ps4_paket_signieren.nachtragen(exe, paket, quelle, kraken=kraken if kraken in forge_cli.KRAKEN_STUFEN else "fast",
+                                             melden=vorher, zeile=melden, fortschritt=fortschritt, abbruch=abbruch,
+                                             popen_extra=popen_extra)
+        if erg.signiert or erg.weggelassen:
+            melden(self._t("ps4sign.fertig", count=len(erg.signiert), kopien=len(erg.weggelassen)))
+        if erg.platz:
+            grund = self._t("ps4sign.platz", noetig=self._fmt_bytes(erg.platz[0]), frei=self._fmt_bytes(erg.platz[1]))
+        else:
+            grund = forge_cli.fehler_verstaendlich(konsole_ftp.meldung_text(erg.grund, self._t), self._t)
+        if erg.offen:
+            return self._t("ps4sign.offen", count=len(erg.offen), beispiel=erg.offen[0], grund=grund)
+        if erg.ungeprueft:
+            return self._t("ps4sign.ungeprueft", grund=grund or self._t("ps4sign.kein_spiel"))
+        if erg.kopien_bleiben:
+            melden(self._t("ps4sign.kopien_bleiben", count=len(erg.kopien_bleiben), grund=grund))
+        return ""
 
     def _ampr_ng_angebot(self) -> str:
         """Die NG-Fassung, die die Rueckfrage mit Asset-Packs anbieten darf - ``""``, wenn es keine gibt.
@@ -55113,7 +55192,7 @@ class PS5ConverterGUI:
         return ergebnis
 
     def _bibliothek_ps5_einbauten(self, ftp, eintraege, *, generation=None,
-                                  fortschritt=None, sm_fassung=None) -> dict[str, dict]:
+                                  fortschritt=None, sm_fassung=None, kraken_stand=None) -> dict[str, dict]:
         """Die Einbauten der Konsoleneintraege - ueber eine offene FTP-Verbindung.
 
         Nach der Reihenfolge von ShadowMount+ 1.7beta2 (am Quelltext
@@ -55123,22 +55202,35 @@ class PS5ConverterGUI:
         Kennung, gewinnt der des Spiels. Traegt es keinen Bibliotheksordner,
         zaehlt der des Spiels. In ein Abbild oder ein installiertes Paket
         sieht FTP nicht hinein - ohne ``backports`` bleibt die Frage dort offen.
-        Ab ShadowMount+ 1.7beta14a zaehlen die ``fakelib`` beider zusammen
-        (``bibliothek.einbauten_zusammenlegen``).
+        Ab ShadowMount+ 1.7beta14a und Kraken Mount 0.6.3 zaehlen die ``fakelib``
+        beider zusammen (``bibliothek.einbauten_zusammenlegen``).
         Nur Verzeichnislisten, keine Datei wird uebertragen.
 
         Args:
             sm_fassung: Liefert die Fassung des laufenden ShadowMount+ (leer: unbekannt)
                 oder ``None``. Gefragt wird hoechstens einmal und nur, wenn es einen
-                Backport-Ordner mit ``fakelib`` gibt.
+                Backport-Ordner mit ``fakelib`` oder einen Spielordner mit AMPR EMU gibt.
+            kraken_stand: Liefert den Stand von Kraken Mount (``kraken_api.stand``) oder ``None``.
+                Gefragt wird hoechstens einmal und nur, wenn ShadowMount+ keine Fassung nennt -
+                Kraken Mount bindet Spiele nur ein, solange es nicht laeuft.
             fortschritt: Die ``SuchlaufAnzeige`` oder ``None``; gemeldet wird die
                 Stufe ``einbauten`` je Eintrag. Beendet wird sie hier nicht - das
                 tut der Lader, der diese Methode ruft.
 
         Returns:
             ``{pfad: ergebnis}`` im Format von :meth:`_bibliothek_einbauten`,
-            bei einem Treffer ueber ``backports`` zusaetzlich ``"ueber"``.
+            bei einem Treffer ueber ``backports`` zusaetzlich ``"ueber"``; ``"kraken_ampr"``, wenn
+            Kraken Mount beim Start seine eigene ampr-emu-ng ueber die gefundene legt.
         """
+        einbinder: "list[tuple[str, Any]]" = []
+
+        def _einbinder() -> "tuple[str, Any]":
+            """(Fassung von ShadowMount+, Stand von Kraken Mount) - einmal gefragt, wenn es gebraucht wird."""
+            if not einbinder:
+                sm = str(sm_fassung() or "") if sm_fassung else ""
+                einbinder.append((sm, kraken_stand() if kraken_stand and not sm else None))
+            return einbinder[0]
+
         pruefen = self._ist_ampr_asset_datei
         ueberlagert = bibliothek_bestand.backports_auf_konsole(
             ftp, self._AMPR_GEN_SCANPFADE, ist_ordner=self._ampr_ftp_is_dir,
@@ -55171,7 +55263,8 @@ class PS5ConverterGUI:
                     ergebnis = {"zustand": "unbekannt", "grund": "unlesbar"}
                 elif auswertung.get("ordner"):
                     if auswertung["ordner"] == sm_gen.FAKELIB and zusammen is None:
-                        zusammen = sm_gen.backport_legt_zusammen(sm_fassung() if sm_fassung else "")
+                        sm, kraken = _einbinder()
+                        zusammen = sm_gen.backport_legt_zusammen(sm, kraken.fassung if kraken else "")
                     mit_spiel = bool(zusammen) and auswertung["ordner"] == sm_gen.FAKELIB
                     im_spiel = None
                     if art == "folder" and (mit_spiel or not auswertung.get("assetpack")):
@@ -55194,6 +55287,10 @@ class PS5ConverterGUI:
                             "grund": ("installiert" if art == "installiert"
                                       else "konsole_abbild" if art != "folder"
                                       else "unlesbar")}
+            if art == "folder" and ergebnis.get("ampr") and not kennung.startswith("CUSA"):
+                kraken = _einbinder()[1]
+                if kraken is not None and kraken.setzt_ampr(kennung, bool(ergebnis.get("assetpack"))):
+                    ergebnis["kraken_ampr"] = True
             ergebnisse[pfad] = ergebnis
         return ergebnisse
 
@@ -57590,7 +57687,8 @@ class PS5ConverterGUI:
                 try:
                     ergebnisse = self._bibliothek_ps5_einbauten(
                         ftp, offen_einbau, generation=generation, fortschritt=fortschritt,
-                        sm_fassung=lambda: self._bibliothek_sm_fassung(host))
+                        sm_fassung=lambda: self._bibliothek_sm_fassung(host),
+                        kraken_stand=lambda: kraken_api.stand(host))
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Bibliothek: Einbauten auf der PS5 (%s)", exc)
             for eintrag in list(offen_einbau):
@@ -59213,6 +59311,8 @@ class PS5ConverterGUI:
                 zusatz.append(self._t("library.einbauten_zusatz.mit_spiel"))
             elif ergebnis.get("spiel_offen"):
                 zusatz.append(self._t("library.einbauten_zusatz.spiel_offen"))
+            if ergebnis.get("kraken_ampr"):
+                zusatz.append(self._t("library.einbauten_zusatz.kraken_ampr"))
             if ergebnis.get("verdeckt"):
                 zusatz.append(self._t("library.einbauten_zusatz.verdeckt"))
             elif ergebnis.get("ordner") == "fakelib2":

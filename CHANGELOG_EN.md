@@ -6,6 +6,16 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.12 – in preparation
+
+- **Fixed:** Packages (`.pkg`) made from PS4 games did not start (CE-100008-9) if the game's programs were unsigned. The program now signs them in the finished package – in Tasks 5 and 6, in the batch conversion, on the “PKG / FPKG” page and from the command line. The PS4 package is written once more for this.
+- **Fixed:** In older PS4 games the program did not recognize an unsigned `eboot.bin`. It is now found and signed.
+- **New:** Before building a PS4 package, the program checks the title ID, the content ID and the version entries in `param.sfo`. If one is wrong (for example `1.14` instead of `01.14`), no package is built and the log names the wrong entry. Kraken Mount does not accept such packages.
+- **Changed:** Unsigned copies that a dumper leaves under `decrypted/` no longer trigger the question about signing, and they are left out of PS4 packages.
+- **Changed:** Library, source “PS5”: if Kraken Mount 0.6.3 or newer runs instead of ShadowMount+, the `fakelib` of the backport folder and that of the game count together too. If Kraken Mount uses its own AMPR EMU NG for a game folder, the details say so.
+
+---
+
 ## v2.0.11 – 2026-12-25
 
 - **Changed:** The cards of the library now carry only the buttons you need there: on the computer “Copy”, “Move”, “Convert” and “Open path”, for the PS5 “Download to PC” and, on the running game, “Close game”.

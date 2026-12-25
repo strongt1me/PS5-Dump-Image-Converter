@@ -3258,12 +3258,16 @@ class Ps5PkgFenster:
                 self._z["schritt_text"] = self._forge_stufe_text(stufe)
 
         paket = temp = ""            # ``paket``: erst gesetzt, wenn Dump Forge das Paket fertig geschrieben hat (siehe ``_paket_behalten``)
+        signaturwarnung = ""
         try:
             temp = str(bau.get("temp") or "")
             abbild = str(bau.get("format") or "pkg")
             name = str(bau.get("name") or "") or self._forge_dateiname(info)
             kraken = str(self._einstellung(opt.FORGE_KRAKEN, opt.STANDARD[opt.FORGE_KRAKEN]))
             if abbild == "pkg":
+                grund = self.g._ps4_kennung_grund(info.pfad)      # vor dem langen Bau; wie Aufgabe 5 und 6
+                if grund:
+                    raise wz.Fehler(grund)
                 self._bilder_melden(info)
                 erg = forge.bauen(
                     self._werkzeug_forge(), info.pfad, os.path.join(temp, name),
@@ -3274,6 +3278,15 @@ class Ps5PkgFenster:
                     entpacken=str(bau.get("entpacken") or ""), sony_metadaten=bool(bau.get("sony_metadaten")),
                     zeile=self._melden, fortschritt=fortschritt, abbruch=lambda: self._abbruch,
                     popen_extra=self._popen_extra())
+                grund = self.g._ps4_kennung_grund(erg.pfad)
+                if grund:
+                    raise wz.Fehler(grund)
+                if not self._abbruch:
+                    # Einfache ELF in einem PS4-Paket signieren (Dump Forge tut es nur bei PS5-Spielen), noch im Arbeitsordner; wie
+                    # Aufgabe 5 und 6, ``PS5ConverterGUI._ps4_paket_nachsignieren``.
+                    signaturwarnung = self.g._ps4_paket_nachsignieren(
+                        self._werkzeug_forge(), erg.pfad, info.pfad, kraken=kraken, melden=self._melden, fortschritt=fortschritt,
+                        abbruch=lambda: self._abbruch, popen_extra=self._popen_extra())
             else:
                 # Ein Abbild aus einem Paket: Die Felder KOMPRESSION (PFS), WORKER-THREADS und PRUEFUNG der Karte gelten
                 # (dieselben Einstellungen wie in den Aufgaben 1 bis 6, gelesen aus dem Speicher - nie eine Tk-Variable im Faden).
@@ -3349,7 +3362,8 @@ class Ps5PkgFenster:
             pruefung = t("ps5pkg.forge_check_fast", n=len(erg.pruefungen), menge=self._fmt(erg.geprueft_bytes),
                          gesamt=self._fmt(erg.gesamt_bytes), proben=erg.proben)
         return {"ok": True, "text": endgueltig, "ausgabe": ziel, "pkg": endgueltig, "pruefung": pruefung, "befund": False,
-                "warnung": forge.playgo_warnung(erg, t), "metadaten": forge.metadaten_satz(erg, t)}
+                "warnung": "\n".join(w for w in (signaturwarnung, forge.playgo_warnung(erg, t)) if w),
+                "metadaten": forge.metadaten_satz(erg, t)}
 
     def _job_starten(self, art: str, ziel_funktion, info: "wz.PaketInfo", ziel: str, vorher_leeren: str = "") -> None:
         # Der Haken "Quelle nach Erfolg loeschen": vor dem Start bestaetigen, nie still. Abbrechen startet nichts.

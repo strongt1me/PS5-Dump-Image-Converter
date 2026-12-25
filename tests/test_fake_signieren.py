@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Unsignierte PS5-ELF erkennen und fake-signieren (wie ps5-dump-forge v0.5.4)."""
+"""Unsignierte PS5- und PS4-ELF erkennen und fake-signieren (wie ps5-dump-forge v0.5.4; PS4 und ``decrypted/`` seit 25.12.2026)."""
 from __future__ import annotations
 
 import os
@@ -37,7 +37,8 @@ class ErkennenTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(fs.ist_ausfuehrbar(name), name)
 
-    def test_nur_die_ps5_typen_gelten_als_unsigniert(self) -> None:
+    def test_nur_die_sony_typen_gelten_als_unsigniert(self) -> None:
+        self.assertTrue(fs.ist_unsigniert(_elf(fs.ET_SCE_EXEC)[:0x12]), "0xFE00: die eboot.bin aelterer PS4-Spiele")
         self.assertTrue(fs.ist_unsigniert(_elf(fs.ET_SCE_EXEC_ASLR)[:0x12]))
         self.assertTrue(fs.ist_unsigniert(_elf(fs.ET_SCE_DYNAMIC)[:0x12]))
         self.assertFalse(fs.ist_unsigniert(_elf(2)[:0x12]), "gewoehnliches ELF-Programm (ET_EXEC)")
@@ -84,6 +85,43 @@ class FindenTests(_Ordner):
 
     def test_leerer_oder_fehlender_ordner(self) -> None:
         self.assertEqual([], fs.unsignierte_finden(str(self.w / "gibt_es_nicht")))
+
+
+class DumperKopienTests(_Ordner):
+    """``decrypted/<Pfad>`` ist die Kopie eines Dumpers, wenn das Spiel selbst eine Datei ``<Pfad>`` hat - sonst gehoert sie zum Spiel."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.w / "decrypted" / "fakelib").mkdir(parents=True)
+        (self.w / "decrypted" / "eboot.bin").write_bytes(_elf(fs.ET_SCE_EXEC))
+        (self.w / "decrypted" / "libgut.prx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))      # im Spiel liegt die signierte
+        (self.w / "decrypted" / "fakelib" / "libSceAmpr.sprx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))
+
+    def test_kopien_zaehlen_nicht_eine_datei_ohne_gegenstueck_schon(self) -> None:
+        self.assertEqual(["eboot.bin", "fakelib/libSceAmpr.sprx"], fs.unsignierte_finden(str(self.w)))
+        (self.w / "decrypted" / "eigen.prx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))
+        self.assertEqual(["decrypted/eigen.prx", "eboot.bin", "fakelib/libSceAmpr.sprx"], sorted(fs.unsignierte_finden(str(self.w))))
+
+    def test_ist_nur_die_kopie_unsigniert_gibt_es_nichts_zu_tun(self) -> None:
+        fs.signieren(str(self.w), ["eboot.bin", "fakelib/libSceAmpr.sprx"])
+        self.assertEqual([], fs.unsignierte_finden(str(self.w)))
+
+    def test_nur_eine_gewoehnliche_datei_ist_ein_gegenstueck(self) -> None:
+        (self.w / "decrypted" / "m.prx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))
+        (self.w / "m.prx").mkdir()
+        self.assertIn("decrypted/m.prx", fs.unsignierte_finden(str(self.w)), "ein Ordner gleichen Namens zaehlt nicht")
+        (self.w / "decrypted" / "v.prx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))
+        try:
+            os.symlink(self.w / "libgut.prx", self.w / "v.prx")
+        except (OSError, NotImplementedError):
+            self.skipTest("Verknuepfung nicht anlegbar (Rechte)")
+        self.assertIn("decrypted/v.prx", fs.unsignierte_finden(str(self.w)), "ein Verweis auch nicht")
+
+    def test_dieselbe_regel_fuer_eine_dateiliste(self) -> None:
+        liste = ["eboot.bin", "a/b.prx", "decrypted/eboot.bin", "Decrypted/a/b.prx", "decrypted/nur_hier.prx", "decrypted",
+                 "x/decrypted/eboot.bin", "decrypted/decrypted/eboot.bin"]
+        self.assertEqual({"decrypted/eboot.bin", "Decrypted/a/b.prx", "decrypted/decrypted/eboot.bin"}, fs.dumper_kopien(liste))
+        self.assertEqual(set(), fs.dumper_kopien([]))
 
 
 class SignierenTests(_Ordner):

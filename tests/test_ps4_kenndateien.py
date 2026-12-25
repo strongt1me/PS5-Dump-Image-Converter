@@ -900,6 +900,42 @@ class ErgaenzenTests(_Spielordner):
         zu_viele = bytearray(sfo_bauen({"A": "x"}))
         zu_viele[16:20] = struct.pack("<I", 0x10000000)
         self.assertEqual({}, pc.sfo_werte(bytes(zu_viele)), "Eine Tabelle, die nicht in die Datei passt, gilt nicht.")
+        self.assertEqual([("", None, "")], pc.sfo_paketmaengel(bytes(zu_viele)))
+
+    PAKET = {"TITLE_ID": "CUSA12345", "CONTENT_ID": "UP0000-CUSA12345_00-ABCDEFGH00000000", "APP_VER": "01.14", "VERSION": "01.00"}
+
+    def _maengel(self, **anders) -> "list[tuple]":
+        return pc.sfo_paketmaengel(sfo_bauen({k: v for k, v in {**self.PAKET, **anders}.items() if v is not None}))
+
+    def test_was_nicht_in_ein_ps4_paket_darf(self) -> None:
+        """Dieselben Regeln wie ``sfo_check`` in Kraken Mount; Dump Forge 0.7.2 baut mit "1.14" ohne Meldung (25.12.2026)."""
+        self.assertEqual([], self._maengel())
+        for wert in ("1.14", "1.1", "abc", "", "01.140", "01,14", " 01.14", "01.14\n", "٠١.١٤", 114):
+            for feld in ("APP_VER", "VERSION"):
+                with self.subTest(feld=feld, wert=wert):
+                    self.assertEqual([(feld, "01.00")], [(m[0], m[2]) for m in self._maengel(**{feld: wert})])
+        for wert in ("cusa12345", "CUSA1234", "CUSA123456", "", 5):
+            with self.subTest(title_id=wert):
+                self.assertEqual(["TITLE_ID"], [m[0] for m in self._maengel(TITLE_ID=wert)])
+        for wert in ("UP0000-CUSA12345_00-abcdefgh00000000", "UP0000-CUSA12345_00-0", "UP0000-CUSA12345-00-ABCDEFGH00000000"):
+            with self.subTest(content_id=wert):
+                self.assertEqual([("CONTENT_ID", wert)], [m[:2] for m in self._maengel(CONTENT_ID=wert)])
+
+    def test_die_versionen_duerfen_fehlen_die_kennungen_nicht(self) -> None:
+        self.assertEqual([], self._maengel(APP_VER=None, VERSION=None))
+        self.assertEqual([("TITLE_ID", None), ("CONTENT_ID", None)], [m[:2] for m in self._maengel(TITLE_ID=None, CONTENT_ID=None)])
+
+    def test_title_id_und_content_id_gehoeren_zusammen(self) -> None:
+        fremd = "UP0000-CUSA99999_00-ABCDEFGH00000000"
+        self.assertEqual([("CONTENT_ID", fremd, self.PAKET["CONTENT_ID"])], self._maengel(CONTENT_ID=fremd))
+
+    def test_mehrere_maengel_stehen_alle_da_und_eine_kaputte_datei_ist_einer(self) -> None:
+        self.assertEqual(["APP_VER", "VERSION"], [m[0] for m in self._maengel(APP_VER="1.0", VERSION="1.0")])
+        for roh in (b"", b"\x00PSF", b"kein sfo" * 20):
+            self.assertEqual([("", None, "")], pc.sfo_paketmaengel(roh))
+        daten = bytearray(sfo_bauen(self.PAKET))
+        daten[20 + 4:20 + 8] = (1 << 20).to_bytes(4, "little")          # der erste Wert reicht ueber das Dateiende hinaus
+        self.assertEqual([("", None, "")], pc.sfo_paketmaengel(bytes(daten)))
 
 
 class NachbarstellenTests(_Spielordner):

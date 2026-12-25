@@ -508,6 +508,23 @@ class PfsBaum(_Baum):
                 raise BaumFehler("%s: %s" % (eintrag.rel_path, _fehlertext(exc))) from exc
         return lesen
 
+    def innere_ansicht(self) -> Any:
+        """Eine Ansicht (``seek``/``read``) auf die einzige Datei eines flachen PFS, fuer den Faden, der sie holt.
+
+        Dump Forge legt in eine ``.ffpfsc`` als Vorgabe eine ``.ffpkg`` (UFS2). Dieser Baum loest nur exFAT und PFS selbst auf und zeigt
+        dann die eine Datei; :class:`Ufs2Baum` liest mit ``huelle`` darin weiter.
+
+        Raises:
+            BaumFehler: Das PFS hat nicht genau eine Datei.
+        """
+        if len(self.dateien()) != 1 or self.art != "pfs" or self._flach is None:
+            raise BaumFehler("kein PFS mit genau einem inneren Abbild: %s" % self.pfad)
+        kopf, inodes, pfade = self._flach
+        try:
+            return self._pfs._LogicalFileView(self._stapel()[0], kopf, inodes[next(iter(pfade.values()))])
+        except (OSError, *self._fehler_arten) as exc:
+            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
+
     def _pfs_leser(self, kopf: Any, inode: Any, rel: str) -> Callable[[int], Iterator[bytes]]:
         def lesen(stueck: int) -> Iterator[bytes]:
             try:
@@ -550,14 +567,19 @@ class Ufs2Baum(_Baum):
     ohne Dokan und ohne Administratorrechte. Jeder Faden bekommt seinen eigenen Dateigriff und Leser.
 
     Verweise, Geraete und Pipes im Abbild zaehlen nicht, stehen aber in ``uebersprungen`` (wie bei :class:`OrdnerBaum`).
+
+    Mit ``huelle`` (ein :class:`PfsBaum` zu derselben Datei) liegt das UFS2 als einzige Datei in einem PFS - so baut Dump Forge eine
+    ``.ffpfsc``. Der Baum uebernimmt die Huelle und schliesst sie mit.
     """
 
-    def __init__(self, pfad: str, ignoriert: "Callable[[str], bool] | None" = None) -> None:
+    def __init__(self, pfad: str, ignoriert: "Callable[[str], bool] | None" = None, huelle: "PfsBaum | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
             raise BaumFehler("keine Datei: %s" % self.pfad)
         from ps5_validator.utils import ufs2_dateisystem                  # noqa: PLC0415
         self._modul = ufs2_dateisystem
+        self._huelle = huelle
+        self._fehler_arten = (ufs2_dateisystem.Ufs2Fehler, OSError, *(huelle._fehler_arten if huelle is not None else ()))
         self._ignoriert = ignoriert
         self._lokal = threading.local()
         self._griffe: list[Any] = []
@@ -578,6 +600,9 @@ class Ufs2Baum(_Baum):
         if leser is None:
             if self._geschlossen:
                 raise BaumFehler("Lesebaum ist geschlossen")
+            if self._huelle is not None:
+                leser = self._lokal.leser = self._modul.Ufs2Leser(self._huelle.innere_ansicht())
+                return leser
             fh = open(self.pfad, "rb")
             try:
                 leser = self._modul.Ufs2Leser(fh)
@@ -594,7 +619,7 @@ class Ufs2Baum(_Baum):
             return self._dateien
         try:
             baum = self._leser().baum()
-        except (self._modul.Ufs2Fehler, OSError) as exc:
+        except self._fehler_arten as exc:
             raise BaumFehler("UFS2-Abbild nicht lesbar: %s" % exc) from exc
         gefunden = [BaumDatei(e.rel, int(e.groesse), self._datei_leser(e.inode, e.rel)) for e in baum.dateien
                     if self._ignoriert is None or not any(self._ignoriert(t) for t in e.rel.split("/"))]
@@ -613,7 +638,7 @@ class Ufs2Baum(_Baum):
             leser = self._leser()
             try:
                 yield from leser.lesen(leser.inode(nummer), stueck)
-            except (self._modul.Ufs2Fehler, OSError, ValueError) as exc:      # ValueError: der Griff wurde (Abbruch) schon geschlossen
+            except (*self._fehler_arten, ValueError) as exc:      # ValueError: der Griff wurde (Abbruch) schon geschlossen
                 raise BaumFehler("%s: %s" % (rel, exc)) from exc
         return lesen
 
@@ -638,6 +663,8 @@ class Ufs2Baum(_Baum):
             except OSError:
                 pass
         self._lokal = threading.local()
+        if self._huelle is not None:
+            self._huelle.schliessen()
 
 
 class UeberlagerBaum(_Baum):

@@ -324,6 +324,7 @@ class AufgabenRueckfrageTests(unittest.TestCase):
                 gui._quellfakten_der_quelle = lambda src: _Fakten(True)
                 gui._quellgroesse_ermitteln = lambda src: 0
                 gui._paket_ziel_stamm = lambda src: "Spiel"
+                gui._ps4_kennung_grund = lambda quelle: ""
                 gui._sony_metadaten_klaeren = lambda src, fakten: APP.PS5ConverterGUI._sony_metadaten_klaeren(gui, src, fakten)
                 gui._forge_umwandeln = mock.Mock(return_value=True)
                 self.assertTrue(APP.PS5ConverterGUI._mode_zu_paket(gui, "C:/Spiele/PPSA01557", "C:/Ziel"))
@@ -340,6 +341,8 @@ class AufgabenRueckfrageTests(unittest.TestCase):
             gui._temp_ordner_anlegen = lambda praefix, dst: tempfile.mkdtemp(prefix=praefix, dir=dst)
             gui._forge_stufe_text = lambda x: x
             gui._load_setting = lambda schluessel, vorgabe=None: vorgabe
+            gui._ps4_paket_nachsignieren = lambda *a, **kw: ""
+            gui._ps4_kennung_grund = lambda quelle: ""
 
             def bauen(exe, quelle, ziel, **kw):
                 open(ziel, "wb").close()
@@ -495,6 +498,8 @@ class PaketFensterRueckfrageTests(unittest.TestCase):
             fenster._abbruch = False
             fenster._einstellung = lambda schluessel, vorgabe=None: vorgabe
             fenster._fmt = lambda n: "%d B" % n
+            fenster.g._ps4_paket_nachsignieren.return_value = ""
+            fenster.g._ps4_kennung_grund.return_value = ""
 
             def bauen(exe, quelle, ziel_datei, **kw):
                 Path(ziel_datei).write_bytes(b"\x7fFIH")

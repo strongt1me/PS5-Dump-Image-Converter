@@ -119,15 +119,23 @@ BACKPORT_RUECKFALL = "/data/homebrew"
 #: die erste veroeffentlichte Fassung damit.
 BACKPORT_ZUSAMMEN_AB = "1.7beta14"
 
+#: Dasselbe bei Kraken Mount: bis 0.6.2 zaehlte nur der Backport-Ordner, ab 0.6.3 liegt er ueber dem ``fakelib`` des Spiels
+#: (``merges_game_lib`` in ``cache.rs``, Quelltext v0.6.3 gelesen am 25.12.2026). Es bindet Spiele nur ein, wenn ShadowMount+ nicht laeuft.
+KRAKEN_ZUSAMMEN_AB = "0.6.3"
 
-def backport_legt_zusammen(fassung: str = "") -> bool:
-    """Zaehlen das ``fakelib`` des Backport-Ordners und das des Spiels in dieser Fassung zusammen?
+
+def backport_legt_zusammen(fassung: str = "", kraken: str = "") -> bool:
+    """Zaehlen das ``fakelib`` des Backport-Ordners und das des Spiels zusammen - bei dem Einbinder, der auf der Konsole laeuft?
 
     Args:
         fassung: Was die Konsole als ``shadowmount_version`` nennt. Leer oder unlesbar heisst: unbekannt - dann gilt die
             Regel der Fassung, die dem Programm beiliegt (1.7beta14a, also ja).
+        kraken: Die Fassung von Kraken Mount (``kraken_api.stand``). Zaehlt nur, wenn ShadowMount+ keine nennt.
     """
     from ps5_validator.utils import werkzeug_updates
+    if not str(fassung or "").strip():
+        schluessel = werkzeug_updates.fassungsschluessel(str(kraken or "").strip())
+        return not schluessel or schluessel >= werkzeug_updates.fassungsschluessel(KRAKEN_ZUSAMMEN_AB)
     text = str(fassung or "").strip()
     eintrag = werkzeug_updates.werkzeug("shadowmountplus")
     if eintrag is not None:

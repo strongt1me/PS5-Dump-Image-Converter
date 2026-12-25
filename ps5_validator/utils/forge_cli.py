@@ -28,7 +28,7 @@ import re
 import stat
 import sys
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterable
 
 from . import konsole_ftp
 from . import param_check
@@ -809,6 +809,7 @@ EIGENE_SAETZE = {
     "kein_ergebnis": "Dump Forge meldet kein Ergebnis: {grund}",
     "ausgabe_fehlt": "Dump Forge meldet Erfolg, aber die Ausgabedatei fehlt: {pfad}",
     "ng_nicht_drin": "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng {fassung}",
+    "ps4_nicht_drin": "Dump Forge meldet Erfolg, im Paket steht aber noch die alte Datei {datei}",
     "weitere_zeilen": "... und {n} weitere Zeilen dieser Art",
 }
 
@@ -1187,18 +1188,40 @@ def ng_aelter(im_spiel: str, neueste: str) -> bool:
     return bool(ist and neu and ist < neu)
 
 
-def edit_argumente(abbild: str, hinzu, *, neu_schreiben: bool = False) -> "list[str]":
+def edit_argumente(abbild: str, hinzu, *, neu_schreiben: bool = False, loeschen: "Iterable[str]" = (), kraken: str = "",
+                   ausgabe: str = "") -> "list[str]":
     """Die Argumente fuer ``ps5-dump-forge edit <abbild> --add <von>:<nach> ...`` (rein, ohne Start).
 
-    ``hinzu``: Paare (Datei auf dem Rechner, Spielpfad mit ``/``). Forge trennt am **ersten** Doppelpunkt, ein Laufwerk (``C:\\x``)
-    bleibt dabei auf der linken Seite (Hilfetext). ``neu_schreiben``: ``--rebuild`` (:data:`EDIT_NEU_SCHREIBEN`).
+    ``hinzu``: Paare (Datei oder Ordner auf dem Rechner, Spielpfad mit ``/``). Forge trennt am **ersten** Doppelpunkt, ein Laufwerk
+    (``C:\\x``) bleibt dabei auf der linken Seite (Hilfetext). ``neu_schreiben``: ``--rebuild`` (:data:`EDIT_NEU_SCHREIBEN`).
+
+    ``loeschen``: Dateien oder Ordner im Spiel; ein Pfad, den es dort nicht gibt, laesst ``edit`` scheitern (gemessen 25.12.2026).
+    ``kraken``: Kompressionsstufe eines Pakets - ohne sie nimmt ``edit`` die staerkste, nicht die des Baus. ``ausgabe``: in eine neue
+    Datei schreiben, das Abbild bleibt unberuehrt.
     """
     argumente = ["edit", abbild]
     for von, nach in hinzu:
         argumente += ["--add", "%s:%s" % (von, str(nach).replace("\\", "/").lstrip("/"))]
+    for pfad in loeschen:
+        argumente += ["--delete", pfad]
     if neu_schreiben:
         argumente.append("--rebuild")
+    if kraken in KRAKEN_STUFEN:
+        argumente += ["--kraken", kraken]
+    if ausgabe:
+        argumente += ["-o", ausgabe]
     return argumente
+
+
+def aendern(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Zeile | None" = None,
+            fortschritt: "Callable[[int, str], None] | None" = None, abbruch: "_Abbruch | None" = None,
+            popen_extra: "dict | None" = None) -> ForgeBau:
+    """Startet ``edit`` mit den Argumenten aus :func:`edit_argumente`; ``ziel`` ist die Datei, die danach da sein muss.
+
+    Raises:
+        wz.Fehler: ``abgebrochen`` oder Forges Fehlermeldung.
+    """
+    return _ausfuehren(werkzeug, argumente, ziel, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
 
 
 def ng_einsetzen(werkzeug: str, abbild: str, laufzeit: str, neueste: str, *, zeile: "_Zeile | None" = None,

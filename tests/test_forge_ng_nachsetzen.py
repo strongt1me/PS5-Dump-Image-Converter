@@ -79,6 +79,13 @@ class ReineTeileTests(unittest.TestCase):
         self.assertEqual(["edit", "a.ffpfsc", "--add", "x:fakelib/y", "--rebuild"],
                          fc.edit_argumente("a.ffpfsc", [("x", "\\fakelib\\y")], neu_schreiben=True))
 
+    def test_die_argumente_von_edit_mit_loeschen_stufe_und_neuer_datei(self) -> None:
+        self.assertEqual(["edit", "a.pkg", "--add", "C:\\t\\eboot.bin:eboot.bin", "--delete", "decrypted", "--delete", "x/y.prx", "--rebuild",
+                          "--kraken", "fast", "-o", "b.pkg"],
+                         fc.edit_argumente("a.pkg", [("C:\\t\\eboot.bin", "eboot.bin")], loeschen=["decrypted", "x/y.prx"], kraken="fast",
+                                           ausgabe="b.pkg", neu_schreiben=True))
+        self.assertNotIn("--kraken", fc.edit_argumente("a.pkg", [], kraken="unbekannt"))
+
     def test_nur_pfs_abbilder_werden_neu_geschrieben(self) -> None:
         self.assertEqual({"ffpfs", "ffpfsc"}, set(fc.EDIT_NEU_SCHREIBEN))
         self.assertTrue(set(fc.EDIT_NEU_SCHREIBEN) <= set(fc.ABBILD_ZIELE))

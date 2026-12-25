@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Unsignierte PS5-Programme (einfache ELF) in fake-signierte SELF verwandeln.
+"""Unsignierte PS5- und PS4-Programme (einfache ELF) in fake-signierte SELF verwandeln.
 
 Der Lader der PS5 lehnt ein einfaches ELF ab: Ein Spiel, dessen ``eboot.bin`` und Module als blosse ELF-Dateien
-vorliegen (``e_type`` ``0xFE10`` oder ``0xFE18``), startet nie. ps5-dump-forge schreibt solche Programme seit v0.5.4
-bei jeder Umwandlung als fake-signierte SELF; hier ist dieselbe Arbeit, mit dem vorhandenen Nachbau von
+vorliegen (``e_type`` ``0xFE00``, ``0xFE10`` oder ``0xFE18``), startet nie - ein PS4-Spiel meldet dann CE-100008-9
+(quer3q/ps5-dump-forge, Issue 131; ``0xFE00`` traegt die ``eboot.bin`` aelterer PS4-Spiele). ps5-dump-forge schreibt solche
+Programme seit v0.5.4 bei jeder Umwandlung als fake-signierte SELF, bis einschliesslich v0.7.2 aber nur bei PS5-Spielen (fuer
+PS4-Pakete: :mod:`ps4_paket_signieren`); hier ist dieselbe Arbeit, mit dem vorhandenen Nachbau von
 ``make_fself`` (:func:`ps5_validator.utils.ps5_backport.elf_signieren`: Programm-Autoritaet ``0x3100000000000002``,
 Typ 1 = fake, keine echte Signatur).
 
 Welche Dateien gepruft werden, entscheidet nur der Name - wie bei Forge: ``.elf``, ``.self``, ``.prx``, ``.sprx`` und
 eine ``.bin`` nur, wenn sie ``eboot…`` heisst (ein Spiel hat tausende Datendateien ``*.bin``). ``fakelib/`` und
-``fakelib2/`` zaehlen mit, der Lader laedt sie ebenfalls.
+``fakelib2/`` zaehlen mit, der Lader laedt sie ebenfalls. Nicht mit zaehlen die Kopien eines Dumpers (:func:`dumper_kopien`).
 
 Nichts hier entschluesselt etwas oder ersetzt eine echte Signatur; ein bereits signiertes SELF bleibt unberuehrt.
 """
@@ -17,15 +19,18 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterable
 
 from ps5_validator.utils import file_io, ps5_backport
 from ps5_validator.utils.sicherung import sicherung_anlegen
 
 ENDUNGEN = (".elf", ".self", ".prx", ".sprx")
-#: ``e_type`` der PS5-Programme: ausfuehrbar mit ASLR und dynamisches Modul.
+#: ``e_type`` der Programme: ausfuehrbar ohne ASLR (``eboot.bin`` aelterer PS4-Spiele), ausfuehrbar mit ASLR und dynamisches Modul.
+ET_SCE_EXEC = 0xFE00
 ET_SCE_EXEC_ASLR = 0xFE10
 ET_SCE_DYNAMIC = 0xFE18
+#: Hier legt ps5-app-dumper das unsignierte Original jeder Datei ab, die er an Ort und Stelle signiert (Wurzel des Spiels).
+DUMPER_ORDNER = "decrypted"
 ELF_KENNUNG = b"\x7fELF"
 #: Wie bei Forge: nicht mehr als so viele Programme je Durchgang (ein Spiel hat einige Dutzend).
 MAX_PROGRAMME = 4096
@@ -56,17 +61,44 @@ def ist_ausfuehrbar(name: str) -> bool:
 
 
 def ist_unsigniert(kopf: bytes) -> bool:
-    """Ob die ersten Bytes ein einfaches PS5-ELF sind (ELF-Kennung und ``e_type`` ``0xFE10``/``0xFE18``)."""
+    """Ob die ersten Bytes ein einfaches PS5- oder PS4-ELF sind (ELF-Kennung und ``e_type`` ``0xFE00``/``0xFE10``/``0xFE18``)."""
     if len(kopf) < 0x12 or kopf[:4] != ELF_KENNUNG:
         return False
-    return int.from_bytes(kopf[0x10:0x12], "little") in (ET_SCE_EXEC_ASLR, ET_SCE_DYNAMIC)
+    return int.from_bytes(kopf[0x10:0x12], "little") in (ET_SCE_EXEC, ET_SCE_EXEC_ASLR, ET_SCE_DYNAMIC)
+
+
+def _pfad_unter_dumper_ordner(rel: str) -> str:
+    """``x/y.prx`` zu ``decrypted/x/y.prx`` (Ordnername ohne Gross- und Kleinschreibung), sonst ``""``."""
+    oben, trenner, rest = rel.partition("/")
+    return rest if trenner and oben.lower() == DUMPER_ORDNER else ""
+
+
+def dumper_kopien(pfade: "Iterable[str]") -> "set[str]":
+    """Die Kopien eines Dumpers in einer Dateiliste: ``decrypted/<Pfad>``, wenn das Spiel selbst eine Datei ``<Pfad>`` hat.
+
+    ps5-app-dumper legt von jeder Datei, die er signiert, das unsignierte Original unter ``decrypted/`` ab. Nichts laedt es; bis
+    25.12.2026 zaehlte es hier als unsigniertes Programm - gefragt wurde auch bei einem Spiel, dessen Programme alle signiert sind.
+    Eine Datei dort **ohne** Gegenstueck gehoert zum Spiel (dieselbe Regel wie ps5-dump-forge, Aenderung f75106cb).
+    """
+    alle = set(pfade)
+    return {rel for rel in alle if _pfad_unter_dumper_ordner(rel) in alle}
+
+
+def _ist_dumper_kopie(wurzel: str, rel: str) -> bool:
+    """Wie :func:`dumper_kopien`, fuer eine Datei auf der Platte: Das Gegenstueck muss eine gewoehnliche Datei sein, kein Verweis."""
+    rest = _pfad_unter_dumper_ordner(rel)
+    if not rest:
+        return False
+    eigene = os.path.join(wurzel, *rest.split("/"))
+    return os.path.isfile(eigene) and not os.path.islink(eigene)
 
 
 def unsignierte_finden(ordner: str, abbruch: Callable[[], bool] = lambda: False,
                        melden: Callable[[str], None] | None = None) -> list[str]:
     """Die unsignierten Programme im Ordner als relative Pfade (``/``), sortiert.
 
-    Liest je Kandidat nur die ersten 18 Bytes. Verknuepfungen und Dateien unter 64 Byte werden uebergangen.
+    Liest je Kandidat nur die ersten 18 Bytes. Verknuepfungen, Dateien unter 64 Byte und die Kopien eines Dumpers
+    (:func:`dumper_kopien`) werden uebergangen.
     ``melden(ordner)`` wird vor dem Durchgang gerufen (ein grosser Spielordner braucht zum Auflisten Sekunden).
     """
     gefunden: list[str] = []
@@ -91,7 +123,9 @@ def unsignierte_finden(ordner: str, abbruch: Callable[[], bool] = lambda: False,
             except OSError:
                 continue
             if ist_unsigniert(kopf):
-                gefunden.append(os.path.relpath(voll, wurzel).replace(os.sep, "/"))
+                rel = os.path.relpath(voll, wurzel).replace(os.sep, "/")
+                if not _ist_dumper_kopie(wurzel, rel):
+                    gefunden.append(rel)
     return gefunden
 
 

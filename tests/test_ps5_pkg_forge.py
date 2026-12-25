@@ -285,6 +285,38 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertIn("hinweis", self.f.protokoll.tag_names(self.f.protokoll.search(warnung, "end", backwards=True)),
                       "in der Warnfarbe")
 
+    def test_ein_ps4_paket_wird_vor_dem_ablegen_nachsigniert_und_die_warnung_steht_am_ende(self) -> None:
+        """Dump Forge bis 0.7.2 signiert PS4-Programme nicht (25.12.2026) - derselbe Schritt wie in Aufgabe 5 und 6."""
+        pfad = self._abbild()
+        self._laden(pfad)
+        gesehen: list = []
+
+        def nachsignieren(exe, paket, quelle, **kw):
+            gesehen.append((exe, os.path.isfile(paket), os.path.dirname(paket) != self.ziel, quelle, kw["kraken"]))
+            return "⚠ zwei Programme offen"
+        with self._attrappe(playgo_zu_wenig=(6, 1)), \
+                mock.patch.object(self.f.g, "_ps4_paket_nachsignieren", side_effect=nachsignieren):
+            self._starten_und_warten()
+        self.assertEqual([("forge-exe", True, True, pfad, self.aufrufe[0]["kraken"])], gesehen, "im Arbeitsordner, vor dem Ablegen")
+        log = self.f.protokoll.get("1.0", "end")
+        for warnung in ("⚠ zwei Programme offen", _de("ps5pkg.forge_playgo_zu_wenig", spiel=6, paket=1)):
+            self.assertGreater(log.rindex(warnung), log.index("[OK] Dump Forge: 2 Prüfungen bestanden"), "beide nach dem Ergebnis")
+            self.assertIn("hinweis", self.f.protokoll.tag_names(self.f.protokoll.search(warnung, "end", backwards=True)))
+
+    def test_mit_falscher_kennung_baut_die_seite_kein_ps4_paket(self) -> None:
+        """Wie Aufgabe 5 und 6 (25.12.2026): vor dem Bau, und ein Paket mit falscher Kennung kommt nicht ins Ziel."""
+        pfad = self._abbild()
+        self._laden(pfad)
+        for gruende, gebaut in ((["APP_VER falsch"], 0), (["", "APP_VER falsch"], 1)):
+            with self.subTest(gebaut=gebaut):
+                self.aufrufe.clear()
+                with self._attrappe(), mock.patch.object(self.f.g, "_ps4_kennung_grund", side_effect=gruende) as geprueft:
+                    self._starten_und_warten()
+                self.assertEqual(pfad, geprueft.call_args_list[0].args[0])
+                self.assertEqual(gebaut, len(self.aufrufe))
+                self.assertIn("APP_VER falsch", self.f.protokoll.get("1.0", "end"))
+                self.assertEqual([], [n for n in os.listdir(self.ziel) if n.endswith(".pkg") or n.startswith("ps5conv_")])
+
     def test_ohne_playgo_warnung_kommt_nach_dem_bau_keine(self) -> None:
         self._laden(self._abbild())
         with self._attrappe():

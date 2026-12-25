@@ -263,6 +263,24 @@ def _eintrag_bytes(datei, rec: _Eintragsrecord, grenze: int = 8 * 1024 * 1024) -
     return daten if len(daten) == rec.groesse else None
 
 
+def param_sfo_roh(pfad: str) -> bytes:
+    """Die ``param.sfo`` eines PS4-Pakets, wie sie darin steht.
+
+    Raises:
+        ValueError, OSError, struct.error: kein lesbares PS4-Paket oder keine ``param.sfo`` darin.
+    """
+    with open(pfad, "rb") as datei:
+        kopf = _kopf(datei)
+        if not 0 < kopf["eintraege"] <= 4096:
+            raise ValueError("unplausible Eintragszahl")
+        for rec in _eintraege_lesen(datei, kopf["eintraege"], kopf["tabelle"]):
+            if rec.kennung == EINTRAG_PARAM_SFO:
+                roh = _eintrag_bytes(datei, rec)
+                if roh:
+                    return roh
+    raise ValueError("param.sfo fehlt oder ist verschluesselt")
+
+
 def lese_paket(pfad: str) -> PkgEintrag:
     """Liest Kopf und ``param.sfo`` eines Pakets. Wirft nie.
 
