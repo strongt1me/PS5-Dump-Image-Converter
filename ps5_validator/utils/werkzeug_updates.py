@@ -671,6 +671,10 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _p("zftpd", "zftpd", "seregonwar/zftpd", "zftpd-ps5-v*.elf",
        _d("zftpd-ps5-v{f}.elf"), _d("zftpd-ps5-zhttp-v{f}.elf")),
     _p("ps5debug", "ps5debug-NG", "Pharaoh2k/ps5debug-NG", "ps5debug-NG_v*.elf", _d("ps5debug-NG_v{f}.elf")),
+    # Seit 1.06 (26.12.2026) zwei Dateien je Freigabe: ``kstuff.elf`` bis Firmware 13.60, ``kstuff-14xx.elf`` nur fuer 14.00 bis 14.42.
+    # Deshalb die Freigaben-Seite des Autors statt des Spiegels von itsPLK - der nennt je Eintrag nur eine Datei.
+    _p("kstuff-ng", "kstuff-ng", "EchoStretch/kstuff-ng", "kstuff-ng_v*.elf",
+       _d("kstuff.elf", "kstuff-ng_v{f}.elf"), _d("kstuff-14xx.elf", "kstuff-ng_v{f}_14xx.elf"), hinweis="updates.hinweis_kstuff_ng"),
     # Seit 20.12.2026 (Nutzer): gehaerteter Fork von EchoStretch/kstuff-ng. Marke ``v1.05-p2k.2``, Anhang ``kstuff-ng-p2k-1.05.2.elf``.
     _p("kstuff-ng-p2k", "kstuff-ng-p2k", "Pharaoh2k/kstuff-ng-p2k", "kstuff-ng-p2k_v*.elf",
        _d("kstuff-ng-p2k-{f}.elf", "kstuff-ng-p2k_v{f}.elf"), marke_ohne="-p2k"),
@@ -719,8 +723,6 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     # folgen den Dateinamen des Spiegels (``werkzeugstaende`` gleicht so ohne Sonderfall ab); nur etaHEN liegt als ``.elf`` statt ``.bin``
     # (abgelegt werden nur .elf/.exe/.py; die Datei ist ein ELF). Modus "tag", wo die Marke keine Punktzahl traegt oder einen Buchstaben
     # hinter der Zahl ("v4", "v0.1b", "2.5B", die Lauf-Nummer "38108724867").
-    _p("kstuff-ng", "kstuff-ng", "spiegel:kstuff-ng@EchoStretch/kstuff-ng", "kstuff-ng_v*.elf",
-       _d("kstuff.elf", "kstuff-ng_v{f}.elf"), hinweis="updates.hinweis_spiegel"),
     _p("disk-space-analyzer", "PS5 Disk Space Analyzer", "spiegel:ps5-disk-space-analyzer@igorwojda/ps5-disk-space-analyzer",
        "ps5-disk-space-analyzer_v*.elf", _d("disk-space-analyzer-v{f}.elf", "ps5-disk-space-analyzer_v{f}.elf"),
        hinweis="updates.hinweis_spiegel"),
@@ -781,9 +783,9 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
           "updates.hinweis_testfassung", seite=_SEITEN["github"] % "drakmor/kstuff-lite"),
     _ohne("bdj-unpatch", "Y2JB-P2JB bdj_unpatch", "bdj_unpatch_*.elf", "updates.hinweis_paket",
           seite=_SEITEN["github"] % "owendswang/Y2JB-P2JB-bdj_unpatch"),
-    # Quelle seit 26.11.2026 belegt: drakmor/ftpsrv (Fork von ps5-payload-dev/ftpsrv), seit 23.12.2026 "1.16.1-ng" - der Digest des
-    # Anhangs "ftpsrv-ps5.elf" ist die SHA-256 der mitgelieferten Datei. Ohne Anfrage (nur Link): Das Programm sendet genau diese
-    # Datei (``_FTPSRV_PAYLOAD_NAME``), ein Austausch ist Handarbeit.
+    # Quelle seit 26.11.2026 belegt: drakmor/ftpsrv (Fork von ps5-payload-dev/ftpsrv), seit 26.12.2026 "1.16.2-ng" (beim Autor als
+    # Vorabfassung gekennzeichnet) - der Digest des Anhangs "ftpsrv-ps5.elf" ist die SHA-256 der mitgelieferten Datei. Ohne Anfrage (nur
+    # Link): Das Programm sendet genau diese Datei (``_FTPSRV_PAYLOAD_NAME``), ein Austausch ist Handarbeit.
     _ohne("ftpsrv-ng", "ftpsrv (-ng-Fork)", "ftpsrv-ps5_v*-ng*.elf", "updates.hinweis_festgelegt",
           seite=_SEITEN["github"] % "drakmor/ftpsrv"),
     _ohne("pizza-hen", "PIZZA-HEN", "PIZZA-HEN-v*.elf", "updates.hinweis_ohne_quelle"),

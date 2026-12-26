@@ -18,6 +18,8 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Aktualisiert:** BFpilot 0.5.1 → 0.5.2 (installiert Pakete direkt aus dem Netzwerk und von NTFS-Laufwerken, startet auf Firmware 14.23 bis 14.42). Seine Seite öffnet sich nur noch über die IP-Adresse oder einen kurzen Namen, nicht über Namen wie `ps5.fritz.box`.
 - **Aktualisiert:** PS5 Cooling & System Center 2.17.5 → 2.17.6 (erkennt unvollständige PS4-Pakete vor der Installation, beim Kopieren von einem FTP-Server fehlen keine Ordner mehr ohne Meldung).
 - **Aktualisiert:** ps5upload 14.0.8 → 14.0.10 (der Befehl „LED wieder an“ ist weg, weil er bei manchen Konsolen den Signalton abschaltet), PrefBar 0.4.1 → 0.4.2 (Firmware 14.00 bis 14.40 als Versuch), zftpd 1.8.0 → 1.8.1 (für die PS5 unverändert).
+- **Aktualisiert:** ftpsrv 1.16.1 → 1.16.2 (Firmware 14.40 und 14.42, auch beim Entschlüsseln geschützter Dateien).
+- **Aktualisiert:** kstuff-ng 1.05 → 1.06, jetzt zwei Dateien: `kstuff-ng_v1.06.elf` für Firmware bis 13.60 und `kstuff-ng_v1.06_14xx.elf` nur für Firmware 14.00 bis 14.42. Beide sind an Konsolen getestet. Keine prüft selbst, ob sie zur Firmware passt.
 
 ---
 

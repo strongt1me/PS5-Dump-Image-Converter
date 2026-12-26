@@ -705,6 +705,14 @@ class _ShadowMountApi:
 class VersionTests(unittest.TestCase):
     """Wunsch des Nutzers vom 26.09.2026: "Hier fehlt mir noch die Version der Payloads"."""
 
+    def test_mitgelieferter_ftpsrv_ng_meldet_sich_mit_der_fassung_im_namen(self):
+        """Der Autor hat 1.16.1-ng am 24.12.2026 unter derselben Nummer neu gebaut, ohne Marke im Git: Die Datei meldete sich mit dem
+        Commit-Kuerzel "963b25", und die Tabelle haette dort immer eine Abweichung gezeigt. Eine solche Datei faellt hier auf."""
+        dateien = sorted((PROJEKT / "helloworld").glob("ftpsrv-ps5_v*-ng*.elf"))
+        self.assertEqual(1, len(dateien), dateien)
+        fassung = kd.version_aus_dateiname(dateien[0].name)
+        self.assertIn(b"\0" + fassung.encode("ascii") + b"\0", dateien[0].read_bytes(), dateien[0].name)
+
     def test_version_aus_dem_dateinamen(self):
         faelle = {
             "elfldr-ps5_v0.27.elf": "0.27",

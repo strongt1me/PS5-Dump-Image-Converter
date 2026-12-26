@@ -133,6 +133,11 @@ RELEASES = {
         ('1.3.0', False, '2026-06-21', ['ps5debug-NG_v1.3.0.elf']),
     ],
     # Seit 20.12.2026: Marke "v1.05-p2k.2", Anhang mit Punktzahl; die aelteste Freigabe trug noch kstuff.elf.
+    # Seit 1.06 zwei Dateien je Freigabe (Stand 26.12.2026).
+    'EchoStretch/kstuff-ng': [
+        ('v1.06', False, '2026-12-26', ['kstuff-14xx.elf', 'kstuff-14xx.elf.sha256', 'kstuff.elf', 'kstuff.elf.sha256']),
+        ('v1.05', False, '2026-12-16', ['kstuff.elf', 'kstuff.elf.sha256']),
+    ],
     'Pharaoh2k/kstuff-ng-p2k': [
         ('v1.05-p2k.2', False, '2026-12-17', ['kstuff-ng-p2k-1.05.2.elf']),
         ('v1.05-p2k.1', False, '2026-12-17', ['kstuff-ng-p2k-1.05.1.elf']),
@@ -351,7 +356,6 @@ RELEASES = {
     ],
     # Seit 03.12.2026: Spiegel-Quellen - eine Freigabe mit einem Anhang, so wie ``spiegel_als_freigaben`` sie aus payloads.json baut
     # (Marke und Anhang aus ``source_direct``, Stand der Liste vom 03.12.2026; Disk Space Analyzer wie beim Autor).
-    'spiegel:kstuff-ng@EchoStretch/kstuff-ng': [('v1.02', False, '2026-12-02', ['kstuff.elf'])],
     'spiegel:ps5-disk-space-analyzer@igorwojda/ps5-disk-space-analyzer': [
         ('v1.6.1', False, '2026-12-02', ['disk-space-analyzer-v1.6.1.elf'])],
     'spiegel:PS5Save@heni0xyz/PS5Save': [('v4', False, '2026-12-02', ['backup.elf'])],
@@ -394,12 +398,14 @@ HELLOWORLD = [
     # seit 23.11.2026
     "Linux_Flasher_v1.6.4.elf", "NoUpdate_v1.0.0.elf", "ntfs-browser_v1.4.0.elf", "ps5cleanup_v1.3.elf",
     # seit 03.12.2026 (Spiegel-Quellen)
-    "kstuff-ng_v1.02.elf", "ps5-disk-space-analyzer_v1.6.1.elf", "PS5Save_v4.elf", "PrefBar_v0.3.1.elf",
+    "ps5-disk-space-analyzer_v1.6.1.elf", "PS5Save_v4.elf", "PrefBar_v0.3.1.elf",
     "orbit-play-ps5_v0.8.1.elf", "LiveShell_v1.7.0.elf", "ps5-web-browser-fullscreen_v0.1b.elf", "ps5-smbd_v0.3.0.elf",
     "WelcomeHubActivator_v1.2.0.elf", "ps5-homeassistant_v0.3.0.elf", "ps5-exporter_v0.3.1.elf",
     "ps-patch-system_38108724867.elf", "etaHEN-2.5B.elf",
     # seit 20.12.2026
     "kstuff-ng-p2k_v1.05.2.elf",
+    # seit 26.12.2026
+    "kstuff-ng_v1.06.elf", "kstuff-ng_v1.06_14xx.elf",
 ]
 #: Der Ordner „PS5 WebKit Autoloader“ am 10.10.2026: fuenf Fassungen, je drei Dateien.
 WEBKIT = sorted("webkit-autoloader-%s_v%s.%s" % (art, fassung, endung)
@@ -1592,6 +1598,45 @@ class KstuffNgP2kTests(unittest.TestCase):
         self.assertEqual((wu.STATUS_NEU, "1.06"), (befund.status, befund.neu))
 
 
+class KstuffNgZweiDateienTests(unittest.TestCase):
+    """kstuff-ng (seit 1.06, 26.12.2026): je Freigabe eine Datei bis Firmware 13.60 und eine nur fuer 14.xx. Keine prueft die Firmware
+    selbst - vertauschte Namen schickten also ein falsches kstuff an die Konsole."""
+
+    def setUp(self) -> None:
+        self.w = wu.werkzeug("kstuff-ng")
+
+    def _urteil(self, *dateien: str, roh=None) -> "wu.Befund":              # noqa: ANN001
+        bestand = bestand_aus([n for n in HELLOWORLD if not n.startswith("kstuff-ng_")] + list(dateien))
+        freigaben = freigaben_von(self.w.quelle) if roh is None else wu.freigaben_lesen(github_roh(self.w.quelle, roh))
+        return wu.beurteilen(self.w, wu.lokale_fassung(self.w, bestand), freigaben)
+
+    def test_die_neue_fassung_bringt_beide_dateien_unter_dem_richtigen_namen(self) -> None:
+        befund = self._urteil("kstuff-ng_v1.05.elf")
+        self.assertEqual((wu.STATUS_NEU, "1.05", "1.06"), (befund.status, befund.lokal, befund.neu))
+        self.assertEqual([("kstuff.elf", "kstuff-ng_v1.06.elf", "sha256:" + summe("kstuff.elf")),
+                          ("kstuff-14xx.elf", "kstuff-ng_v1.06_14xx.elf", "sha256:" + summe("kstuff-14xx.elf"))],
+                         [(t.anhang, t.ziel, t.digest) for t in befund.teile])
+        self.assertTrue(all(wu.ziel_erlaubt(t.ziel) for t in befund.teile))
+
+    def test_mit_beiden_dateien_ist_der_stand_aktuell(self) -> None:
+        self.assertEqual(wu.STATUS_AKTUELL, self._urteil("kstuff-ng_v1.06.elf", "kstuff-ng_v1.06_14xx.elf").status)
+
+    def test_eine_freigabe_ohne_die_zweite_datei_wird_nicht_halb_geholt(self) -> None:
+        roh = [('v1.07', False, '2026-12-30', ['kstuff.elf'])] + RELEASES[self.w.quelle]
+        befund = self._urteil("kstuff-ng_v1.06.elf", "kstuff-ng_v1.06_14xx.elf", roh=roh)
+        self.assertEqual((), befund.teile)
+        self.assertNotEqual(wu.STATUS_NEU, befund.status)
+
+    def test_mitgeliefert_ist_immer_das_paar_und_nicht_zweimal_dieselbe_datei(self) -> None:
+        ordner = PROJEKT / "helloworld"
+        bis_13 = sorted(p.name for p in ordner.glob("kstuff-ng_v*.elf") if "_14xx" not in p.name)
+        ab_14 = sorted(p.name for p in ordner.glob("kstuff-ng_v*_14xx.elf"))
+        self.assertTrue(bis_13)
+        self.assertEqual([n.replace(".elf", "_14xx.elf") for n in bis_13], ab_14)
+        for name in bis_13:
+            self.assertNotEqual((ordner / name).read_bytes(), (ordner / name.replace(".elf", "_14xx.elf")).read_bytes(), name)
+
+
 class HolenTests(unittest.TestCase):
 
     def setUp(self) -> None:
@@ -2206,6 +2251,12 @@ SPIEGEL_LISTE = [
 ]
 
 
+#: kstuff-ng, wie es bis zum 26.12.2026 in der Tabelle stand (seit 1.06 fragt das Programm den Autor direkt) - die Probe fuer das Abfragen.
+KSTUFF_SPIEGEL = wu.Werkzeug("kstuff-ng", "kstuff-ng", wu.GRUPPE_PAYLOAD, "spiegel:kstuff-ng@EchoStretch/kstuff-ng", muster="kstuff-ng_v*.elf",
+                             dateien=(wu.Datei("kstuff.elf", "kstuff-ng_v{f}.elf"),), hinweis="updates.hinweis_spiegel")
+BESTAND_SPIEGEL = [n for n in HELLOWORLD if not n.startswith("kstuff-ng_")] + ["kstuff-ng_v1.02.elf"]
+
+
 class SpiegelTests(unittest.TestCase):
 
     def test_ein_eintrag_wird_zur_freigabe_des_autors(self) -> None:
@@ -2290,9 +2341,9 @@ class SpiegelTests(unittest.TestCase):
                 zaehler.append(anfrage.full_url)
             time.sleep(0.05)                                                # die anderen Faeden warten derweil an der Sperre
             return _Antwort(roh)
-        werkzeuge = [wu.werkzeug("kstuff-ng"), wu.werkzeug("etahen"), wu.werkzeug("liveshell")]
+        werkzeuge = [KSTUFF_SPIEGEL, wu.werkzeug("etahen"), wu.werkzeug("liveshell")]
         with mock.patch.object(wu.urllib.request, "urlopen", urlopen):
-            befunde, speicher = wu.pruefen(werkzeuge, bestand_aus(), wu.Netz(), {}, heute="2026-12-03", parallel=6)
+            befunde, speicher = wu.pruefen(werkzeuge, bestand_aus(BESTAND_SPIEGEL), wu.Netz(), {}, heute="2026-12-03", parallel=6)
         self.assertEqual([wu.SPIEGEL_ADRESSE], zaehler)
         self.assertEqual([wu.STATUS_AKTUELL, wu.STATUS_AKTUELL, wu.STATUS_FEHLER], [b.status for b in befunde])
         self.assertEqual(wu.MELDUNG_NICHT_GEFUNDEN, befunde[2].meldung, "LiveShell steht nicht in dieser gekuerzten Liste")
@@ -2317,7 +2368,7 @@ class SpiegelTests(unittest.TestCase):
             self.assertEqual(2, len(zaehler), "ein neuer Versuch wenig spaeter fragt wieder")
         # Durch pruefen: "netz: ..." und der gespeicherte Stand bleibt.
         with mock.patch.object(wu.urllib.request, "urlopen", weg):
-            befunde, _s = wu.pruefen([wu.werkzeug("kstuff-ng")], bestand_aus(), wu.Netz(), {}, heute="2026-12-03")
+            befunde, _s = wu.pruefen([KSTUFF_SPIEGEL], bestand_aus(BESTAND_SPIEGEL), wu.Netz(), {}, heute="2026-12-03")
         self.assertEqual((wu.STATUS_FEHLER, wu.MELDUNG_NETZ), (befunde[0].status, befunde[0].meldung))
 
     def test_andere_antworten_des_spiegels(self) -> None:
@@ -2368,7 +2419,7 @@ class SpiegelTests(unittest.TestCase):
             zaehler.append(anfrage.full_url)
             raise http.client.IncompleteRead(b"", 10)
         spiegel = [w for w in wu.WERKZEUGE if w.quelle.startswith(wu.SPIEGEL_PRAEFIX)]
-        self.assertGreaterEqual(len(spiegel), 13)
+        self.assertGreaterEqual(len(spiegel), 12)                             # 13 bis zum 26.12.2026 (kstuff-ng fragt seitdem den Autor)
         with mock.patch.object(wu.urllib.request, "urlopen", bricht):
             befunde, _s = wu.pruefen(spiegel, bestand_aus(), wu.Netz(), {}, heute="2026-12-03", parallel=6)
         self.assertEqual(1, len(zaehler))
