@@ -6,6 +6,12 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.13 – in preparation
+
+- **Fixed:** Y2JB Updater: after a check in the “Updates” window, “Load releases” ended with “Network error (429)” for up to an hour. When GitHub's limit of 60 requests per hour is reached, the program now reads the list from the GitHub website, which does not count.
+
+---
+
 ## v2.0.12 – 2026-12-26
 
 - **Fixed:** Packages (`.pkg`) made from PS4 games did not start (CE-100008-9) if the game's programs were unsigned. The program now signs them in the finished package – in Tasks 5 and 6, on the “PKG / FPKG” page and from the command line.

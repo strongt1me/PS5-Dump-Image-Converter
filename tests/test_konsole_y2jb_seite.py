@@ -17,6 +17,8 @@ das).
 """
 from __future__ import annotations
 
+import http.client
+import json
 import sys
 import tempfile
 import time
@@ -34,7 +36,7 @@ pruefumgebung.umlenken("konsole_y2jb_seite")
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import werkzeug_updates as wu      # noqa: E402
 from ps5_validator.utils import y2jb_updater as yu          # noqa: E402
-from test_werkzeug_updates import FakeNetz                  # noqa: E402
+from test_werkzeug_updates import FakeNetz, github_roh      # noqa: E402
 
 try:
     import tkinter as tk
@@ -53,6 +55,21 @@ _FREIGABEN = [
     ("v1.0.1-0866fb4", False, "2026-10-13", ["download0.dat", "y2jb_update.zip"]),
     ("v1.0.0-dev-fb17d16", True, "2026-10-08", ["download0.dat", "y2jb_update.zip"]),
 ]
+
+
+class _NetzOhneKontingent(FakeNetz):
+    """Die Schnittstelle antwortet mit ``status``, die Webseite mit ``webseite`` (Antwort oder Ausnahme)."""
+
+    def __init__(self, webseite, status: int = 429, zuruecksetzen: int = 0, text: str = "") -> None:
+        super().__init__(releases={}, ausfaelle={yu.QUELLE: wu.Antwort(status, text, "", zuruecksetzen)})
+        self.webseite = webseite
+        self.webseite_gefragt: list[str] = []
+
+    def webseite_abfragen(self, quelle: str) -> "wu.Antwort":
+        self.webseite_gefragt.append(quelle)
+        if isinstance(self.webseite, BaseException):
+            raise self.webseite
+        return self.webseite
 
 
 def _rollbares_canvas(widget):
@@ -202,6 +219,39 @@ class SeiteTests(unittest.TestCase):
         melde = {k.cget("text") for k in _suchen(self.seite, tk.Label)}
         self.assertIn(self.app._t("y2jbupdater.status_releases_ok", anzahl=3), melde)
         self.assertIn(self.app._t("y2jbupdater.status_releases_ok_zip", anzahl=3), melde)
+
+    def _laden_mit(self, netz, index: int = 0) -> set:
+        with mock.patch.object(wu, "Netz", lambda: netz), \
+                mock.patch.object(self.app, "_updates_payload_ordner", return_value=self.ordner):
+            knopf = self._knopf("Fassungen laden", index)
+            knopf._command()
+            self.assertTrue(_warten(lambda: str(knopf.cget("state")) == "normal"))
+        return {k.cget("text") for k in _suchen(self.seite, tk.Label)}
+
+    def test_leeres_kontingent_die_liste_kommt_von_der_webseite(self) -> None:
+        """26.12.2026 (Nutzermeldung): Nach einer Pruefung im Fenster "Updates" stand hier nur "Netzfehler (429)"."""
+        netz = _NetzOhneKontingent(webseite=wu.Antwort(200, json.dumps(github_roh(yu.QUELLE, _FREIGABEN))))
+        for index, schluessel in ((0, "y2jbupdater.status_releases_ok"), (1, "y2jbupdater.status_releases_ok_zip")):
+            self.assertIn(self.app._t(schluessel, anzahl=3), self._laden_mit(netz, index))
+        self.assertEqual([yu.QUELLE] * 2, netz.webseite_gefragt)
+
+    def test_scheitert_auch_die_webseite_nennt_die_zeile_die_uhrzeit(self) -> None:
+        texte = self._laden_mit(_NetzOhneKontingent(webseite=OSError("weg"), zuruecksetzen=1798315000))
+        erwartet = self.app._t("updates.meldung_limit_bis", zeit=time.strftime("%H:%M", time.localtime(1798315000)))
+        self.assertTrue(any(erwartet in str(t) for t in texte), texte)
+        self.assertFalse(any("(429)" in str(t) for t in texte), "Eine nackte Fehlernummer hilft niemandem")
+        for fehler in (OSError("weg"), ValueError("umgebaut"), http.client.IncompleteRead(b"")):    # letzteres ist kein OSError
+            texte = self._laden_mit(_NetzOhneKontingent(webseite=fehler))
+            self.assertTrue(any(self.app._t("updates.meldung_limit") in str(t) for t in texte), (fehler, texte))
+
+    def test_ein_anderer_fehler_nennt_weiter_seine_nummer(self) -> None:
+        texte = self._laden_mit(_NetzOhneKontingent(status=503, webseite=OSError("weg")))
+        self.assertTrue(any(self.app._t("y2jbupdater.status_netzfehler", code=503) in str(t) for t in texte), texte)
+
+    def test_ohne_ablehnung_wird_die_webseite_nicht_gefragt(self) -> None:
+        netz = _NetzOhneKontingent(webseite=OSError("weg"), status=200, text=json.dumps(github_roh(yu.QUELLE, _FREIGABEN)))
+        self.assertIn(self.app._t("y2jbupdater.status_releases_ok", anzahl=3), self._laden_mit(netz))
+        self.assertEqual([], netz.webseite_gefragt)
 
     def test_texte_der_statuszeilen_in_allen_sprachen(self) -> None:
         from ps5_validator.utils.i18n import STRINGS

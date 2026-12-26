@@ -49,6 +49,7 @@ from __future__ import annotations
 import datetime
 import fnmatch
 import hashlib
+import html
 import http.client
 import json
 import logging
@@ -431,6 +432,58 @@ def freigaben_als_roh(freigaben: list[Freigabe]) -> list[dict]:
              "html_url": f.seite,
              "assets": [{"name": a.name, "size": a.groesse, "digest": a.digest, "browser_download_url": a.adresse}
                         for a in f.anhaenge]} for f in freigaben]
+
+
+#: Die Freigaben-Seite eines GitHub-Projekts und die Dateiliste einer Freigabe darin - die Webseite, nicht die Schnittstelle. Sie zaehlt
+#: nicht gegen die 60 Anfragen je Stunde (gemessen 26.12.2026: beide antworteten mit 200, waehrend die Schnittstelle 60 von 60
+#: verbraucht meldete).
+_WEBSEITE_FREIGABEN = "https://github.com/%s/releases"
+_WEBSEITE_DATEIEN = "https://github.com/%s/releases/expanded_assets/%s"
+#: Mehr liest niemand von einer dieser Seiten (gemessen 26.12.2026: 440 KB bzw. 15 KB).
+_WEBSEITE_GRENZE = 8 * 1024 * 1024
+_WEBSEITE_ABSCHNITT = re.compile(r'<section\b[^>]*\bid="release-([^"]+)"[^>]*>')
+_WEBSEITE_DATUM = re.compile(r'<relative-time\b[^>]*\bdatetime="(\d{4}-\d{2}-\d{2}[^"]*)"')
+_WEBSEITE_VORAB = re.compile(r">\s*Pre-release\s*<")
+_WEBSEITE_SUMME = re.compile(r"\bsha256:[0-9a-f]{64}\b")
+
+
+def webseite_freigaben_lesen(seite: str, repo: str) -> list[dict]:
+    """Die Freigaben aus der Webseite ``github.com/<repo>/releases`` - Form der Releases-Schnittstelle, noch ohne Anhaenge; rein, ohne Netz.
+
+    Reihenfolge, Datum und Vorabkennzeichen stimmen mit der Schnittstelle ueberein (verglichen am 26.12.2026). Das Kennzeichen zaehlt nur
+    im Kopf der Freigabe, also vor dem Datum: Dahinter steht der frei geschriebene Text des Autors.
+    """
+    treffer = list(_WEBSEITE_ABSCHNITT.finditer(seite))
+    erg: list[dict] = []
+    for nr, anfang in enumerate(treffer):
+        ende = treffer[nr + 1].start() if nr + 1 < len(treffer) else len(seite)
+        abschnitt = seite[anfang.end():ende]
+        datum = _WEBSEITE_DATUM.search(abschnitt)
+        kopf = abschnitt[:datum.start()] if datum else ""
+        marke = html.unescape(anfang.group(1))
+        erg.append({"tag_name": marke, "name": marke, "draft": False, "prerelease": bool(_WEBSEITE_VORAB.search(kopf)),
+                    "published_at": datum.group(1) if datum else "",
+                    "html_url": "https://github.com/%s/releases/tag/%s" % (repo, urllib.parse.quote(marke)), "assets": []})
+    return erg
+
+
+def webseite_dateien_lesen(seite: str, repo: str, marke: str) -> list[dict]:
+    """Die Anhaenge einer Freigabe aus ihrer Dateiliste auf der Webseite - Form der Releases-Schnittstelle; rein, ohne Netz.
+
+    Nur Dateien genau dieser Freigabe und nur mit SHA-256: Ohne Pruefsumme liesse sich die geladene Datei nicht pruefen. Die Groesse
+    steht dort gerundet ("321 MB") und bleibt deshalb weg.
+    """
+    vorn = "/%s/releases/download/%s/" % (repo, urllib.parse.quote(marke))
+    verweis = re.compile(r'\bhref="%s([^"/?#]+)"' % re.escape(html.escape(vorn)), re.IGNORECASE)
+    erg: list[dict] = []
+    for zeile in re.split(r"<li\b", seite)[1:]:
+        datei, summe = verweis.search(zeile), _WEBSEITE_SUMME.search(zeile)
+        if datei is None or summe is None:
+            continue
+        teil = html.unescape(datei.group(1))
+        erg.append({"name": urllib.parse.unquote(teil), "size": 0, "digest": summe.group(0),
+                    "browser_download_url": "https://github.com" + vorn + teil})
+    return erg
 
 
 def quelle_zerlegen(quelle: str) -> tuple[str, str]:
@@ -1367,6 +1420,40 @@ class Netz:
                 return Antwort(429 if (fehler.code in (403, 429) and grenze) else fehler.code, "", "", zurueck)
             finally:
                 fehler.close()
+
+    def _webseite(self, adresse: str) -> str:
+        anfrage = urllib.request.Request(adresse, headers={"User-Agent": self.AGENT, "Accept": "text/html"})
+        with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+            return begrenzt_lesen(antwort, _WEBSEITE_GRENZE).decode("utf-8", "replace")
+
+    def webseite_abfragen(self, quelle: str) -> Antwort:
+        """Die (hoechstens zehn) neuesten Freigaben von der GitHub-Webseite - fuer den Fall, dass die Schnittstelle nichts mehr annimmt.
+
+        Ohne Anmeldung nimmt die Schnittstelle 60 Anfragen je Stunde und Anschluss an, und eine volle Pruefung im Fenster "Updates"
+        braucht fast alle davon. Die Webseite zaehlt nicht mit, braucht aber eine Anfrage je Freigabe - deshalb nur fuer eine einzelne
+        Quelle, nie fuer :func:`pruefen`. Die Antwort hat die Form der Schnittstelle (Status 200, Text fuer :func:`freigaben_lesen`).
+
+        Raises:
+            ValueError: ``quelle`` liegt nicht bei GitHub, oder die Seite liess sich nicht lesen (umgebaut).
+            OSError, http.client.HTTPException: Die Seite war nicht zu holen. Fehlt nur eine Dateiliste, gilt das fuer alles: Eine
+                Liste, in der still eine Fassung fehlt, waere falsch.
+        """
+        art, repo = quelle_zerlegen(quelle)
+        if art != "github" or not repo:
+            raise ValueError("keine GitHub-Quelle: %r" % quelle)
+        freigaben = webseite_freigaben_lesen(self._webseite(_WEBSEITE_FREIGABEN % repo), repo)
+
+        def _dateien(freigabe: dict) -> list[dict]:
+            marke = freigabe["tag_name"]
+            return webseite_dateien_lesen(self._webseite(_WEBSEITE_DATEIEN % (repo, urllib.parse.quote(marke))), repo, marke)
+
+        if freigaben:
+            with ThreadPoolExecutor(max_workers=min(5, len(freigaben))) as pool:
+                for freigabe, dateien in zip(freigaben, pool.map(_dateien, freigaben)):
+                    freigabe["assets"] = dateien
+        if not any(f["assets"] for f in freigaben):
+            raise ValueError("Webseite ohne lesbare Freigaben: %s" % repo)
+        return Antwort(200, json.dumps(freigaben))
 
     def _spiegel_liste(self) -> "tuple[Any, int, str]":
         """``(Liste, Status, Fehlertext)`` der Spiegel-Liste - je :class:`Netz` hoechstens alle :data:`SPIEGEL_MERKEN` Sekunden einmal

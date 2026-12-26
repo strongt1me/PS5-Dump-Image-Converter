@@ -1970,6 +1970,19 @@ def _fehler(code: int, kopf: dict | None = None) -> urllib.error.HTTPError:
     return urllib.error.HTTPError("https://api.github.com/x", code, "x", kopf or {}, io.BytesIO(b""))
 
 
+def _seite_freigabe(marke: str, datum: str, vorab: bool = False, text: str = "") -> str:
+    """Ein Abschnitt der Webseite ``/releases``, auf das Noetige gekuerzt."""
+    return ('<section id="release-%s" aria-labelledby="hd-1"><h2>%s</h2>%s<relative-time prefix="" datetime="%s">x</relative-time>'
+            '<div class="markdown-body">%s</div></section>\n'
+            % (marke, marke, '<span class="Label Label--warning">Pre-release</span>' if vorab else "", datum, text))
+
+
+def _seite_datei(repo: str, marke: str, name: str, summe_hex: str) -> str:
+    """Eine Zeile der Webseite ``/releases/expanded_assets/<Marke>``, auf das Noetige gekuerzt."""
+    return ('<li class="Box-row"><a href="/%s/releases/download/%s/%s" rel="nofollow">%s</a>%s<span>321 MB</span></li>\n'
+            % (repo, marke, name, name, "<span>sha256:%s</span>" % summe_hex if summe_hex else ""))
+
+
 class NetzTests(unittest.TestCase):
 
     def test_abfragen_sendet_agent_etag_und_liest_antwort(self) -> None:
@@ -2051,6 +2064,60 @@ class NetzTests(unittest.TestCase):
         with mock.patch.object(wu.urllib.request, "urlopen", side_effect=_fehler(403, kopf)):
             antwort = wu.Netz().abfragen("a/b")
         self.assertEqual((429, 1760000000), (antwort.status, antwort.zuruecksetzen))
+
+    def _webseite(self, seiten: dict) -> "tuple[wu.Antwort, list[str]]":
+        """``webseite_abfragen("a/b")`` gegen ``{Adresse: HTML oder Ausnahme}``; eine Adresse, die fehlt, ist ein 404."""
+        gefragt: list[str] = []
+
+        def urlopen(anfrage, timeout=None):
+            self.assertTrue(timeout)
+            gefragt.append(anfrage.full_url)
+            seite = seiten.get(anfrage.full_url, _fehler(404))
+            if isinstance(seite, BaseException):
+                raise seite
+            return _Antwort(seite.encode("utf-8"))
+
+        with mock.patch.object(wu.urllib.request, "urlopen", urlopen):
+            return wu.Netz().webseite_abfragen("a/b"), gefragt
+
+    def test_webseite_liefert_dieselbe_liste_wie_die_schnittstelle(self) -> None:
+        """26.12.2026: der Ersatzweg des Y2JB Updaters bei leerem Kontingent (Aufbau der Seiten an diesem Tag abgelesen)."""
+        s = "https://github.com/a/b/releases"
+        antwort, gefragt = self._webseite({
+            s: _seite_freigabe("v2-dev", "2026-12-07T21:21:31Z", vorab=True) + _seite_freigabe("v1", "2026-10-28T14:19:48Z"),
+            s + "/expanded_assets/v2-dev": _seite_datei("a/b", "v2-dev", "x.dat", "1" * 64),
+            s + "/expanded_assets/v1": _seite_datei("a/b", "v1", "x.dat", "2" * 64) + _seite_datei("a/b", "v1", "y&amp;z.zip", "3" * 64)})
+        self.assertEqual(3, len(gefragt))
+        self.assertFalse([g for g in gefragt if "api.github.com" in g], "die Schnittstelle ist ja gerade zu")
+        vorn = "https://github.com/a/b/releases/download/"
+        self.assertEqual([
+            wu.Freigabe("v2-dev", "v2-dev", True, False, "2026-12-07", s + "/tag/v2-dev",
+                        (wu.Anhang("x.dat", 0, "sha256:" + "1" * 64, vorn + "v2-dev/x.dat"),)),
+            wu.Freigabe("v1", "v1", False, False, "2026-10-28", s + "/tag/v1",
+                        (wu.Anhang("x.dat", 0, "sha256:" + "2" * 64, vorn + "v1/x.dat"),
+                         wu.Anhang("y&z.zip", 0, "sha256:" + "3" * 64, vorn + "v1/y&z.zip"))),
+        ], wu.freigaben_lesen(antwort.text))
+
+    def test_webseite_vorab_zaehlt_nur_im_kopf_der_freigabe(self) -> None:
+        seite = _seite_freigabe("v1", "2026-10-28T14:19:48Z", text="<h2>Pre-release</h2>")
+        self.assertFalse(wu.webseite_freigaben_lesen(seite, "a/b")[0]["prerelease"])
+
+    def test_webseite_nimmt_nur_dateien_der_freigabe_mit_pruefsumme(self) -> None:
+        gut = _seite_datei("a/b", "v1", "x.dat", "1" * 64)
+        for fremd in (_seite_datei("a/b", "v1", "ohne.dat", ""), _seite_datei("boese/b", "v1", "x.dat", "2" * 64),
+                      _seite_datei("a/b", "v2", "x.dat", "2" * 64), _seite_datei("a/b", "v1", "../x.dat", "2" * 64)):
+            self.assertEqual(["x.dat"], [d["name"] for d in wu.webseite_dateien_lesen(fremd + gut, "a/b", "v1")])
+
+    def test_webseite_unlesbar_oder_unvollstaendig_ist_ein_fehler(self) -> None:
+        s = "https://github.com/a/b/releases"
+        zwei = _seite_freigabe("v2", "2026-12-07T21:21:31Z") + _seite_freigabe("v1", "2026-10-28T14:19:48Z")
+        for seiten, art in (({s: "<html>umgebaut</html>"}, ValueError), ({}, urllib.error.HTTPError),
+                            ({s: zwei, s + "/expanded_assets/v1": _seite_datei("a/b", "v1", "x.dat", "1" * 64)},
+                             urllib.error.HTTPError)):       # die Dateiliste der v2 fehlt: nicht still nur die v1 anbieten
+            with self.assertRaises(art):
+                self._webseite(seiten)
+        with self.assertRaises(ValueError):
+            wu.Netz().webseite_abfragen("codeberg:a/b")
 
     def test_netzfehler_werden_nicht_verschluckt(self) -> None:
         with mock.patch.object(wu.urllib.request, "urlopen", side_effect=urllib.error.URLError("weg")):

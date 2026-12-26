@@ -6,6 +6,12 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.13 – in Vorbereitung
+
+- **Behoben:** Y2JB Updater: „Fassungen laden“ endete nach einer Prüfung im Fenster „Updates“ bis zu einer Stunde lang mit „Netzfehler (429)“. Ist GitHubs Grenze von 60 Anfragen je Stunde erreicht, liest das Programm die Liste jetzt von der GitHub-Webseite, die nicht mitzählt.
+
+---
+
 ## v2.0.12 – 26.12.2026
 
 - **Behoben:** Pakete (`.pkg`) aus PS4-Spielen starteten nicht (CE-100008-9), wenn die Programme des Spiels unsigniert waren. Das Programm signiert sie jetzt im fertigen Paket – in den Aufgaben 5 und 6, auf der Seite „PKG / FPKG“ und über die Kommandozeile.

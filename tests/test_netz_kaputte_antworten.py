@@ -219,6 +219,8 @@ AUFRUFER_FAENGT_ALLES = {
     ("ps5_validator/utils/werkzeug_updates.py", "abfragen"),
     ("ps5_validator/utils/werkzeug_updates.py", "laden"),
     ("ps5_validator/utils/werkzeug_updates.py", "bytes"),
+    # Aufrufer: webseite_abfragen im Faden der Seite "Y2JB Updater" (try/except Exception -> Meldung mit dem Grund der Schnittstelle)
+    ("ps5_validator/utils/werkzeug_updates.py", "_webseite"),
 }
 _ALLES = {"Exception", "BaseException", "HTTPException", "<bare>"}
 

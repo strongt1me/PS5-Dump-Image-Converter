@@ -15848,10 +15848,23 @@ class PS5ConverterGUI:
                     # fertige Adresse - adresse_der_quelle() baut die intern selbst.
                     netz = werkzeug_updates.Netz()
                     antwort = netz.abfragen(y2jb_updater.QUELLE)
-                    if antwort.status not in (200, 304):
-                        ergebnis = (self._t("y2jbupdater.status_netzfehler", code=antwort.status), [])
-                    else:
+                    abgelehnt = antwort if antwort.status not in (200, 304) else None
+                    if abgelehnt is not None:
+                        # 26.12.2026 (Nutzermeldung "Netzfehler (429)"): Eine Pruefung im Fenster "Updates" braucht fast alle
+                        # 60 Anfragen, die GitHub je Stunde erlaubt - danach ging hier nichts mehr. Die Webseite zaehlt nicht mit.
+                        try:
+                            antwort = netz.webseite_abfragen(y2jb_updater.QUELLE)
+                            abgelehnt = None
+                        except Exception as exc:                # noqa: BLE001
+                            logger.info("Y2JB-Fassungen auch von der GitHub-Webseite nicht lesbar: %s", exc)
+                    if abgelehnt is None:
                         ergebnis = ("", werkzeug_updates.freigaben_lesen(antwort.text))
+                    elif abgelehnt.status == 429:
+                        zeit = updates_fenster.uhrzeit_text(abgelehnt.zuruecksetzen) if abgelehnt.zuruecksetzen else ""
+                        ergebnis = (self._t("updates.meldung_limit_bis", zeit=zeit) if zeit
+                                    else self._t("updates.meldung_limit"), [])
+                    else:
+                        ergebnis = (self._t("y2jbupdater.status_netzfehler", code=abgelehnt.status), [])
                 except Exception as exc:                        # noqa: BLE001
                     ergebnis = (self._ftp_fehler_text(exc)[:200], [])
                 self._spaeter_im_fenster(seite, fertig, ergebnis)
