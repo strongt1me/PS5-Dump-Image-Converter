@@ -40,7 +40,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 from ps5_validator.utils import dokan_laufwerk
+from ps5_validator.utils import pkg_plattform
 from ps5_validator.utils import pkg_quelle
+from ps5_validator.utils import ps4pkg_bibliothek
 from ps5_validator.utils.archiv_quelle import ENDUNGEN as _ARCHIV_ENDUNGEN
 from ps5_validator.utils.nahtstellen import Textquelle, schluessel_zeigen
 from ps5_validator.utils.plattform import ist_administrator, prozess_flags
@@ -977,8 +979,10 @@ class Pruefstand:
             return result
 
         if os.path.splitext(final_path)[1].lower() == ".pkg":
-            # Ein PS5-Paket von Dump Forge (Aufgaben 5 und 6, seit 28.11.2026): Forge hat es beim Bau zurueckgelesen und geprueft
-            # (Struktur, Stichprobe oder jedes Byte). Hier nur, ob die Datei als fertiges PS5-Paket beginnt.
+            # Ein Paket von Dump Forge (Aufgaben 5 und 6, seit 28.11.2026): Forge hat es beim Bau zurueckgelesen und geprueft
+            # (Struktur, Stichprobe oder jedes Byte). Hier nur, ob die Datei als fertiges Paket beginnt. Aus einem PS4-Spiel wird ein
+            # PS4-Paket: Bis 26.12.2026 galt nur die Kennung eines PS5-Pakets, und beide Aufgaben endeten mit "Fehler", obwohl das
+            # Paket fertig im Ziel lag (im Programmfenster gemessen).
             result["method"] = "pkg-kopf"
             try:
                 with open(final_path, "rb") as fh:
@@ -986,11 +990,17 @@ class Pruefstand:
             except OSError as exc:
                 result["detail"] = self._t("verify.size_unreadable", error=exc)
                 return result
-            if kopf != b"\x7fFIH":
+            if kopf == pkg_plattform.CNT_MAGIC:
+                try:
+                    ps4pkg_bibliothek.param_sfo_roh(final_path)
+                except (OSError, ValueError, struct.error) as exc:
+                    result["detail"] = self._t("verify.pkg_ps4_unlesbar", error=exc)
+                    return result
+            elif kopf != pkg_plattform.FIH_MAGIC:
                 result["detail"] = self._t("verify.pkg_kein_kopf")
                 return result
             result["ok"] = True
-            result["detail"] = self._t("verify.pkg_ok")
+            result["detail"] = self._t("verify.pkg_ok" if kopf == pkg_plattform.FIH_MAGIC else "verify.pkg_ok_ps4")
             return result
 
         if os.path.splitext(final_path)[1].lower() == ".ffpkg":

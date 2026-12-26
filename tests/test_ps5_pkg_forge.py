@@ -303,6 +303,22 @@ class ForgeFensterTests(_ForgeBasis):
             self.assertGreater(log.rindex(warnung), log.index("[OK] Dump Forge: 2 Prüfungen bestanden"), "beide nach dem Ergebnis")
             self.assertIn("hinweis", self.f.protokoll.tag_names(self.f.protokoll.search(warnung, "end", backwards=True)))
 
+    def _hinweis_nach_dem_bau(self, kopf: bytes) -> "tuple[bool, bool]":
+        """Baut ein Paket mit dieser Kennung: (Hinweis fuer PS4-Pakete da, Hinweis fuer PS5-Pakete da)."""
+        self._laden(self._abbild())
+        with self._attrappe(schreibt=kopf), mock.patch.object(self.f.g, "_ps4_paket_nachsignieren", return_value=""), \
+                mock.patch.object(self.f.g, "_ps4_kennung_grund", return_value=""):
+            self._starten_und_warten()
+        log = self.f.protokoll.get("1.0", "end")
+        return _de("ps5pkg.forge_note_ps4") in log, _de("ps5pkg.forge_note") in log
+
+    def test_der_hinweis_am_ende_nennt_bei_einem_ps4_paket_ps4(self) -> None:
+        """Bis 26.12.2026 stand unter einem PS4-Paket der Satz ueber PS5-Pakete (kstuff, fpkg-enable, ppr-patch)."""
+        self.assertEqual((True, False), self._hinweis_nach_dem_bau(b"\x7fCNT"))
+
+    def test_der_hinweis_am_ende_nennt_bei_einem_ps5_paket_was_die_konsole_braucht(self) -> None:
+        self.assertEqual((False, True), self._hinweis_nach_dem_bau(b"\x7fFIH"))
+
     def test_mit_falscher_kennung_baut_die_seite_kein_ps4_paket(self) -> None:
         """Wie Aufgabe 5 und 6 (25.12.2026): vor dem Bau, und ein Paket mit falscher Kennung kommt nicht ins Ziel."""
         pfad = self._abbild()

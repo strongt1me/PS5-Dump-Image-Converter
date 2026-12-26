@@ -9,6 +9,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 ## v2.0.12 – in preparation
 
 - **Fixed:** Packages (`.pkg`) made from PS4 games did not start (CE-100008-9) if the game's programs were unsigned. The program now signs them in the finished package – in Tasks 5 and 6, in the batch conversion, on the “PKG / FPKG” page and from the command line. The PS4 package is written once more for this.
+- **Fixed:** Tasks 5 and 6: the program reported a finished PS4 package (`.pkg`) as failed at the end, and before building it asked for a `param.json` that a PS4 package does not need.
 - **Fixed:** In older PS4 games the program did not recognize an unsigned `eboot.bin`. It is now found and signed.
 - **New:** Before building a PS4 package, the program checks the title ID, the content ID and the version entries in `param.sfo`. If one is wrong (for example `1.14` instead of `01.14`), no package is built and the log names the wrong entry. Kraken Mount does not accept such packages.
 - **Changed:** Unsigned copies that a dumper leaves under `decrypted/` no longer trigger the question about signing, and they are left out of PS4 packages.

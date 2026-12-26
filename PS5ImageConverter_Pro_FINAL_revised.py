@@ -9828,6 +9828,10 @@ class PS5ConverterGUI:
         # eintritt, ist keine Vorsorge, sondern Rauschen.
 
         fehlend = self._missing_critical_dump_files(mode, src)
+        if "sce_sys/param.json" in fehlend and target_type == pkg_quelle.ZIEL_PAKET and self._ist_ps4_ordner(src):
+            # Einem PS4-Paket fehlt ohne param.json nichts: Ein PS4-Spiel braucht sie nur als Ordner oder Abbild (an der Konsole
+            # gemessen, 01.12. und 25.12.2026).
+            fehlend.remove("sce_sys/param.json")
         if fehlend:
             warnings.append(self._t("preflight.incomplete_dump", files=", ".join(fehlend)))
 
@@ -10359,16 +10363,20 @@ class PS5ConverterGUI:
             return []
         # Ein PS4-Spiel hat seine eigene Liste: param.sfo und param.json, aber nicht den PFS-Version-Marker der
         # PS5-Dumper (01.12.2026).
-        try:
-            ps4 = ps5_backport.ps4_titel(src)
-        except Exception as exc:  # noqa: BLE001 - die Einstufung darf die Warnung nie verhindern
-            logger.debug("PS4-Erkennung fuer die Vorabwarnung nicht moeglich: %s", exc)
-            ps4 = False
         fehlend: list[str] = []
-        for rel in self._critical_dump_files(ps4=ps4):
+        for rel in self._critical_dump_files(ps4=self._ist_ps4_ordner(src)):
             if not os.path.exists(os.path.join(src, *rel.split("/"))):
                 fehlend.append(rel)
         return fehlend
+
+    @staticmethod
+    def _ist_ps4_ordner(src: str) -> bool:
+        """Ist der Spielordner ein PS4-Spiel? ``False`` auch, wenn es sich nicht feststellen laesst."""
+        try:
+            return bool(ps5_backport.ps4_titel(src))
+        except Exception as exc:  # noqa: BLE001 - die Einstufung darf die Warnung nie verhindern
+            logger.debug("PS4-Erkennung fuer die Vorabwarnung nicht moeglich: %s", exc)
+            return False
 
     def _estimate_unpack_space_requirement(self, src: str) -> int | None:
         """Schätzt den Spitzen-Speicherbedarf beim Entpacken einer .ffpfsc/.ffpfs-Datei.

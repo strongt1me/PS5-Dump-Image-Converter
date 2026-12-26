@@ -34,6 +34,7 @@ from ps5_validator.utils import ps5_pkg_werkzeug as wz       # noqa: E402
 from ps5_validator.utils import spielbaum                    # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                 # noqa: E402
 from test_backport import baue_elf                           # noqa: E402
+from test_pkg_quelle import ps4_paket                        # noqa: E402
 from test_ps4pkg_bibliothek import sfo_bauen                 # noqa: E402
 
 _EXE = fc.werkzeug_suchen([str(PROJEKT)])
@@ -410,6 +411,42 @@ class HauptmodulTests(unittest.TestCase):
         self.assertEqual(1, len(gesehen))
         self.assertEqual((True, True, str(self.t / "Spiel")), gesehen[0][:3], "noch im Arbeitsordner, mit der Quelle des Laufs")
         self.assertIn("⚠ etwas offen\n", zeilen)
+
+    def test_die_abschlusspruefung_nimmt_ein_ps4_paket_an(self) -> None:
+        """Bis 26.12.2026 galt nur die Kennung eines PS5-Pakets: Aufgabe 5 und 6 endeten mit "Fehler", das Paket lag fertig im Ziel."""
+        paket = ps4_paket(self.t / "ps4.pkg")
+        ganz = paket.read_bytes()
+        pruefen = self.app._verify_output_artifact
+        for aufgabe in ("batch_convert", "universal_convert"):
+            with self.subTest(aufgabe=aufgabe):
+                erg = pruefen(aufgabe, str(paket))
+                self.assertEqual((True, "pkg-kopf", self._de("verify.pkg_ok_ps4")), (erg["ok"], erg["method"], erg["detail"]))
+        for name, inhalt, teil in (("nur Kennung", ganz[:4], "Kennung fehlt"), ("abgeschnitten", ganz[:0x1100], ""),
+                                   ("kein Paket", b"PK\x03\x04" + ganz[4:], self._de("verify.pkg_kein_kopf"))):
+            with self.subTest(fall=name):
+                paket.write_bytes(inhalt)
+                erg = pruefen("universal_convert", str(paket))
+                self.assertFalse(erg["ok"])
+                self.assertIn(teil, erg["detail"])
+
+    def test_ein_ps4_ordner_ohne_param_json_ist_fuer_ein_paket_vollstaendig(self) -> None:
+        spiel = self.t / "Spiel"
+        _spiel(spiel)
+
+        def warnung(ziel: str) -> "list[str]":
+            _fehler, warnungen = self.app._run_preflight_checks("universal_convert", str(spiel), str(self.t), target_type=ziel)
+            return [w for w in warnungen if "Pflichtdateien" in w]
+        self.assertEqual([], warnung("pkg"), "die param.json braucht das Spiel nur als Ordner oder Abbild")
+        self.assertIn("sce_sys/param.json", "".join(warnung("ffpfsc")))
+        (spiel / "eboot.bin").unlink()
+        self.assertEqual([self._de("preflight.incomplete_dump", files="eboot.bin")], warnung("pkg"))
+
+    def test_ein_ps5_ordner_ohne_param_json_bleibt_unvollstaendig(self) -> None:
+        spiel = self.t / "PS5"
+        (spiel / "sce_sys").mkdir(parents=True)
+        (spiel / "eboot.bin").write_bytes(baue_elf(ps5_sdk=0x07000001, ps4_sdk=0, plattform="ps5"))
+        _fehler, warnungen = self.app._run_preflight_checks("universal_convert", str(spiel), str(self.t), target_type="pkg")
+        self.assertIn("sce_sys/param.json", "".join(w for w in warnungen if "Pflichtdateien" in w))
 
     def test_ein_abbild_als_ziel_wird_nicht_angefasst(self) -> None:
         ok, gesehen, _ = self._umwandeln("ffpkg")

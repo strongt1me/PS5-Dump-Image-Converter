@@ -9,6 +9,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 ## v2.0.12 – in Vorbereitung
 
 - **Behoben:** Pakete (`.pkg`) aus PS4-Spielen starteten nicht (CE-100008-9), wenn die Programme des Spiels unsigniert waren. Das Programm signiert sie jetzt im fertigen Paket – in den Aufgaben 5 und 6, bei der Sammelkonvertierung, auf der Seite „PKG / FPKG“ und über die Kommandozeile. Das PS4-Paket wird dafür noch einmal geschrieben.
+- **Behoben:** Aufgaben 5 und 6: Ein fertiges PS4-Paket (`.pkg`) meldete das Programm am Ende als fehlgeschlagen, und vor dem Bau verlangte es eine `param.json`, die ein PS4-Paket nicht braucht.
 - **Behoben:** Bei älteren PS4-Spielen erkannte das Programm eine unsignierte `eboot.bin` nicht. Sie wird jetzt gefunden und signiert.
 - **Neu:** Vor dem Bau eines PS4-Pakets prüft das Programm Title-ID, Content-ID und die Versionsangaben in der `param.sfo`. Stimmt eine nicht (etwa `1.14` statt `01.14`), entsteht kein Paket, und das Protokoll nennt die falsche Angabe. Kraken Mount nimmt solche Pakete nicht an.
 - **Geändert:** Unsignierte Kopien, die ein Dumper unter `decrypted/` ablegt, lösen keine Frage nach der Signatur mehr aus und kommen nicht mit ins PS4-Paket.

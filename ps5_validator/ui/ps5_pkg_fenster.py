@@ -48,6 +48,7 @@ from ps5_validator.utils import pfadvergleich
 from ps5_validator.utils import pkg_direkt
 from ps5_validator.utils import pkg_quelle
 from ps5_validator.utils import plattform
+from ps5_validator.utils import ps4_paket_signieren
 from ps5_validator.utils import ps5_pkg_optionen as opt
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
 from ps5_validator.utils import quelle_loeschen
@@ -3363,7 +3364,7 @@ class Ps5PkgFenster:
                          gesamt=self._fmt(erg.gesamt_bytes), proben=erg.proben)
         return {"ok": True, "text": endgueltig, "ausgabe": ziel, "pkg": endgueltig, "pruefung": pruefung, "befund": False,
                 "warnung": "\n".join(w for w in (signaturwarnung, forge.playgo_warnung(erg, t)) if w),
-                "metadaten": forge.metadaten_satz(erg, t)}
+                "metadaten": forge.metadaten_satz(erg, t), "ps4": ps4_paket_signieren.ist_ps4_datei(endgueltig)}
 
     def _job_starten(self, art: str, ziel_funktion, info: "wz.PaketInfo", ziel: str, vorher_leeren: str = "") -> None:
         # Der Haken "Quelle nach Erfolg loeschen": vor dem Start bestaetigen, nie still. Abbrechen startet nichts.
@@ -3843,7 +3844,7 @@ class Ps5PkgFenster:
                 self._protokoll(ende["metadaten"])
             # Der Hinweis zum Start an der Konsole nennt "das Werkzeug" (ps5-fpkg-converter) - fuer ein Paket von Dump Forge
             # gilt Forges eigener Hinweis (kstuff, fpkg-enable, ppr-patch).
-            self._protokoll(self.t("ps5pkg.forge_note"))
+            self._protokoll(self.t("ps5pkg.forge_note_ps4" if ende.get("ps4") else "ps5pkg.forge_note"))
             with self._sperre:
                 self._z["ausgabe"] = job["ziel"]
             self._anzeige_setzen(100, 100)
