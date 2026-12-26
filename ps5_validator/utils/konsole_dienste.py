@@ -28,6 +28,8 @@ from __future__ import annotations
 import os
 import re
 import socket
+import struct
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -70,7 +72,7 @@ class Dienst:
     #: Muster einer mitgelieferten Datei, aus der **nur die Version** der Spalte
     #: "Version" kommt - ohne dass der Eintrag daraus gestartet wird
     #: (``payload_muster`` bleibt leer). Fuer Dienste, die das Programm bewusst
-    #: nicht selbst schickt: ShadowMount+ (laeuft ueblicherweise aus dem Autoload),
+    #: nicht von selbst schickt: ShadowMount+ (laeuft ueblicherweise aus dem Autoload; auf Klick geht es),
     #: der zweite Port des ELF-Loaders (derselbe Dienst wie 9021) und DPI v2 (ein
     #: OnionHEN-Plugin, das OnionHEN selbst startet). Seit dem 05.10.2026 -
     #: vorher stand dort immer ein Strich.
@@ -107,6 +109,13 @@ class Dienst:
     #: auf 8888 - die Tabelle zeigte dann "Web-Dateimanager laeuft", ein Favorit wurde nie gestartet, und der Knopf der
     #: Bibliothek oeffnete die Seite von zftpd (Gesamtpruefung 28.11.2026).
     fremde_seite: str = ""
+    #: Die Portabfrage hart trennen (RST statt normalem Ende). Fuer gdbsrv: Dessen Leseschleife (``gdb_getchar`` in
+    #: ``src/gdb_pkt.c``, 0.9) wartet nach einem normalen Ende endlos weiter - jede Abfrage liess auf der PS5 einen Faden
+    #: zurueck, der eine CPU voll belegte. Nach etwa acht Abfragen hing die Oberflaeche der PS5 70 s und wurde vom System neu
+    #: gestartet (an der Konsole gemessen, 26.12.2026). Ein RST liefert dort einen Fehler, und der Faden endet.
+    hart_trennen: bool = False
+    #: Schalter **im Payload** (Wortlaut seiner Seite), ohne den die Weboberflaeche nur an der PS5 selbst aufgeht. "" = keiner.
+    web_freigabe: str = ""
 
     @property
     def ist_plugin(self) -> bool:
@@ -130,6 +139,9 @@ class Dienst:
 #: dort; die Startseite waere 725.540 Bytes, und Teilanfragen kennt er nicht).
 #: ELF-Loader und Kernel-Protokoll haben keinen Weg dafuer; Webserver
 #: ("Homebrew Launcher") und BFpilot nennen auf ihrer Startseite keine.
+#: **Stand 26.12.2026:** Jede Zeile mit ``payload_muster`` ist an der Konsole (FW 12.00) ueber "Ausgewaehltes starten" gelaufen;
+#: Port und Weboberflaeche stimmen. Ausgenommen Home Hider (8090 war dort belegt). "NICHT nachgemessen" bei einzelnen Zeilen gilt
+#: seitdem nur noch fuer den Weg der Versionsabfrage und die Verhaltensangaben, nicht fuer Port und Seite.
 KATALOG: tuple[Dienst, ...] = (
     Dienst("elfldr9021", 9021, "elfldr*.elf", gruppe="elfldr", anlaufzeit=2.5),
     # Derselbe Dienst auf dem zweiten bekannten Port: gestartet wird er ueber die
@@ -149,12 +161,16 @@ KATALOG: tuple[Dienst, ...] = (
     Dienst("webfm", 8888, "web-file-mgr*.elf", web="/", anlaufzeit=2.0, fremde_seite=r"<title>\s*zftpd\s*</title>"),
     Dienst("garlic", 8082, "garlic-savemgr*.elf", web="/", anlaufzeit=2.0),
     Dienst("bfpilot", 5905, "bfpilot*.elf", web="/"),
-    Dienst("websrv", 8080, "websrv-ps5*.elf", web="/"),
+    # Anlaufzeit: Beim Start meldet er seine Kachel an, und die PS5 geht dabei alle installierten Titel durch. An der Konsole
+    # gemessen (62 Titel, 26.12.2026): 13,2 s bis zum offenen Port - mit der Vorgabe (6 s) stand dort immer eine Warnung.
+    Dienst("websrv", 8080, "websrv-ps5*.elf", web="/", anlaufzeit=8.0),
     # Kein payload_muster (bewusst): ShadowMount+ laeuft ueblicherweise
-    # dauerhaft aus dem Autoload, nicht auf Knopfdruck. Ein blosser TCP-Check
-    # kann "aus, weil api_bind_address=127.0.0.1" nicht von "laeuft wirklich
-    # nicht" unterscheiden - "Ausgewaehltes starten" haette sonst leicht eine
-    # zweite Instanz riskiert. Die API/Weboberflaeche lauschte bis 1.7beta7 ab Werk
+    # dauerhaft aus dem Autoload. Ein blosser TCP-Check kann "aus, weil
+    # api_bind_address=127.0.0.1" nicht von "laeuft wirklich nicht" unterscheiden -
+    # deshalb kein Favorit und keine Sendung von selbst. Auf Klick schickt es der Knopf 6 und
+    # seit dem 26.12.2026 auch "Ausgewaehltes starten" (Datei aus ``datei_muster``, nur wenn
+    # 10101 nicht antwortet); eine zweite Instanz loest die erste geordnet ab ("[RESTART]
+    # Previous instance stopped" im ELF der 1.7beta14a). Die API/Weboberflaeche lauschte bis 1.7beta7 ab Werk
     # nur auf 127.0.0.1 (seit 1.7beta8 auf 0.0.0.0); lauscht sie nur dort, ist sie von
     # diesem PC aus erst erreichbar, wenn api_bind_address in der config.ini auf die
     # PS5-Adresse oder 0.0.0.0 zeigt (ShadowMount+-Editor in "WEITERE TOOLS").
@@ -181,7 +197,7 @@ KATALOG: tuple[Dienst, ...] = (
     # network" in Minion (schreibt ``lan:true`` nach ``/data/ps5upload/webui.json``, wirkt nach einem Neustart des
     # Helfers) lauscht sie auf 0.0.0.0, antwortet dann mit 200 (gzip, eine in sich geschlossene Seite) und hat
     # KEIN Passwort. Der Dienstport bleibt 9120, die Seite liegt auf ``web_port`` (wie bei zftpd).
-    Dienst("upload", 9120, "ps5upload*.elf", web="/", web_port=9180),
+    Dienst("upload", 9120, "ps5upload*.elf", web="/", web_port=9180, web_freigabe="Allow other devices on the network"),
     # --- Weitere Payloads mit Port (seit 02.10.2026) ---------------------------
     # Ports und Weboberflaechen stammen aus den Beschreibungen der Autoren und,
     # wo vorhanden, aus einer Zeichenkette im ELF selbst (CheatRunner 9999,
@@ -211,7 +227,7 @@ KATALOG: tuple[Dienst, ...] = (
     # 2120); seit 1.7.0 hat die Weboberflaeche einen festen Port 8888 (README der Freigabe: "The web UI has a fixed
     # port", an der echten Konsole am 29.10.2026 gemessen: 2120 spricht nur FTP, 8888 liefert die Seite "zftpd").
     Dienst("zftpd", 2120, "zftpd-ps5-zhttp-v*.elf", web="/", web_port=8888, anlaufzeit=2.5),
-    Dienst("gdbsrv", 2159, "gdbsrv-ps5_v*.elf"),
+    Dienst("gdbsrv", 2159, "gdbsrv-ps5_v*.elf", hart_trennen=True),
     Dienst("ps5debug", 744, "ps5debug-NG_v*.elf", anlaufzeit=2.0),
     # --- AnyPad PS5 (seit 04.10.2026) -----------------------------------------
     # Bluetooth-Controller (DualShock 4, Xbox, Switch Pro, 8BitDo ...) an der
@@ -256,8 +272,8 @@ KATALOG: tuple[Dienst, ...] = (
     # nennt ``GET /api/games`` als ``{"version":"PS4Mount 0.4.4","games":[...]}`` - aus dem Quelltext 0.4.1 und 0.4.4 gelesen, an der
     # Konsole noch NICHT nachgemessen. Gestartet wird das ELF wie beschrieben ueber den ELF-Loader (payload_muster); es
     # liest das Kernel-Protokoll (klogsrv auf 3232 oder kein anderer Leser von /dev/klog) und scannt beim Start die
-    # USB-Laufwerke. Anlaufzeit geschaetzt.
-    Dienst("ps4mount", 8770, "ps4mount_v*.elf", web="/", anlaufzeit=3.0,
+    # USB-Laufwerke. Anlaufzeit: 14,5 s beim ersten Start (er meldet dabei seine Kachel an; an der Konsole gemessen, 26.12.2026).
+    Dienst("ps4mount", 8770, "ps4mount_v*.elf", web="/", anlaufzeit=8.0,
            version_muster=r'"version"\s*:\s*"PS4Mount\s+([^"]+)"', version_pfad="/api/games"),
     # --- NeoEnabler (seit 16.10.2026) -------------------------------------------
     # PS4-Spiele auf der PS5 im PS4-Pro-Modus starten (gasb07/NeoEnabler, GPL-3.0; ``neo-manager.elf``). Port 8765 und
@@ -282,7 +298,8 @@ KATALOG: tuple[Dienst, ...] = (
     # Port 12880 laut Quelltext (src/main.go: ":12880"). Statusabfrage: GET /api/status.
     # Titelabfrage: GET /api/titles. Download: POST /api/titles/{titleId}/download.
     # SHA-256: 60f9b91efe87fb65a8daaafd73b72417f0164d69ef8f6152fbb4647baf594d66
-    Dienst("patchdl", 12880, "patchdl_*.elf", web="/", anlaufzeit=3.0,
+    # Anlaufzeit: 13,2 s beim ersten Start (Kachel anmelden; an der Konsole gemessen, 26.12.2026).
+    Dienst("patchdl", 12880, "patchdl_*.elf", web="/", anlaufzeit=8.0,
            version_muster=r'"version"\s*:\s*"([^"]+)"', version_pfad="/api/status"),
     # --- Home Hider (seit 24.10.2026) --------------------------------------------
     # Startbildschirm der PS5 anpassen: Kacheln verstecken, Ordner, Namen/Bilder/Hintergruende, Live-Hintergrund (Euphoric-Dev/
@@ -292,7 +309,9 @@ KATALOG: tuple[Dienst, ...] = (
     # gelesen, an der Konsole noch NICHT nachgemessen; die seit 26.11.2026 mitgelieferte 2.1.0 traegt dieselben Zeichenketten
     # im ELF - Seite, "/api/status", ``"version":"%s","port":%d``). Gestartet wird das ELF ueber den ELF-Loader (payload_muster); der
     # Autor beschreibt den Start ueber den Payload-Manager. Anlaufzeit geschaetzt.
-    Dienst("homehider", 8090, "HomeHider_v*.elf", web="/", anlaufzeit=3.0,
+    # "PS5-Tools" (nicht mitgeliefert) belegt denselben Port und nennt seine Fassung am selben Pfad - die Tabelle zeigte dort
+    # "Home Hider laeuft, 1.3.4" (an der Konsole gelesen, 26.12.2026).
+    Dienst("homehider", 8090, "HomeHider_v*.elf", web="/", anlaufzeit=3.0, fremde_seite=r"<title>\s*PS5-Tools\s*</title>",
            version_muster=r'"version"\s*:\s*"([^"]+)"', version_pfad="/api/status"),
     # --- Kraken Mount (seit 16.11.2026) -------------------------------------------
     # Spieleinbinder von quer3q (GPL-3.0-or-later): Spielordner (unverpackt, zstd oder LZ4), Debug-FPKG-.pkg und seit 0.4.2 Abbilder
@@ -326,12 +345,12 @@ KATALOG: tuple[Dienst, ...] = (
     Dienst("linux_flasher", 9077, "Linux_Flasher_v*.elf", web="/", anlaufzeit=2.0),
     # PS5 Cleanup (da_Chris86 / xXBneutzerNameXx, GPL-3.0): Reste von Spielen und Werkzeugen aufraeumen, startet im Testmodus.
     # Weboberflaeche laut README "meist http://<IP der PS5>:9100 - ist der Port belegt, der naechste freie bis 9109"; geprueft
-    # wird hier nur 9100. Die Kachel im ELF zeigt auf 127.0.0.1:9099 (fuer den Browser der Konsole). An der Konsole NICHT
-    # nachgemessen; Anlaufzeit geschaetzt (es schliesst beim Start das offene Spiel).
+    # wird hier nur 9100. Die Kachel im ELF zeigt auf 127.0.0.1:9099 (fuer den Browser der Konsole). An der Konsole gemessen
+    # (1.9, 26.12.2026): Port 9100 offen nach 15,1 s beim ersten Start; es schliesst dabei das offene Spiel.
     # Seit 03.12.2026 liegt ps5-exporter (Marice) bei: Prometheus-Werte auf demselben Port 9100, ohne Weboberflaeche. Seine Antwort
     # auf ``/`` beginnt laut ELF mit "ps5-exporter <Fassung>" und den beiden Pfaden (``/metrics``, ``/health``) - laeuft er, gehoert
     # 9100 ihm, und PS5 Cleanup gilt nicht als laufend. Aus dem ELF gelesen, an der Konsole nicht gemessen.
-    Dienst("ps5cleanup", 9100, "ps5cleanup_v*.elf", web="/", anlaufzeit=4.0, fremde_seite=r"ps5-exporter\s+v?\d"),
+    Dienst("ps5cleanup", 9100, "ps5cleanup_v*.elf", web="/", anlaufzeit=8.0, fremde_seite=r"ps5-exporter\s+v?\d"),
     # --- Aus dem itsPLK-Spiegel (seit 03.12.2026, Nutzerwunsch) ---------------------------------------------------------------
     # Ports und Seiten aus den READMEs und Quelltexten der Autoren und aus den ELFs; an der Konsole NICHT nachgemessen, Anlaufzeiten
     # geschaetzt. Bewusst nicht im Katalog (``AUSNAHMEN`` in test_weboberflaechen_im_katalog.py): WelcomeHubActivator
@@ -341,7 +360,8 @@ KATALOG: tuple[Dienst, ...] = (
     # PS5 Disk Space Analyzer (igorwojda, GPL-3.0-or-later): Port 8833 laut README und Quelltext (``src/main.cpp``; belegt: der
     # naechste freie bis +1000, geprueft wird hier nur 8833), lauscht auf allen Schnittstellen; vom PC aus zeigt er seine Seite erst
     # nach Einschalten von "Remote Management" (ab Werk aus) - der Port antwortet trotzdem.
-    Dienst("diskspace", 8833, "ps5-disk-space-analyzer_v*.elf", web="/", anlaufzeit=3.0),
+    # Anlaufzeit: 12,7 s beim ersten Start (Kachel anmelden; an der Konsole gemessen, 26.12.2026).
+    Dienst("diskspace", 8833, "ps5-disk-space-analyzer_v*.elf", web="/", anlaufzeit=8.0, web_freigabe="Remote Management"),
     # LiveShell (ZiZc3, GPL-3.0): Seite auf 9050 (``src/liveshell.hpp``, im ELF "http://127.0.0.1:9050/"), 9049 ist nur der
     # Stopp-Port. Home Hider bringt dieselbe LiveShell Engine mit, die dann ebenfalls auf 9050 antwortet - die Zeile zeigt in dem
     # Fall die eingebaute Engine als laufend (gleiche Seite, nicht zu unterscheiden).
@@ -352,7 +372,9 @@ KATALOG: tuple[Dienst, ...] = (
     # ps-patch-system (illusionyy, Apache-2.0): Seite auf 23900 laut README ("http://127.0.0.1:23900", aus dem LAN ueber die IP der
     # Konsole). Mitgeliefert ist nur der PS5-Lader; er entpackt das Buendel erst und startet es dann - deshalb laengere Anlaufzeit.
     # Die Seite steckt gepackt im Lader, ``weboberflaechen_pruefen.py`` findet sie darum nicht.
-    Dienst("pspatch", 23900, "ps-patch-system_*.elf", web="/", anlaufzeit=4.0),
+    # Der erste Start meldet zusaetzlich die Kachel an: Nach 16 s war der Port noch zu, beim zweiten Start stand er nach 8,6 s
+    # offen (an der Konsole gemessen, 26.12.2026).
+    Dienst("pspatch", 23900, "ps-patch-system_*.elf", web="/", anlaufzeit=12.0),
     # Orbit Play (saawant12; Helfer GPL-3.0-or-later, Desktop-App AGPL-3.0) - seit dem 12.12.2026 eine Zeile (Nutzerwunsch: "den
     # Payload ... bei Konsole & Payloads hinzufuegen") und Knopf 13 (utils/orbit_play.py). Steuerkanal der Desktop-App auf 34179
     # ("local HTTP on TCP port 34179", guides/ps5-helper.md); ohne ``web``: Die Seite des Helfers ist die Medien-Kachel fuer den
@@ -449,6 +471,17 @@ def dienst(schluessel: str) -> "Dienst | None":
     return _NACH_SCHLUESSEL.get(schluessel)
 
 
+def startzeile(eintrag: "Dienst | None") -> "Dienst | None":
+    """Ueber welche Zeile wird dieser Dienst gestartet? Meist ueber sich selbst.
+
+    Ein Eintrag ohne eigene Startdatei, der mit einem anderen eine ``gruppe`` teilt (ELF-Loader 9020), ist derselbe Dienst auf
+    einem zweiten Port - gestartet wird er ueber den Eintrag der Gruppe, der die Datei traegt.
+    """
+    if eintrag is None or eintrag.payload_muster or not eintrag.gruppe:
+        return eintrag
+    return next((d for d in KATALOG if d.gruppe == eintrag.gruppe and d.payload_muster), eintrag)
+
+
 def favorit_moeglich(eintrag: "Dienst | None") -> bool:
     """Kann dieser Dienst Favorit sein - also vom Programm selbst gesendet werden?
 
@@ -497,6 +530,12 @@ def port_offen(adresse: str, port: int, zeit: float = ZEITSCHRANKE) -> bool:
         return False
 
 
+def _hart_trennen(verbindung: socket.socket) -> None:
+    """Laesst das Schliessen ein RST senden (:attr:`Dienst.hart_trennen`)."""
+    # Windows nimmt zwei ``u_short``, alle anderen zwei ``int``.
+    verbindung.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+
+
 def dienst_pruefen(adresse: str, eintrag: Dienst,
                    zeit: float = ZEITSCHRANKE) -> "tuple[bool, bool]":
     """Prueft einen Dienst.
@@ -509,6 +548,8 @@ def dienst_pruefen(adresse: str, eintrag: Dienst,
     try:
         with socket.create_connection((adresse, int(eintrag.port)),
                                       timeout=zeit) as verbindung:
+            if eintrag.hart_trennen:
+                _hart_trennen(verbindung)
             if eintrag.begruessung:
                 verbindung.settimeout(zeit)
                 try:

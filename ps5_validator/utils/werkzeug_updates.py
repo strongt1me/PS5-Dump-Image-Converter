@@ -787,7 +787,7 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _ohne("ftpsrv-ng", "ftpsrv (-ng-Fork)", "ftpsrv-ps5_v*-ng*.elf", "updates.hinweis_festgelegt",
           seite=_SEITEN["github"] % "drakmor/ftpsrv"),
     _ohne("pizza-hen", "PIZZA-HEN", "PIZZA-HEN-v*.elf", "updates.hinweis_ohne_quelle"),
-    # Quelle seit 28.11.2026 belegt: ItsBlurf/BFpilot. Seit 23.12.2026 liegt die unveraenderte Freigabe bei (0.5.1): Sie bringt
+    # Quelle seit 28.11.2026 belegt: ItsBlurf/BFpilot. Seit 23.12.2026 liegt die unveraenderte Freigabe bei (heute 0.5.2): Sie bringt
     # Deutsch, Franzoesisch und Italienisch jetzt selbst mit (1471 Texte je Sprache); bis dahin war es eine eigene
     # Mehrsprachfassung, weil der Anhang der Freigabe nur englisch war. Nur der Link, keine Anfrage:
     # Die Tabelle bleibt unter der Grenze von 60 GitHub-Anfragen je Stunde (test_die_quellen_sind_je_einmal_zu_fragen).

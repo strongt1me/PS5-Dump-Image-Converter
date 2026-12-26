@@ -940,6 +940,11 @@ class FensterTests(unittest.TestCase):
 
     def _uebertragungsfenster(self, **werte):
         """Startet die Ordneruebertragung der Bibliothek und liefert ihr Fenster."""
+        # Altlasten frueherer Tests hier abraeumen, nicht im Arbeitsfaden: Raeumt der eine Tk-Variable ab, wartet er je Stueck
+        # eine Sekunde auf eine Hauptschleife, die es hier nicht gibt - _warten_bis_zu gab dann nach 5 s auf (26.12.2026,
+        # nach test_konsole_favoriten und test_konsole_suche im selben Lauf).
+        import gc
+        gc.collect()
         vorher = set(_WURZEL.winfo_children())
         self.app._bibliothek_ordner_uebertragen(_WURZEL, **werte)
         _WURZEL.update()

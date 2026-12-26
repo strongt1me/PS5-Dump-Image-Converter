@@ -16,6 +16,7 @@ Die Konsole selbst wird nicht gebraucht - und nichts an sie geschickt.
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import os
 import re
@@ -133,11 +134,12 @@ class KatalogTests(unittest.TestCase):
         self.assertEqual("http://10.0.0.5:8844/",
                          kd.web_adresse(eintrag, "10.0.0.5"))
 
-    def test_shadowmount_hat_weboberflaeche_aber_kein_starten(self):
+    def test_shadowmount_hat_weboberflaeche_und_startet_nur_auf_klick(self):
         """Bewusst ohne ``payload_muster`` (siehe Kommentar im Katalog): Ein
         TCP-Check kann "aus, weil api_bind_address=127.0.0.1" nicht von
-        "laeuft wirklich nicht" unterscheiden - "Ausgewaehltes starten"
-        haette sonst leicht eine zweite Instanz auf die Konsole geschickt.
+        "laeuft wirklich nicht" unterscheiden - von selbst (als Favorit) geht es
+        deshalb nie hinaus. "Ausgewaehltes starten" sendet es seit dem 26.12.2026
+        auf Klick und nur, wenn 10101 nicht antwortet (test_konsole_alle_payloads).
         """
         eintrag = kd.dienst("shadowmount")
         self.assertIsNotNone(eintrag)
@@ -464,6 +466,34 @@ class AbfrageTests(unittest.TestCase):
         with _Webseite(titel="Web File Manager", groesse=100) as seite:
             eintrag = dataclasses.replace(webfm, port=seite.port)
             self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+
+    def test_8090_mit_der_seite_von_ps5_tools_ist_nicht_home_hider(self):
+        """An der Konsole gelesen (26.12.2026): "PS5-Tools" 1.3.4 lief auf 8090, die Tabelle zeigte "Home Hider laeuft"."""
+        import dataclasses
+        for titel, erwartet in (("PS5-Tools", (False, False)), ("Home Hider", (True, False))):
+            with self.subTest(titel=titel), _Webseite(titel=titel, groesse=100) as seite:
+                eintrag = dataclasses.replace(kd.dienst("homehider"), port=seite.port)
+                self.assertEqual(erwartet, kd.dienst_pruefen("127.0.0.1", eintrag, zeit=1.0))
+                self.assertEqual(titel == "PS5-Tools", kd.port_gehoert_fremdem("127.0.0.1", eintrag, zeit=1.0))
+
+    def test_die_abfrage_von_gdbsrv_endet_mit_rst(self):
+        """gdbsrv 0.9 liest nach einem normalen Ende (``read`` = 0) endlos weiter; nach acht Abfragen hing die PS5 (26.12.2026)."""
+        self.assertEqual(["gdbsrv"], [d.schluessel for d in kd.KATALOG if d.hart_trennen])
+        for schluessel, erwartet in (("gdbsrv", "RST"), ("ps5debug", "normal")):
+            with self.subTest(dienst=schluessel), socket.socket() as horcher:
+                horcher.bind(("127.0.0.1", 0))
+                horcher.listen(1)
+                horcher.settimeout(5)
+                eintrag = dataclasses.replace(kd.dienst(schluessel), port=horcher.getsockname()[1])
+                self.assertEqual((True, False), kd.dienst_pruefen("127.0.0.1", eintrag, zeit=2.0))
+                gegenstelle, _adresse = horcher.accept()
+                with gegenstelle:
+                    gegenstelle.settimeout(5)
+                    try:
+                        ende = "normal" if gegenstelle.recv(1) == b"" else "Daten"
+                    except ConnectionResetError:
+                        ende = "RST"
+                self.assertEqual(erwartet, ende)
 
     def test_bereit_auch_ueber_den_payload_manager(self):
         dienste = (kd.Dienst("elfldr9021", 1, gruppe="elfldr"),

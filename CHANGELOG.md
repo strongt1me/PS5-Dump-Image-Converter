@@ -9,6 +9,15 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 ## v2.0.13 – in Vorbereitung
 
 - **Behoben:** Y2JB Updater: „Fassungen laden“ endete nach einer Prüfung im Fenster „Updates“ bis zu einer Stunde lang mit „Netzfehler (429)“. Ist GitHubs Grenze von 60 Anfragen je Stunde erreicht, liest das Programm die Liste jetzt von der GitHub-Webseite, die nicht mitzählt.
+- **Behoben:** „Konsole & Payloads“: „Ausgewähltes starten“ meldete bei ShadowMount+, es liege keine Datei im Ordner „helloworld“, obwohl sie beiliegt. Jetzt sendet der Knopf sie. Läuft ShadowMount+ schon, sendet er nichts und sagt es.
+- **Behoben:** Schloss sich ein Fenster kurz nach dem Öffnen (etwa der Hinweis der Knöpfe 4 bis 8 in KONSOLE), konnte danach gelegentlich eine Fehlermeldung im Protokoll stehen.
+- **Behoben:** „Konsole & Payloads“: Jede Abfrage des laufenden GDB-Servers (gdbsrv) ließ auf der PS5 eine Endlosschleife zurück. Nach mehreren Abfragen hing die Oberfläche der PS5 und startete neu.
+- **Behoben:** „Konsole & Payloads“: Webserver, ps-patch-system, PS4Mount, PatchDL, Disk Space Analyzer und PS5 Cleanup brauchen beim ersten Start bis zu 20 Sekunden. Das Programm wartet jetzt lange genug, statt eine Warnung zu melden.
+- **Behoben:** „Konsole & Payloads“: Belegte ein anderes Programm wie PS5-Tools den Port 8090, galt Home Hider als laufend. Beim Starten nennt die Meldung jetzt auch nicht mehr fälschlich zftpd.
+- **Geändert:** „Weboberfläche öffnen“ sagt bei ps5upload und Disk Space Analyzer dazu, welcher Schalter auf der PS5 an sein muss, damit die Seite am PC erscheint.
+- **Aktualisiert:** BFpilot 0.5.1 → 0.5.2 (installiert Pakete direkt aus dem Netzwerk und von NTFS-Laufwerken, startet auf Firmware 14.23 bis 14.42). Seine Seite öffnet sich nur noch über die IP-Adresse oder einen kurzen Namen, nicht über Namen wie `ps5.fritz.box`.
+- **Aktualisiert:** PS5 Cooling & System Center 2.17.5 → 2.17.6 (erkennt unvollständige PS4-Pakete vor der Installation, beim Kopieren von einem FTP-Server fehlen keine Ordner mehr ohne Meldung).
+- **Aktualisiert:** ps5upload 14.0.8 → 14.0.10 (der Befehl „LED wieder an“ ist weg, weil er bei manchen Konsolen den Signalton abschaltet), PrefBar 0.4.1 → 0.4.2 (Firmware 14.00 bis 14.40 als Versuch), zftpd 1.8.0 → 1.8.1 (für die PS5 unverändert).
 
 ---
 

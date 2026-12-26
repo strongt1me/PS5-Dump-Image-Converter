@@ -497,7 +497,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   dem Knopf <em>Weboberfläche öffnen</em>.</p>
   <p><strong>8.&nbsp;BFpilot</strong> ist ein zweiter Dateimanager für die PS5 mit
   Weboberfläche auf Port 5905. Er läuft wie <em>Prospero Manager</em>: Ein Druck
-  prüft, ob das Payload (<code>bfpilot_v0.5.1.elf</code> aus dem Ordner
+  prüft, ob das Payload (<code>bfpilot_v0.5.2.elf</code> aus dem Ordner
   <code>helloworld</code>) schon auf der Konsole läuft, schickt es bei Bedarf selbst &ndash;
   samt ELF-Loader, falls Port 9021 noch zu ist &ndash; und öffnet dann seine Seite
   rechts im Programm (unter Windows) oder im Browser. Laut den Texten in der
@@ -511,8 +511,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   Payloads, Speicher sowie Temperatur und Lüfter sind anfangs aus und werden unter <em>Settings</em> &rarr;
   <em>Features</em> eingeschaltet; <code>.pkg</code>- und <code>.elf</code>-Dateien öffnet die Dateiansicht auch ohne sie.
   BFpilot stammt von ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>); mitgeliefert ist die unveränderte
-  Freigabe 0.5.1 (Quelltext unter der MIT-Lizenz, fertige Datei unter GPL-3.0-or-later). Laut den Notizen des Autors
-  arbeitet sie auch mit SMB-, FTP- und WebDAV-Freigaben, liest NTFS-Laufwerke und setzt abgebrochene Übertragungen fort. <strong>An der Konsole ist dieser Weg ungeprüft:</strong>
+  Freigabe 0.5.2 (Quelltext unter der MIT-Lizenz, fertige Datei unter GPL-3.0-or-later). Laut den Notizen des Autors
+  arbeitet sie auch mit SMB-, FTP- und WebDAV-Freigaben, liest NTFS-Laufwerke und setzt abgebrochene Übertragungen fort. Laut den Notizen des Autors öffnet sich ihre Seite nur über die IP-Adresse der Konsole oder einen kurzen Namen wie <code>ps5</code>; bei Namen wie <code>ps5.fritz.box</code> bittet sie um die IP-Adresse. <strong>An der Konsole ist dieser Weg ungeprüft:</strong>
   Der Ablauf (Payload senden, Seite öffnen) entspricht dem der anderen Knöpfe und ist
   nur gegen Nachbildungen getestet. Hinweis der Seite selbst: Wer direkt in einen
   von ShadowMount+ durchsuchten Ordner schreibt, während ShadowMount+ läuft, kann
@@ -557,7 +557,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   Version ist die der mitgelieferten Datei, die das Programm startet.
   FTP-Server, Payload-Manager, das Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App Dumper und ShadowMount+ nennen ihre laufende Version selbst (ShadowMount+ nur, wenn seine Schnittstelle von diesem PC aus erreichbar ist); weicht
   sie ab, etwa weil ein älteres Payload von anderswo gestartet wurde, steht
-  die mitgelieferte in Klammern dahinter. Bei ShadowMount+, dem zweiten ELF-Loader-Port (9020) und DPI&nbsp;v2 steht die Version der beiliegenden Datei, obwohl das Programm sie dort nicht startet. Alle übrigen Dienste verraten ihre
+  die mitgelieferte in Klammern dahinter. Beim zweiten ELF-Loader-Port (9020) und bei DPI&nbsp;v2 steht die Version der beiliegenden Datei, obwohl das Programm sie dort nicht startet; bei ShadowMount+ steht sie, solange es nicht erreichbar ist. Alle übrigen Dienste verraten ihre
   Version nicht. Bei ps5upload öffnet der Knopf <em>Weboberfläche öffnen</em> die Seite
   <em>Minion</em> auf Port&nbsp;9180 (an der Konsole gemessen mit ps5upload 12.6.8): Sie
   lauscht ab Werk nur auf der Konsole selbst (für deren eigenen Browser, über die Kachel
@@ -630,14 +630,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>Favoriten senden</em> direkt aus dem mitgelieferten Ordner
   <code>helloworld</code>; Dienste mit eigener Weboberfläche öffnet
   <em>Weboberfläche öffnen</em>. Jeder Schritt steht im Protokoll
-  darunter. Für ShadowMount+ bietet die Seite bewusst kein
-  <em>Ausgewähltes starten</em> an &ndash; es läuft üblicherweise dauerhaft
-  aus dem Autoload, und seine Weboberfläche lauschte bis 1.7beta7 ab Werk nur auf der PS5
+  darunter. ShadowMount+ läuft üblicherweise dauerhaft aus dem Autoload; es geht deshalb nie
+  von selbst hinaus und lässt sich nicht als Favorit wählen. <em>Ausgewähltes starten</em> schickt es nur, wenn
+  Port&nbsp;10101 nicht antwortet. Seine Weboberfläche lauschte bis 1.7beta7 ab Werk nur auf der PS5
   selbst: Dort öffnet <em>Weboberfläche öffnen</em> sie von diesem PC aus erst, wenn Sie im ShadowMount+-Editor (<em>WEITERE TOOLS</em>) den
   Schlüssel <code>api_bind_address</code> auf die PS5-Adresse oder
   <code>0.0.0.0</code> stellen (seit 1.7beta8 ist das die Vorgabe) &ndash; ohne Authentifizierung, also nicht im fremden
   Netz. Der Knopf <em>6.&nbsp;ShadowMount+</em> der Ansicht schickt das Payload
-  dagegen selbst, wenn Port&nbsp;10101 zu ist (siehe oben). Antwortet die Konsolensuche nicht, laufen aber Dienste, sagt die
+  ebenfalls, wenn Port&nbsp;10101 zu ist (siehe oben). Antwortet die Konsolensuche nicht, laufen aber Dienste, sagt die
   Seite das ausdrücklich: Die Konsole ist dann da, nur lässt Ihr Router die
   Rundrufe nicht durch. Das Umschalten der Ansicht allein schickt nichts ins
   Netz.</p>

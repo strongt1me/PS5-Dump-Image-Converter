@@ -9,6 +9,15 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 ## v2.0.13 – in preparation
 
 - **Fixed:** Y2JB Updater: after a check in the “Updates” window, “Load releases” ended with “Network error (429)” for up to an hour. When GitHub's limit of 60 requests per hour is reached, the program now reads the list from the GitHub website, which does not count.
+- **Fixed:** “Console & payloads”: for ShadowMount+, “Start selected” reported that there is no file in the “helloworld” folder although it is bundled. The button now sends it. If ShadowMount+ is already running, it sends nothing and says so.
+- **Fixed:** If a window closed shortly after opening (such as the notice of buttons 4 to 8 in CONSOLE), an error message could occasionally appear in the log afterwards.
+- **Fixed:** “Console & payloads”: every status check of the running GDB server (gdbsrv) left an endless loop behind on the PS5. After several checks the PS5 interface froze and restarted.
+- **Fixed:** “Console & payloads”: web server, ps-patch-system, PS4Mount, PatchDL, Disk Space Analyzer and PS5 Cleanup need up to 20 seconds on their first start. The program now waits long enough instead of showing a warning.
+- **Fixed:** “Console & payloads”: if another program such as PS5-Tools used port 8090, Home Hider was shown as running. When starting, the message no longer wrongly names zftpd either.
+- **Changed:** For ps5upload and Disk Space Analyzer, “Open web interface” now says which switch must be on at the PS5 so that the page appears on the PC.
+- **Updated:** BFpilot 0.5.1 → 0.5.2 (installs packages straight from the network and from NTFS drives, starts on firmware 14.23 to 14.42). Its page now opens only via the IP address or a short name, not via names such as `ps5.fritz.box`.
+- **Updated:** PS5 Cooling & System Center 2.17.5 → 2.17.6 (recognizes incomplete PS4 packages before installing, copying from an FTP server no longer leaves out folders without a message).
+- **Updated:** ps5upload 14.0.8 → 14.0.10 (the command “light back to normal” is gone because it turns off the beep on some consoles), PrefBar 0.4.1 → 0.4.2 (firmware 14.00 to 14.40 experimental), zftpd 1.8.0 → 1.8.1 (unchanged for the PS5).
 
 ---
 

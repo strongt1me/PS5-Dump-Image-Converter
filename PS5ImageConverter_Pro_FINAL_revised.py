@@ -13674,17 +13674,34 @@ class PS5ConverterGUI:
             # das hier faengt nur ab, was trotzdem durchkommt (Tastatur, Tests).
             self._konsole_tafel_auswahl_pruefen()
             return
+        schluessel = auswahl[0]
+        eintrag = konsole_dienste.dienst(schluessel)
+        haupt = konsole_dienste.startzeile(eintrag)
+        if eintrag is not None and haupt is not None and haupt is not eintrag:
+            # Der zweite Port des ELF-Loaders (9020): derselbe Dienst, gestartet ueber die Zeile 9021. Bis zum 26.12.2026 stand hier
+            # die falsche Meldung, es liege keine Datei bei.
+            self._konsole_tafel_melden("dienste.log_andere_zeile", name=self._Uebersetzbar(eintrag.name_schluessel),
+                                       andere=self._Uebersetzbar(haupt.name_schluessel))
+            self._konsole_tafel_protokoll_nachtragen()
+            return
         ip = self._konsole_tafel_adresse()
         if not ip:
             return
-        schluessel = auswahl[0]
         stand = self._konsole_tafel_beginnen("dienste.status_starting")
         if stand is None:
             return
+        # Ohne payload_muster (ShadowMount+) sendet das Programm nie von selbst; der ausdrueckliche Klick hier darf es, wie der
+        # Knopf 6 - aber nur, wenn der Dienst nicht schon antwortet: Eine zweite Instanz beendet die laufende, und die haelt die
+        # Abbilder laufender Spiele. Bis zum 26.12.2026 meldete dieser Knopf dafuer "keine Datei im Ordner helloworld".
+        nur_auf_klick = eintrag is not None and not eintrag.payload_muster
+        muster = eintrag.datei_muster if nur_auf_klick else ""
 
         def _arbeit() -> None:
+            ergebnis: "dict[str, bool]" = {}
             try:
-                self._konsole_dienst_starten(schluessel, ip)
+                bereit = self._konsole_dienst_starten(schluessel, ip, muster=muster, nur_wenn_aus=nur_auf_klick, ergebnis=ergebnis)
+                if not bereit and ergebnis.get("gesendet") and schluessel == "shadowmount":
+                    self._konsole_tafel_melden("konsole.shadowmount_loopback")
                 stand.update(uebersicht=konsole_dienste.pruefen(ip), geprueft=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Payload-Start gescheitert")
@@ -13862,6 +13879,9 @@ class PS5ConverterGUI:
                                 self._t("dienste.keine_weboberflaeche"), parent=self.root)
             return
         self._konsole_tafel_melden("dienste.log_web", adresse=adresse)
+        if eintrag.web_freigabe:
+            self._konsole_tafel_melden("dienste.log_web_freigabe", name=self._Uebersetzbar(eintrag.name_schluessel),
+                                       schalter=eintrag.web_freigabe)
         self._konsole_tafel_protokoll_nachtragen()
         self._webansicht_oeffnen(adresse, eintrag.name_schluessel, "uebersicht")
 
@@ -14473,10 +14493,9 @@ class PS5ConverterGUI:
     #: Die Direktaktionen der Seitenleiste, die ein Payload sicherstellen und danach
     #: dessen Weboberflaeche oeffnen: Kennung des Knopfs -> (Dienst im Katalog,
     #: Muster der ELF-Datei, falls der Katalog keines traegt). ShadowMount+ steht im
-    #: Katalog bewusst ohne ``payload_muster`` - "Ausgewaehltes starten" soll es nicht
-    #: von der Tabelle aus schicken (eine zweite Instanz waere moeglich, wenn die API
-    #: nur auf 127.0.0.1 lauscht). Sein eigener Knopf tut es, so wie der Nutzer es am
-    #: 04.10.2026 verlangt hat.
+    #: Katalog bewusst ohne ``payload_muster`` - so kann es kein Favorit werden und geht
+    #: nie von selbst hinaus. Auf Klick geht es: ueber seinen eigenen Knopf (Nutzer
+    #: 04.10.2026) und seit dem 26.12.2026 auch ueber "Ausgewaehltes starten".
     _KONSOLE_WEBDIENSTE: dict[str, tuple[str, str]] = {
         "prosperomgr": ("prosperomgr", ""),
         "coolsyscent": ("coolsyscent", ""),
@@ -14714,8 +14733,8 @@ class PS5ConverterGUI:
         die Anlaufzeit fest abzuwarten.
 
         ``muster``: Muster der ELF-Datei, wenn der Katalog keines traegt
-        (ShadowMount+ - dort bewusst nicht, damit "Ausgewaehltes starten" es
-        nicht schickt; nur sein Knopf in der Seitenleiste tut es).
+        (ShadowMount+ - dort bewusst nicht, damit es nie von selbst hinausgeht;
+        sein Knopf in der Seitenleiste und "Ausgewaehltes starten" geben es mit).
 
         ``nur_wenn_aus``: vorher noch einmal fragen, ob der Dienst nicht doch antwortet
         (:meth:`_konsole_dienst_antwortet`) - fuer Sendungen von selbst (Favoriten). Pruefen, Senden und das Warten
@@ -14742,7 +14761,12 @@ class PS5ConverterGUI:
             if konsole_dienste.port_gehoert_fremdem(ip, eintrag):
                 # Der Port liefert die Seite eines anderen (Web-Dateimanager: zftpd auf 8888) - senden hilft nicht, der Port ist
                 # belegt. Bis zum 01.12.2026 ging das ELF als Favorit bei jedem Verbinden erneut hinaus (Gesamtpruefung).
-                melden("library.dateimanager_port_fremd", port=eintrag.port)
+                # Den Text mit zftpd gibt es nur fuer den Web-Dateimanager; bei Home Hider (PS5-Tools), SMPlusGui und PS5 Cleanup
+                # nannte die Meldung bis zum 26.12.2026 ebenfalls zftpd.
+                if eintrag.schluessel == "webfm":
+                    melden("library.dateimanager_port_fremd", port=eintrag.port)
+                else:
+                    melden("dienste.log_port_fremd", name=name, port=eintrag.port)
                 return False
             melden("dienste.log_sende", name=name, datei=os.path.basename(pfad))
             ok, meldung = self._send_payload_to_ps5(
@@ -18831,6 +18855,27 @@ class PS5ConverterGUI:
         """
         self._apply_icon_to_window(win)
 
+    @staticmethod
+    def _fenster_spaeter(win: "tk.Misc", verzoegerung: int, funktion: "Callable[[], object]") -> None:
+        """``win.after`` fuer kurzlebige Fenster: Schliesst das Fenster vorher, faellt der Auftrag weg.
+
+        Tk loescht beim Schliessen den Befehl hinter dem Zeitgeber, nicht den Zeitgeber selbst. Der Befehl heisst nach der
+        Speicheradresse der Funktion - bekommt eine neue Funktion dieselbe Adresse, ruft der alte Zeitgeber sie auf. Gemessen
+        am 26.12.2026: Das Hinweisfenster der Knoepfe 4 bis 8 schliesst sich oft vor dem zweiten Anlauf (400 ms); danach traf
+        der Zeitgeber in manchen Laeufen eine Funktion eines gerade gebauten Knopfs (``TypeError`` im Tk-Rueckruf).
+        """
+        nummer = win.after(verzoegerung, funktion)
+
+        def _abbestellen(ereignis: "tk.Event") -> None:
+            if str(ereignis.widget) != str(win):
+                return                                      # <Destroy> kommt auch fuer jedes Kind
+            try:
+                win.after_cancel(nummer)
+            except (tk.TclError, ValueError):
+                pass
+
+        win.bind("<Destroy>", _abbestellen, add="+")
+
     def _fenster_auf_inhalt_wachsen(self, win, breite: int, hoehe: int,
                                     veraenderbar: bool) -> None:
         """Vergroessert ein Fenster, wenn sein Inhalt nicht hineinpasst.
@@ -19220,7 +19265,7 @@ class PS5ConverterGUI:
         # der zweite faengt Inhalte ab, die erst nachtraeglich eintreffen.
         # Die Pruefung vergroessert nur und ist damit gefahrlos wiederholbar.
         for verzoegerung in (80, 400):
-            win.after(verzoegerung, lambda: self._fenster_auf_inhalt_wachsen(
+            self._fenster_spaeter(win, verzoegerung, lambda: self._fenster_auf_inhalt_wachsen(
                 win, width, height, resizable))
         self._apply_icon_to_toplevel(win)
         return win
@@ -28032,8 +28077,8 @@ class PS5ConverterGUI:
         self._patch_tree.bind("<Leave>", _fix_heading_leave, add="+")
 
         # Einmalig in den Vordergrund – danach normales Fensterverhalten
-        popup.after(50, lambda: popup.attributes("-topmost", True))
-        popup.after(350, lambda: popup.attributes("-topmost", False))
+        self._fenster_spaeter(popup, 50, lambda: popup.attributes("-topmost", True))
+        self._fenster_spaeter(popup, 350, lambda: popup.attributes("-topmost", False))
         popup.lift()
         popup.focus_force()
         return popup
@@ -28070,8 +28115,8 @@ class PS5ConverterGUI:
         # Einmalig in den Vordergrund – danach normales Fensterverhalten
         _popup = self._info_popup
         if _popup is not None:
-            _popup.after(50, lambda: _popup.attributes("-topmost", True))
-            _popup.after(350, lambda: _popup.attributes("-topmost", False))
+            self._fenster_spaeter(_popup, 50, lambda: _popup.attributes("-topmost", True))
+            self._fenster_spaeter(_popup, 350, lambda: _popup.attributes("-topmost", False))
             _popup.lift()
             _popup.focus_force()
 
@@ -53969,8 +54014,8 @@ class PS5ConverterGUI:
         rg_lbl.bind("<B1-Motion>", _rm)
 
         # Einmalig in den Vordergrund – danach normales Fensterverhalten
-        win.after(50, lambda: win.attributes("-topmost", True))
-        win.after(350, lambda: win.attributes("-topmost", False))
+        self._fenster_spaeter(win, 50, lambda: win.attributes("-topmost", True))
+        self._fenster_spaeter(win, 350, lambda: win.attributes("-topmost", False))
         win.lift()
         win.focus_force()
 
@@ -78003,7 +78048,7 @@ class PS5ConverterGUI:
         # 880x640 wurden die Knoepfe der oberen Reihe schon bei 150 % auf 91 statt 157 px gedrueckt (gemessen 15.11.2026).
         win.minsize(w, h)
         for verzoegerung in (80, 400):
-            win.after(verzoegerung, lambda: self._fenster_auf_inhalt_wachsen(win, w, h, True))
+            self._fenster_spaeter(win, verzoegerung, lambda: self._fenster_auf_inhalt_wachsen(win, w, h, True))
 
     # ------------------------------------------------------------------
     # Dump-Rename: Titel-ID/Name aus param.json erkennen, mit

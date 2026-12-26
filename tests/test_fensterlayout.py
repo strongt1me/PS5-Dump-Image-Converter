@@ -472,6 +472,10 @@ class FensterLayoutTests(unittest.TestCase):
 
     def test_backport_pfad_im_kopf_bricht_nach_der_fensterbreite_um(self):
         """Der Pfad im Untertitel folgt der Fensterbreite statt der festen 640 px des gemeinsamen Kopfs (22.11.2026)."""
+        # Wartende Meldungen der schon geschlossenen Fenster zuerst abholen (im Programm tut das die Hauptschleife). Sonst
+        # stellt Tk sie einem neuen Bedienelement zu, das dieselbe Speicheradresse bekommen hat: Der Untertitel bekam
+        # "980 x 640" vom Fenster des vorigen Tests und brach bei 972 statt 932 px um (gemessen 26.12.2026).
+        _WURZEL.update()
         fenster = self._backport_fenster_mit({
             "title": "Testspiel", "title_id": "PPSA00001", "version": "01.000.000",
             "required_firmware": "11.20.00.00"})

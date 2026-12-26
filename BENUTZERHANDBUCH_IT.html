@@ -496,7 +496,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   il pulsante <em>Apri interfaccia web</em>.</p>
   <p><strong>8.&nbsp;BFpilot</strong> è un secondo gestore di file per la PS5 con
   interfaccia web sulla porta 5905. Funziona come <em>Prospero Manager</em>: una pressione
-  verifica se il payload (<code>bfpilot_v0.5.1.elf</code> dalla cartella
+  verifica se il payload (<code>bfpilot_v0.5.2.elf</code> dalla cartella
   <code>helloworld</code>) è già in esecuzione sulla console, lo invia da sé se necessario &ndash;
   insieme all'ELF-Loader, se la porta 9021 è ancora chiusa &ndash; e apre poi la sua pagina
   a destra nel programma (su Windows) o nel browser. Secondo i testi
@@ -510,8 +510,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   payload, memoria e temperatura con ventola sono inizialmente disattivate e si attivano in <em>Settings</em> &rarr;
   <em>Features</em>; la vista dei file apre i <code>.pkg</code> e gli <code>.elf</code> anche senza di esse.
   BFpilot è di ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>); in dotazione c'è la versione
-  0.5.1 dell'autore, non modificata (codice sorgente con licenza MIT, file finito con GPL-3.0-or-later). Secondo le note dell'autore
-  lavora anche con condivisioni SMB, FTP e WebDAV, legge le unità NTFS e riprende i trasferimenti interrotti. <strong>Sulla console questo percorso non è stato verificato:</strong>
+  0.5.2 dell'autore, non modificata (codice sorgente con licenza MIT, file finito con GPL-3.0-or-later). Secondo le note dell'autore
+  lavora anche con condivisioni SMB, FTP e WebDAV, legge le unità NTFS e riprende i trasferimenti interrotti. Secondo le note dell'autore la sua pagina si apre solo tramite l'indirizzo IP della console o un nome breve come <code>ps5</code>; con nomi come <code>ps5.fritz.box</code> chiede l'indirizzo IP. <strong>Sulla console questo percorso non è stato verificato:</strong>
   la procedura (invio del payload, apertura della pagina) corrisponde a quella degli altri pulsanti ed è
   stata provata solo con simulazioni. Avvertenza della pagina stessa: chi scrive direttamente in una
   cartella analizzata da ShadowMount+ mentre ShadowMount+ è in esecuzione può provocare
@@ -555,7 +555,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   versione è quella del file incluso che il programma avvia.
   Server FTP, Gestore dei payload, Cooling &amp; System Center, PS4Mount, NeoEnabler, exFAT2AMPR, PatchDL, Home Hider, NTFS Browser, App Dumper e ShadowMount+ comunicano da soli la versione in esecuzione (ShadowMount+ solo se la sua interfaccia è raggiungibile da questo PC); se
   differisce, ad esempio perché un payload più vecchio è stato avviato da un'altra parte, quella
-  inclusa compare tra parentesi dopo. Per ShadowMount+, la seconda porta dell'ELF-Loader (9020) e DPI&nbsp;v2 compare la versione del file allegato, anche se il programma non li avvia lì. Tutti gli altri servizi non rivelano la
+  inclusa compare tra parentesi dopo. Per la seconda porta dell'ELF-Loader (9020) e DPI&nbsp;v2 compare la versione del file allegato, anche se il programma non li avvia lì; per ShadowMount+ compare finché non è raggiungibile. Tutti gli altri servizi non rivelano la
   propria versione. Per ps5upload, il pulsante <em>Apri interfaccia web</em> apre la pagina <em>Minion</em> sulla
   porta&nbsp;9180 (misurato sulla console con ps5upload 12.6.8): di fabbrica ascolta solo sulla console stessa
   (per il suo browser, tramite il riquadro nella schermata iniziale); dal PC è raggiungibile solo quando nelle
@@ -627,14 +627,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>Invia preferiti</em> direttamente dalla cartella inclusa
   <code>helloworld</code>; i servizi con interfaccia web propria si aprono con
   <em>Apri interfaccia web</em>. Ogni passaggio è riportato nel registro
-  sottostante. Per ShadowMount+ la pagina volutamente non offre
-  <em>Avvia selezione</em> &ndash; di norma è in esecuzione in modo permanente
-  tramite l'autoload, e la sua interfaccia web, fino alla 1.7beta7, in origine era in ascolto solo sulla PS5
+  sottostante. ShadowMount+ di norma è in esecuzione in modo permanente tramite l'autoload; perciò il programma non lo invia mai
+  da solo e non si può scegliere come preferito. <em>Avvia selezione</em> lo invia solo se la
+  porta&nbsp;10101 non risponde. La sua interfaccia web, fino alla 1.7beta7, in origine era in ascolto solo sulla PS5
   stessa: lì <em>Apri interfaccia web</em> la apre da questo PC solo se nell'editor di ShadowMount+ (<em>ALTRI STRUMENTI</em>) si imposta la
   chiave <code>api_bind_address</code> sull'indirizzo della PS5 o su
   <code>0.0.0.0</code> (dalla 1.7beta8 è il valore predefinito) &ndash; senza autenticazione, quindi non in una rete
-  altrui. Il pulsante <em>6.&nbsp;ShadowMount+</em> della vista invia invece il payload
-  da sé se la porta&nbsp;10101 è chiusa (vedere sopra). Se la ricerca della console non risponde ma sono in esecuzione dei servizi, la
+  altrui. Il pulsante <em>6.&nbsp;ShadowMount+</em> della vista invia anch'esso il payload
+  se la porta&nbsp;10101 è chiusa (vedere sopra). Se la ricerca della console non risponde ma sono in esecuzione dei servizi, la
   pagina lo dice espressamente: la console c'è, ma il router non lascia
   passare i broadcast. Il solo cambio di vista non invia nulla in
   rete.</p>

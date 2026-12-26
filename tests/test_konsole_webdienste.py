@@ -137,7 +137,7 @@ class KnoepfeTests(unittest.TestCase):
                 self.assertTrue(list(ordner.glob(gesucht)), "Keine Datei fuer %s" % gesucht)
 
     def test_shadowmount_bleibt_im_katalog_ohne_payload_muster(self) -> None:
-        """"Ausgewaehltes starten" soll es weiter nicht senden - nur sein eigener Knopf tut es."""
+        """Kein Favorit und nie von selbst - gesendet wird es nur auf Klick (Knopf 6, "Ausgewaehltes starten")."""
         self.assertEqual("", kd.dienst("shadowmount").payload_muster)
 
     def test_texte_zweisprachig_mit_denselben_platzhaltern(self) -> None:
