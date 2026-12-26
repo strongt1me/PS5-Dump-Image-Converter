@@ -2,18 +2,25 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.11):** Eine aufgeräumte Bibliothek mit „Verschieben“ am Rechner und frei wählbarer PS5-Adresse, dazu neue Fassungen der mitgelieferten Payloads.
+> **Kurz zum aktuellen Stand (v2.0.12):** Pakete aus PS4-Spielen mit unsignierten Programmen starten jetzt an der Konsole, dazu neue Fassungen der mitgelieferten Payloads.
 
 ---
 
-## v2.0.12 – in Vorbereitung
+## v2.0.12 – 26.12.2026
 
-- **Behoben:** Pakete (`.pkg`) aus PS4-Spielen starteten nicht (CE-100008-9), wenn die Programme des Spiels unsigniert waren. Das Programm signiert sie jetzt im fertigen Paket – in den Aufgaben 5 und 6, bei der Sammelkonvertierung, auf der Seite „PKG / FPKG“ und über die Kommandozeile. Das PS4-Paket wird dafür noch einmal geschrieben.
+- **Behoben:** Pakete (`.pkg`) aus PS4-Spielen starteten nicht (CE-100008-9), wenn die Programme des Spiels unsigniert waren. Das Programm signiert sie jetzt im fertigen Paket – in den Aufgaben 5 und 6, auf der Seite „PKG / FPKG“ und über die Kommandozeile.
 - **Behoben:** Aufgaben 5 und 6: Ein fertiges PS4-Paket (`.pkg`) meldete das Programm am Ende als fehlgeschlagen, und vor dem Bau verlangte es eine `param.json`, die ein PS4-Paket nicht braucht.
 - **Behoben:** Bei älteren PS4-Spielen erkannte das Programm eine unsignierte `eboot.bin` nicht. Sie wird jetzt gefunden und signiert.
 - **Neu:** Vor dem Bau eines PS4-Pakets prüft das Programm Title-ID, Content-ID und die Versionsangaben in der `param.sfo`. Stimmt eine nicht (etwa `1.14` statt `01.14`), entsteht kein Paket, und das Protokoll nennt die falsche Angabe. Kraken Mount nimmt solche Pakete nicht an.
 - **Geändert:** Unsignierte Kopien, die ein Dumper unter `decrypted/` ablegt, lösen keine Frage nach der Signatur mehr aus und kommen nicht mit ins PS4-Paket.
 - **Geändert:** Bibliothek, Quelle „PS5“: Läuft statt ShadowMount+ Kraken Mount 0.6.3 oder neuer, zählen das `fakelib` des Backport-Ordners und das des Spiels ebenfalls zusammen. Setzt Kraken Mount bei einem Spielordner seine eigene AMPR EMU NG ein, steht das dabei.
+- **Aktualisiert:** PS5 Cooling & System Center 2.17.3 → 2.17.5 (signiert unsignierte Programme von PS4-Spielen beim Konvertieren, Kraken Mount 0.6.3 ist dabei).
+- **Aktualisiert:** ps5upload 14.0.3 → 14.0.8 (eine Änderung an einem offenen Spielstand geht beim Schließen nicht mehr verloren; laut Autor noch nicht an einer echten PS5 getestet).
+- **Aktualisiert:** zftpd 1.7.2 → 1.8.0 (startet auf Firmware 14.xx, Downloads über die Weboberfläche brechen nicht mehr vorzeitig ab). Laut Autor kann das Entschlüsseln geschützter Dateien auf Firmware 14.xx die Konsole abstürzen lassen.
+- **Aktualisiert:** ps5debug-NG 1.3.3 → 1.3.4 und WelcomeHubActivator 1.3.0 → 1.4.0 (beide jetzt bis Firmware 14.42), PatchDL 0.3.18 → 0.3.19 (kennt die Firmware 14.00 bis 14.42).
+- **Aktualisiert:** nanoDNS 0.4 → 0.4a (Firmware 14.42; blockiert ab Werk jetzt auch Sonys Server für Spielpakete, eine vorhandene `nanodns.ini` bleibt unverändert).
+- **Aktualisiert:** Linux Flasher 2.1.0 → 2.1.2 (lädt das neueste PS5-CachyOS-Abbild vom 26.12.2026).
+- **Behoben:** Der Knopf „Updates“ hielt eine Fassung mit Buchstabe am Ende (nanoDNS 0.4a) für die vorhandene 0.4 und meldete sie als aktuell. Jetzt weist er auf den Unterschied hin.
 
 ---
 

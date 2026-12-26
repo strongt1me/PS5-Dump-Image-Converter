@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PS5 Dump &amp; Image Converter – Manuel utilisateur v2.0.11</title>
+<title>PS5 Dump &amp; Image Converter – Manuel utilisateur v2.0.12</title>
 <style>
 :root{
   --bg:#070b14;
@@ -312,8 +312,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <h1>PS5 Dump &amp; Image Converter<br><span class="akzent">Manuel utilisateur</span></h1>
     <p class="unter">Un guide pas à pas, facile à suivre, pour réaliser en toute sécurité les premières conversions et vérifications – avec en plus un aperçu complet des huit tâches et de tous les outils complémentaires de la barre d'outils.</p>
     <div class="marken">
-      <span class="marke">Version v2.0.11</span>
-      <span class="marke">Mise à jour du 25 décembre 2026</span>
+      <span class="marke">Version v2.0.12</span>
+      <span class="marke">Mise à jour du 26 décembre 2026</span>
       <span class="marke grau">Windows &middot; Linux &middot; macOS</span>
       <span class="marke grau">Allemand / Anglais / Espagnol / Italien / Français</span>
     </div>
@@ -2575,7 +2575,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <p>La communication se fait uniquement avec le réseau de diffusion de Sony (<code>sgst</code>/<code>gst</code>/<code>gs2.ww.prod.dl.playstation.net</code>), avec un certificat racine privé de Sony fourni par le programme. Le téléchargement se fait sur l'ordinateur, <strong>pas</strong> sur la console, et rien n'est installé&nbsp;; il n'est pas vérifié que le fichier assemblé puisse être installé sur votre console.</p>
   <div class="kasten warnung">
     <span class="titel">nanoDNS fonctionne-t-il sur la console&nbsp;?</span>
-    <p>Dans ce cas, ajoutez <code>sgst.prod.dl.playstation.net</code> et <code>gs2.ww.prod.dl.playstation.net</code> à la section <code>[exceptions]</code> du fichier <code>nanodns.ini</code> (d'origine, seul <code>gst.prod.dl.playstation.net</code> y figure), faute de quoi nanoDNS bloque ces hôtes pour tout ce qui récupère des mises à jour sur la console, par exemple PatchDL. Pour ce programme sur le PC, cela n'a aucune importance.</p>
+    <p>Dans ce cas, ajoutez <code>gst.prod.dl.playstation.net</code>, <code>sgst.prod.dl.playstation.net</code> et <code>gs2.ww.prod.dl.playstation.net</code> à la section <code>[exceptions]</code> du fichier <code>nanodns.ini</code> (depuis nanoDNS 0.4a, aucun d'eux n'y figure d'origine), faute de quoi nanoDNS bloque ces hôtes pour tout ce qui récupère des mises à jour sur la console, par exemple PatchDL. Pour ce programme sur le PC, cela n'a aucune importance.</p>
   </div>
 
   <h4>Mise à jour ou correctif&nbsp;?</h4>
@@ -3353,7 +3353,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
 
   <h3>16.1 Que doit contenir un message d'erreur utile&nbsp;?</h3>
-  <p>Pour obtenir de l'aide, notez la version du programme (v2.0.11), la tâche choisie, le type de source et le dernier message visible du journal – le plus simple est de passer par le bouton <strong>DIAGNOSTIC</strong>. Ne transmettez pas de chemins privés ni de données personnelles si elles ne sont pas nécessaires à la recherche de l'erreur.</p>
+  <p>Pour obtenir de l'aide, notez la version du programme (v2.0.12), la tâche choisie, le type de source et le dernier message visible du journal – le plus simple est de passer par le bouton <strong>DIAGNOSTIC</strong>. Ne transmettez pas de chemins privés ni de données personnelles si elles ne sont pas nécessaires à la recherche de l'erreur.</p>
   <div class="kasten tipp">
     <span class="titel">À ne pas supprimer tout de suite</span>
     <p>Conservez le journal et la source inchangée jusqu'à ce que la cause soit comprise. Cela facilite l'analyse d'une erreur.</p>
@@ -3558,8 +3558,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
 
 <footer>
   <div class="zeile">
-    <span>PS5 Dump &amp; Image Converter – Manuel utilisateur <strong>v2.0.11</strong></span>
-    <span>État au 25 décembre 2026</span>
+    <span>PS5 Dump &amp; Image Converter – Manuel utilisateur <strong>v2.0.12</strong></span>
+    <span>État au 26 décembre 2026</span>
   </div>
   <p>Ce manuel décrit l'utilisation visible du programme. Des informations complémentaires sur les versions et les fonctions figurent dans le <a href="README_FR.md">README.md</a> et le <a href="CHANGELOG.md">CHANGELOG.md</a> livrés avec lui.</p>
 </footer>

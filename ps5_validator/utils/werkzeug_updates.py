@@ -175,8 +175,10 @@ _STUFEN = {"alpha": 0, "beta": 1, "rc": 2}
 #: Nach der Zahl: Stufe (``beta4``, ``-beta2``, ``alpha13fix1``, ``beta14a``) oder Bauzahl (``-3``). Ein einzelner Buchstabe gleich
 #: hinter der Stufennummer gehoert zur Fassung (ShadowMountPlus ``1.7beta13a``, ``1.7beta13b``, ``1.7beta14a``, gemessen 24.12.2026:
 #: Ohne ihn blieb der Buchstabe als Zusatz uebrig, die Freigabe wurde uebergangen und der Knopf meldete "unklar"). Folgt dem
-#: Buchstaben noch ein Buchstabe oder eine Ziffer, ist es keiner (``alpha13fix1`` bleibt Stufe 13 mit fix 1).
-_NACHSILBE = r"(?:[-_.]?(?:alpha|beta|rc)(?:\d+(?:[a-z](?![a-z0-9]))?)?(?:[-_.]?fix\d+)?|-\d+(?![\w]))"
+#: Buchstaben noch ein Buchstabe oder eine Ziffer, ist es keiner (``alpha13fix1`` bleibt Stufe 13 mit fix 1). Ein Buchstabe gleich
+#: hinter der Zahl gehoert ebenso dazu (nanoDNS ``0.4a``, gemessen 26.12.2026: Ohne ihn galt 0.4 als aktuell). Ob er eine spaetere
+#: Fassung oder eine Vorabfassung meint, sagt er nicht - :func:`vergleichen` meldet bei gleicher Zahl "unklar", nicht "neu".
+_NACHSILBE = r"(?:[-_.]?(?:alpha|beta|rc)(?:\d+(?:[a-z](?![a-z0-9]))?)?(?:[-_.]?fix\d+)?|-\d+(?![\w])|[a-z](?![a-z0-9]))"
 _DATEI_FASSUNG = re.compile(r"[-_]v?(\d+(?:\.\d+)+%s?)" % _NACHSILBE, re.IGNORECASE)
 _TAG_FASSUNG = re.compile(r"^[vV]?(\d+(?:\.\d+)*%s?)" % _NACHSILBE, re.IGNORECASE)
 # Die Zahlen, die ``_zerlegen`` und ``_schluessel`` mit ``int`` wandeln, haben hoechstens 18 ASCII-Ziffern: ``int`` wirft ab 4300 Ziffern

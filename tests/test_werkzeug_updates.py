@@ -592,6 +592,8 @@ class FassungsTests(unittest.TestCase):
         self.assertEqual("1.7beta4", wu.fassung_aus_tag("1.7beta4"))
         self.assertEqual("1.37.0-3", wu.fassung_aus_tag("v1.37.0-3"))
         self.assertEqual("0.1.5", wu.fassung_aus_tag("v0.1.5-915a65e"))
+        self.assertEqual("0.4a", wu.fassung_aus_tag("0.4a"))
+        self.assertEqual("0.4", wu.fassung_aus_tag("0.4abc"))         # kein einzelner Buchstabe
         self.assertEqual("0.1.5-915a65e", wu.fassung_aus_tag("v0.1.5-915a65e", "tag"))
         self.assertEqual("rc51", wu.fassung_aus_tag("v0.1.0-rc51", "rc"))
         self.assertEqual("20260930", wu.fassung_aus_tag("nightly-20260930-g6e493c9", "datum8"))
@@ -618,6 +620,16 @@ class FassungsTests(unittest.TestCase):
         ]
         for lokal, neu, modus, soll in tabelle:
             self.assertEqual(soll, wu.vergleichen(lokal, neu, modus), (lokal, neu, modus))
+
+    def test_ein_buchstabe_hinter_der_zahl_ist_kein_gleichstand(self) -> None:
+        """nanoDNS 0.4a (24.12.2026) galt gegen die beiliegende 0.4 still als aktuell: Der Buchstabe fiel schon beim Lesen weg."""
+        for datei, marke, soll in (
+                ("nanodns_v0.4.elf", "0.4a", "unklar"), ("nanodns_v0.4a.elf", "0.4a", "aktuell"),
+                ("nanodns_v0.4a.elf", "0.4b", "unklar"), ("nanodns_v0.4a.elf", "0.5", "neu"),
+                ("nanodns_v0.4a.elf", "0.4.1", "neu"), ("ps5-syslang-de-v0.4.elf", "v0.3b", "neuer")):
+            with self.subTest(datei=datei, marke=marke):
+                self.assertEqual(soll, wu.vergleichen(wu.fassung_aus_datei(datei), wu.fassung_aus_tag(marke)))
+        self.assertEqual("nanodns_v0.4a.elf", max(["nanodns_v0.4a.elf", "nanodns_v0.4.elf"], key=wu.datei_schluessel))
 
     def test_der_ordnername(self) -> None:
         self.assertEqual("1.1.0", wu.fassung_aus_ordnername("MkPFS-1.1.0"))

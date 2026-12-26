@@ -2,18 +2,25 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.11):** A tidied-up library with “Move” on the computer and a freely chosen PS5 address, plus new versions of the bundled payloads.
+> **In short (v2.0.12):** Packages made from PS4 games with unsigned programs now start on the console, plus new versions of the bundled payloads.
 
 ---
 
-## v2.0.12 – in preparation
+## v2.0.12 – 2026-12-26
 
-- **Fixed:** Packages (`.pkg`) made from PS4 games did not start (CE-100008-9) if the game's programs were unsigned. The program now signs them in the finished package – in Tasks 5 and 6, in the batch conversion, on the “PKG / FPKG” page and from the command line. The PS4 package is written once more for this.
+- **Fixed:** Packages (`.pkg`) made from PS4 games did not start (CE-100008-9) if the game's programs were unsigned. The program now signs them in the finished package – in Tasks 5 and 6, on the “PKG / FPKG” page and from the command line.
 - **Fixed:** Tasks 5 and 6: the program reported a finished PS4 package (`.pkg`) as failed at the end, and before building it asked for a `param.json` that a PS4 package does not need.
 - **Fixed:** In older PS4 games the program did not recognize an unsigned `eboot.bin`. It is now found and signed.
 - **New:** Before building a PS4 package, the program checks the title ID, the content ID and the version entries in `param.sfo`. If one is wrong (for example `1.14` instead of `01.14`), no package is built and the log names the wrong entry. Kraken Mount does not accept such packages.
 - **Changed:** Unsigned copies that a dumper leaves under `decrypted/` no longer trigger the question about signing, and they are left out of PS4 packages.
 - **Changed:** Library, source “PS5”: if Kraken Mount 0.6.3 or newer runs instead of ShadowMount+, the `fakelib` of the backport folder and that of the game count together too. If Kraken Mount uses its own AMPR EMU NG for a game folder, the details say so.
+- **Updated:** PS5 Cooling & System Center 2.17.3 → 2.17.5 (signs unsigned programs of PS4 games when converting, includes Kraken Mount 0.6.3).
+- **Updated:** ps5upload 14.0.3 → 14.0.8 (an edit in an open save is no longer lost when you close it; according to its author not tested on a real PS5 yet).
+- **Updated:** zftpd 1.7.2 → 1.8.0 (starts on firmware 14.xx, downloads through the web page are no longer cut short). According to its author, decrypting protected files on firmware 14.xx can crash the console.
+- **Updated:** ps5debug-NG 1.3.3 → 1.3.4 and WelcomeHubActivator 1.3.0 → 1.4.0 (both now up to firmware 14.42), PatchDL 0.3.18 → 0.3.19 (knows firmware 14.00 to 14.42).
+- **Updated:** nanoDNS 0.4 → 0.4a (firmware 14.42; by default it now also blocks Sony's server for game packages, an existing `nanodns.ini` stays as it is).
+- **Updated:** Linux Flasher 2.1.0 → 2.1.2 (downloads the newest PS5-CachyOS image of 2026-12-26).
+- **Fixed:** The “Updates” button took a version with a letter at the end (nanoDNS 0.4a) for the installed 0.4 and reported it as up to date. It now points out the difference.
 
 ---
 
