@@ -2,11 +2,11 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.12):** Packages made from PS4 games with unsigned programs now start on the console, plus new versions of the bundled payloads.
+> **In short (v2.0.13):** “Console & payloads” works more reliably and no longer makes the PS5 freeze, plus new versions of the bundled payloads, including kstuff-ng for firmware 14.xx.
 
 ---
 
-## v2.0.13 – in preparation
+## v2.0.13 – 2026-12-27
 
 - **Fixed:** Y2JB Updater: after a check in the “Updates” window, “Load releases” ended with “Network error (429)” for up to an hour. When GitHub's limit of 60 requests per hour is reached, the program now reads the list from the GitHub website, which does not count.
 - **Fixed:** “Console & payloads”: for ShadowMount+, “Start selected” reported that there is no file in the “helloworld” folder although it is bundled. The button now sends it. If ShadowMount+ is already running, it sends nothing and says so.

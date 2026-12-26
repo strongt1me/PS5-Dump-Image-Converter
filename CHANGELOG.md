@@ -2,11 +2,11 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.12):** Pakete aus PS4-Spielen mit unsignierten Programmen starten jetzt an der Konsole, dazu neue Fassungen der mitgelieferten Payloads.
+> **Kurz zum aktuellen Stand (v2.0.13):** „Konsole & Payloads“ läuft zuverlässiger und bringt die PS5 nicht mehr zum Hängen, dazu neue Fassungen der mitgelieferten Payloads, darunter kstuff-ng für Firmware 14.xx.
 
 ---
 
-## v2.0.13 – in Vorbereitung
+## v2.0.13 – 27.12.2026
 
 - **Behoben:** Y2JB Updater: „Fassungen laden“ endete nach einer Prüfung im Fenster „Updates“ bis zu einer Stunde lang mit „Netzfehler (429)“. Ist GitHubs Grenze von 60 Anfragen je Stunde erreicht, liest das Programm die Liste jetzt von der GitHub-Webseite, die nicht mitzählt.
 - **Behoben:** „Konsole & Payloads“: „Ausgewähltes starten“ meldete bei ShadowMount+, es liege keine Datei im Ordner „helloworld“, obwohl sie beiliegt. Jetzt sendet der Knopf sie. Läuft ShadowMount+ schon, sendet er nichts und sagt es.
