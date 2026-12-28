@@ -42282,8 +42282,9 @@ class PS5ConverterGUI:
                                  abbruch: Callable[[], bool] | None = None, popen_extra: dict | None = None) -> str:
         """Nach einem PS4-Paket von Dump Forge: einfache ELF darin signieren, Kopien eines Dumpers herausnehmen.
 
-        Dump Forge bis 0.7.2 signiert nur die Programme von PS5-Spielen; ein PS4-Paket mit einer einfachen ELF startet nicht
-        (CE-100008-9). Die Arbeit und die Messung: :mod:`ps4_paket_signieren`. Ohne Rueckfrage, wie Forge es bei PS5-Spielen tut - die
+        Dump Forge bis 0.7.2 signierte nur die Programme von PS5-Spielen; ein PS4-Paket mit einer einfachen ELF startet nicht
+        (CE-100008-9). Seit 0.7.3 signiert es auch PS4 selbst, der Schritt kontrolliert dann nur noch. Die Arbeit und die Messung:
+        :mod:`ps4_paket_signieren`. Ohne Rueckfrage, wie Forge es bei PS5-Spielen tut - die
         Quelle bleibt unberuehrt. Fuer beide Wege, die Forge Pakete bauen lassen: Aufgaben 5 und 6 (:meth:`_forge_umwandeln`, auch
         Sammelkonvertierung und Kommandozeile) und die Seite "PKG / FPKG" (``Ps5PkgFenster._lauf_bauen_forge``).
 

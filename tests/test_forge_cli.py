@@ -213,6 +213,38 @@ class PlaygoZeilenTests(unittest.TestCase):
             with self.subTest(zeile=zeile):
                 self.assertEqual(zeile, fc.zeile_verstaendlich(zeile, self._t("de")))
 
+    #: Forges Wortlaut (0.7.3, gemessen 28.12.2026 bzw. aus ``build.rs`` und ``convert.rs``) -> was davon in jeder Sprache stehen muss.
+    ZEILEN_073 = (
+        ("fpkg: PlayGo: keeping the game's own layout: 4 chunks, 1 scenarios; 5 of 6 files placed from playgo-ficm.dat", ("4", "1", "5", "6")),
+        ("fpkg: PlayGo: the game's own layout is not kept (one of its three playgo .dat tables is missing); building the generated layout",
+         ("playgo-chunk.dat", "playgo-hash-table.dat", "playgo-ficm.dat")),
+        ("fpkg: PlayGo: the game's own layout is not kept (its file map places 37% of the game's bytes, not 90%); building the generated layout",
+         ("37", "90")),
+        ("fpkg: PlayGo: the game's own layout is not kept (every file is in chunk 0); building the generated layout", ("chunk 0",)),
+        ("fpkg: PlayGo: 2 file(s) not in the game's file map went to chunk 0: a.bin, b/c.bin", ("2", "a.bin, b/c.bin", "chunk 0")),
+        ("fpkg: PlayGo: 3 chunk(s) hold no data in this dump and stay empty: 1, 7, 9", ("3", "1, 7, 9")),
+        ("fself: signing 2 unsigned executables: eboot.bin, sce_module/libc.prx", ("2", "eboot.bin, sce_module/libc.prx")),
+        ("fself: signing 12 unsigned executables: a.prx, b.prx and 2 more", ("12", "a.prx, b.prx, …")),
+        ("PS4: leaving out decrypted/: 1 files, a dumper's unsigned copies", ("1", "decrypted/")),
+    )
+
+    def test_die_zeilen_der_0_7_3_werden_in_jeder_sprache_uebersetzt(self) -> None:
+        englisch = ("own layout:", "is not kept", "building the", "file map", "went to", "hold no", "signing", "unsigned executables",
+                    "leaving out", "tables is missing", "every file")
+        for sprache in ("de", "en", "es", "it", "fr"):
+            for zeile, drin in self.ZEILEN_073:
+                with self.subTest(sprache=sprache, zeile=zeile):
+                    satz = fc.zeile_verstaendlich(zeile, self._t(sprache))
+                    self.assertNotEqual(zeile, satz)
+                    self.assertFalse([w for w in englisch if w in satz], satz)
+                    for teil in drin:
+                        self.assertIn(teil.lower(), satz.lower())
+
+    def test_ein_unbekannter_grund_bleibt_wie_forge_ihn_schreibt(self) -> None:
+        zeile = "fpkg: PlayGo: the game's own layout is not kept (scenario 1 names chunk 9 of 4); building the generated layout"
+        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_eigen_nicht", grund="scenario 1 names chunk 9 of 4"),
+                         fc.zeile_verstaendlich(zeile, self._t("de")))
+
     def test_die_warnung_nach_dem_bau(self) -> None:
         self.assertEqual("", fc.playgo_warnung(fc.ForgeBau(pfad="x.pkg"), self._t("de")))
         warnung = fc.playgo_warnung(fc.ForgeBau(pfad="x.pkg", playgo_zu_wenig=(6, 1)), self._t("de"))
@@ -477,7 +509,7 @@ class MitgelieferteBefehlszeilenTests(unittest.TestCase):
                 "linux-x64": ("ps5-dump-forge", ("elf", 0x3E)), "linux-arm64": ("ps5-dump-forge", ("elf", 0xB7)),
                 "macos-arm64": ("ps5-dump-forge", ("macho", 0x0100000C)), "macos-x64": ("ps5-dump-forge", ("macho", 0x01000007))}
     #: Die Fassung der Freigabe, wie sie in jeder Datei steht.
-    FASSUNG = b"0.7.2"
+    FASSUNG = b"0.7.3"
 
     def _tabelle(self) -> dict:
         text = (self.ORDNER / "README.md").read_text(encoding="utf-8")
@@ -753,6 +785,66 @@ class EchteBefehlszeileTests(unittest.TestCase):
         self.assertEqual({6}, self._chunks_im_paket(erg.pfad))
         self.assertTrue([z for z in zeilen if fc.PLAYGO_CHUNKS.match(z.strip())], "Forge nennt die Chunk-Zahl: %s" % zeilen)
         self.assertIsNone(erg.playgo_zu_wenig)
+
+    @staticmethod
+    def _playgo_tabellen(paket: str) -> "dict[str, bytes]":
+        """Die vier PlayGo-Dateien aus dem Behaelter (``\\x7fCNT``) eines Debug-Pakets: Eintraege zu 32 Byte, Zahlen big-endian."""
+        import struct
+        namen = {0x1001: "playgo-chunk.dat", 0x2010: "playgo-hash-table.dat", 0x2011: "playgo-ficm.dat", 0x3000: "playgo-scenario.json"}
+        roh = Path(paket).read_bytes()
+        ab = roh.index(b"\x7fCNT")
+        anzahl, _, tabelle = struct.unpack_from(">III", roh, ab + 0x10)
+        aus = {}
+        for i in range(anzahl):
+            kennung, _n, _a, _b, wo, groesse = struct.unpack_from(">6I", roh, ab + tabelle + i * 0x20)
+            if kennung in namen:
+                aus[namen[kennung]] = roh[ab + wo:ab + wo + groesse]
+        return aus
+
+    @staticmethod
+    def _playgo_zuordnung(tabellen: "dict[str, bytes]") -> "dict[bytes, int]":
+        """Pfad-Hash -> Chunk: die Hashes ab 0x38 der Hash-Tabelle (Anzahl bei 0x24), dazu je ein Chunk (16 Bit) ab 0x10 der Dateiliste."""
+        hashes, ficm = tabellen["playgo-hash-table.dat"], tabellen["playgo-ficm.dat"]
+        anzahl = int.from_bytes(hashes[0x24:0x28], "little")
+        return {hashes[0x38 + i * 8:0x40 + i * 8]: int.from_bytes(ficm[0x10 + i * 2:0x12 + i * 2], "little") for i in range(anzahl)}
+
+    def test_ein_paket_behaelt_die_playgo_aufteilung_des_spiels(self) -> None:
+        """Seit 0.7.3 (gemessen 28.12.2026): Mit allen drei Tabellen des Spiels traegt das Paket dieselbe Zuordnung Datei -> Chunk; fehlt
+        eine, legt Forge eine eigene an und sagt es. Die Tabellen liefert ein Paket aus einem Testspiel mit Unreal-Paks (4 Chunks); in
+        der Dateiliste sind die Chunks 1 und 3 vertauscht - aus den Dateinamen ergaebe sich das nicht, nur aus der Tabelle des Spiels."""
+        vorlage = Path(self._spiel_mit_chunk_ids("SpielEigeneAufteilung", 1000))
+        (vorlage / "sce_sys" / "playgo-chunkdefs.xml").unlink()
+        paks = vorlage / "Game" / "Content" / "Paks"
+        paks.mkdir(parents=True)
+        for name, kib in (("pakchunk0-ps5.pak", 700), ("pakchunk1-ps5.pak", 400), ("pakchunk3-ps5.ucas", 600)):
+            (paks / name).write_bytes(_feste_bytes(kib * 1024, name))
+        erst = fc.bauen(_EXE, str(vorlage), str(self.aus / "aufteilung_vorlage.pkg"))
+        tabellen = self._playgo_tabellen(erst.pfad)
+        self.assertEqual(4, len(tabellen))
+        ficm = bytearray(tabellen["playgo-ficm.dat"])
+        for ab in range(0x10, len(ficm), 2):
+            ficm[ab] = {1: 3, 3: 1}.get(ficm[ab], ficm[ab])
+        self.assertNotEqual(tabellen["playgo-ficm.dat"], bytes(ficm))
+        tabellen["playgo-ficm.dat"] = bytes(ficm)
+        soll = self._playgo_zuordnung(tabellen)
+        for fehlt, muster in (("", fc.PLAYGO_EIGEN), ("playgo-ficm.dat", fc.PLAYGO_EIGEN_NICHT)):
+            with self.subTest(fehlt=fehlt):
+                spiel = self.ordner / ("SpielAufteilung_" + (fehlt or "alle"))
+                shutil.copytree(vorlage, spiel)
+                for name, daten in tabellen.items():
+                    if name != fehlt:
+                        (spiel / "sce_sys" / name).write_bytes(daten)
+                zeilen: list[str] = []
+                erg = fc.bauen(_EXE, str(spiel), str(self.aus / ("aufteilung_%s.pkg" % (fehlt or "alle"))), zeile=zeilen.append)
+                self.assertTrue([z for z in zeilen if muster.match(z.strip())], zeilen)
+                self.assertEqual({4}, self._chunks_im_paket(erg.pfad))
+                self.assertIsNone(erg.playgo_zu_wenig)
+                neu = self._playgo_zuordnung(self._playgo_tabellen(erg.pfad))
+                self.assertGreaterEqual(len(neu), 5, "jede Datei des Spiels ist zugeordnet")
+                abweichend = {h: (soll.get(h), k) for h, k in neu.items() if soll.get(h) != k}
+                self.assertEqual(not fehlt, not abweichend, abweichend)
+                if not fehlt:
+                    self.assertFalse(fc.quellfakten_lesen(_EXE, erg.pfad).paket_ein_chunk, "das Paket als Quelle")
 
     def test_sieht_forge_nur_die_huelle_gilt_nur_das_selbst_gelesene_sdk(self) -> None:
         """Gegenpruefung 17.12.2026: Ein ``.ffpfs`` mit eingepacktem exFAT zeigt Forge nur als eine Datei. Der Bericht sagte dann zu AMPR

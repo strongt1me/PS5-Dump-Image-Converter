@@ -10,7 +10,7 @@ Die Bibliothek zeigt je Spiel, welche Einbauten beim Start zaehlen. Fuer ein Spi
   Einstellung ``inject_ampr`` ist aus, das Spiel steht in ``ampr_off`` oder dort liegt eine neuere ampr-emu-ng (``injects_ampr``,
   ``keep_game_ng``). Ein mit zstd oder LZ4 gepackter Ordner fragt ``ampr_off`` nicht.
 
-Am Quelltext v0.6.3 gelesen (25.12.2026), an der Konsole ist nur ``GET /api/state`` mit ``version`` gemessen (24.11.2026, 0.3.2).
+Am Quelltext v0.6.3 gelesen (25.12.2026; in v0.6.4 unveraendert, 28.12.2026), an der Konsole ist nur ``GET /api/state`` mit ``version`` gemessen (24.11.2026, 0.3.2).
 
 **Nur lesen**, und nur die zwei Seiten ``/api/state`` und ``/api/settings``. Keine Antwort ist ein gewoehnlicher Fall: Kraken Mount laeuft
 nicht, oder seine Seite ist auf die Konsole selbst beschraenkt (``web_ui = "loopback"``).

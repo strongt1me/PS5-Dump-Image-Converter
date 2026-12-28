@@ -4,7 +4,7 @@
 Der Lader der PS5 lehnt ein einfaches ELF ab: Ein Spiel, dessen ``eboot.bin`` und Module als blosse ELF-Dateien
 vorliegen (``e_type`` ``0xFE00``, ``0xFE10`` oder ``0xFE18``), startet nie - ein PS4-Spiel meldet dann CE-100008-9
 (quer3q/ps5-dump-forge, Issue 131; ``0xFE00`` traegt die ``eboot.bin`` aelterer PS4-Spiele). ps5-dump-forge schreibt solche
-Programme seit v0.5.4 bei jeder Umwandlung als fake-signierte SELF, bis einschliesslich v0.7.2 aber nur bei PS5-Spielen (fuer
+Programme seit v0.5.4 bei jeder Umwandlung als fake-signierte SELF, bis einschliesslich v0.7.2 aber nur bei PS5-Spielen (seit v0.7.3 auch bei PS4; fuer
 PS4-Pakete: :mod:`ps4_paket_signieren`); hier ist dieselbe Arbeit, mit dem vorhandenen Nachbau von
 ``make_fself`` (:func:`ps5_validator.utils.ps5_backport.elf_signieren`: Programm-Autoritaet ``0x3100000000000002``,
 Typ 1 = fake, keine echte Signatur).

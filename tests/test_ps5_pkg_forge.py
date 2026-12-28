@@ -8,6 +8,7 @@ Die Huelle um die echte Befehlszeile prueft ``test_forge_cli.py``.
 """
 from __future__ import annotations
 
+import gc
 import os
 import shutil
 import sys
@@ -57,6 +58,13 @@ class _ForgeBasis(unittest.TestCase):
         cls.app.ampr_methode_var.set(cls.app._t("ampr_pack.methode_normal"))
 
     def setUp(self) -> None:
+        # Python raeumt Ringe (die Fenster frueherer Tests samt ihren Tk-Variablen) in dem Faden weg, der gerade etwas anlegt. Trifft es
+        # den Arbeitsfaden, wartet ``Variable.__del__`` je Variable auf eine laufende Hauptschleife - hier pumpt der Hauptfaden aber nur
+        # ``update()`` -, und der Bau reisst die 20 Sekunden (gemessen 28.12.2026 mit ``faulthandler_timeout``: der Faden "ps5pkg-bauen"
+        # stand in ``Variable.__del__``). Im Programm laeuft die Hauptschleife. Also hier: vorher aufraeumen, waehrend des Tests nicht.
+        gc.collect()
+        gc.disable()
+        self.addCleanup(gc.enable)
         if basis._WURZEL.state() == "iconic":
             basis._WURZEL.deiconify()
             basis._pumpen(0.2)
@@ -286,7 +294,7 @@ class ForgeFensterTests(_ForgeBasis):
                       "in der Warnfarbe")
 
     def test_ein_ps4_paket_wird_vor_dem_ablegen_nachsigniert_und_die_warnung_steht_am_ende(self) -> None:
-        """Dump Forge bis 0.7.2 signiert PS4-Programme nicht (25.12.2026) - derselbe Schritt wie in Aufgabe 5 und 6."""
+        """Dump Forge bis 0.7.2 signierte PS4-Programme nicht (25.12.2026) - derselbe Schritt wie in Aufgabe 5 und 6."""
         pfad = self._abbild()
         self._laden(pfad)
         gesehen: list = []

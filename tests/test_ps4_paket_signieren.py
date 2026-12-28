@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """PS4-Pakete von Dump Forge: einfache ELF darin nachtraeglich signieren (``ps4_paket_signieren``, seit 25.12.2026).
 
-Dump Forge bis 0.7.2 signiert nur die Programme von PS5-Spielen; ein PS4-Paket mit einer einfachen ELF startet nicht (CE-100008-9).
+Dump Forge bis 0.7.2 signierte nur die Programme von PS5-Spielen (seit 0.7.3 auch PS4); ein PS4-Paket mit einer einfachen ELF startet nicht (CE-100008-9).
 Geprueft werden die reinen Teile, der Ablauf mit ersetztem Forge, der Weg im Hauptmodul (Aufgaben 5 und 6) und - wo eine Befehlszeile
 beiliegt - Ende zu Ende mit dem echten ``ps5-dump-forge``: aus Ordner und jedem Abbildformat, das Paket danach wieder entpackt.
 """
@@ -490,20 +490,33 @@ class EchteBefehlszeileTests(unittest.TestCase):
                 paket = self.t / ("p_%s" % name) / "Spiel.pkg"
                 paket.parent.mkdir()
                 fc.bauen(_EXE, str(quelle), str(paket), kraken="fast")
-                if name == "Ordner" and fs.ist_unsigniert(self._entpacken(paket, "vorher")["eboot.bin"][:0x12]) is False:
-                    self.skipTest("Dump Forge signiert PS4-Programme inzwischen selbst")
-                erg = ps.nachtragen(_EXE, str(paket), str(quelle), kraken="fast")
-                self.assertEqual((PROGRAMME, ["decrypted/eboot.bin"], [], False),
-                                 (erg.signiert, erg.weggelassen, erg.offen, erg.ungeprueft), erg)
+                # Seit 0.7.3 signiert Forge auch PS4-Programme selbst (gemessen 28.12.2026): Der eigene Schritt findet nichts mehr und
+                # laesst das Paket, wie es ist. Bis 0.7.2 hat er hier alle Programme signiert.
+                stand = (paket.stat().st_size, paket.stat().st_mtime_ns)
+                self.assertEqual(ps.Nachtrag(), ps.nachtragen(_EXE, str(paket), str(quelle), kraken="fast"))
+                self.assertEqual(stand, (paket.stat().st_size, paket.stat().st_mtime_ns), "nicht noch einmal geschrieben")
                 drin = self._entpacken(paket, "aus_" + name)
                 self.assertEqual([], [rel for rel, d in drin.items() if fs.ist_unsigniert(d[:0x12])])
                 self.assertNotIn("decrypted/eboot.bin", drin)
                 self.assertEqual([], [rel for rel, d in soll.items() if drin.get(rel) != d], "sonst ist alles wie im Spiel")
                 self.assertEqual(["Spiel.pkg"], os.listdir(paket.parent))
-                self.assertEqual(ps.Nachtrag(), ps.nachtragen(_EXE, str(paket), str(quelle), kraken="fast"), "ein zweites Mal nichts")
                 self.assertEqual([[], []], [ps.falsche_kennungen(str(quelle)), ps.falsche_kennungen(str(paket))])
         self.assertEqual(self.dateien, {p.relative_to(self.spiel).as_posix(): p.read_bytes()
                                         for p in self.spiel.rglob("*") if p.is_file()}, "die Quelle bleibt, wie sie war")
+
+    def test_ein_ps4_update_lehnt_forge_ab_und_das_programm_sagt_warum(self) -> None:
+        """``CATEGORY`` "gp" (gemessen 28.12.2026 mit 0.7.2 und 0.7.3): kein Paket, kein Abbild - der Grund kommt uebersetzt an."""
+        spiel = self.t / "Update"
+        _spiel(spiel)
+        (spiel / "sce_sys" / "param.sfo").write_bytes(_sfo(CATEGORY="gp"))
+        for art in ("pkg", "exfat"):
+            ziel = self.t / ("update." + art)
+            with self.subTest(ziel=art), self.assertRaises(wz.Fehler) as ctx:
+                fc.bauen(_EXE, str(spiel), str(ziel), format=art)
+            self.assertFalse(ziel.exists())
+            for sprache in ("de", "en", "es", "it", "fr"):
+                text = fc.fehler_verstaendlich("Fehler: " + str(ctx.exception), lambda s, **w: STRINGS[s][sprache].format(**w))
+                self.assertEqual(STRINGS["ps5pkg.forge_ps4_update"][sprache], text)
 
     def test_die_falsche_version_faellt_in_jedem_abbild_und_im_fertigen_paket_auf(self) -> None:
         spiel = self.t / "Falsch"

@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """Einfache ELF in einem PS4-Paket von Dump Forge nachtraeglich signieren.
 
+**Seit v0.7.3 signiert Dump Forge auch PS4-Programme selbst** (gemessen 28.12.2026: byte-gleich zu :func:`ps5_backport.elf_signieren`, die
+Kopien unter ``decrypted/`` fehlen im Paket). Dieser Schritt findet dann nichts zu tun und schreibt nichts; er bleibt als Kontrolle - nur
+er merkt, wenn ein Programm im fertigen PS4-Paket doch eine einfache ELF ist.
+
 Dump Forge schreibt unsignierte Programme seit v0.5.4 bei jeder Umwandlung als fake-signierte SELF - bis einschliesslich v0.7.2 aber
-nur bei PS5-Spielen. Bei einem PS4-Spiel nennt ``inspect`` sie nicht, und ``convert --to pkg`` legt sie als einfache ELF ins Paket:
+nur bei PS5-Spielen. Bei einem PS4-Spiel nannte ``inspect`` sie nicht, und ``convert --to pkg`` legte sie als einfache ELF ins Paket:
 gemessen am 25.12.2026 aus Ordner, ``.exfat``, ``.ffpkg`` und ``.ffpfsc``. Das Spiel meldet an der Konsole dann CE-100008-9
 (quer3q/ps5-dump-forge, Issue 131). Die eigene Signierung der Aufgaben 1 bis 6 hilft hier nicht: Forge liest beim Ziel ``.pkg`` die
 Quelle selbst, und die bleibt unveraendert.
@@ -12,8 +16,8 @@ Arbeitsordner: Er sucht die einfachen ELF in der **Quelle** (:mod:`spielbaum`, o
 und setzt sie mit ``edit --add`` ein; die Kopien eines Dumpers (:func:`fake_signieren.dumper_kopien`) nimmt ``--delete`` heraus. Das
 nachgebesserte Paket gleicht dem aus einem vorab signierten Ordner bis auf die Paketgroesse in ``playgo-chunk.dat`` (gemessen).
 
-Signiert Forge spaeter selbst, hat das Programm im Paket eine andere Groesse als in der Quelle: Dann gibt es hier nichts zu tun, ohne
-dass eine Fassung abgefragt werden muesste.
+Hat Forge selbst signiert, hat das Programm im Paket eine andere Groesse als in der Quelle: Dann gibt es hier nichts zu tun, ohne dass
+eine Fassung abgefragt werden muesste.
 
 Dazu die Pruefung davor (:func:`falsche_kennungen`): Mit kaputten Kennungen in der ``param.sfo`` entsteht kein PS4-Paket.
 """

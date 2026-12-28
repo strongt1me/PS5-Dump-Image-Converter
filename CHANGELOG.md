@@ -6,6 +6,16 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.14 – in Vorbereitung
+
+- **Aktualisiert:** Dump Forge 0.7.2 → 0.7.3, am Rechner und auf der PS5. Pakete (`.pkg`) behalten jetzt die PlayGo-Aufteilung des Spiels, wenn der Dump dessen PlayGo-Tabellen enthält. Laut Dump Forge behebt das den schwarzen Bildschirm in „Uncharted: Legacy of Thieves“.
+- **Aktualisiert:** Unsignierte Programme eines PS4-Spiels signiert jetzt Dump Forge beim Bau. Das PS4-Paket muss dafür nicht mehr ein zweites Mal geschrieben werden. Das Programm prüft das fertige Paket weiterhin.
+- **Neu:** Das Protokoll sagt in der Sprache des Programms, ob ein Paket die PlayGo-Aufteilung des Spiels behält, und wenn nicht, warum.
+- **Geändert:** Lehnt Dump Forge einen PS4-Ordner ab, weil dessen `param.sfo` ein Update nennt, erklärt das Programm den Grund in seiner Sprache statt nur auf Englisch.
+- **Aktualisiert:** Kraken Mount 0.6.3 → 0.6.4: erkennt PS4-Spiele auch ohne `CUSA`-Kennung, „Abbrechen“ wirkt auch bei wartenden Installationen, es bleibt nicht mehr hängen, wenn der Installer der PS5 nicht antwortet, und kommt mit dem Ruhemodus zurecht.
+
+---
+
 ## v2.0.13 – 27.12.2026
 
 - **Behoben:** Y2JB Updater: „Fassungen laden“ endete nach einer Prüfung im Fenster „Updates“ bis zu einer Stunde lang mit „Netzfehler (429)“. Ist GitHubs Grenze von 60 Anfragen je Stunde erreicht, liest das Programm die Liste jetzt von der GitHub-Webseite, die nicht mitzählt.

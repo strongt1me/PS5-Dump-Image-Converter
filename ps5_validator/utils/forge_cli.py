@@ -65,6 +65,31 @@ _GRUPPE_ZEIGEN = 5
 PLAYGO_CHUNKS = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) chunks, from the chunk ids the game's files name$")
 PLAYGO_ZU_WENIG = re.compile(r"^(?:\w+: )?warning: the game uses (?P<spiel>\d+) PlayGo chunks; the package gets (?P<paket>\d+)$")
 
+#: Forges Zeilen zur eigenen PlayGo-Aufteilung des Spiels (seit 0.7.3, ``build.rs``): Bringt der Dump ``playgo-chunk.dat``,
+#: ``playgo-hash-table.dat`` und ``playgo-ficm.dat`` mit und ordnet die Dateiliste mindestens 90 % der Daten zu, behaelt das Paket Chunks,
+#: Sprachen und Szenarien des Spiels samt der Zuordnung jeder Datei; sonst legt Forge wie bisher eine eigene Aufteilung an und nennt den
+#: Grund. Gemessen 28.12.2026 an einem Testspiel mit 4 Chunks: 0.7.2 verwarf die Tabellen, 0.7.3 behaelt sie.
+PLAYGO_EIGEN = re.compile(r"^(?:\w+: )?PlayGo: keeping the game's own layout: (?P<n>\d+) chunks, (?P<szenarien>\d+) scenarios; "
+                          r"(?P<da>\d+) of (?P<alle>\d+) files placed from playgo-ficm\.dat$")
+PLAYGO_EIGEN_NICHT = re.compile(r"^(?:\w+: )?PlayGo: the game's own layout is not kept \((?P<grund>.+)\); building the generated layout$")
+PLAYGO_OHNE_ZUORDNUNG = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) file\(s\) not in the game's file map went to chunk 0: (?P<liste>.+)$")
+PLAYGO_LEER = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) chunk\(s\) hold no data in this dump and stay empty: (?P<liste>.+)$")
+#: Die haeufigen Gruende dafuer; ein anderer (beschaedigte Tabelle) bleibt, wie Forge ihn schreibt.
+_PLAYGO_GRUENDE = (
+    (re.compile(r"^one of its three playgo \.dat tables is missing$"), "ps5pkg.playgo_grund_tabelle"),
+    (re.compile(r"^its file map places (?P<n>\d+)% of the game's bytes, not 90%$"), "ps5pkg.playgo_grund_anteil"),
+    (re.compile(r"^every file is in chunk 0$"), "ps5pkg.playgo_grund_ein_chunk"),
+)
+
+#: Forge signiert unsignierte Programme selbst - bei PS5-Spielen seit 0.5.4, bei PS4-Spielen seit 0.7.3 - und laesst beim PS4-Paket die
+#: Kopien eines Dumpers weg (``convert.rs``). Bis 0.7.2 tat und meldete das bei PS4 das Programm (:mod:`ps4_paket_signieren`).
+SIGNIERT = re.compile(r"^fself: signing (?P<n>\d+) unsigned executables: (?P<liste>.+?)(?: and (?P<mehr>\d+) more)?$")
+DUMPER_KOPIEN = re.compile(r"^PS4: leaving out decrypted/: (?P<n>\d+) files, a dumper's unsigned copies$")
+
+#: Forge lehnt einen PS4-Ordner oder ein Abbild ab, dessen ``param.sfo`` ein Update nennt (CATEGORY ``gp``). Seit 0.7.3 gibt es dafuer
+#: ``--whole-game`` ("das ganze Spiel mit eingespieltem Update"); das Programm setzt den Schalter nicht.
+PS4_UPDATE_ALLEIN = "a PS4 update holds only the files it changed"
+
 #: Forges Zeilen zu ``convert --restore-metadata`` (``metadata.rs``, Forge 0.6.4; Forum 14.12.2026, Nutzerwunsch "Weg 1 einbauen"). Einem Dump
 #: fehlt die PlayGo-Tabelle meist, weil sie in Sonys Paket-Metadaten liegt. Mit der Option holt Forge die ``sce_sys``-Dateien derselben Fassung
 #: von Sonys Update-Server (``param.json`` -> ``versionFileUri``, nur das Metadatenstueck), darunter ``playgo-chunk.dat``; der Bau nimmt dann
@@ -862,12 +887,27 @@ def _eigener_satz(text: str, t: "Callable[..., str]") -> "str | None":
 def zeile_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     """Eine Protokollzeile von :func:`bauen`/:func:`ng_einsetzen` in der Sprache von ``t``.
 
-    Forges eigene Zeilen bleiben, wie sie sind - ausser den beiden zu den PlayGo-Chunks (:data:`PLAYGO_CHUNKS`, :data:`PLAYGO_ZU_WENIG`).
+    Forges eigene Zeilen bleiben, wie sie sind - ausser denen zu den PlayGo-Chunks (:data:`PLAYGO_CHUNKS` und folgende) und zum Signieren
+    (:data:`SIGNIERT`, :data:`DUMPER_KOPIEN`).
     """
     satz = _eigener_satz(text, t)
     if satz is None:
         satz = _playgo_satz(text, t)
+    if satz is None:
+        satz = _signatur_satz(text, t)
     return text if satz is None else satz
+
+
+def _signatur_satz(text: str, t: "Callable[..., str]") -> "str | None":
+    """Forges Zeile zum Signieren in der Sprache von ``t`` - ``None``, wenn ``text`` keine ist."""
+    roh = str(text).strip()
+    treffer = SIGNIERT.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_signiert", n=treffer.group("n"), liste=treffer.group("liste") + (", …" if treffer.group("mehr") else ""))
+    treffer = DUMPER_KOPIEN.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_dumper_kopien", n=treffer.group("n"))
+    return None
 
 
 def _playgo_satz(text: str, t: "Callable[..., str]") -> "str | None":
@@ -879,6 +919,20 @@ def _playgo_satz(text: str, t: "Callable[..., str]") -> "str | None":
     treffer = PLAYGO_CHUNKS.match(roh)
     if treffer:
         return t("ps5pkg.forge_playgo_chunks", n=treffer.group("n"))
+    treffer = PLAYGO_EIGEN_NICHT.match(roh)
+    if treffer:
+        grund = treffer.group("grund")
+        for muster, schluessel in _PLAYGO_GRUENDE:
+            bekannt = muster.match(grund)
+            if bekannt:
+                grund = t(schluessel, **bekannt.groupdict())
+                break
+        return t("ps5pkg.forge_playgo_eigen_nicht", grund=grund)
+    for muster, schluessel in ((PLAYGO_EIGEN, "ps5pkg.forge_playgo_eigen"), (PLAYGO_LEER, "ps5pkg.forge_playgo_leer"),
+                               (PLAYGO_OHNE_ZUORDNUNG, "ps5pkg.forge_playgo_ohne_zuordnung")):
+        treffer = muster.match(roh)
+        if treffer:
+            return t(schluessel, **treffer.groupdict())
     return None
 
 
@@ -949,7 +1003,8 @@ SCAN_ARTEN = {
 
 
 def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
-    """Forges Fehlertext in der Sprache des Fensters, wenn er die bekannte Liste "Eintraege, die sich nicht umwandeln lassen" ist.
+    """Forges Fehlertext in der Sprache des Fensters, wenn er die bekannte Liste "Eintraege, die sich nicht umwandeln lassen" ist oder die
+    Absage an ein PS4-Update (:data:`PS4_UPDATE_ALLEIN`).
 
     Jeder andere Text kommt unveraendert zurueck, ebenso eine Zeile mit einer Art, die Forge neu eingefuehrt hat. ``t`` ist die
     Uebersetzungsfunktion des Fensters (``t(schluessel, **werte)``).
@@ -957,6 +1012,8 @@ def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     satz = _eigener_satz(text, t)                 # die eigenen Saetze des Moduls (08.12.2026)
     if satz is not None:
         return satz
+    if PS4_UPDATE_ALLEIN in str(text):
+        return t("ps5pkg.forge_ps4_update")
     zeilen = str(text).splitlines()
     kopf = SCAN_KOPF.match(zeilen[0].strip()) if zeilen else None
     if kopf is None:
