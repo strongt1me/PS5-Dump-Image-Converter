@@ -2,21 +2,19 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.13):** „Konsole & Payloads“ läuft zuverlässiger und bringt die PS5 nicht mehr zum Hängen, dazu neue Fassungen der mitgelieferten Payloads, darunter kstuff-ng für Firmware 14.xx.
+> **Kurz zum aktuellen Stand (v2.0.14):** Dump Forge 0.7.3 behält die PlayGo-Aufteilung des Spiels, neue Fassungen vieler Payloads, besser lesbare Designs und viele Korrekturen, vor allem bei Umlauten in Dateinamen, beim Löschen der Quelle und in der Bibliothek.
 
 ---
 
-## v2.0.14 – in Vorbereitung
+## v2.0.14 – 28.12.2026
 
 - **Aktualisiert:** Dump Forge 0.7.2 → 0.7.3, am Rechner und auf der PS5. Pakete (`.pkg`) behalten jetzt die PlayGo-Aufteilung des Spiels, wenn der Dump dessen PlayGo-Tabellen enthält. Laut Dump Forge behebt das den schwarzen Bildschirm in „Uncharted: Legacy of Thieves“.
 - **Aktualisiert:** Unsignierte Programme eines PS4-Spiels signiert jetzt Dump Forge beim Bau. Das PS4-Paket muss dafür nicht mehr ein zweites Mal geschrieben werden. Das Programm prüft das fertige Paket weiterhin.
 - **Neu:** Das Protokoll sagt in der Sprache des Programms, ob ein Paket die PlayGo-Aufteilung des Spiels behält, und wenn nicht, warum.
-- **Geändert:** Lehnt Dump Forge einen PS4-Ordner ab, weil dessen `param.sfo` ein Update nennt, erklärt das Programm den Grund in seiner Sprache statt nur auf Englisch.
-- **Geändert:** Auch die übrigen Meldungen von Dump Forge erscheinen in der Sprache des Programms: Protokollzeilen, Prüfschritte, Fehler und Hinweise zur Quelle, auch die Absage an ein PS4-Paket mit Umlauten in Dateinamen. Englisch bleibt nur, was es noch nicht kennt.
-- **Geändert:** Dump Forge: Auch die Gründe in den Meldungen erscheinen in der Sprache des Programms, etwa bei beschädigten Abbildern, Paketen, Asset-Packs oder einer beschädigten `ampr_emu.index`, dazu die Absagen beim direkten Ändern. Rund 170 Wortlaute mehr.
+- **Geändert:** Die Meldungen von Dump Forge erscheinen samt Gründen in der Sprache des Programms: Protokollzeilen, Prüfschritte, Fehler, Hinweise zur Quelle und Absagen. Englisch bleibt nur, was es noch nicht kennt.
 - **Aktualisiert:** Kraken Mount 0.6.3 → 0.6.4: erkennt PS4-Spiele auch ohne `CUSA`-Kennung, „Abbrechen“ wirkt auch bei wartenden Installationen, es bleibt nicht mehr hängen, wenn der Installer der PS5 nicht antwortet, und kommt mit dem Ruhemodus zurecht.
 - **Aktualisiert:** LibProsperoPkg 2.6.0 → 3.0.0, das Werkzeug hinter „PS4 & PS5 PKG lesen“. Die Anzeige bleibt gleich. Eine eigene `LibProsperoPkg.dll` im Ordner `libs` muss jetzt die Fassung 3.0.0 haben, sonst nimmt das Programm die mitgelieferte.
-- **Aktualisiert:** kstuff-ng-p2k 1.05.2 → 1.06.1: eine Datei für Firmware 1.00 bis 14.42, sie wählt die passende Betriebsart selbst.
+- **Aktualisiert:** kstuff-ng-p2k 1.05.2 → 1.06.2: eine Datei für Firmware 1.00 bis 14.42, sie wählt die passende Betriebsart selbst.
 - **Aktualisiert:** ps5debug-NG 1.3.4 → 1.3.5 (laut Autor kein Neustart der Konsole mehr bei gekauften PS5-Spielen auf Firmware 14.42), Prospero Manager 1.2.1 → 1.2.2 und CheatRunner 0.18.1 → 0.18.2 (beide jetzt bis Firmware 14.42).
 - **Aktualisiert:** garlic-savemgr 2.0.8 → 2.0.12: Sicherungen zu GarlicSaves, Spielstände der Gemeinschaft suchen, Oberfläche in 16 Sprachen. garlic-worker 1.7.13 → 1.7.15.
 - **Aktualisiert:** ps5upload 14.0.10 → 14.0.14: Übertragungen laufen nach Verbindungsabbrüchen weiter, ein abgebrochener Dump auf ein Laufwerk der PS5 wird fortgesetzt.
@@ -54,12 +52,8 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** KONSOLE im kleinen Fenster: Knopf 13 war nicht oder nur halb zu sehen. Nach einem Wechsel von Design oder Farbschwäche bleibt die offene Seite hervorgehoben.
 - **Behoben:** Linux und macOS: Nach dem Schließen eines Werkzeugfensters konnte das Programm hängen bleiben. Auf dem Mac öffnet die rechte Maustaste jetzt das Menü des Hauptfensters.
 - **Behoben:** Zeilen im Protokoll, die sich widersprachen (DLC, PlayGo, Prüfung des Asset-Packs), stimmen jetzt. Handbuch, FAQ und Anleitungen sind in allen Sprachen an rund 20 Stellen berichtigt.
-- **Neu:** Wurde das Ändern eines Abbilds oder Pakets mit Dump Forge unterbrochen, wandelt Dump Forge es nicht mehr um. PKG / FPKG und die Aufgaben 5 und 6 fragen jetzt, ob Dump Forge die Datei wiederherstellen soll. Vorher verwies die Meldung nur auf Dump Forge.
-- **Neu:** Die Sammelkonvertierung stellt diese Frage vor dem Lauf, je Datei einmal, und stellt nach Ja gleich wieder her. Nach Nein überspringt sie die Datei und baut die übrigen.
-- **Neu:** Die Frage kommt auf jedem Weg, der aus einem Abbild etwas baut – auch ohne Dump Forge (Abbild zu Abbild oder Ordner) – und vor allen übrigen Rückfragen. PKG / FPKG liest die Datei nach dem Wiederherstellen neu.
-- **Neu:** Nach „Nein“ endet ein einzelner Lauf als Abbruch, nicht als Fehler. Ein Ergebnis, das schon im Ziel liegt, bleibt dann liegen, und „Quelle nach Erfolg löschen“ gilt auch nach dem Wiederherstellen.
-- **Neu:** Die Frage kommt gleich nach STARTEN, noch vor den Prüfungen der Quelle; nach dem Wiederherstellen wird die Quelle neu geprüft. Auf der Seite PKG / FPKG fragen auch „Extrahieren“ und „Auf die PS5 entpacken“.
-- **Neu:** Die Sammelkonvertierung fragt nicht für ein Abbild, das sie ohnehin überspringt, weil es schon im Zielformat vorliegt. Das Protokoll weist darauf hin.
+- **Neu:** Wurde das Ändern eines Abbilds oder Pakets mit Dump Forge unterbrochen, fragt das Programm gleich nach STARTEN, ob Dump Forge die Datei wiederherstellen soll. Nach „Nein“ endet der Lauf als Abbruch, und ein älteres Ergebnis im Ziel bleibt liegen.
+- **Neu:** Die Sammelkonvertierung stellt diese Frage vor dem Lauf, je Datei einmal. Nach „Nein“ überspringt sie die Datei und baut die übrigen; für Abbilder, die schon im Zielformat vorliegen, fragt sie nicht.
 - **Neu:** Kommandozeile: Mit `--wiederherstellen` stellt Dump Forge ein solches Abbild vor dem Lauf wieder her. Ohne den Schalter lehnt das Programm es mit Grund ab und ändert nichts; ein älteres Ergebnis im Ziel bleibt liegen.
 - **Neu:** Wiederhergestellt wird nicht, solange ein anderes Programm das Abbild verwendet oder es sich noch ändert, etwa weil Dump Forge noch daran arbeitet. Die Meldung nennt das Programm, soweit es sich feststellen lässt.
 - **Neu:** Während Dump Forge wiederherstellt, steht ein kleines Fenster mit ABBRECHEN. Solange es offen ist, beginnt kein zweiter Start (Strg+B) und endet das Programm nicht (Strg+Q, Schließen); das Fenster kommt dann nach vorn.

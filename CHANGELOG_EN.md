@@ -2,21 +2,19 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.13):** “Console & payloads” works more reliably and no longer makes the PS5 freeze, plus new versions of the bundled payloads, including kstuff-ng for firmware 14.xx.
+> **In short (v2.0.14):** Dump Forge 0.7.3 keeps the game's own PlayGo layout, new versions of many payloads, designs that are easier to read and many fixes, above all for umlauts in file names, deleting the source and the library.
 
 ---
 
-## v2.0.14 – in preparation
+## v2.0.14 – 2026-12-28
 
 - **Updated:** Dump Forge 0.7.2 → 0.7.3, on the computer and on the PS5. Packages (`.pkg`) now keep the game's own PlayGo layout if the dump still contains its three PlayGo tables. According to Dump Forge, this fixes the black screen in “Uncharted: Legacy of Thieves”.
 - **Updated:** Dump Forge now signs the unsigned programs of a PS4 game while building. The PS4 package no longer has to be written a second time for this. The program still checks the finished package.
 - **New:** The log says in the program's language whether a package keeps the game's own PlayGo layout and, if not, why.
-- **Changed:** If Dump Forge refuses a PS4 folder because its `param.sfo` names an update, the program explains the reason in its own language instead of only in English.
-- **Changed:** Dump Forge's other messages now appear in the program's language too: log lines, verification steps, errors and notes on a source, including the refusal of a PS4 package with non-ASCII file names. Only wordings the program does not know yet stay in English.
-- **Changed:** Dump Forge: the reasons inside its messages appear in the program's language too, for example for damaged images, packages, asset packs or a damaged `ampr_emu.index`, plus the refusals when editing in place. About 170 more wordings.
+- **Changed:** Dump Forge's messages appear in the program's language, including the reasons: log lines, verification steps, errors, notes on a source and refusals. Only wordings the program does not know yet stay in English.
 - **Updated:** Kraken Mount 0.6.3 → 0.6.4: recognises PS4 games without a `CUSA` id too, “Cancel” also works on waiting installs, it no longer gets stuck when the PS5 installer does not answer, and copes with rest mode.
 - **Updated:** LibProsperoPkg 2.6.0 → 3.0.0, the tool behind “Read PS4 & PS5 PKG”. The display stays the same. Your own `LibProsperoPkg.dll` in the `libs` folder must now be version 3.0.0, otherwise the program uses the bundled one.
-- **Updated:** kstuff-ng-p2k 1.05.2 → 1.06.1: one file for firmware 1.00 to 14.42, it picks the matching mode itself.
+- **Updated:** kstuff-ng-p2k 1.05.2 → 1.06.2: one file for firmware 1.00 to 14.42, it picks the matching mode itself.
 - **Updated:** ps5debug-NG 1.3.4 → 1.3.5 (according to the author no more console reboots with purchased PS5 games on firmware 14.42), Prospero Manager 1.2.1 → 1.2.2 and CheatRunner 0.18.1 → 0.18.2 (both now up to firmware 14.42).
 - **Updated:** garlic-savemgr 2.0.8 → 2.0.12: backups to GarlicSaves, search for community saves, interface in 16 languages. garlic-worker 1.7.13 → 1.7.15.
 - **Updated:** ps5upload 14.0.10 → 14.0.14: transfers continue after connection trouble, an interrupted dump to a drive on the PS5 is resumed.
@@ -54,12 +52,8 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** CONSOLE in a small window: button 13 was not or only half visible. After changing the design or the colour vision setting, the open page stays highlighted.
 - **Fixed:** Linux and macOS: the program could hang after closing a tool window. On the Mac, the right mouse button now opens the menu of the main window.
 - **Fixed:** Log lines that contradicted each other (DLC, PlayGo, asset pack check) are now right. Handbook, FAQ and guides are corrected in all languages in about 20 places.
-- **New:** If an edit of an image or package with Dump Forge was interrupted, Dump Forge no longer converts it. PKG / FPKG and tasks 5 and 6 now ask whether Dump Forge should restore the file. Before, the message only pointed to Dump Forge.
-- **New:** The batch conversion asks this question before the run, once per file, and restores right after Yes. After No it skips the file and builds the others.
-- **New:** The question comes on every route that builds something from an image – also without Dump Forge (image to image or folder) – and before all other questions. PKG / FPKG reads the file again after the restore.
-- **New:** After No a single run ends as cancelled, not as an error. A result that is already in the target then stays, and “Delete the source after success” also applies after the restore.
-- **New:** The question comes right after START, before the checks of the source; after the restore the source is checked again. On the PKG / FPKG page “Extract” and “Unpack to the PS5” ask too.
-- **New:** The batch conversion does not ask for an image it skips anyway because it is already in the target format. The log points it out.
+- **New:** If an edit of an image or package with Dump Forge was interrupted, the program asks right after START whether Dump Forge should restore the file. After “No” the run ends as cancelled, and an older result in the target stays.
+- **New:** The batch conversion asks this question before the run, once per file. After “No” it skips the file and builds the others; it does not ask for images that are already in the target format.
 - **New:** Command line: with `--wiederherstellen` Dump Forge restores such an image before the run. Without the switch the program refuses it with the reason and changes nothing; an older result in the target stays.
 - **New:** Nothing is restored while another program is using the image or it is still changing, for example because Dump Forge is still working on it. The message names that program where it can be determined.
 - **New:** While Dump Forge restores, a small window with CANCEL is shown. As long as it is open, no second start begins (Ctrl+B) and the program does not quit (Ctrl+Q, closing); the window comes to the front instead.

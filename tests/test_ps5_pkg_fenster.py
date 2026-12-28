@@ -995,7 +995,8 @@ class FensterTests(unittest.TestCase):
         faden.start()
         return faden
 
-    def _aufgabe_1_attrappe(self, ok: bool = True, laeuft: bool = True, dauer: float = 0.8):
+    def _aufgabe_1_attrappe(self, ok: bool = True, laeuft: bool = True, dauer: "float | None" = 0.8):
+        """``dauer=None``: Die Aufgabe laeuft, bis der Test ``gesehen["fertig"]()`` ruft - so haengt nichts an der Uhr."""
         gesehen: dict = {}
 
         def starten() -> None:
@@ -1013,7 +1014,9 @@ class FensterTests(unittest.TestCase):
                 def fertig() -> None:
                     app.is_running = False
                     app._last_task_ok = ok
-                _WURZEL.after(int(dauer * 1000), fertig)
+                gesehen["fertig"] = fertig
+                if dauer is not None:
+                    _WURZEL.after(int(dauer * 1000), fertig)
 
         return starten, gesehen
 
@@ -1064,7 +1067,7 @@ class FensterTests(unittest.TestCase):
         f.ziel_var.set(ziel)
         f.aktion_var.set("umwandeln")
         f._format_waehlen("ffpfsc")
-        starten, _gesehen = self._aufgabe_1_attrappe(dauer=3.0)
+        starten, gesehen = self._aufgabe_1_attrappe(dauer=None)    # mit fester Dauer war sie unter Last vor der Messung fertig
         alt = self.app.progress_var.get()
         self.addCleanup(self.app.progress_var.set, alt)
         with mock.patch.object(wz, "extrahieren", side_effect=self._entpacken_attrappe()), \
@@ -1073,9 +1076,10 @@ class FensterTests(unittest.TestCase):
             self.assertTrue(_warten(lambda: f._uebergabe is not None and f._uebergabe.get("gesehen"), 10))
             self.app.progress_var.set(40.0)
             _pumpen(0.6)
-            self.assertEqual(40.0, float(f.balken.cget("value")))
+            self.assertTrue(_warten(lambda: float(f.balken.cget("value")) == 40.0, 10), f.balken.cget("value"))
             self.assertEqual(70.0, float(f.balken_gesamt.cget("value")))
             self.assertEqual("40 %", f.schritt_var.get())
+            gesehen["fertig"]()
             self.assertTrue(_warten(lambda: f._uebergabe is None, 15))
         self.assertEqual(100.0, float(f.balken_gesamt.cget("value")))
 
