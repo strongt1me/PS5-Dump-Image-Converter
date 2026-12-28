@@ -13,6 +13,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Neu:** Das Protokoll sagt in der Sprache des Programms, ob ein Paket die PlayGo-Aufteilung des Spiels behält, und wenn nicht, warum.
 - **Geändert:** Lehnt Dump Forge einen PS4-Ordner ab, weil dessen `param.sfo` ein Update nennt, erklärt das Programm den Grund in seiner Sprache statt nur auf Englisch.
 - **Geändert:** Auch die übrigen Meldungen von Dump Forge erscheinen in der Sprache des Programms: Protokollzeilen, Prüfschritte, Fehler und Hinweise zur Quelle, auch die Absage an ein PS4-Paket mit Umlauten in Dateinamen. Englisch bleibt nur, was es noch nicht kennt.
+- **Geändert:** Dump Forge: Auch die Gründe in den Meldungen erscheinen in der Sprache des Programms, etwa bei beschädigten Abbildern, Paketen, Asset-Packs oder einer beschädigten `ampr_emu.index`, dazu die Absagen beim direkten Ändern. Rund 170 Wortlaute mehr.
 - **Aktualisiert:** Kraken Mount 0.6.3 → 0.6.4: erkennt PS4-Spiele auch ohne `CUSA`-Kennung, „Abbrechen“ wirkt auch bei wartenden Installationen, es bleibt nicht mehr hängen, wenn der Installer der PS5 nicht antwortet, und kommt mit dem Ruhemodus zurecht.
 - **Aktualisiert:** LibProsperoPkg 2.6.0 → 3.0.0, das Werkzeug hinter „PS4 & PS5 PKG lesen“. Die Anzeige bleibt gleich. Eine eigene `LibProsperoPkg.dll` im Ordner `libs` muss jetzt die Fassung 3.0.0 haben, sonst nimmt das Programm die mitgelieferte.
 - **Aktualisiert:** kstuff-ng-p2k 1.05.2 → 1.06.1: eine Datei für Firmware 1.00 bis 14.42, sie wählt die passende Betriebsart selbst.
@@ -40,11 +41,12 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** Aufgabe 8 erkennt eine am Ende abgeschnittene `.ffpkg`.
 - **Behoben:** „Abbrechen“ wirkt auch, während ein fertiges Paket oder Abbild ins Ziel kopiert wird (PKG / FPKG, Aufgaben 1 bis 6), und die Anzeige läuft dabei mit. Vorher lief die Kopie erst zu Ende.
 - **Behoben:** Beim Entpacken einer `.ffpkg` mit Umlauten oder japanischen Zeichen in den Dateinamen behalten die Dateien das Datum aus dem Abbild. Vorher trugen sie die Uhrzeit des Entpackens.
-- **Geändert:** Ein Teil eines geteilten Archivs (`spiel.7z.001`, `spiel.zip.001`) wird als Quelle mit dem Grund abgelehnt: zuerst mit 7-Zip entpacken, dann den Spielordner wählen. Vorher hieß es nur „kein Ordner“ oder „Kein Archiv“.
+- **Geändert:** Ein Teil eines geteilten Archivs (`spiel.7z.001`, `spiel.zip.001`) wird als Quelle in jeder Aufgabe mit dem Grund abgelehnt: zuerst mit 7-Zip entpacken, dann Spielordner oder Abbild daraus wählen. Vorher fehlte der Grund in Aufgabe 6.
 - **Behoben:** „Quelle nach Erfolg löschen“ löscht bei einem mehrteiligen RAR-Archiv alle Teile; vorher blieben die übrigen liegen. Ein späterer Teil als Quelle wird mit Hinweis auf den ersten Teil abgelehnt.
 - **Geändert:** Aufgabe 5: Liegen in einem Ordner nur Archive, nennt die Meldung den Grund. Archive nimmt die Aufgabe nur, wenn sie selbst als Quelle gewählt sind.
 - **Behoben:** Läuft der alte PS4-Entpacker noch, fragt das Programm beim Beenden nach, statt ihn ohne Rückfrage abzubrechen.
-- **Geändert:** Alle Designs sind besser lesbar: Schrift hebt sich von ihrer Fläche mindestens im Verhältnis 4,5:1 ab (bisher 2:1), auch in den Ansichten für Farbschwäche. Nur „Erfolg“ erreicht bei Achromatopsie in zwei dunklen Designs rund 4:1.
+- **Geändert:** Alle Designs sind besser lesbar: Schrift hebt sich von ihrer Fläche mindestens im Verhältnis 4,5:1 ab (bisher 2:1), auch in den Ansichten für Farbschwäche.
+- **Geändert:** Ansicht für Achromatopsie in den Designs „Futuristisch“ und „Ruhig Graphit“: „Abbrechen“ und die anderen roten Knöpfe sind dort jetzt grau mit weißer Schrift statt weiß. Nur so bleiben Erfolgs- und Warntexte beide gut lesbar.
 - **Neu:** Die Diagnose weist darauf hin, dass ihr Bericht Ordner dieses Rechners samt Benutzername und die Adresse der PS5 nennt. Vor dem Weitergeben durchsehen.
 - **Geändert:** Die Platzprüfung rechnet genauer: Archive nach ihrer entpackten Größe und keine Arbeitskopien mehr, die es gar nicht gibt. Ein Ziel im Ordner des Spiels lehnt das Programm vor dem Start ab.
 - **Geändert:** Sicherheit: Windows-Befehle und Python startet das Programm nur noch über ihren festen Pfad, nie eine gleichnamige Datei neben der EXE. Orbit Play startet ohne Adminrechte.
@@ -56,7 +58,13 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Neu:** Die Sammelkonvertierung stellt diese Frage vor dem Lauf, je Datei einmal, und stellt nach Ja gleich wieder her. Nach Nein überspringt sie die Datei und baut die übrigen.
 - **Neu:** Die Frage kommt auf jedem Weg, der aus einem Abbild etwas baut – auch ohne Dump Forge (Abbild zu Abbild oder Ordner) – und vor allen übrigen Rückfragen. PKG / FPKG liest die Datei nach dem Wiederherstellen neu.
 - **Neu:** Nach „Nein“ endet ein einzelner Lauf als Abbruch, nicht als Fehler. Ein Ergebnis, das schon im Ziel liegt, bleibt dann liegen, und „Quelle nach Erfolg löschen“ gilt auch nach dem Wiederherstellen.
+- **Neu:** Die Frage kommt gleich nach STARTEN, noch vor den Prüfungen der Quelle; nach dem Wiederherstellen wird die Quelle neu geprüft. Auf der Seite PKG / FPKG fragen auch „Extrahieren“ und „Auf die PS5 entpacken“.
+- **Neu:** Die Sammelkonvertierung fragt nicht für ein Abbild, das sie ohnehin überspringt, weil es schon im Zielformat vorliegt. Das Protokoll weist darauf hin.
+- **Neu:** Kommandozeile: Mit `--wiederherstellen` stellt Dump Forge ein solches Abbild vor dem Lauf wieder her. Ohne den Schalter lehnt das Programm es mit Grund ab und ändert nichts; ein älteres Ergebnis im Ziel bleibt liegen.
+- **Neu:** Wiederhergestellt wird nicht, solange ein anderes Programm das Abbild verwendet oder es sich noch ändert, etwa weil Dump Forge noch daran arbeitet. Die Meldung nennt das Programm, soweit es sich feststellen lässt.
+- **Neu:** Während Dump Forge wiederherstellt, steht ein kleines Fenster mit ABBRECHEN. Solange es offen ist, beginnt kein zweiter Start (Strg+B) und endet das Programm nicht (Strg+Q, Schließen); das Fenster kommt dann nach vorn.
 - **Behoben:** Enthält ein Spielordner Verknüpfungen (Junctions) oder andere Einträge, die sich nicht umwandeln lassen, nennt die Meldung beim Lesen der Quelle jetzt auch diese Einträge. Vorher endete sie nach dem Doppelpunkt.
+- **Geändert:** Spanisch, Italienisch und Französisch: 95 Texte der Oberfläche sprachlich berichtigt.
 
 ---
 

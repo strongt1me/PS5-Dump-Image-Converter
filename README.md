@@ -321,10 +321,11 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--param-json-reparieren` | repair a faulty `param.json` without prompting (PS4 game: the `param.json` is created from `param.sfo` – create a missing one, complete the game's own without a valid title ID, replace one that cannot be read or that names a different title ID) |
 | `--param-json-online` | look up title and content ID online for that purpose |
 | `--quelle-loeschen` | delete the source permanently after a successfully verified run (no recycle bin, no prompt); it stays if the result is missing, the source changed during the run, or the result replaced it |
+| `--wiederherstellen` | have Dump Forge restore an image whose earlier edit with Dump Forge was interrupted (`<image>.forge-undo` lies beside it) before the run (no prompt); without the switch it is refused with the reason and left unchanged |
 
-The last seven decide prompts that `--yes` deliberately does **not** answer: a switch for
+The last eight decide prompts that `--yes` deliberately does **not** answer: a switch for
 overwrite prompts should not incidentally change the path, render an asset pack unusable,
-remove game files, delete the source or send data over the network.
+remove game files, modify or delete the source or send data over the network.
 
 Exit codes: `0` success · `1` error or abort · `2` invalid arguments · `3` missing
 administrator rights · `4` not checked (task 8 without the required rights – no verdict on the file).

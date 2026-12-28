@@ -9,6 +9,9 @@ Bis dahin galt 2,0 als lesbar. Gemessen vor der Aenderung, alle 7 Designs mal 5 
 * Nebenschrift im hellen Design 4,25, auf der Titelleiste 3,69;
 * gedrueckte Knoepfe der Titelleiste im hellen Design: weiss auf weiss;
 * markierter Text im Protokoll der dunklen Designs: weiss auf der hellen Akzentfarbe, 1,53 bis 2,41.
+
+Zwei Ausnahmen blieben damals stehen: "Erfolg" bei Achromatopsie in den Designs futuristisch (3,97) und graphit (4,18).
+Seit demselben Tag gibt es keine mehr - der Fehlerknopf ist dort die unterste der drei Helligkeitsstufen.
 """
 from __future__ import annotations
 
@@ -94,17 +97,26 @@ class SchwelleTests(unittest.TestCase):
                 with self.subTest(design=design, flaeche=flaeche):
                     self.assertEqual("#FFFFFF", APP.lesbare_schrift(palette[flaeche]))
 
-    def test_jede_ausnahme_ist_noetig_und_bleibt_ueber_drei_zu_eins(self) -> None:
-        self.assertTrue(APP.KONTRAST_GRENZEN)
-        for (design, form, schrift, grund), grenze in APP.KONTRAST_GRENZEN.items():
-            with self.subTest(design=design, form=form, schrift=schrift, grund=grund):
-                self.assertEqual("achromatopsie", form, "Ausnahmen gibt es nur, wo allein Helligkeit die Bedeutung traegt.")
+    def test_es_gibt_keine_ausnahme_mehr(self) -> None:
+        """Wer hier wieder eine eintraegt, hat eine Farbe zu aendern, nicht die Schwelle."""
+        self.assertEqual({}, APP.KONTRAST_GRENZEN)
+
+    def test_der_fehlerknopf_liegt_in_zwei_dunklen_designs_zwischen_karte_und_schrift(self) -> None:
+        """Achromatopsie: drei Stufen mit je 20 Abstand, und beide Schriftfarben halten 4,5:1 - das geht nur so herum."""
+        def hell(farbe: str) -> float:
+            return APP.farbabstand(APP.farbe_wie_gesehen(farbe, "achromatopsie"), "#000000")
+
+        for design in ("futuristisch", "graphit"):
+            with self.subTest(design=design):
                 palette = dict(G._THEMES[design])
-                palette.update(G._farbschwaeche_satz(form, design))
-                k = K(palette[schrift], palette[grund])
-                self.assertLess(k, ZIEL, "Die Ausnahme ist ueberholt - bitte streichen.")
-                self.assertGreaterEqual(k, grenze)
-                self.assertGreaterEqual(grenze, 3.0)
+                palette.update(G._farbschwaeche_satz("achromatopsie", design))
+                stufen = [hell(palette[k]) for k in ("bg_card", "error_btn", "fg_success", "fg_warning")]
+                for unten, oben in zip(stufen, stufen[1:]):
+                    self.assertGreaterEqual(oben - unten, 20.0, stufen)
+                for flaeche in ("error_btn", "error_btn_hover"):
+                    self.assertEqual("#FFFFFF", APP.lesbare_schrift(palette[flaeche]))
+                for schrift in ("fg_success", "remote_dir", "fg_warning"):
+                    self.assertGreaterEqual(K(palette[schrift], palette["bg_card"]), ZIEL)
 
     def test_die_titelleiste_ist_in_jedem_design_lesbar(self) -> None:
         for design, form, palette in _paletten():
@@ -222,10 +234,16 @@ class DiagnoseTests(unittest.TestCase):
         self.assertTrue(any("weiße Schrift auf accent_btn nur" in e for e in zeilen), "\n".join(zeilen))
 
     def test_bekannte_grenzen_stehen_im_bericht_aber_nicht_als_befund(self) -> None:
-        zeilen = _gui("graphit")._diagnose_schriftkontrast()
+        """Ausnahmen gibt es keine mehr; der Weg dafuer bleibt geprueft - mit einer gestellten (dem Stand bis 28.12.2026)."""
+        for design in G._THEMES:
+            self.assertFalse([e for e in _gui(design)._diagnose_schriftkontrast() if "bekannte Grenze" in e], design)
+        saetze = {name: dict(satz) for name, satz in G._FARBSCHWAECHE_ACHROMAT.items()}
+        saetze["graphit"]["fg_success"] = "#888F9A"                      # 4,18:1 auf der Karte
+        grenzen = {("graphit", "achromatopsie", "fg_success", "bg_card"): 4.1}
+        with mock.patch.object(G, "_FARBSCHWAECHE_ACHROMAT", saetze), mock.patch.object(APP, "KONTRAST_GRENZEN", grenzen):
+            zeilen = _gui("graphit")._diagnose_schriftkontrast()
         self.assertTrue(any("bekannte Grenze" in e and "fg_success auf bg_card" in e for e in zeilen), "\n".join(zeilen))
         self.assertFalse([e for e in zeilen if "ACHTUNG" in e])
-        self.assertFalse([e for e in _gui("dunkel")._diagnose_schriftkontrast() if "bekannte Grenze" in e])
 
     def test_unter_der_grenze_wird_auch_eine_ausnahme_zum_befund(self) -> None:
         saetze = {name: dict(satz) for name, satz in G._FARBSCHWAECHE_ACHROMAT.items()}

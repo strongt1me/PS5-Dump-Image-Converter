@@ -20,6 +20,11 @@
   Wege des Programms; sie lasen das halb geaenderte Abbild ohne ein Wort. Jetzt klaert der Einzellauf vor allen Rueckfragen
   (``_unterbrochenes_vor_dem_lauf_klaeren``), die Sammelkonvertierung vor der gesammelten Frage nach AMPR EMU, DLC EMU und PlayGo
   und in der Schleife bei jedem Zielformat (``SammelTests``).
+* **Nachtrag 28.12.2026, was bis dahin belassen war:** Vor der Frage sieht das Programm nach, ob ein anderes Programm die Datei
+  gerade offen hat (``forge_cli.gebrauch_fehler``, eigene Tests in ``test_forge_sperre.py``) - dann fragt niemand. Ohne die
+  Befehlszeile von Dump Forge steht der Grund da, statt dass die eigenen Wege das halb geaenderte Abbild verwenden. Ohne Fenster
+  stellt der Schalter ``--wiederherstellen`` wieder her. Die Sammelkonvertierung fragt nicht mehr fuer ein Abbild, das sie nur
+  ueberspringt, weil es schon im Zielformat vorliegt. Der Start im Fenster klaert zuerst (``test_forge_unterbrochen_start.py``).
 """
 from __future__ import annotations
 
@@ -65,7 +70,8 @@ NEUE_TEXTE = ("ps5pkg.forge_edit_nicht_abschliessbar", "ps5pkg.forge_journal_gru
               "ps5pkg.forge_journal_grund_beschaedigt", "ps5pkg.forge_journal_grund_unstimmig", "ps5pkg.forge_protokoll_bleibt",
               "ps5pkg.forge_unterbrochen_titel", "ps5pkg.forge_unterbrochen_frage", "ps5pkg.forge_unterbrochen_log_nein",
               "ps5pkg.forge_unterbrochen_cli", "ps5pkg.forge_wiederherstellen_log", "ps5pkg.forge_wiederhergestellt_log",
-              "ps5pkg.job_wiederherstellen")
+              "ps5pkg.job_wiederherstellen", "ps5pkg.forge_in_gebrauch", "ps5pkg.forge_wird_geaendert",
+              "ps5pkg.forge_unterbrochen_ohne_forge", "einbau_pruefung.unterbrochen", "batch.skipped_same_format_unterbrochen")
 
 
 def _t(sprache: str = "de"):
@@ -242,6 +248,15 @@ class UnterbrochenTests(unittest.TestCase):
         with ersatz, self.assertRaises(wz.Fehler) as ctx:
             fc.wiederherstellen("forge", self.bild)
         self.assertEqual("abgebrochen", str(ctx.exception))
+
+    def test_kam_der_abbruch_erst_nach_forges_abschluss_ist_das_abbild_wiederhergestellt(self) -> None:
+        """Gegenlesen 28.12.2026: ABBRECHEN, waehrend Forge nach dem Abschliessen des Protokolls noch pruefte, hiess "abgebrochen" -
+        der Start schrieb keine Zeile "wiederhergestellt", pruefte die Quelle nicht neu und rechnete mit dem alten Stand weiter."""
+        Path(self.journal).write_bytes(b"x")
+        _aufrufe, ersatz = self._lauf(-1, "", weg=True)
+        with ersatz:
+            self.assertIsNone(fc.wiederherstellen("forge", self.bild))
+        self.assertFalse(os.path.exists(self.journal))
 
     def test_forges_gruende_stehen_in_der_sprache_des_programms(self) -> None:
         erwartet = {KEINS: "kein Protokoll zum Rückgängigmachen", ANDERE: "Abbild anderer Länge", KAPUTT: "ist beschädigt"}
@@ -439,7 +454,8 @@ class PaketFensterTests(unittest.TestCase):
                          "wiederhergestellt ist das Abbild trotzdem - das steht da")
 
     def test_war_forge_beim_abbrechen_schon_fertig_wird_die_quelle_neu_gelesen(self) -> None:
-        """``forge.wiederherstellen`` meldet nach ABBRECHEN "abgebrochen" - auch wenn Forge das Protokoll schon abgeschlossen hatte."""
+        """Abgebrochen, und das Protokoll ist weg (Forge war fertig): Die Quelle wird neu gelesen. ``forge.wiederherstellen`` selbst
+        meldet das seit dem Gegenlesen am 28.12.2026 nicht mehr als Abbruch; der Zweig bleibt fuer den Abbruch beim Neu-Lesen danach."""
         for fertig in (True, False):
             with self.subTest(forge_war_fertig=fertig):
                 journal = Path(self.bild + fc.JOURNAL_ENDUNG)
@@ -827,6 +843,65 @@ class AufgabenTests(unittest.TestCase):
         self.assertEqual(1, len(gui.protokoll))
         self.assertIn("Ohne Fenster ändert das Programm die Quelle nicht", gui.protokoll[0])
         self.assertIn("Spiel.ffpkg.forge-undo", gui.protokoll[0])
+        self.assertIn("--wiederherstellen", gui.protokoll[0], "die Absage nennt den Schalter")
+
+    def test_ohne_fenster_stellt_der_schalter_wieder_her(self) -> None:
+        """``--wiederherstellen`` ist auf der Kommandozeile die Bestaetigung (Nachtrag 28.12.2026): keine Frage, Forge stellt wieder her."""
+        gui = self._gui(True, cli=True)
+        gui._cli_wiederherstellen = True
+        with mock.patch.object(fc, "wiederherstellen",
+                               side_effect=lambda _exe, bild, **_k: os.remove(bild + fc.JOURNAL_ENDUNG)) as wieder:
+            self.assertIs(True, self._klaeren(gui))
+        gui._ask_yesno_threadsafe.assert_not_called()
+        self.assertEqual([("forge.exe", self.bild)], [k.args for k in wieder.call_args_list])
+        self.assertEqual(_t()("ps5pkg.forge_wiederhergestellt_log", name="Spiel.ffpkg") + "\n", gui.protokoll[-1])
+
+    def test_ohne_dump_forge_steht_der_grund_da_und_niemand_fragt(self) -> None:
+        """Bis zum Nachtrag am 28.12.2026 riefen die eigenen Wege des Programms die Klaerung ohne Befehlszeile gar nicht erst - und
+        verwendeten das halb geaenderte Abbild."""
+        grund = _t()("ps5pkg.forge_unterbrochen_ohne_forge", name="Spiel.ffpkg", journal="Spiel.ffpkg.forge-undo")
+        self.assertIn("Dump-Forge-CLI", grund)
+        for cli in (False, True):
+            with self.subTest(cli=cli):
+                gui = self._gui(True, cli=cli)
+                gui._cli_wiederherstellen = True                # auch der Schalter hilft ohne Dump Forge nicht
+                with mock.patch.object(fc, "wiederherstellen") as wieder:
+                    self.assertIs(False, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "", self.bild))
+                    self.assertIs(False, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "", self.bild, protokoll=False))
+                wieder.assert_not_called()
+                gui._ask_yesno_threadsafe.assert_not_called()
+                self.assertEqual([_t()("log.auto.0088", v0=grund)] * 2, gui.protokoll)
+
+    def test_ist_die_datei_in_gebrauch_wird_nicht_gefragt_und_nichts_gemerkt(self) -> None:
+        """Dump Forge aendert sie vielleicht gerade noch in einem anderen Fenster: Bis zum Nachtrag am 28.12.2026 warnte davor nur ein
+        Satz in der Frage. Gilt nur fuer den Augenblick - ist die Datei wieder frei, fragt das Programm."""
+        gui = self._gui(True)
+        gui._forge_unterbrochen_stand = {}
+        satz = fc.EIGENE_SAETZE["in_gebrauch"].format(pfad=self.bild, wer="ps5-dump-forge")
+        with mock.patch.object(fc, "gebrauch_fehler", return_value=satz) as sperre, \
+                mock.patch.object(fc, "wiederherstellen") as wieder:
+            self.assertIs(False, self._klaeren(gui))
+        sperre.assert_called_once_with(self.bild)
+        wieder.assert_not_called()
+        gui._ask_yesno_threadsafe.assert_not_called()
+        text = _t()("ps5pkg.forge_in_gebrauch", pfad=self.bild, wer="ps5-dump-forge")
+        self.assertEqual([_t()("log.auto.0088", v0=text)], gui.protokoll)
+        self.assertEqual(text, gui._forge_unterbrochen_zuletzt)
+        self.assertEqual({}, gui._forge_unterbrochen_stand)
+        with mock.patch.object(fc, "wiederherstellen", side_effect=lambda _exe, bild, **_k: os.remove(bild + fc.JOURNAL_ENDUNG)):
+            self.assertIs(True, self._klaeren(gui))
+        gui._ask_yesno_threadsafe.assert_called_once()
+        self.assertEqual("", gui._forge_unterbrochen_zuletzt)
+
+    def test_oeffnet_ein_anderes_programm_die_datei_nach_der_frage_ist_es_kein_fehler_von_forge(self) -> None:
+        gui = self._gui(True)
+        gui._forge_unterbrochen_stand = {}
+        satz = fc.EIGENE_SAETZE["wird_geaendert"].format(pfad=self.bild)
+        with mock.patch.object(fc, "wiederherstellen", side_effect=wz.Fehler(satz)):
+            self.assertIs(False, self._klaeren(gui))
+        text = _t()("ps5pkg.forge_wird_geaendert", pfad=self.bild)
+        self.assertEqual(_t()("log.auto.0088", v0=text), gui.protokoll[-1], "ohne 'Dump Forge meldet einen Fehler' davor")
+        self.assertEqual({}, gui._forge_unterbrochen_stand, "nichts, was fuer den ganzen Lauf gilt")
 
     def test_forges_grund_steht_uebersetzt_im_protokoll(self) -> None:
         gui = self._gui(True)
@@ -1015,6 +1090,23 @@ class SammelTests(unittest.TestCase):
         self.assertEqual([_t()("progress.log_taetigkeit", text=_t()("status.batch_playgo_pruefen", nummer=2, gesamt=2))],
                          gui.protokoll)
 
+    def test_ein_abbild_in_gebrauch_loest_keine_sony_frage_aus(self) -> None:
+        """Gegenlesen 28.12.2026: "In Gebrauch" merkt sich Punkt 3 nicht (es gilt nur fuer den Augenblick) - Punkt 4 las das Abbild
+        dann doch mit Forges ``inspect``, waehrend Dump Forge es in einem anderen Fenster noch aenderte."""
+        b, c = self._bild("B.exfat"), self._bild("C.exfat", unterbrochen=False)
+        gui = self._gui([])
+        gui._sony_metadaten_antwort = None            # Punkt 4 der Vorpruefung ist an
+        gui._quellfakten_der_quelle = mock.Mock(return_value=None)
+        gui._sony_metadaten_klaeren = mock.Mock(return_value=False)
+        satz = fc.EIGENE_SAETZE["in_gebrauch"].format(pfad=b, wer="ps5-dump-forge")
+        with mock.patch.object(fc, "gebrauch_fehler", return_value=satz), mock.patch.object(fc, "wiederherstellen") as wieder:
+            self.assertTrue(APP.PS5ConverterGUI._batch_vorpruefung(gui, [b, c], str(self.ziel), "pkg"))
+        wieder.assert_not_called()
+        gui._ask_yesno_threadsafe.assert_not_called()
+        self.assertEqual({}, gui._forge_unterbrochen_stand, "gilt nur fuer den Augenblick")
+        self.assertEqual([c], [k.args[0] for k in gui._quellfakten_der_quelle.call_args_list],
+                         "gelesen wird nur, was auch umgewandelt wird")
+
     def test_abbrechen_in_der_frage_beendet_die_vorpruefung(self) -> None:
         a, b = self._bild("A.exfat"), self._bild("B.exfat")
         gui = self._gui([])
@@ -1058,7 +1150,8 @@ class SammelTests(unittest.TestCase):
                 self.assertEqual(1 if antwort else 0, gui._forge_umwandeln.call_count)
 
     def _schleife(self, quellen: "list[str]", antwort: bool, zielformat: str = "pkg", fenster: bool = False,
-                  ueberschreiben_echt: bool = False, wieder_effekt=None, quelle_loeschen: bool = False):
+                  ueberschreiben_echt: bool = False, wieder_effekt=None, quelle_loeschen: bool = False,
+                  sperrgrund_echt: bool = False):
         """Die echte Schleife der Sammelkonvertierung, der Bau selbst ersetzt. Mit ``fenster`` laufen auch die Fragen vor dem Lauf.
 
         ``ueberschreiben_echt``: die echte Ueberschreib-Klaerung (sie raeumt ein altes Ergebnis weg). ``quelle_loeschen``: der Haken
@@ -1098,7 +1191,8 @@ class SammelTests(unittest.TestCase):
                                  _batch_cover_vorladen=mock.DEFAULT, _append_to_log=lambda text, *a, **k: log.append(str(text)),
                                  _set_status=lambda text, *a, **k: None,
                                  _quellbericht_schreiben=lambda q: ereignisse.append(("bericht", os.path.basename(q))),
-                                 _conversion_block_reason=lambda *a, **k: "", _abbild_kennung_problem=lambda *_a: "",
+                                 _abbild_kennung_problem=lambda *_a: "",
+                                 **({} if sperrgrund_echt else {"_conversion_block_reason": lambda *a, **k: ""}),
                                  _batch_arbeitskopien_raeumen=mock.DEFAULT,
                                  _verify_output_artifact=lambda *a, **k: {"ok": True, "detail": "ok"},
                                  _quelle_nach_erfolg_loeschen=lambda quelle, ergebnis, stempel: app.test_loeschen.append(
@@ -1255,6 +1349,100 @@ class SammelTests(unittest.TestCase):
         self.assertIn(_t()("batch.nothing_to_do_vorhanden"), log)
         self.assertNotIn(_t()("batch.nothing_to_do"), log)
 
+    def test_was_nur_uebersprungen_wird_weil_es_schon_im_zielformat_vorliegt_loest_keine_frage_aus(self) -> None:
+        """Nachtrag 28.12.2026: Bis dahin fragte der Lauf vor der gesammelten Frage auch fuer dieses Abbild - und nach "Ja" stellte
+        Forge eine Datei wieder her, die danach nur uebersprungen wurde. Jetzt: keine Frage, die gesammelte Frage liest das Abbild
+        nicht, und ein Hinweis beim Ueberspringen sagt, was daneben liegt."""
+        a, c = self._bild("A.ffpfsc"), self._bild("C.exfat", unterbrochen=False)
+        app, ok, log, ereignisse, wieder = self._schleife([a, c], antwort=True, zielformat="ffpfsc", fenster=True,
+                                                          sperrgrund_echt=True)
+        wieder.assert_not_called()
+        self.assertTrue(ok)
+        self.assertEqual([("lesen", "C.exfat"), ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse,
+                         "keine Frage, und ueber das halb geaenderte Abbild wird nichts gelesen")
+        erstes, zweites = app.task_batch_results
+        self.assertEqual((False, True), (erstes["ok"], erstes["skipped"]))
+        self.assertFalse(erstes.get("skipped_unterbrochen"), "der Grund ist 'lag schon im Zielformat vor'")
+        self.assertTrue(zweites["ok"])
+        stelle = log.index(_t()("batch.skipped_same_format", name="A.ffpfsc"))
+        self.assertEqual(_t()("batch.skipped_same_format_unterbrochen", name="A.ffpfsc", journal="A.ffpfsc.forge-undo"),
+                         log[stelle + 1])
+        self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG), "die Datei bleibt, wie sie ist")
+
+    def test_ohne_protokoll_daneben_kommt_beim_ueberspringen_kein_hinweis(self) -> None:
+        a, c = self._bild("A.ffpfsc", unterbrochen=False), self._bild("C.exfat", unterbrochen=False)
+        _app, _ok, log, _ereignisse, _wieder = self._schleife([a, c], antwort=True, zielformat="ffpfsc", fenster=True,
+                                                             sperrgrund_echt=True)
+        self.assertIn(_t()("batch.skipped_same_format", name="A.ffpfsc"), log)
+        self.assertEqual([], [zeile for zeile in log if "forge-undo" in zeile])
+
+    def test_sicher_uebersprungen_wird_nur_das_gleiche_format_ohne_einbau(self) -> None:
+        a = self._bild("A.ffpfsc")
+
+        def gui(selbstziel: bool = False, erlaubt: tuple = ()):
+            g = mock.Mock()
+            g._detect_source_format = lambda quelle: os.path.splitext(quelle)[1].lstrip(".")
+            g._SAME_FORMAT_ALLOWED = {"batch_convert": erlaubt}
+            g._MODE_TARGET_OPTIONS = {"batch_convert": ("ffpfsc", "exfat")}
+            g._selbstziel_erlaubt = lambda: selbstziel
+            return g
+
+        klasse = APP.PS5ConverterGUI
+        self.assertIs(True, klasse._batch_bleibt_im_zielformat(gui(), a, "ffpfsc"))
+        self.assertIs(False, klasse._batch_bleibt_im_zielformat(gui(), a, "exfat"), "anderes Zielformat: wird gebaut")
+        self.assertIs(False, klasse._batch_bleibt_im_zielformat(gui(selbstziel=True), a, "ffpfsc"), "mit einem Einbau wird neu gepackt")
+        self.assertIs(False, klasse._batch_bleibt_im_zielformat(gui(erlaubt=("ffpfsc",)), a, "ffpfsc"))
+        unlesbar = gui()
+        unlesbar._detect_source_format = mock.Mock(side_effect=OSError("weg"))
+        self.assertIs(False, klasse._batch_bleibt_im_zielformat(unlesbar, a, "ffpfsc"), "im Zweifel wird gefragt")
+
+    def test_die_fragen_vor_dem_lauf_lassen_den_sicheren_ueberspringer_aus(self) -> None:
+        a, b = self._bild("A.ffpfsc"), self._bild("B.exfat")
+        gui = self._gui([False])
+        gui._batch_bleibt_im_zielformat = lambda quelle, _fmt: quelle == a
+        with mock.patch.object(fc, "wiederherstellen") as wieder:
+            self.assertTrue(APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, [a, b], str(self.ziel), "ffpfsc"))
+        wieder.assert_not_called()
+        fragen = [k.args[1] for k in gui._ask_yesno_threadsafe.call_args_list]
+        self.assertEqual(1, len(fragen))
+        self.assertIn("„B.exfat“", fragen[0])
+        self.assertEqual({self._schluessel(b): None}, gui._forge_unterbrochen_stand)
+
+    def test_ohne_fenster_stellt_die_sammelkonvertierung_nur_mit_dem_schalter_wieder_her(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._gui([], cli=True)
+        gui._cli_wiederherstellen = True
+        with mock.patch.object(fc, "wiederherstellen", side_effect=self._stellt_wieder_her) as wieder:
+            self.assertTrue(APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, [a], str(self.ziel), "ffpfsc"))
+        gui._ask_yesno_threadsafe.assert_not_called()
+        self.assertEqual([("forge.exe", a)], [k.args for k in wieder.call_args_list])
+        self.assertFalse(os.path.exists(a + fc.JOURNAL_ENDUNG), "in der Schleife ist dann nichts mehr im Weg")
+
+    def test_ohne_dump_forge_ist_es_in_der_schleife_ein_fehlschlag_mit_grund(self) -> None:
+        """Bis zum Nachtrag am 28.12.2026 gab die Klaerung ohne Befehlszeile "nichts im Weg" zurueck - Abbild -> Abbild baute dann aus
+        dem halb geaenderten Abbild."""
+        a = self._bild("A.exfat")
+        gui = self._gui([])
+        gui._forge_befehlszeile = lambda: None
+        self.assertTrue(APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, [a], str(self.ziel), "ffpfsc"))
+        eintrag = APP.PS5ConverterGUI._batch_unterbrochenes_klaeren(gui, a, a)
+        gui._ask_yesno_threadsafe.assert_not_called()
+        grund = _t()("ps5pkg.forge_unterbrochen_ohne_forge", name="A.exfat", journal="A.exfat.forge-undo")
+        self.assertEqual((False, False, False, grund),
+                         (eintrag["ok"], eintrag["skipped"], eintrag["skipped_unterbrochen"], eintrag["detail"]))
+
+    def test_ist_das_abbild_in_gebrauch_ist_es_in_der_schleife_ein_fehlschlag_mit_grund(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._gui([])
+        satz = fc.EIGENE_SAETZE["in_gebrauch"].format(pfad=a, wer="ps5-dump-forge")
+        with mock.patch.object(fc, "gebrauch_fehler", return_value=satz), mock.patch.object(fc, "wiederherstellen") as wieder:
+            eintrag = APP.PS5ConverterGUI._batch_unterbrochenes_klaeren(gui, a, a)
+        wieder.assert_not_called()
+        gui._ask_yesno_threadsafe.assert_not_called()
+        self.assertEqual((False, False, _t()("ps5pkg.forge_in_gebrauch", pfad=a, wer="ps5-dump-forge")),
+                         (eintrag["ok"], eintrag["skipped"], eintrag["detail"]))
+        self.assertEqual({}, gui._forge_unterbrochen_stand, "gilt nur fuer den Augenblick")
+
     def test_auch_ohne_dump_forge_im_weg_ueberspringt_die_schleife_nach_nein(self) -> None:
         """Abbild -> Abbild geht ueber die eigenen Wege des Programms: Bis 28.12.2026 fragte dort niemand, und das Abbild wurde gebaut."""
         a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
@@ -1318,8 +1506,7 @@ class SammelTests(unittest.TestCase):
         faelle = {"die Sammelkonvertierung klaert je Quelle selbst": ("batch_convert", a, "forge.exe"),
                   "nur ansehen": ("inspect", a, "forge.exe"), "nur pruefen": ("dump_validator", a, "forge.exe"),
                   "kein Protokoll daneben": ("universal_convert", heil, "forge.exe"),
-                  "ein Ordner": ("pack_folder", str(self.ordner), "forge.exe"),
-                  "ohne Befehlszeile laeuft der Weg wie bisher": ("universal_convert", a, "")}
+                  "ein Ordner": ("pack_folder", str(self.ordner), "forge.exe")}
         for name, (aufgabe, quelle, exe) in faelle.items():
             with self.subTest(name):
                 gui = mock.Mock()
@@ -1327,6 +1514,14 @@ class SammelTests(unittest.TestCase):
                 gui._forge_befehlszeile = lambda exe=exe: exe
                 self.assertIs(True, klasse._unterbrochenes_vor_dem_lauf_klaeren(gui, aufgabe, quelle))
                 gui._forge_wiederherstellen_klaeren.assert_not_called()
+        # Ohne die Befehlszeile von Dump Forge lief der Weg bis zum Nachtrag am 28.12.2026 wie bisher - am halb geaenderten Abbild.
+        # Jetzt entscheidet auch dann die Klaerung: Sie nennt den Grund, und der Lauf beginnt nicht.
+        gui = mock.Mock()
+        gui._UNTERBROCHEN_NUR_LESEND = klasse._UNTERBROCHEN_NUR_LESEND
+        gui._forge_befehlszeile = lambda: None
+        gui._forge_wiederherstellen_klaeren = mock.Mock(return_value=False)
+        self.assertIs(False, klasse._unterbrochenes_vor_dem_lauf_klaeren(gui, "universal_convert", a))
+        gui._forge_wiederherstellen_klaeren.assert_called_once_with("", a, protokoll=False)
 
     def _einzel_gui(self, antworten, cli: bool = False):
         gui = self._gui(antworten, cli)

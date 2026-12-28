@@ -5,6 +5,12 @@ an Testspielen schrieb (20 Messreihen am 28.12.2026: Ordner, Abbilder und Pakete
 Wortlaute aus Forges Quelltext, die sich mit den Testspielen nicht ausloesen liessen, und gibt sie mit den Texten ``ps5pkg.forge_*``
 wieder. Was es nicht kennt, bleibt, wie Forge es schreibt - nichts wird verschluckt.
 
+Eine zweite Messung am selben Tag (12 831 Ausgabezeilen, 539 verschiedene Wortlaute: beschaedigte Abbilder, Pakete, Packs und
+``ampr_emu.index``) hat die Gruende ergaenzt, die bis dahin englisch im Satz standen (:data:`_INDEX_GRUENDE`, :data:`_PACK_GRUENDE`,
+:data:`_PAKETSCHADEN_GRUENDE`, :data:`_ABBILD_GRUENDE`, :data:`_SONDER_GRUENDE`). Der Rahmen ``<Abbild>: <Grund>`` steht als letzter
+Eintrag in :data:`FEHLER`; ein Grund, den keine Liste kennt, bleibt englisch - ebenso ein Text des Betriebssystems, der in der
+Sprache des Systems kommt.
+
 Die Tabellen sind Daten: ``(Muster, Textschluessel, Gruppe mit dem Grund, Gruende)``. Trifft ein Muster, fuellen seine Gruppen die
 Platzhalter des Texts; steht in der genannten Gruppe einer der bekannten Gruende, tritt dessen Text an ihre Stelle, sonst bleibt dort
 Forges Wortlaut. Die Reihenfolge zaehlt: Das erste Muster gilt, der Auffang fuer ``check: ...`` steht deshalb zuletzt. Seine Gruende
@@ -202,7 +208,8 @@ _PUNKT = (
 )
 #: Punkte der Vorabpruefung, die nicht erfuellt sind (``readiness [warning] not met: <Name> (<Einzelheit>)``). Zur ``ampr_emu.index``
 #: haengt Forge an sein Urteil, was mit der Datei weiter geschieht (``innere``), und nennt eine Beispieldatei (``innere2``); beide
-#: Saetze stehen am Ende dieser Tabelle.
+#: Saetze stehen am Ende dieser Tabelle. Beanstandet die AMPR-Laufzeit die Datei, nennt Forge deren Grund (``innere3``); die
+#: Wortlaute dieser Pruefung stehen ganz am Ende.
 _PUNKT_2 = (
     (r"^icon0\.png and icon0\.dds present \(both are carried as container entries\)$", "ps5pkg.forge_punkt_icon"),
     (r"^sce_sys/about/right\.sprx present \(the rights module a debug package ships\)$", "ps5pkg.forge_punkt_right"),
@@ -219,7 +226,7 @@ _PUNKT_2 = (
     (_INDEX + r" \(the folder's ampr_emu\.index is not a readable AMPRIDX3 index: (?P<innere>.+)\)$", "ps5pkg.forge_punkt_ampr_index_kein_index"),
     (_INDEX + r" \(the folder's ampr_emu\.index is stale \((?P<fehlend>\d+) listed missing, (?P<unbekannt>\d+) unlisted, (?P<groessen>"
      r"\d+) sizes differ; (?P<innere2>.+?)\): (?P<innere>.+)\)$", "ps5pkg.forge_punkt_ampr_index_veraltet"),
-    (_INDEX + r" \((?P<grund>.+); (?P<innere>(?:it goes as it is into|a package, image or folder made from it) .+)\)$",
+    (_INDEX + r" \((?P<innere3>.+); (?P<innere>(?:it goes as it is into|a package, image or folder made from it) .+)\)$",
      "ps5pkg.forge_punkt_ampr_index_beanstandet"),
     (r"^it goes as it is into a package, image or folder that keeps the packs; unpacking the asset packs or making new zstd packs writ"
      r"es a fresh one, and so does Rebuild AMPR index$", "ps5pkg.forge_index_folge_zstd"),
@@ -229,6 +236,35 @@ _PUNKT_2 = (
     (r"^(?P<pfad>.+) is listed but missing$", "ps5pkg.forge_index_beispiel_fehlt"),
     (r"^(?P<pfad>.+) is listed at (?P<soll>\d+) bytes, (?P<ist>\d+) on disk$", "ps5pkg.forge_index_beispiel_groesse"),
     (r"^(?P<pfad>.+) is not listed$", "ps5pkg.forge_index_beispiel_unbekannt"),
+    # Die Pruefung der AMPR-Laufzeit (vendor ``ampr_index.rs``: ``check``, ``path_problem``) - aus Forges Quelltext gelesen: 30 Messlaeufe am
+    # 28.12.2026 (Ordner mit und ohne Packs, 14 Arten Schaden) haben dieses Urteil nicht ausgeloest.
+    (r"^ampr_emu\.index is not one the AMPR runtime accepts: (?P<innere>.+)$", "ps5pkg.forge_index_urteil_laufzeit"),
+    (r"^it has no AMPRIDX3 header$", "ps5pkg.forge_index_urteil_kennung"),
+    (r"^its header names another version or record size$", "ps5pkg.forge_index_urteil_version"),
+    (r"^it lists no file$", "ps5pkg.forge_index_urteil_leer"),
+    (r"^it lists more files or path bytes than the runtime takes$", "ps5pkg.forge_index_urteil_zu_viel"),
+    (r"^its hash table is not a power of two at least as large as its records$", "ps5pkg.forge_index_urteil_tabelle_groesse"),
+    (r"^its hash table overlaps its paths or is not 8-byte aligned$", "ps5pkg.forge_index_urteil_tabelle_lage"),
+    (r"^it is shorter than its header says$", "ps5pkg.forge_index_urteil_zu_kurz"),
+    (r"^record (?P<n>\d+)'s path is out of bounds or too long$", "ps5pkg.forge_index_urteil_eintrag_pfad"),
+    (r"^(?P<pfad>.+): its path has no NUL after it$", "ps5pkg.forge_index_urteil_kein_nul"),
+    (r"^(?P<pfad>.+): the path is (?P<n>\d+) bytes long; the AMPR runtime takes paths under (?P<grenze>\d+) bytes \(wit"
+     r"h /app0/\)$",
+     "ps5pkg.forge_index_urteil_pfad_lang"),
+    (r"^(?P<pfad>.+): a name in the path is (?P<n>\d+) bytes long; the AMPR runtime takes names of at most (?P<grenze>"
+     r"\d+) bytes$",
+     "ps5pkg.forge_index_urteil_name_lang"),
+    (r"^(?P<pfad>.+): the path does not start with /app0/$", "ps5pkg.forge_index_urteil_kein_app0"),
+    (r"^(?P<pfad>.+): the path holds a NUL byte$", "ps5pkg.forge_index_urteil_pfad_nul"),
+    (r"^(?P<pfad>.+): the path holds a backslash \(\\\)$", "ps5pkg.forge_index_urteil_rueckstrich"),
+    (r'^(?P<pfad>.+): the path has an empty, "\." or "\.\." part$', "ps5pkg.forge_index_urteil_pfad_punkt"),
+    (r"^an empty hash slot is not zero$", "ps5pkg.forge_index_urteil_platz_nicht_null"),
+    (r"^a hash slot names no record or carries unknown flags$", "ps5pkg.forge_index_urteil_platz_fremd"),
+    (r"^(?P<pfad>.+): its hash slot holds another hash$", "ps5pkg.forge_index_urteil_hash"),
+    (r"^its hash table does not hold every record once$", "ps5pkg.forge_index_urteil_nicht_jeder"),
+    (r"^its hash table is too crowded to look every file up$", "ps5pkg.forge_index_urteil_zu_voll"),
+    (r"^(?P<pfad>.+) and (?P<pfad2>.+) differ only in letter case$", "ps5pkg.forge_index_urteil_gross_klein"),
+    (r"^(?P<pfad>.+) is not found through its hash$", "ps5pkg.forge_index_urteil_nicht_gefunden"),
 )
 _KATEGORIE = (
     (r"^base game$", "ps5pkg.forge_kategorie_spiel"),
@@ -249,6 +285,8 @@ _AENDERN_GRUENDE = (
     (r"^(?P<pfad>.+) is inside the game folder$", "ps5pkg.forge_aendern_grund_im_spielordner"),
     (r"^(?P<pfad>.+) is a folder$", "ps5pkg.forge_aendern_grund_ordner"),
     (r"^(?P<pfad>.+): name is not valid UTF-8$", "ps5pkg.forge_aendern_grund_utf8"),
+    (r'^"(?P<pfad>.*)" is not a valid game path$', "ps5pkg.forge_aendern_grund_kein_spielpfad"),
+    (r"^(?P<pfad>.+) is a file$", "ps5pkg.forge_aendern_grund_datei"),
 )
 
 #: Warum Forge das Protokoll einer unterbrochenen Aenderung nicht abschliessen kann (``ps5-dump-forge-patch``, ``restore``). Die
@@ -261,6 +299,175 @@ _JOURNAL_GRUENDE = (
      "ps5pkg.forge_journal_grund_beschaedigt"),
     (r"^(?P<pfad>.+): (?:an entry runs past its end(?: or the image's)?|bytes left after its last entry); it is kept$",
      "ps5pkg.forge_journal_grund_unstimmig"),
+)
+
+#: Warum Forge eine ``ampr_emu.index`` nicht liest (``AMPR: ampr_emu.index does not read (damaged): <Grund>``). Der Grund ist
+#: geschachtelt (``352 bytes, path index: record 3 has no slot``): Was vor dem Doppelpunkt steht, heisst ``innere`` und wird hier
+#: wieder nachgeschlagen. Gemessen am 28.12.2026 mit ``convert <Ordner> --to ffpfs`` an 25 mit Absicht beschaedigten Dateien.
+_INDEX_GRUENDE = (
+    (r"^(?P<n>\d+) bytes, over the (?P<grenze>\d+) bytes read for a check$", "ps5pkg.forge_index_grund_zu_gross"),
+    (r"^(?P<n>\d+) bytes, (?P<innere>.+)$", "ps5pkg.forge_index_grund_groesse"),
+    (r"^not a path index: bad magic$", "ps5pkg.forge_index_grund_kennung"),
+    (r"^path index: (?P<innere>.+)$", "ps5pkg.forge_index_grund_pfadindex"),
+    (r"^record (?P<n>\d+): (?P<innere>.+)$", "ps5pkg.forge_index_grund_eintrag"),
+    (r"^slot (?P<n>\d+): (?P<innere>.+)$", "ps5pkg.forge_index_grund_platz"),
+    (r"^shorter than its header$", "ps5pkg.forge_index_grund_kopf_kurz"),
+    (r"^version (?P<ist>\d+), expected (?P<soll>\d+)$", "ps5pkg.forge_index_grund_version"),
+    (r"^record size (?P<satz>\d+) / slot size (?P<platz>\d+), expected (?P<satz_soll>\d+) / (?P<platz_soll>\d+)$",
+     "ps5pkg.forge_index_grund_groessen"),
+    (r"^(?P<n>\d+) records \((?P<von>\d+)\.\.=(?P<bis>\d+) allowed\)$", "ps5pkg.forge_index_grund_eintragszahl"),
+    (r"^(?P<n>\d+) path bytes$", "ps5pkg.forge_index_grund_pfadbytes"),
+    (r"^(?P<plaetze>\d+) slots for (?P<n>\d+) records \(power of two, at least 2 and the record count\)$", "ps5pkg.forge_index_grund_platzzahl"),
+    (r"^slot table overflows$", "ps5pkg.forge_index_grund_tabelle_ueberlauf"),
+    (r"^slot table at (?P<ab>\d+) is misaligned or overlaps the path blob \(ends (?P<ende>\d+)\)$", "ps5pkg.forge_index_grund_tabelle_lage"),
+    (r"^truncated: slot table ends at (?P<ende>\d+), file is (?P<n>\d+) bytes$", "ps5pkg.forge_index_grund_abgeschnitten"),
+    (r"^path (?P<ab>\d+)\+(?P<n>\d+) is outside the blob or not NUL-terminated$", "ps5pkg.forge_index_grund_pfad_ausserhalb"),
+    (r"^path is not UTF-8$", "ps5pkg.forge_index_grund_pfad_utf8"),
+    (r'^path (?P<pfad>".*") does not start with /app0/$', "ps5pkg.forge_index_grund_pfad_app0"),
+    (r'^path (?P<pfad>".*") is over (?P<grenze>\d+) bytes$', "ps5pkg.forge_index_grund_pfad_zu_lang"),
+    (r"^empty path$", "ps5pkg.forge_index_grund_pfad_leer"),
+    (r'^path (?P<pfad>".*") has a backslash or NUL$', "ps5pkg.forge_index_grund_pfad_rueckstrich"),
+    (r'^path (?P<pfad>".*") has an empty, `\.` or `\.\.` component$', "ps5pkg.forge_index_grund_pfad_punkt"),
+    (r'^path (?P<pfad>".*") has a component over (?P<grenze>\d+) bytes$', "ps5pkg.forge_index_grund_pfad_teil_lang"),
+    (r'^duplicate path (?P<pfad>".*")$', "ps5pkg.forge_index_grund_pfad_doppelt"),
+    (r"^empty slot is not zero$", "ps5pkg.forge_index_grund_platz_nicht_null"),
+    (r"^record (?P<n>\d+) does not exist$", "ps5pkg.forge_index_grund_eintrag_fehlt"),
+    (r"^unknown flags (?P<wert>0x[0-9a-fA-F]+)$", "ps5pkg.forge_index_grund_merker"),
+    (r"^record (?P<n>\d+) is referenced twice$", "ps5pkg.forge_index_grund_eintrag_doppelt"),
+    (r"^hash does not match record (?P<n>\d+)$", "ps5pkg.forge_index_grund_hash"),
+    (r"^record (?P<n>\d+) has no slot$", "ps5pkg.forge_index_grund_ohne_platz"),
+    (r"^record (?P<n>\d+) is unreachable by its probe chain$", "ps5pkg.forge_index_grund_unerreichbar"),
+)
+#: Was an einem beschaedigten PS5-Paket nicht stimmt (``<Paket>: corrupt package: <Grund>``) - gekuerzte Pakete, gekippte Bytes.
+_PAKETSCHADEN_GRUENDE = (
+    (r"^a read of (?P<n>\d+) bytes at (?P<ab>0x[0-9a-fA-F]+) runs past the package's end (?P<ende>0x[0-9a-fA-F]+) \(tru"
+     r"ncated\?\)$",
+     "ps5pkg.forge_paketschaden_lesen"),
+    (r"^outer image offset (?P<wert>0x[0-9a-fA-F]+)$", "ps5pkg.forge_paketschaden_aussen_lage"),
+    (r"^outer image size (?P<wert>0x[0-9a-fA-F]+) is not a whole number of blocks$", "ps5pkg.forge_paketschaden_aussen_groesse"),
+    (r"^the outer image \((?P<n>0x[0-9a-fA-F]+) bytes at (?P<ab>0x[0-9a-fA-F]+)\) runs past the package's end (?P<ende>"
+     r"0x[0-9a-fA-F]+) \(truncated\?\)$",
+     "ps5pkg.forge_paketschaden_aussen_ende"),
+    (r"^the header's superblock offset (?P<wert>0x[0-9a-fA-F]+) is outside the outer image$", "ps5pkg.forge_paketschaden_superblock_lage"),
+    (r"^the container offset (?P<wert>0x[0-9a-fA-F]+) is past the package's end (?P<ende>0x[0-9a-fA-F]+) \(truncated\?"
+     r"\)$",
+     "ps5pkg.forge_paketschaden_container_lage"),
+    (r"^header block size (?P<wert>0x[0-9a-fA-F]+)$", "ps5pkg.forge_paketschaden_blockgroesse"),
+    (r"^no \\x7FCNT container at (?P<ab>0x[0-9a-fA-F]+)$", "ps5pkg.forge_paketschaden_kein_container"),
+    (r"^outer block (?P<n>\d+) does not match its imagedigs entry$", "ps5pkg.forge_paketschaden_block_pruefsumme"),
+    (r"^the outer superblock does not match its digests$", "ps5pkg.forge_paketschaden_superblock_pruefsumme"),
+    (r"^the metadata base (?P<wert>0x[0-9a-fA-F]+) is past the mount's (?P<ende>0x[0-9a-fA-F]+)$", "ps5pkg.forge_paketschaden_metadaten_lage"),
+    (r"^the patch header is truncated$", "ps5pkg.forge_paketschaden_patchkopf_kurz"),
+    (r"^the patch header says (?P<soll>\d+) bytes, the file has (?P<ist>\d+) \(truncated\?\)$", "ps5pkg.forge_paketschaden_patchkopf_laenge"),
+)
+#: Warum sich LZ4- oder zstd-Packs nicht oeffnen lassen (``opening the LZ4 packs: <Grund>``; Befund ``LZ4 packs: ... is damaged``).
+#: Die Feldnamen des Pack-Verzeichnisses (``version``, ``header size`` ...) stehen als eigene Eintraege dahinter (``innere``).
+_PACK_GRUENDE = (
+    (r"^manifest is shorter than its header$", "ps5pkg.forge_pack_grund_kopf_kurz"),
+    (r"^manifest (?P<innere>version|header size|flags|endian marker|file record size|chunk record size|pack record size"
+     r") is (?P<ist>0x[0-9a-fA-F]+), not (?P<soll>0x[0-9a-fA-F]+)$",
+     "ps5pkg.forge_pack_grund_feld"),
+    (r"^version$", "ps5pkg.forge_pack_feld_version"),
+    (r"^header size$", "ps5pkg.forge_pack_feld_kopfgroesse"),
+    (r"^flags$", "ps5pkg.forge_pack_feld_merker"),
+    (r"^endian marker$", "ps5pkg.forge_pack_feld_bytefolge"),
+    (r"^file record size$", "ps5pkg.forge_pack_feld_dateieintrag"),
+    (r"^chunk record size$", "ps5pkg.forge_pack_feld_stueckeintrag"),
+    (r"^pack record size$", "ps5pkg.forge_pack_feld_bandeintrag"),
+    (r"^manifest header CRC mismatch$", "ps5pkg.forge_pack_grund_kopf_crc"),
+    (r"^manifest payload CRC mismatch$", "ps5pkg.forge_pack_grund_inhalt_crc"),
+    (r"^manifest is (?P<n>\d+) bytes, its header declares (?P<kopf>\d+) \+ (?P<rest>\d+)$", "ps5pkg.forge_pack_grund_laenge"),
+    (r"^manifest reserved field is not zero$", "ps5pkg.forge_pack_grund_reserviert"),
+    (r"^(?P<datei>\S+): (?P<n>\d+) bytes with payload (?P<nutz>\d+) at (?P<ab>\d+), the manifest says (?P<n_soll>\d+) b"
+     r"ytes with payload (?P<nutz_soll>\d+)$",
+     "ps5pkg.forge_pack_grund_band_groesse"),
+    (r"^not an AMPRDAT3 volume \((?P<datei>[^()]+)\): bad magic$", "ps5pkg.forge_pack_grund_band_kennung"),
+    (r"^volume (?P<datei>\S+) named in (?P<index>\S+) is missing$", "ps5pkg.forge_pack_grund_band_fehlt"),
+    (r"^(?P<datei>\S+): invalid size (?P<n>\d+)$", "ps5pkg.forge_pack_grund_zstd_index_groesse"),
+    (r"^invalid zstd pack index header or CRC$", "ps5pkg.forge_pack_grund_zstd_index_kopf"),
+    (r"^(?P<datei>\S+): invalid zstd pack volume header$", "ps5pkg.forge_pack_grund_zstd_band_kopf"),
+    (r"^(?P<datei>\S+): size (?P<ist>\d+), expected (?P<soll>\d+)$", "ps5pkg.forge_pack_grund_zstd_band_groesse"),
+    (r"^missing (?P<datei>\S+)$", "ps5pkg.forge_pack_grund_zstd_band_fehlt"),
+)
+#: Dateien, die gepackt und zugleich lose vorliegen (``LZ4: 3 files both packed and on disk: <Teile>: <Dateien>``).
+_DOPPELT_GRUENDE = (
+    (r"^(?P<n>\d+) identical \(plain copy kept\)$", "ps5pkg.forge_doppelt_gleich"),
+    (r"^(?P<n>\d+) different \(packed copy used\)$", "ps5pkg.forge_doppelt_verschieden"),
+)
+#: Warum Forge ein Abbild oder Paket nicht liest - der Text hinter ``<Pfad>: `` (PFS, UFS2, exFAT, Container, PS4-Paket). Was ein
+#: Verzeichnis oder eine Inode davorsetzt (``/data (inode 7): ...``), heisst ``innere`` und wird hier wieder nachgeschlagen.
+_ABBILD_GRUENDE = (
+    (r"^signed PFS images are not supported$", "ps5pkg.forge_abbild_grund_pfs_signiert"),
+    (r"^unsupported PFS block size (?P<n>\d+)$", "ps5pkg.forge_abbild_grund_pfs_blockgroesse"),
+    (r"^the inode table declares (?P<n>\d+) inodes \(at most (?P<grenze>\d+) are read\)$", "ps5pkg.forge_abbild_grund_pfs_inodezahl"),
+    (r"^the inode table does not fit the image$", "ps5pkg.forge_abbild_grund_pfs_inodetabelle"),
+    (r"^the super-root is not a directory$", "ps5pkg.forge_abbild_grund_pfs_wurzel_kein_ordner"),
+    (r"^the super-root \(inode (?P<n>\d+)\): (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_pfs_wurzel_inode"),
+    (r"^the super-root: (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_pfs_wurzel"),
+    (r"^the flat path table \(inode (?P<n>\d+)\): (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_pfs_pfadtabelle_inode"),
+    (r"^the flat path table does not match the directory tree \(the console looks files up through it\)$",
+     "ps5pkg.forge_abbild_grund_pfs_pfadtabelle_passt_nicht"),
+    (r"^(?P<pfad>/.*?) \(inode (?P<n>\d+)\) is not a directory$", "ps5pkg.forge_abbild_grund_pfs_kein_ordner"),
+    (r"^(?P<pfad>/.*?) \(inode (?P<n>\d+)\): (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_pfs_pfad_inode"),
+    (r"^inode number out of range$", "ps5pkg.forge_abbild_grund_pfs_inode_nummer"),
+    (r"^unsupported PFS layout \(two sizes on a plain file\)$", "ps5pkg.forge_abbild_grund_pfs_zwei_groessen"),
+    (r"^unsupported PFS pointer layout$", "ps5pkg.forge_abbild_grund_pfs_zeiger"),
+    (r"^damaged directory entry at byte (?P<ab>\d+)$", "ps5pkg.forge_abbild_grund_pfs_eintrag_kaputt"),
+    (r"^an entry name at byte (?P<ab>\d+) is not UTF-8$", "ps5pkg.forge_abbild_grund_pfs_name_utf8"),
+    ('^entry name (?P<name>".*") holds \'/\' or NUL$', "ps5pkg.forge_abbild_grund_pfs_name_zeichen"),
+    (r"^(?P<pfad>/.*?): listed as a directory, inode (?P<n>\d+) is not one$", "ps5pkg.forge_abbild_grund_pfs_ordner_eingetragen"),
+    (r"^(?P<pfad>/.*?): listed as a file, inode (?P<n>\d+) is not one$", "ps5pkg.forge_abbild_grund_pfs_datei_eingetragen"),
+    (r"^(?P<pfad>/.*?): directory inode (?P<n>\d+) is reached twice \(a cycle\?\)$", "ps5pkg.forge_abbild_grund_pfs_kreis"),
+    (r"^UFS2 superblock has bad (?P<feld>\w+): (?P<wert>\d+)$", "ps5pkg.forge_abbild_grund_ufs2_superblock"),
+    (r"^cannot read the inode of (?P<pfad>.+?): (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_ufs2_inode_lesen"),
+    (r"^inode number (?P<n>\d+) is out of range \(image has (?P<grenze>\d+) inodes\)$", "ps5pkg.forge_abbild_grund_ufs2_inode_nummer"),
+    (r"^inode (?P<n>\d+) would point at block (?P<block>\d+) which is past the image's (?P<grenze>\d+) blocks$",
+     "ps5pkg.forge_abbild_grund_ufs2_block"),
+    (r"^directory entry at offset (?P<ab>\d+) has invalid record length (?P<n>\d+)$", "ps5pkg.forge_abbild_grund_ufs2_eintragslaenge"),
+    (r"^the image's directories add up to more than (?P<grenze>\d+) bytes: the image is damaged$", "ps5pkg.forge_abbild_grund_ufs2_ordner_zu_gross"),
+    (r"^directory inode (?P<n>\d+) holds a name that contains a NUL \(bytes (?P<bytes>[0-9a-f]*)\)$", "ps5pkg.forge_abbild_grund_ufs2_name_nul"),
+    (r"^directory inode (?P<n>\d+) holds a name that is not UTF-8 \(bytes (?P<bytes>[0-9a-f]*)\)$", "ps5pkg.forge_abbild_grund_ufs2_name_utf8"),
+    (r"^ffpkg .+ holds no files$", "ps5pkg.forge_abbild_grund_ufs2_leer"),
+    (r"^io: failed to fill whole buffer$", "ps5pkg.forge_abbild_grund_datei_endet"),
+    (r"^the root directory: (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_stamm"),
+    (r"^directory (?P<ordner>.+?): (?P<innere>.+)$", "ps5pkg.forge_abbild_grund_ordner"),
+    (r"^exFAT sector shift (?P<n>\d+) is out of range$", "ps5pkg.forge_abbild_grund_exfat_sektor"),
+    (r"^exFAT cluster shift (?P<n>\d+) is out of range for (?P<sektor>\d+)-byte sectors$", "ps5pkg.forge_abbild_grund_exfat_cluster"),
+    (r"^exFAT heap ends at (?P<ende>0x[0-9a-fA-F]+), past the image's (?P<grenze>0x[0-9a-fA-F]+)$", "ps5pkg.forge_abbild_grund_exfat_datenbereich"),
+    (r"^exFAT FAT at (?P<ab>0x[0-9a-fA-F]+) is past the image$", "ps5pkg.forge_abbild_grund_exfat_fat"),
+    (r"^cluster (?P<n>\d+) is outside the volume's (?P<grenze>\d+) clusters$", "ps5pkg.forge_abbild_grund_exfat_cluster_ausserhalb"),
+    (r"^the volume's directories add up to more than its (?P<grenze>\d+) bytes: they overlap, so the image is damaged$",
+     "ps5pkg.forge_abbild_grund_exfat_ordner_zu_gross"),
+    (r"^the root directory holds a name that contains a NUL \(UTF-16 units (?P<einheiten>[0-9a-f ]*)\)$",
+     "ps5pkg.forge_abbild_grund_exfat_stamm_name_nul"),
+    (r"^directory (?P<ordner>.+) holds a name that contains a NUL \(UTF-16 units (?P<einheiten>[0-9a-f ]*)\)$",
+     "ps5pkg.forge_abbild_grund_exfat_ordner_name_nul"),
+    (r"^(?P<datei>.+) claims (?P<n>\d+) bytes, more than the volume's (?P<grenze>\d+)$", "ps5pkg.forge_abbild_grund_exfat_datei_zu_gross"),
+    (r"^CNT claims (?P<n>\d+) entries \(at most (?P<grenze>\d+) accepted\)$", "ps5pkg.forge_abbild_grund_cnt_eintraege"),
+    (r"^CNT claims (?P<n>\d+) bytes \(at most (?P<grenze>\d+) accepted\)$", "ps5pkg.forge_abbild_grund_cnt_bytes"),
+    (r"^FIH outer image range overflows$", "ps5pkg.forge_abbild_grund_fih_ueberlauf"),
+    (r"^the PS4 package has no usable content ID$", "ps5pkg.forge_abbild_grund_ps4_ohne_cid"),
+    (r"^this PS4 package holds no image, so it has no files to read$", "ps5pkg.forge_abbild_grund_ps4_ohne_abbild"),
+    (r"^the PS4 package's image has no PFS superblock$", "ps5pkg.forge_abbild_grund_ps4_ohne_superblock"),
+    (r"^the PS4 package's image has no pfs_image\.dat$", "ps5pkg.forge_abbild_grund_ps4_ohne_pfs_image"),
+    (r"^this PS4 package isn't made with the usual all-zero passcode, or it is damaged, so its files can't be read$",
+     "ps5pkg.forge_abbild_grund_ps4_passcode"),
+    (r"^this PS4 update is a delta update: it holds differences from the previous version, not files, so it can't be re"
+     r"ad or merged here$",
+     "ps5pkg.forge_abbild_grund_ps4_delta"),
+    (r"^not a PS5 package \(no \\x7FFIH header\)$", "ps5pkg.forge_abbild_grund_kein_ps5_paket"),
+    (r"^not a finalized PS5 package \(no \\x7FFIH magic\)$", "ps5pkg.forge_abbild_grund_kein_fertiges_paket"),
+)
+#: Die Arten von Sonderdateien in einem ``.ffpkg`` (zweiter mehrzeiliger Fehler: je Datei eine Zeile ``<Pfad> (<Art>)``).
+_SONDER_GRUENDE = (
+    (r"^unallocated inode$", "ps5pkg.forge_sonder_frei"),
+    (r"^unknown type$", "ps5pkg.forge_sonder_unbekannt"),
+    (r"^symlink$", "ps5pkg.forge_sonder_verknuepfung"),
+    (r"^FIFO$", "ps5pkg.forge_sonder_fifo"),
+    (r"^character device$", "ps5pkg.forge_sonder_zeichengeraet"),
+    (r"^block device$", "ps5pkg.forge_sonder_blockgeraet"),
+    (r"^socket$", "ps5pkg.forge_sonder_socket"),
+    (r"^whiteout$", "ps5pkg.forge_sonder_whiteout"),
 )
 
 #: Protokollzeilen (``log``-Ereignisse von ``convert`` und ``edit``).
@@ -277,7 +484,7 @@ ZEILEN = (
      "ps5pkg.forge_cid_muster_warnung", "", ()),
     (r"^fpkg: warning: (?P<pfad>.+) is not an 8-bit (?P<art>\w+) PNG, as the console expects$", "ps5pkg.forge_png_warnung", "", ()),
     (r"^fpkg: warning: (?P<pfad>.+) is not a plain UCP container \(sealed or damaged\)$", "ps5pkg.forge_ucp_warnung", "", ()),
-    (_MARKE + r"(?P<datei>\S+) does not read \(damaged\): (?P<grund>.+)$", "ps5pkg.forge_ampr_index_kaputt", "", ()),
+    (_MARKE + r"(?P<datei>\S+) does not read \(damaged\): (?P<grund>.+)$", "ps5pkg.forge_ampr_index_kaputt", "grund", _INDEX_GRUENDE),
     (_MARKE + r"(?P<datei>\S+) does not list exactly the files written \(stale\)$", "ps5pkg.forge_ampr_index_veraltet", "", ()),
     (r"^no eboot\.bin: packaged as additional content \(DLC\) or an update$", "ps5pkg.forge_ohne_eboot", "", ()),
     (_MARKE + r"leaving out (?P<pfad>.+): a \.pkg carries no AMPR runtime, the console's loader provides it$",
@@ -391,6 +598,9 @@ ZEILEN = (
      "ps5pkg.forge_check_blake3_schnell", "", ()),
     (r"^check: blake3: (?P<dateien>\d+) files match the source$", "ps5pkg.forge_check_blake3_voll", "", ()),
     (r"^check: image size: (?P<n>\d+) bytes, (?P<kib>\d+) KiB aligned$", "ps5pkg.forge_check_abbildgroesse", "", ()),
+    (r"^(?P<art>LZ4|zstd): (?P<n>\d+) files both packed and on disk: (?P<grund>\d+ (?:identical|different) \([^()]+\)(?"
+     r":, \d+ different \([^()]+\))?): (?P<dateien>.+)$",
+     "ps5pkg.forge_packs_doppelt", "grund", _DOPPELT_GRUENDE),
     (r"^check: (?P<was>.+)$", "ps5pkg.forge_check", "was", _PRUEFPUNKTE),
 )
 #: Befunde von ``inspect`` (Seite PKG / FPKG, beim Lesen einer Quelle).
@@ -405,6 +615,8 @@ BEFUNDE = (
     (r"^sce_sys/param\.json is not valid JSON$", "ps5pkg.forge_vorab_param_kein_json", "", ()),
     (r"^sce_sys/param\.json has no usable titleId, and none follows from its contentId$", "ps5pkg.forge_vorab_param_ohne_titleid", "", ()),
     (r"^eboot\.bin is missing at the game root$", "ps5pkg.forge_vorab_eboot_fehlt", "", ()),
+    (r"^LZ4 packs: (?P<datei>\S+) is damaged: (?P<grund>.+)$", "ps5pkg.forge_befund_lz4_verzeichnis_kaputt", "grund", _PACK_GRUENDE),
+    (r"^name not ASCII \(refused by \.ffpfs\): (?P<pfad>.+)$", "ps5pkg.forge_befund_name_nicht_ascii", "", ()),
 )
 #: Fehlertexte aus einer Zeile.
 FEHLER = (
@@ -439,10 +651,36 @@ FEHLER = (
      "ps5pkg.forge_edit_nicht_abschliessbar", "grund", _JOURNAL_GRUENDE),
     (r"^(?:\w+: )?opening (?P<pfad>.+) to edit it: (?P<grund>.+)$", "ps5pkg.forge_oeffnen_zum_aendern", "", ()),
     (r"^(?:\w+: )?output folder (?P<pfad>.+?): (?P<grund>.+)$", "ps5pkg.forge_ausgabeordner", "", ()),
+    # Zweite Messung (28.12.2026). Der Rahmen ganz am Ende faengt jeden Lesefehler eines Abbilds oder Pakets, den keiner davor trifft.
+    (r"^(?:\w+: )?(?P<pfad>.+?): corrupt package: (?P<grund>.+)$", "ps5pkg.forge_paket_beschaedigt", "grund", _PAKETSCHADEN_GRUENDE),
+    (r"^(?:\w+: )?(?P<pfad>.+?): retail package: the header's signed byte is (?P<ist>0x[0-9a-fA-F]+) \(debug packages c"
+     r"arry (?P<soll>0x[0-9a-fA-F]+)\); retail packages are out of scope$",
+     "ps5pkg.forge_paket_verkaufsfassung", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?): damaged PFSC container: its length or table position disagrees with the file$",
+     "ps5pkg.forge_pfsc_beschaedigt", "", ()),
+    (r"^(?:\w+: )?opening the (?P<art>LZ4|zstd) packs: (?P<grund>.+)$", "ps5pkg.forge_packs_oeffnen", "grund", _PACK_GRUENDE),
+    (r"^(?:\w+: )?(?:writing the package: )?(?P<datei>.+) block (?P<n>\d+) \((?P<band>\S+) at (?P<ab>\d+)\): LZ4 data d"
+     r"oes not decode to (?P<soll>\d+) bytes$",
+     "ps5pkg.forge_lz4_block_kaputt", "", ()),
+    (r"^(?:\w+: )?(?:writing the package: )?(?P<datei>.+) chunk (?P<n>\d+): zstd frame or checksum$", "ps5pkg.forge_zstd_stueck_kaputt", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+) is not a PS5 package \(no \\x7FFIH, \\x7FCNT or \\x7FLIH header\)$", "ps5pkg.forge_kein_ps5_paket_kopf", "", ()),
+    (r"^(?:\w+: )?inode (?P<n>\d+) would point at block (?P<block>\d+) which is past the image's (?P<grenze>\d+) blocks"
+     r"$",
+     "ps5pkg.forge_abbild_grund_ufs2_block", "", ()),
+    (r"^(?:\w+: )?creating (?P<pfad>.+?): (?P<grund>.+)$", "ps5pkg.forge_anlegen", "", ()),
+    (r"^(?:\w+: )?a \.ffpfs keeps every file in one run: convert it to \.exfat or \.ffpkg to add files$",
+     "ps5pkg.forge_aendern_ffpfs_am_stueck", "", ()),
+    (r"^(?:\w+: )?a (?P<art>\.ffpfsc|\.pkg) can only be rebuilt, not edited in place$", "ps5pkg.forge_aendern_nur_neu_bauen", "", ()),
+    (r"^(?:\w+: )?a patch package \(LIH\) can be browsed and extracted from, not edited$", "ps5pkg.forge_aendern_patchpaket", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?\.(?i:ffpfsc?|ffpkg|exfat|pkg)): (?:(?:ffpkg )?(?P=pfad): )?(?P<grund>.+)$",
+     "ps5pkg.forge_abbild_grund", "grund", _ABBILD_GRUENDE),
 )
 #: Erste Zeile eines mehrzeiligen Fehlers.
 FEHLER_KOPF = (
     (r"^(?:\w+: )?preflight failed:\s*$", "ps5pkg.forge_vorab_kopf", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?): ffpkg (?P=pfad) holds (?P<n>\d+) special file\(s\) \(symlinks, devices, FIFOs, sockets"
+     r"\), which a package cannot hold:\s*$",
+     "ps5pkg.forge_sonderdateien_kopf", "", ()),
 )
 #: Jede weitere Zeile eines mehrzeiligen Fehlers, ohne ihre Einrueckung.
 FEHLER_FOLGE = (
@@ -493,10 +731,30 @@ FEHLER_FOLGE = (
     (r"^(?P<pfad>.+): (?P<grund>non-ASCII name \(PFS images hold ASCII names only\)|empty name|'/' in a name|control ch"
      r"aracter in name|name longer than \d+ bytes|'\.' or '\.\.' as a name)$",
      "ps5pkg.forge_vorab_namen_zeile", "grund", _NAME_GRUENDE),
+    (r"^(?P<pfad>.+) \((?P<grund>FIFO|character device|block device|symlink|socket|whiteout|unallocated inode|unknown t"
+     r"ype)\)$",
+     "ps5pkg.forge_sonderdatei_zeile", "grund", _SONDER_GRUENDE),
+    (r"^nested deeper than (?P<grenze>\d+) directories \(image readers' limit\): (?P<pfade>.+)$", "ps5pkg.forge_vorab_zu_tief", "", ()),
+    (r"^remove backport: eboot\.bin has no readable SDK version, so whether the backport lowered it can't be told$",
+     "ps5pkg.forge_vorab_backport_sdk_unlesbar", "", ()),
+    (r"^sce_sys/param\.json applicationCategoryType is not a number: only a base game \((?P<spiel>\d+)\) or an app \((?"
+     r"P<app>\d+)\) can be packaged; patches and DLC are not supported yet$",
+     "ps5pkg.forge_vorab_kategorie_keine_zahl", "", ()),
+    (r"^a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option$",
+     "ps5pkg.forge_vorab_ps4_schalter", "", ()),
+    (r"^a patch package \(LIH\) holds only what its update changed, so it can't be converted: open it in Edit to extrac"
+     r"t its files$",
+     "ps5pkg.forge_vorab_patchpaket", "", ()),
+    (r"^(?P<pfad>.+?): an earlier edit's undo journal could not be settled: (?P<grund>.+)$",
+     "ps5pkg.forge_edit_nicht_abschliessbar", "grund", _JOURNAL_GRUENDE),
+    (r"^a \.ffpfs keeps every file in one run: convert it to \.exfat or \.ffpkg to add files$", "ps5pkg.forge_aendern_ffpfs_am_stueck", "", ()),
+    (r"^a (?P<art>\.ffpfsc|\.pkg) can only be rebuilt, not edited in place$", "ps5pkg.forge_aendern_nur_neu_bauen", "", ()),
+    (r"^a patch package \(LIH\) can be browsed and extracted from, not edited$", "ps5pkg.forge_aendern_patchpaket", "", ()),
 )
 #: Saetze, deren Grund eine Aufzaehlung ist (``a, b, c``): Jeder Teil wird fuer sich uebersetzt, ein unbekannter bleibt stehen.
 AUFZAEHLUNG = frozenset({
     "ps5pkg.forge_reparieren", "ps5pkg.forge_check_quellhashes_bau", "ps5pkg.forge_check_quellhashes_bau_mehr",
+    "ps5pkg.forge_packs_doppelt",
 })
 #: Gruende, deren Wortlaut nur aus der Befehlszeile oder aus Forges Quelltext gelesen ist (mit den Testspielen nicht auszuloesen).
 NUR_GELESEN = (
@@ -524,6 +782,18 @@ NUR_GELESEN = (
     "ps5pkg.forge_aendern_grund_ordner", "ps5pkg.forge_aendern_grund_utf8",
     # Nebenbefunde vom 28.12.2026 (ein Protokoll mit gueltiger Pruefsumme und falschem Inhalt laesst sich nicht herstellen):
     "ps5pkg.forge_journal_grund_unstimmig",
+    # Zweite Messung (28.12.2026): was sich auch mit beschaedigten Abbildern, Paketen und Packs nicht ausloesen liess.
+    "ps5pkg.forge_index_grund_zu_gross", "ps5pkg.forge_index_grund_unerreichbar", "ps5pkg.forge_doppelt_gleich",
+    "ps5pkg.forge_abbild_grund_kein_ps5_paket", "ps5pkg.forge_abbild_grund_kein_fertiges_paket", "ps5pkg.forge_sonder_verknuepfung",
+    "ps5pkg.forge_sonder_fifo", "ps5pkg.forge_sonder_zeichengeraet", "ps5pkg.forge_sonder_blockgeraet", "ps5pkg.forge_sonder_socket",
+    "ps5pkg.forge_sonder_whiteout", "ps5pkg.forge_index_urteil_laufzeit", "ps5pkg.forge_index_urteil_kennung",
+    "ps5pkg.forge_index_urteil_version", "ps5pkg.forge_index_urteil_leer", "ps5pkg.forge_index_urteil_zu_viel",
+    "ps5pkg.forge_index_urteil_tabelle_groesse", "ps5pkg.forge_index_urteil_tabelle_lage", "ps5pkg.forge_index_urteil_zu_kurz",
+    "ps5pkg.forge_index_urteil_eintrag_pfad", "ps5pkg.forge_index_urteil_kein_nul", "ps5pkg.forge_index_urteil_pfad_lang",
+    "ps5pkg.forge_index_urteil_name_lang", "ps5pkg.forge_index_urteil_kein_app0", "ps5pkg.forge_index_urteil_pfad_nul",
+    "ps5pkg.forge_index_urteil_rueckstrich", "ps5pkg.forge_index_urteil_pfad_punkt", "ps5pkg.forge_index_urteil_platz_nicht_null",
+    "ps5pkg.forge_index_urteil_platz_fremd", "ps5pkg.forge_index_urteil_hash", "ps5pkg.forge_index_urteil_nicht_jeder",
+    "ps5pkg.forge_index_urteil_zu_voll", "ps5pkg.forge_index_urteil_gross_klein", "ps5pkg.forge_index_urteil_nicht_gefunden",
 )
 #: So tief folgt :func:`_grund` einem Grund im Grund (eine ``.ffpfsc`` mit entpackten Packs und Aenderungen kommt auf drei).
 _TIEFE = 5
@@ -531,7 +801,7 @@ _TIEFE = 5
 
 @functools.lru_cache(maxsize=None)
 def _tabelle(name: str) -> tuple:
-    """Die Tabelle mit fertigen Mustern - erst beim ersten Gebrauch uebersetzt (rund 360 Muster)."""
+    """Die Tabelle mit fertigen Mustern - erst beim ersten Gebrauch uebersetzt (rund 530 Muster)."""
     return tuple((re.compile(muster), schluessel, gruppe, tuple((re.compile(m), s) for m, s in gruende))
                  for muster, schluessel, gruppe, gruende in globals()[name])
 

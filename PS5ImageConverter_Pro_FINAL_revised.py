@@ -2244,8 +2244,8 @@ def kontrastverhaeltnis(a: str, b: str) -> float:
 #:
 #: Bis 28.12.2026 stand hier 2,0 - am damaligen Bestand gemessen, damit das Rot der Fehlerknoepfe im Design
 #: "futuristisch" (#FF5C74, weisse Schrift 2,99:1) seine weisse Schrift behielt. Seither sind die Farben der Designs
-#: nachgezogen: Jedes Paar aus ``SCHRIFTPAARE`` und jede beschriftete Flaeche haelt die 4,5 (Ausnahmen stehen in
-#: ``KONTRAST_GRENZEN``). Die Fehlerknoepfe sind dafuer dunkler geworden und tragen weiter weisse Schrift.
+#: nachgezogen: Jedes Paar aus ``SCHRIFTPAARE`` und jede beschriftete Flaeche haelt die 4,5 - ohne Ausnahme
+#: (``KONTRAST_GRENZEN`` ist leer). Die Fehlerknoepfe sind dafuer dunkler geworden und tragen weiter weisse Schrift.
 MINDESTKONTRAST_SCHRIFT = 4.5
 
 #: Schriftfarbe -> die Flaechen, auf denen sie im Programm steht (Schluessel der Palette). Die Diagnose
@@ -2271,16 +2271,12 @@ WEISS_BESCHRIFTET = ("accent_btn", "accent_btn_hover", "tuerkis_btn", "tuerkis_b
 
 #: Wo die Schwelle nicht zu halten ist: (Design, Farbschwaeche, Schrift, Grund) -> der Wert, der mindestens bleibt.
 #:
-#: Bei Achromatopsie tragen drei Helligkeitsstufen die Bedeutung (Fehler, Warnung, Erfolg), jede mindestens 20 von der
-#: naechsten und von der Karte entfernt. Auf den dunklen Karten dieser zwei Designs ist ueber der dritten Stufe kein
-#: Platz mehr: "Erfolg" erreicht dort 3,97 und 4,18 statt 4,5 (gemessen 28.12.2026) - ueber dem Wert fuer grosse Schrift
-#: (3:1), und die Aussage steht dort ohnehin im Text.
-KONTRAST_GRENZEN: "dict[tuple[str, str, str, str], float]" = {
-    ("futuristisch", "achromatopsie", "fg_success", "bg_card"): 3.9,
-    ("futuristisch", "achromatopsie", "remote_dir", "bg_card"): 3.9,
-    ("graphit", "achromatopsie", "fg_success", "bg_card"): 4.1,
-    ("graphit", "achromatopsie", "remote_dir", "bg_card"): 4.1,
-}
+#: Leer, und so soll es bleiben (``tests/test_gp7_kontrast.py``). Bis 28.12.2026 standen hier "Erfolg" und der Pfad der
+#: Konsole bei Achromatopsie in den Designs "futuristisch" und "graphit" (3,97 und 4,18 statt 4,5): Bei Achromatopsie
+#: tragen drei Helligkeitsstufen die Bedeutung, jede mindestens 20 von der naechsten und von der Karte entfernt - und
+#: ueber diesen Karten war dafuer kein Platz, solange der Fehlerknopf die hellste Stufe war. Seitdem liegt er dort
+#: zwischen Karte und Schrift (``_FARBSCHWAECHE_ACHROMAT``).
+KONTRAST_GRENZEN: "dict[tuple[str, str, str, str], float]" = {}
 
 
 def lesbare_schrift(hintergrund: str) -> str:
@@ -4798,13 +4794,15 @@ class PS5ConverterGUI:
     #: tragen, nicht Farbe.
     _FARBSCHWAECHE_ACHROMAT: dict[str, dict[str, str]] = {
         "futuristisch": {
-            # Drei Helligkeitsstufen gegen die Karte (~44) und untereinander
-            # >= 20: Fehler am hellsten, dann Warnung, dann Erfolg.
-            "error_btn":       "#FEFFFF",
-            "error_btn_hover": "#C8D6D6",
-            "fg_warning":      "#BCC6D7",
-            "fg_success":      "#898F9A",
-            "remote_dir":      "#898F9A",
+            # Drei Helligkeitsstufen, von der Karte (L* 18) und untereinander >= 20 entfernt. Seit 28.12.2026 ist der
+            # Fehlerknopf die unterste (L* 41, weisse Schrift) statt der hellsten: Nur so bleibt ueber ihm Platz fuer
+            # zwei Schriftfarben, die beide 4,5:1 auf der Karte halten - "Erfolg" kam vorher nur auf 3,97. Der Knopf
+            # faellt damit nicht mehr durch seine Helligkeit auf; seine Beschriftung sagt, was er tut.
+            "error_btn":       "#606060",
+            "error_btn_hover": "#6A6A6A",
+            "fg_warning":      "#CAD4E0",
+            "fg_success":      "#969AA1",
+            "remote_dir":      "#969AA1",
         },
         "dunkel": {
             "error_btn":       "#F0FFFF",   # am hellsten - Fehler faellt auf
@@ -4831,12 +4829,13 @@ class PS5ConverterGUI:
             "remote_dir":      "#ACADAD",
         },
         "graphit": {
-            # Dunkle Karte (~45): drei Helligkeitsstufen wie bei "futuristisch".
-            "error_btn":       "#FEFFFF",
-            "error_btn_hover": "#C8D6D6",
-            "fg_warning":      "#BCC6D7",
-            "fg_success":      "#888F9A",
-            "remote_dir":      "#888F9A",
+            # Dunkle Karte (L* 19): wie bei "futuristisch" der Fehlerknopf unten, Erfolg und Warnung darueber
+            # ("Erfolg" kam vorher nur auf 4,18:1).
+            "error_btn":       "#5F5F5F",
+            "error_btn_hover": "#696969",
+            "fg_warning":      "#C6D0DC",
+            "fg_success":      "#92969D",
+            "remote_dir":      "#92969D",
         },
         "mitternacht": {
             # Dunkle Karte (~36): wie "graphit".
@@ -10035,7 +10034,10 @@ class PS5ConverterGUI:
     def _vorab_log_ausgeben(self) -> None:
         """Schreibt die Pfade der Vorabpruefung ins Protokoll - nach dem Leeren des Protokollfensters beim Start."""
         zeilen, self._vorab_log = list(getattr(self, "_vorab_log", []) or []), []
-        for zeile in zeilen:
+        # Davor, was der Start an der Quelle getan hat (``_unterbrochenes_beim_start_klaeren``): Es stand schon im Protokoll, das der
+        # Start gerade geleert hat.
+        davor, self._start_log = getattr(self, "_start_log", None), []
+        for zeile in (list(davor) if isinstance(davor, list) else []) + zeilen:
             self._append_to_log(zeile)
 
     # ------------------------------------------------------------------
@@ -18193,6 +18195,9 @@ class PS5ConverterGUI:
 
     def on_closing(self) -> None:
         """Behandelt das Schließen des Fensters sicher."""
+        if self._wartefenster_vorholen() is True:
+            # Dump Forge stellt gerade ein Abbild wieder her: erst ABBRECHEN im kleinen Fenster davor (``_wartefenster_vorholen``).
+            return
         # Zweiter Klick, waehrend das Beenden noch auf die Rueckstellung des
         # Mitschnitt-Assistenten wartet: Der Abbau laeuft schon - es geht nur
         # noch darum, ob er das Warten aufgibt.
@@ -25606,6 +25611,10 @@ class PS5ConverterGUI:
         Eine Stelle fuer die ``[Pruefung]``-Zeilen des Protokolls und die Zeilen ueber dem Cover der Seitenleiste
         (``_sidebar_firmware_aktualisieren``): beide zeigen, ob ein Asset-Pack da ist und womit es gepackt ist
         (``packverfahren``: ``lz4``, ``zstd`` oder ``""``). Ein Fehler ergibt ``{"zustand": "unbekannt", ...}``."""
+        if forge_cli.aendern_unterbrochen(src):
+            # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung: Was im halb geaenderten Abbild steht, gilt nach
+            # dem Wiederherstellen nicht mehr - fuer die Zeilen ueber dem Cover wie fuer die ``[Pruefung]``-Zeilen (Nachtrag 28.12.2026).
+            return {"zustand": "unbekannt", "grund": "unterbrochen"}
         art = "folder" if os.path.isdir(src) else os.path.splitext(src)[1].lower().lstrip(".")
         try:
             ergebnis = self._bibliothek_einbauten({"path": src, "kind": art})
@@ -25627,7 +25636,8 @@ class PS5ConverterGUI:
         return ergebnis
 
     def _quelle_einbauten_zeilen(self, src: str, aktuell: "Callable[[], bool] | None" = None,
-                                 haken_gilt: "Callable[[], bool] | None" = None) -> "list[str] | None":
+                                 haken_gilt: "Callable[[], bool] | None" = None,
+                                 haken_setzen: "Callable[[str | None, str | None], None] | None" = None) -> "list[str] | None":
         """Die Zeilen der Pruefung einer Quelle (Faden): was schon eingebaut ist, und ob PlayGo noetig waere.
 
         Eine Stelle fuer die Aufgaben 1 bis 6 (``_quelle_einbauten_pruefen``) und fuer Seite 7 PKG / FPKG (Nutzerwunsch
@@ -25637,6 +25647,13 @@ class PS5ConverterGUI:
             aktuell: liefert ``False``, sobald die Antwort nicht mehr gebraucht wird (andere Quelle gewaehlt, Lauf gestartet).
             haken_gilt: zusaetzlich nur fuer die Haken PlayGo und DLC EMU: Sie gehoeren allen Aufgaben, ein spaetes Ergebnis von
                 Seite 7 darf sie nicht umlegen, wenn der Anwender inzwischen bei einer anderen Aufgabe ist (Pruefung 19.11.2026).
+            haken_setzen: bekommt die beiden Merkmale (PlayGo, DLC), statt dass die Haken gleich nachgezogen werden - fuer den Start,
+                der sie nach dem Wiederherstellen selbst im Hauptfaden setzt (``_unterbrochenes_beim_start_klaeren``).
+
+        Liegt neben der Quelle Forges Protokoll einer unterbrochenen Aenderung, wird sie nicht gelesen (Nachtrag 28.12.2026): Was im
+        halb geaenderten Abbild steht, gilt nach dem Wiederherstellen nicht mehr (gemessen: ``inspect`` nennt dort Dateien, die es
+        danach nicht gibt). Eine Zeile sagt es; ein Haken, den das Programm fuer das vorige Spiel gesetzt hat, geht zurueck. Ohne
+        Fenster (Kommandozeile) entfaellt die Zeile: Dort sagt es der Start selbst (``_unterbrochenes_beim_start_klaeren``).
 
         Returns:
             Die Zeilen (mit Zeilenende); ``None``, wenn ``aktuell`` waehrenddessen ``False`` wurde.
@@ -25645,6 +25662,13 @@ class PS5ConverterGUI:
             return aktuell is None or bool(aktuell())
 
         name = os.path.basename(os.path.normpath(src))
+        if forge_cli.aendern_unterbrochen(src):
+            self._haken_nach_quelle(None, None, lambda: _aktuell() and (haken_gilt is None or bool(haken_gilt())))
+            if getattr(self, "_cli_mode", False) is True:
+                # Die Zeile dieses Fadens kommt auf der Kommandozeile erst nach dem Start an (gemessen am 28.12.2026): "beim Start
+                # fragt das Programm danach" stand dann hinter der Absage oder hinter "ist wiederhergestellt". Dort sagt es der Start.
+                return []
+            return [self._t("einbau_pruefung.unterbrochen", name=name, journal=name + forge_cli.JOURNAL_ENDUNG)]
         ergebnis = self._einbauten_der_quelle(src)
         if not _aktuell():
             return None
@@ -25701,7 +25725,10 @@ class PS5ConverterGUI:
             return None
         if dlc_merkmal:
             zeilen.append(self._t("einbau_pruefung.dlc_gefunden", merkmal=dlc_merkmal))
-        self._haken_nach_quelle(playgo_merkmal, dlc_merkmal, lambda: _aktuell() and (haken_gilt is None or bool(haken_gilt())))
+        if haken_setzen is not None:
+            haken_setzen(playgo_merkmal, dlc_merkmal)
+        else:
+            self._haken_nach_quelle(playgo_merkmal, dlc_merkmal, lambda: _aktuell() and (haken_gilt is None or bool(haken_gilt())))
         return zeilen
 
     #: Haken, die das Programm nach dem gewaehlten Spiel selbst setzt (Nutzerwunsch 18.11.2026): Tk-Variable -> Schluessel
@@ -25733,7 +25760,7 @@ class PS5ConverterGUI:
         else:
             self._hauptfaden_planen(setzen)
 
-    def _haken_nach_quelle_setzen(self, merkmale: "dict[str, str | None]") -> None:
+    def _haken_nach_quelle_setzen(self, merkmale: "dict[str, str | None]") -> "list[str]":
         """Hauptfaden: hakt an, was das Spiel braucht, und nimmt zurueck, was das Programm fuer ein anderes Spiel angehakt hatte.
 
         Warum nicht einfach "angehakt lassen": Ein Haken, den das Programm fuer Spiel A gesetzt hat, bliebe sonst bei Spiel B
@@ -25746,9 +25773,14 @@ class PS5ConverterGUI:
             merkmale: Tk-Variable -> Merkmal (``""`` = nichts noetig; ``None`` = nicht einsehbar: ein Haken des Anwenders bleibt, wie er
                 ist, einen Haken, den das Programm fuer das vorige Spiel gesetzt hat, nimmt es zurueck - sonst bekaeme dieses Spiel
                 stumm einen Stub, den es vielleicht nicht braucht; Pruefung 19.11.2026).
+
+        Returns:
+            Die Zeilen, die dabei ins Protokoll kamen ("... angehakt", "... zurueckgenommen") - der Start wiederholt sie am Anfang
+            des Laufs, wenn er die Haken nach dem Wiederherstellen einer Quelle nachzieht (``_unterbrochenes_beim_start_klaeren``).
         """
+        zeilen: "list[str]" = []
         if getattr(self, "is_running", False):
-            return
+            return zeilen
         auto = getattr(self, "_haken_auto", None)
         if auto is None:
             auto = self._haken_auto = {}
@@ -25768,18 +25800,21 @@ class PS5ConverterGUI:
                     var.set(True)
                     auto[name] = True
                     geaendert = True
-                    self._append_to_log(self._t("einbau_pruefung.haken_gesetzt", name=self._t(schluessel), merkmal=merkmal))
+                    zeilen.append(self._t("einbau_pruefung.haken_gesetzt", name=self._t(schluessel), merkmal=merkmal))
+                    self._append_to_log(zeilen[-1])
                 elif not merkmal and auto.get(name):
                     auto[name] = False
                     if an:
                         var.set(False)
                         geaendert = True
-                        self._append_to_log(self._t("einbau_pruefung.haken_entfernt", name=self._t(schluessel)))
+                        zeilen.append(self._t("einbau_pruefung.haken_entfernt", name=self._t(schluessel)))
+                        self._append_to_log(zeilen[-1])
             except (tk.TclError, RuntimeError) as exc:
                 logger.debug("Haken %s nicht nachziehbar: %s", name, exc)
         if geaendert:
             # Wie nach einem Klick: Listen und Sperren nachziehen - aber nichts speichern.
             self._on_integration_changed(speichern=False)
+        return zeilen
 
     def _haken_auto_zuruecknehmen(self) -> None:
         """Nimmt die vom Programm gesetzten Haken zurueck, wenn es kein einzelnes Spiel mehr gibt (Hauptfaden).
@@ -32203,7 +32238,9 @@ class PS5ConverterGUI:
         "programm-update-laden", "orbit-laden", "webkit-host-laden", "y2jb-download", "y2jb-update-download",
         # an die Konsole oder auf deren USB-Datentraeger
         "y2jb-upload", "y2jb-update-upload", "webkit-usb", "klog-usb", "konsole-plugin", "app-installieren", "autoloader-auftrag",
-        "ini-schreiben"})
+        "ini-schreiben",
+        # am Abbild des Anwenders: Dump Forge macht ein unterbrochenes Aendern rueckgaengig (``_wiederherstellen_im_wartefenster``)
+        "forge-wiederherstellen"})
 
     def _werkzeug_schreibt(self) -> bool:
         """Schreibt gerade ein Werkzeugfenster (Asset-Pack, BACKPORT, PS4-Entpacker, exFAT ...) oder laeuft ein Download?"""
@@ -32588,6 +32625,8 @@ class PS5ConverterGUI:
 
     def _launch_task(self) -> None:
         """Validiert Eingaben und startet den Konvertierungs-Thread."""
+        if self._wartefenster_vorholen() is True:
+            return                                  # ein Start wartet schon auf Dump Forge (Strg+B wirkt in jedem Fenster)
         if getattr(self, "_archiv_laeuft", False):
             # Das Feld QUELLE zeigt noch das Archiv: Erst wenn der Spielordner dort steht, geht es los.
             messagebox.showinfo(self._t("dialog.title.aufgabe_laeuft"), self._t("quelle.archiv_noch_aktiv"))
@@ -32632,6 +32671,14 @@ class PS5ConverterGUI:
                     self._t("dialog.msg.source_path_not_found", path=src),
                 )
                 return
+
+        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``): hier klaeren, im Hauptfaden
+        # und vor allen Pruefungen und Rueckfragen des Starts - sie laesen sonst das halb geaenderte Abbild (Nachtrag 28.12.2026).
+        if not self._unterbrochenes_beim_start_klaeren(mode, src):
+            # Kein Auftrag, also auch kein Erfolg: Die Marke des vorigen Laufs gilt nicht weiter ("Herunterfahren nach Erfolg" liest
+            # sie). Als die Frage noch im Arbeitsfaden kam, endete der Lauf hier als Abbruch und setzte sie selbst zurueck.
+            self._last_task_ok = False
+            return
 
         # Quellauswahl-Regeln prüfen (Dateiendung / Ordner je nach Modus)
         error_msg = self._validate_source_path(src, mode)
@@ -32684,6 +32731,10 @@ class PS5ConverterGUI:
         if aktion == "anderes":
             # Das andere Format einstellen und von vorn beginnen: Alle Pruefungen oben gelten dann fuer das neue Ziel.
             self.target_format.set(self._zielformat_label(anderes_format, mode, src))
+            # Was dieser Start an der Quelle schon getan hat (wiederhergestellt, neu geprueft), gehoert auch ins Protokoll des Laufs,
+            # der jetzt von vorn beginnt: Der zweite Durchgang findet neben der Quelle nichts mehr und liesse die Zeilen sonst fallen
+            # (Gegenlesen 28.12.2026).
+            self._start_log_uebernahme = list(getattr(self, "_start_log", None) or [])
             self._launch_task()
             return
 
@@ -37554,13 +37605,15 @@ class PS5ConverterGUI:
             # ABBRECHEN kehrt die gesammelte Frage gleich zurueck (sie setzt nur noch zurueck), und der Lauf endet darunter.
             if target_type != pkg_quelle.ZIEL_PAKET:
                 self._batch_unterbrochene_vorab_klaeren(sources, dst, target_type)
-            ausgelassen = getattr(self, "_forge_unterbrochen_stand", None)
-            ausgelassen = ausgelassen if isinstance(ausgelassen, dict) else {}
+            # Was danach noch ein Protokoll neben sich hat, liest die gesammelte Frage nicht (Nachtrag 28.12.2026; bis dahin nur, was
+            # der Lauf sich als ausgelassen gemerkt hatte): nach "Nein", nach einem gescheiterten Wiederherstellen, wenn die Datei
+            # gerade in Gebrauch ist, ohne Dump Forge - und das Abbild, das ohne Frage nur uebersprungen wird, weil es schon im
+            # Zielformat vorliegt (``_batch_bleibt_im_zielformat``).
             self._batch_emulatoren_klaeren(
                 [] if target_type == pkg_quelle.ZIEL_PAKET else
                 [q for q in sources if not (str(q).lower().endswith(pkg_quelle.ENDUNG)
                                             and self._pkg_quelle_lesen(q).plattform == pkg_quelle.PS4)
-                 and os.path.normcase(os.path.abspath(str(q))) not in ausgelassen])
+                 and not forge_cli.aendern_unterbrochen(q)])
             if not getattr(self, "is_running", True):
                 # ABBRECHEN waehrend der Fragen oben oder waehrend des Wiederherstellens: Danach kommt keine Frage mehr. Bis zum
                 # Gegenlesen am 28.12.2026 fragte die Vorpruefung dann noch nach dem Ueberschreiben, bevor die Schleife den Lauf beendete.
@@ -37697,6 +37750,7 @@ class PS5ConverterGUI:
                     if bereits_im_zielformat:
                         self._append_to_log(self._t(
                             'batch.skipped_same_format', name=os.path.basename(candidate)))
+                        self._batch_unterbrochenes_daneben_melden(candidate)
                     elif paket_ohne_spiel:
                         self._append_to_log(self._t('pkgquelle.log_uebersprungen', grund=reason))
                     else:
@@ -38615,21 +38669,42 @@ class PS5ConverterGUI:
         herauskam: ``None`` fuer "Nein", sonst Forges Grund fuer ein gescheitertes Wiederherstellen. ``protokoll=False`` laesst die
         Zeile zu "Nein" weg - die Sammelkonvertierung schreibt sie beim Abbild, als Ueberspringer (``_batch_unterbrochenes_klaeren``).
 
+        Vor der Frage (Nachtrag 28.12.2026): Arbeitet gerade ein anderes Programm an der Datei - Dump Forge in einem anderen Fenster,
+        dessen Aendern noch laeuft -, wird nicht gefragt und nichts angefasst (``forge_cli.gebrauch_fehler``); das gilt nur fuer den
+        Augenblick und wird nicht gemerkt (``_forge_unterbrochen_zuletzt``). Fehlt die Befehlszeile von Dump Forge (``exe`` leer), kann
+        niemand wiederherstellen: Dann steht das als Grund da, statt dass die eigenen Wege des Programms das halb geaenderte Abbild
+        weiter verwenden. Ohne Fenster stellt das Programm nur mit dem Schalter ``--wiederherstellen`` wieder her - er ist dort die
+        Bestaetigung, wie ``--quelle-loeschen``.
+
         Returns:
             ``True``: wiederhergestellt, der Bau kann beginnen.
         """
         name = os.path.basename(os.path.normpath(quelle))
         journal = name + forge_cli.JOURNAL_ENDUNG
-        if getattr(self, "_cli_mode", False):
-            self._append_to_log(self._t('log.auto.0088', v0=self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=journal)))
-            return False
+        cli = getattr(self, "_cli_mode", False) is True
         schluessel = os.path.normcase(os.path.abspath(str(quelle)))
         stand = getattr(self, "_forge_unterbrochen_stand", None)
         if not isinstance(stand, dict):
             stand = self._forge_unterbrochen_stand = {}
+        self._forge_unterbrochen_zuletzt = ""
         if schluessel not in stand:
-            ja = self._ask_yesno_threadsafe(self._t("ps5pkg.forge_unterbrochen_titel"),
-                                            self._t("ps5pkg.forge_unterbrochen_frage", name=name, journal=journal))
+            # Was nur fuer diesen Augenblick gilt und deshalb nicht gemerkt wird: Die Datei ist gerade in Gebrauch (dann keine Frage -
+            # ein Wiederherstellen neben einem laufenden Aendern zerstoerte das Abbild), oder das Programm laeuft ohne Fenster und
+            # ohne den Schalter, der dort die Bestaetigung ist.
+            belegt = forge_cli.gebrauch_fehler(quelle)
+            absage = (forge_cli.fehler_verstaendlich(belegt, self._t) if belegt
+                      else self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=journal)
+                      if exe and cli and getattr(self, "_cli_wiederherstellen", False) is not True else "")
+            if absage:
+                self._forge_unterbrochen_zuletzt = absage
+                self._append_to_log(self._t('log.auto.0088', v0=absage))
+                return False
+            if not exe:
+                # Ohne die Befehlszeile von Dump Forge stellt niemand wieder her - und das halb geaenderte Abbild wird nicht verwendet.
+                stand[schluessel] = self._t("ps5pkg.forge_unterbrochen_ohne_forge", name=name, journal=journal)
+        if schluessel not in stand:
+            ja = cli or self._ask_yesno_threadsafe(self._t("ps5pkg.forge_unterbrochen_titel"),
+                                                   self._t("ps5pkg.forge_unterbrochen_frage", name=name, journal=journal))
             if not self.is_running:
                 return False
             if not ja:
@@ -38642,6 +38717,12 @@ class PS5ConverterGUI:
                                                popen_extra=self._werkzeug_popen_extra())
                 except ps5_pkg_werkzeug.Fehler as exc:
                     if not self.is_running:
+                        return False
+                    if forge_cli.ist_gebrauch_fehler(str(exc)):
+                        # Seit der Frage hat ein anderes Programm die Datei geoeffnet (``forge_cli.wiederherstellen`` prueft unmittelbar
+                        # vor Forges Start noch einmal): kein Fehler von Dump Forge, und nichts, was fuer den ganzen Lauf gilt.
+                        self._forge_unterbrochen_zuletzt = forge_cli.fehler_verstaendlich(str(exc), self._t)
+                        self._append_to_log(self._t('log.auto.0088', v0=self._forge_unterbrochen_zuletzt))
                         return False
                     stand[schluessel] = self._t(
                         "pkgquelle.forge_fehler",
@@ -38658,6 +38739,10 @@ class PS5ConverterGUI:
                     if isinstance(namen, dict):
                         for eintrag in [k for k in namen if k[0] == schluessel]:
                             del namen[eintrag]
+                    # Auch die Zeilen ueber dem Cover (``_sidebar_firmware_aktualisieren``) galten dem halb geaenderten Abbild.
+                    merker = getattr(self, "_sidebar_fw_merker", None)
+                    if isinstance(merker, dict):
+                        merker.clear()
                     self._append_to_log(self._t("ps5pkg.forge_wiederhergestellt_log", name=name) + "\n")
                     return True
         grund = stand[schluessel]
@@ -38681,7 +38766,11 @@ class PS5ConverterGUI:
         es nach dem Wiederherstellen nicht gibt.
 
         Die Sammelkonvertierung klaert je Quelle selbst (``_batch_unterbrochene_vorab_klaeren``, ``_batch_unterbrochenes_klaeren``).
-        Ohne Befehlszeile von Dump Forge kann niemand wiederherstellen: Dann laeuft der Weg wie bisher.
+        Ohne Befehlszeile von Dump Forge kann niemand wiederherstellen: Dann beginnt der Lauf nicht, mit Grund. Bis zum Nachtrag am
+        28.12.2026 liefen die eigenen Wege des Programms dann wie bisher - am halb geaenderten Abbild, ohne ein Wort.
+
+        Meist hat das schon der Start geklaert, im Hauptfaden und vor allen seinen Pruefungen (``_unterbrochenes_beim_start_klaeren``,
+        seit dem Gegenlesen am 28.12.2026 auch auf der Kommandozeile); hier bleibt es fuer ein Protokoll, das erst danach entsteht.
 
         "Nein" ist kein Fehlschlag, sondern ein Abbruch - wie bei den uebrigen Rueckfragen vor der Arbeit (Gegenlesen 28.12.2026: kein
         Fehlerfenster, kein gescheiterter Lauf zum Fortsetzen); die Zeile im Protokoll sagt, warum nichts umgewandelt wird.
@@ -38693,10 +38782,7 @@ class PS5ConverterGUI:
         """
         if mode == "batch_convert" or mode in self._UNTERBROCHEN_NUR_LESEND or not forge_cli.aendern_unterbrochen(src):
             return True
-        exe = self._forge_befehlszeile()
-        if not exe:
-            return True
-        if self._forge_wiederherstellen_klaeren(exe, src, protokoll=False):
+        if self._forge_wiederherstellen_klaeren(self._forge_befehlszeile() or "", src, protokoll=False):
             return True
         stand = getattr(self, "_forge_unterbrochen_stand", None)
         if isinstance(stand, dict) and stand.get(os.path.normcase(os.path.abspath(str(src))), "") is None:
@@ -38704,6 +38790,294 @@ class PS5ConverterGUI:
             self._append_to_log(self._t("ps5pkg.forge_unterbrochen_log_nein", name=name) + "\n")
             self.is_running = False
         return False
+
+    def _unterbrochenes_beim_start_klaeren(self, mode: str, src: str) -> bool:
+        """Hauptfaden, am Anfang von ``_launch_task``: Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung.
+
+        Bis zum Nachtrag am 28.12.2026 kam die Frage erst im Arbeitsfaden (``_unterbrochenes_vor_dem_lauf_klaeren``) - nach den
+        Pruefungen und Rueckfragen des Starts (Quellpruefung, Einbau-Fragen, Vorabpruefung, Ergebnisname, Platz), die alle noch das
+        halb geaenderte Abbild lasen. Jetzt zuerst, hier: fragen, nach Ja wiederherstellen (im Faden, hinter einem kleinen Fenster mit
+        ABBRECHEN - ``_wiederherstellen_im_wartefenster``), dann die Quelle neu pruefen wie beim Waehlen (``[Pruefung]``-Zeilen, Haken
+        PlayGo und DLC EMU). Erst danach geht der Start weiter, mit dem wiederhergestellten Abbild. Was hier geschah, steht sofort im
+        Protokoll und - weil der Start es leert - noch einmal am Anfang des Laufs (``_start_log``, ``_vorab_log_ausgeben``).
+
+        Nicht fuer die Sammelkonvertierung (sie klaert je Quelle selbst) und nicht fuer Aufgaben, die nur ansehen.
+
+        Ohne Fenster (Kommandozeile) fragt niemand: Mit ``--wiederherstellen`` stellt Forge gleich hier wieder her
+        (``_wiederherstellen_ohne_fenster``), ohne den Schalter beginnt nichts, mit Grund. Bis zum Gegenlesen am 28.12.2026 klaerte
+        das dort erst der Arbeitsfaden - nach den Pruefungen des Starts, die noch das halb geaenderte Abbild lasen.
+
+        Returns:
+            ``True``: nichts im Weg, der Start geht weiter. ``False``: Es startet nichts - nach "Nein", nach ABBRECHEN und wenn nicht
+            wiederhergestellt werden kann (die Datei ist in Gebrauch, Dump Forge fehlt, Forge scheitert); der Grund steht im
+            Protokoll und, ausser nach "Nein" und ABBRECHEN, in einer Meldung.
+        """
+        # Zeilen eines frueheren Starts gelten nicht mehr - ausser dieser Start beginnt nur von vorn, weil die Rueckfrage zu Rucklern
+        # das Zielformat gewechselt hat (``_launch_task``): Was er an der Quelle schon getan hat, gehoert in das Protokoll des Laufs.
+        uebernahme, self._start_log_uebernahme = getattr(self, "_start_log_uebernahme", None), None
+        self._start_log = list(uebernahme) if isinstance(uebernahme, list) else []
+        if mode == "batch_convert" or mode in self._UNTERBROCHEN_NUR_LESEND or not forge_cli.aendern_unterbrochen(src):
+            return True
+        cli = getattr(self, "_cli_mode", False) is True
+        name = os.path.basename(os.path.normpath(src))
+        journal = name + forge_cli.JOURNAL_ENDUNG
+        titel = self._t("ps5pkg.forge_unterbrochen_titel")
+        belegt = forge_cli.gebrauch_fehler(src)
+        exe = self._forge_befehlszeile() or ""
+        grund = (forge_cli.fehler_verstaendlich(belegt, self._t) if belegt
+                 else self._t("ps5pkg.forge_unterbrochen_ohne_forge", name=name, journal=journal) if not exe
+                 # Ohne Fenster ist der Schalter ``--wiederherstellen`` die Bestaetigung - ohne ihn aendert das Programm die Quelle nicht.
+                 else self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=journal)
+                 if cli and getattr(self, "_cli_wiederherstellen", False) is not True else "")
+        if grund:
+            self._append_to_log(self._t('log.auto.0088', v0=grund))
+            messagebox.showerror(titel, grund)
+            return False
+        if cli:
+            return self._wiederherstellen_ohne_fenster(exe, src)
+        if not self._ask_yesno_threadsafe(titel, self._t("ps5pkg.forge_unterbrochen_frage", name=name, journal=journal)):
+            self._append_to_log(self._t("ps5pkg.forge_unterbrochen_log_nein", name=name) + "\n")
+            self._set_status(self._t("status.cancelled"))
+            return False
+        zeilen = [self._t("progress.log_taetigkeit", text=self._t("ps5pkg.forge_wiederherstellen_log", name=name))]
+        self._append_to_log(zeilen[0])
+        # Neu geprueft wird wie beim Waehlen - also nur fuer die Aufgaben, die dort pruefen (der AMPR EMU Manager etwa nicht:
+        # Bis zum Gegenlesen am 28.12.2026 bekam er hier ``[Pruefung]``-Zeilen und Haken, die das Waehlen dort nie setzt).
+        pruefen = mode in self._EINBAU_PRUEFEN_MODI
+        ergebnis = self._wiederherstellen_im_wartefenster(exe, src, pruefen=pruefen)
+        if ergebnis.get("wiederhergestellt"):
+            zeilen.append(self._t("ps5pkg.forge_wiederhergestellt_log", name=name) + "\n")
+            self._append_to_log(zeilen[-1])
+        if ergebnis.get("fehler"):
+            self._append_to_log(self._t('log.auto.0088', v0=ergebnis["fehler"]))
+            messagebox.showerror(titel, ergebnis["fehler"])
+            return False
+        if ergebnis.get("abgebrochen") or not ergebnis.get("wiederhergestellt"):
+            # ABBRECHEN im Fenster: Es startet nichts. War Forge da schon fertig, ist die Quelle wiederhergestellt - dann liest die
+            # Pruefung der Quelle sie neu, wie nach dem Waehlen (die Marke von vorhin galt dem halb geaenderten Abbild).
+            self._set_status(self._t("status.cancelled"))
+            if ergebnis.get("wiederhergestellt"):
+                self._einbauten_geprueft_fuer = None
+                self._quelle_einbauten_anstossen(src, mode, getattr(self, "_calc_generation", 0))
+            return False
+        for zeile in ergebnis.get("zeilen") or ():
+            zeilen.append(zeile)
+            self._append_to_log(zeile)
+        merkmale = ergebnis.get("merkmale")
+        if merkmale is not None:
+            # Die Haken PlayGo und DLC EMU nach dem wiederhergestellten Spiel - dieselben, die das Waehlen gesetzt haette.
+            gesetzt = self._haken_nach_quelle_setzen({"ampr_playgo_var": merkmale[0], "dlc_integrate_var": merkmale[1]})
+            zeilen.extend(gesetzt if isinstance(gesetzt, list) else ())
+        try:
+            # Die Pruefung beim Waehlen gilt fuer diesen Stand als erledigt (``_quelle_einbauten_anstossen``). Wo hier keine lief, gilt
+            # auch keine fruehere weiter: Sie sah das halb geaenderte Abbild.
+            self._einbauten_geprueft_fuer = ((os.path.normcase(os.path.abspath(src)), int(os.path.getmtime(src))) if pruefen
+                                             else None)
+        except OSError:
+            self._einbauten_geprueft_fuer = None
+        self._start_log = self._start_log + zeilen
+        return True
+
+    def _wiederherstellen_ohne_fenster(self, exe: str, quelle: str) -> bool:
+        """Kommandozeile mit ``--wiederherstellen``, am Anfang des Starts: Dump Forge stellt ``quelle`` gleich hier wieder her.
+
+        Im Hauptfaden und ohne Fenster davor - ohne Fenster gibt es keine Anzeige, die dabei stehen bliebe. Bis zum Gegenlesen am
+        28.12.2026 stellte dort erst der Arbeitsfaden wieder her (``_unterbrochenes_vor_dem_lauf_klaeren``); die Pruefungen des
+        Starts lasen davor noch das halb geaenderte Abbild. Beide Schritte stehen sofort in der Ausgabe (``_append_to_log`` druckt
+        ohne Fenster selbst) - deshalb nichts in ``_start_log``.
+
+        Returns:
+            ``False``, wenn Forge scheitert oder die Datei inzwischen in Gebrauch ist: Der Grund steht da, und es beginnt nichts.
+        """
+        name = os.path.basename(os.path.normpath(quelle))
+        self._append_to_log(self._t("progress.log_taetigkeit", text=self._t("ps5pkg.forge_wiederherstellen_log", name=name)))
+        try:
+            forge_cli.wiederherstellen(exe, quelle, popen_extra=self._werkzeug_popen_extra())
+        except ps5_pkg_werkzeug.Fehler as exc:
+            grund = (forge_cli.fehler_verstaendlich(str(exc), self._t) if forge_cli.ist_gebrauch_fehler(str(exc))
+                     else self._t("pkgquelle.forge_fehler",
+                                  grund=forge_cli.fehler_verstaendlich(konsole_ftp.fehler_text(exc, self._t), self._t)))
+            self._append_to_log(self._t('log.auto.0088', v0=grund))
+            messagebox.showerror(self._t("ps5pkg.forge_unterbrochen_titel"), grund)
+            return False
+        self._wiederhergestellte_quelle_vergessen(quelle)
+        self._append_to_log(self._t("ps5pkg.forge_wiederhergestellt_log", name=name) + "\n")
+        return True
+
+    def _wiederhergestellte_quelle_vergessen(self, quelle: str) -> None:
+        """Was das Programm ueber ``quelle`` gemerkt hat, galt dem halb geaenderten Abbild: Forges Angaben, Ergebnisname, Cover-Zeilen.
+
+        Aus jedem Faden (nur Woerterbuecher). Dasselbe tut ``_forge_wiederherstellen_klaeren`` nach seinem Wiederherstellen.
+        """
+        schluessel = os.path.normcase(os.path.abspath(str(quelle)))
+        zwischen = getattr(self, "_quellfakten_zwischen", None)
+        if isinstance(zwischen, dict):
+            zwischen.pop(schluessel, None)
+        namen = getattr(self, "_ausgabe_cache", None)
+        if isinstance(namen, dict):
+            for eintrag in [k for k in list(namen) if k[0] == schluessel]:
+                namen.pop(eintrag, None)
+        merker = getattr(self, "_sidebar_fw_merker", None)
+        if isinstance(merker, dict):
+            merker.clear()
+
+    def _wartefenster_vorholen(self) -> bool:
+        """Steht gerade das kleine Fenster, hinter dem Dump Forge wiederherstellt (``_wiederherstellen_im_wartefenster``)? Dann nach vorn.
+
+        Solange es steht, beginnt kein zweiter Start und endet das Programm nicht: Strg+B und Strg+Q wirken in jedem Fenster, und das
+        Hauptfenster laesst sich ueber die Taskleiste schliessen. Bis zum Gegenlesen am 28.12.2026 endete das Programm dann ohne
+        Rueckfrage (es lief ja noch keine Aufgabe) und riss Forge mitten im Wiederherstellen ab; Strg+B begann einen zweiten Start,
+        der mit "in Gebrauch" abgewiesen wurde. Der Weg hinaus ist ABBRECHEN im Fenster: Das beendet Forge geordnet.
+
+        Returns:
+            ``True``, wenn das Fenster steht - der Aufrufer tut dann nichts.
+        """
+        fenster = getattr(self, "_wartefenster", None)
+        if not isinstance(fenster, tk.Misc):
+            return False
+        try:
+            if not fenster.winfo_exists():
+                return False
+        except tk.TclError:
+            return False
+        try:
+            fenster.lift()
+            fenster.focus_set()
+            fenster.bell()
+        except tk.TclError as exc:
+            logger.debug("Wartefenster nicht nach vorn geholt: %s", exc)
+        return True
+
+    def _wiederherstellen_im_wartefenster(self, exe: str, quelle: str, pruefen: bool = True) -> dict:
+        """Hauptfaden: Dump Forge stellt ``quelle`` im Faden wieder her; solange steht ein kleines Fenster mit ABBRECHEN davor.
+
+        Danach, noch im Faden, liest die Pruefung der Quelle sie neu (``_quelle_einbauten_zeilen``); die Haken setzt der Aufrufer im
+        Hauptfaden (``merkmale``). Der Faden fasst kein Tk-Objekt an: Das Fenster fragt seinen Stand im Takt ab und schliesst sich,
+        sobald er fertig ist. ABBRECHEN (auch Esc und das Kreuz) beendet Forge ueber ``abbruch`` - das Protokoll neben dem Abbild
+        bleibt dann liegen, und der naechste Start fragt wieder. Kommt ABBRECHEN erst, wenn Forge schon wiederhergestellt hat,
+        schliesst das Fenster sofort und wartet nicht mehr auf die Pruefung der Quelle (Gegenlesen 28.12.2026). ``pruefen=False``:
+        ohne diese Pruefung - fuer Aufgaben, bei denen auch das Waehlen der Quelle nichts prueft.
+
+        Returns:
+            ``{"wiederhergestellt": bool, "abgebrochen": bool, "fehler": str, "zeilen": list | None, "merkmale": tuple | None}``
+        """
+        c = self._COLORS
+        name = os.path.basename(os.path.normpath(quelle))
+        titel = self._t("ps5pkg.forge_unterbrochen_titel")
+        stand: dict = {"wiederhergestellt": False, "abgebrochen": False, "fehler": "", "zeilen": None, "merkmale": None,
+                       "fertig": False}
+
+        def _arbeit() -> None:
+            try:
+                forge_cli.wiederherstellen(exe, quelle, abbruch=lambda: bool(stand["abgebrochen"]),
+                                           popen_extra=self._werkzeug_popen_extra())
+            except ps5_pkg_werkzeug.Fehler as exc:
+                if not stand["abgebrochen"]:
+                    text = forge_cli.fehler_verstaendlich(konsole_ftp.fehler_text(exc, self._t), self._t)
+                    stand["fehler"] = (forge_cli.fehler_verstaendlich(str(exc), self._t) if forge_cli.ist_gebrauch_fehler(str(exc))
+                                       else self._t("pkgquelle.forge_fehler", grund=text))
+            except Exception as exc:  # noqa: BLE001 - der Faden darf das Fenster nicht offen stehen lassen
+                logger.exception("Wiederherstellen vor dem Start gescheitert")
+                stand["fehler"] = self._fehlertext_der_ausnahme(exc)
+            else:
+                try:
+                    self._wiederhergestellte_quelle_vergessen(quelle)
+                except Exception as exc:  # noqa: BLE001 - die Quelle ist wiederhergestellt; das Vergessen ist Beiwerk
+                    logger.debug("Gemerktes zu %s nicht verworfen: %s", quelle, exc)
+                # Erst nach dem Vergessen: Sobald das steht, schliesst der Takt das Fenster nach ABBRECHEN, und der Aufrufer liest neu.
+                stand["wiederhergestellt"] = True
+                try:
+                    if pruefen and not stand["abgebrochen"]:
+                        stand["zeilen"] = self._quelle_einbauten_zeilen(
+                            quelle, lambda: not stand["abgebrochen"],
+                            haken_setzen=lambda playgo, dlc: stand.__setitem__("merkmale", (playgo, dlc)))
+                except Exception as exc:  # noqa: BLE001 - die Quelle ist wiederhergestellt; ihre Pruefung ist eine Hilfe
+                    logger.debug("Pruefung der wiederhergestellten Quelle %s gescheitert: %s", quelle, exc)
+            finally:
+                stand["fertig"] = True
+
+        fenster = self._build_modern_toplevel(titel, 560, 210, resizable=False, parent=self.root)
+        self._build_modern_header(fenster, titel)
+
+        def _abbrechen(_ereignis: object = None) -> None:
+            stand["abgebrochen"] = True
+            try:
+                knopf.configure(state="disabled")
+            except tk.TclError as exc:
+                logger.debug("Knopf des Wartefensters nicht sperrbar: %s", exc)
+
+        # Knopfreihe zuerst packen (Packreihenfolge, wie in den uebrigen Rueckfragen).
+        reihe = tk.Frame(fenster, bg=c["bg_main"], padx=20, pady=14)
+        reihe.pack(side="bottom", fill="x")
+        knopf = self._pw.Button(reihe, text=self._t("action.cancel"), command=_abbrechen)
+        knopf.pack(side="right")
+        koerper = tk.Frame(fenster, bg=c["bg_main"], padx=20, pady=4)
+        koerper.pack(fill="both", expand=True)
+        tk.Label(koerper, text=self._t("ps5pkg.forge_wiederherstellen_log", name=name), bg=c["bg_main"], fg=c["fg_primary"],
+                 justify="left", anchor="w", font=(UI_SCHRIFT, pt(9)), wraplength=pt(510)).pack(fill="x", anchor="w")
+        balken = self._pw.Progressbar(koerper, mode="indeterminate")
+        balken.pack(fill="x", pady=(14, 4))
+
+        def _takt() -> None:
+            # Fertig - oder ABBRECHEN, nachdem Forge schon wiederhergestellt hat: Dann wartet das Fenster nicht mehr auf die Pruefung
+            # der Quelle (bei ``.ffpkg`` und ``.pkg`` ein ``inspect``, das sich nicht abbrechen laesst); ihr Ergebnis braucht keiner mehr.
+            if not (stand["fertig"] or (stand["abgebrochen"] and stand["wiederhergestellt"])):
+                fenster.after(100, _takt)
+                return
+            try:
+                balken.stop()
+            except tk.TclError as exc:
+                logger.debug("Balken des Wartefensters nicht anhaltbar: %s", exc)
+            fenster.destroy()
+
+        try:
+            balken.start(12)
+            fenster.protocol("WM_DELETE_WINDOW", _abbrechen)
+            fenster.bind("<Escape>", _abbrechen)
+            fenster.transient(self.root)
+            fenster.grab_set()
+        except tk.TclError as exc:
+            logger.debug("Wartefenster nicht modal: %s", exc)
+        threading.Thread(target=_arbeit, daemon=True, name="forge-wiederherstellen").start()
+        fenster.after(100, _takt)
+        self._wartefenster = fenster            # ``_wartefenster_vorholen``: kein zweiter Start und kein Beenden, solange es steht
+        try:
+            with meldungen.offen():
+                self.root.wait_window(fenster)
+        finally:
+            self._wartefenster = None
+        return {k: v for k, v in stand.items() if k != "fertig"}
+
+    def _batch_unterbrochenes_daneben_melden(self, quelle: str) -> None:
+        """Sammelkonvertierung: ``quelle`` wird uebersprungen, weil sie schon im Zielformat vorliegt - liegt Forges Protokoll daneben?
+
+        Uebersprungen wird ohne Frage nach dem unterbrochenen Aendern (der Lauf fasst die Datei nicht an). Dann sagt eine Zeile, was
+        daneben liegt und wann das Programm danach fragt (Nachtrag 28.12.2026).
+        """
+        if forge_cli.aendern_unterbrochen(quelle):
+            name = os.path.basename(quelle)
+            self._append_to_log(self._t('batch.skipped_same_format_unterbrochen', name=name,
+                                        journal=name + forge_cli.JOURNAL_ENDUNG))
+
+    def _batch_bleibt_im_zielformat(self, quelle: str, zielformat: str) -> bool:
+        """Sammelkonvertierung, vor dem Lauf: Wird diese Quelle sicher als "liegt bereits im Zielformat vor" uebersprungen?
+
+        Dieselbe Regel wie in ``_conversion_block_reason``: gleiche Endung wie das Zielformat, und ein Selbst-Ziel gibt es nur mit
+        einem Einbau (``_selbstziel_erlaubt`` - hier der Stand vom Start, die Kaestchen). Eine solche Quelle fasst der Lauf nicht an;
+        deshalb fragt er auch nicht nach ihrem unterbrochenen Aendern (Nachtrag 28.12.2026: bis dahin fragte er, und nach Ja stellte
+        Forge ein Abbild wieder her, das danach nur uebersprungen wurde). Die gesammelte Frage liest sie nicht (sie hat ihr Protokoll
+        noch neben sich) und schaltet ihr deshalb auch keinen Einbau ein; die Schleife sagt beim Ueberspringen, was daneben liegt.
+        Wird sie doch gebaut, fragt die Schleife (``_batch_unterbrochenes_klaeren``).
+        """
+        try:
+            if self._detect_source_format(quelle) != zielformat or zielformat == "folder":
+                return False
+            if zielformat in self._SAME_FORMAT_ALLOWED.get("batch_convert", ()):
+                return False
+            return not ("batch_convert" in self._MODE_TARGET_OPTIONS and self._selbstziel_erlaubt())
+        except Exception as exc:  # noqa: BLE001 - im Zweifel wird gefragt
+            logger.debug("Zielformat von %s nicht vorab bestimmbar: %s", quelle, exc)
+            return False
 
     def _batch_unterbrochene_vorab_klaeren(self, sources: "list[str]", dst: str, target_type: str) -> bool:
         """Sammelkonvertierung: vor dem Lauf je Abbild mit unterbrochenem Aendern fragen und nach Ja gleich wiederherstellen.
@@ -38716,29 +39090,39 @@ class PS5ConverterGUI:
 
         Zielformat ``.pkg`` (aus der Vorpruefung, nach der Ueberschreibfrage): Ein Paket wird nicht neu gepackt, und ein Ziel, das
         nach "Nein" zum Ueberschreiben uebersprungen wird, loest keine Frage aus. Die uebrigen Zielformate fragen am Anfang des
-        Laufs, vor der gesammelten Frage. Ohne Fenster (``--cli``) fragt niemand - die Schleife sagt beim Abbild, warum es scheitert.
+        Laufs, vor der gesammelten Frage. Ohne Fenster (``--cli``) fragt niemand - die Schleife sagt beim Abbild, warum es scheitert;
+        mit dem Schalter ``--wiederherstellen`` stellt Forge schon hier wieder her (die Protokollzeilen je Spiel lesen jede Quelle).
+
+        Keine Frage fuer ein Abbild, das der Lauf nur ueberspringt, weil es schon im Zielformat vorliegt
+        (``_batch_bleibt_im_zielformat``, Nachtrag 28.12.2026). Ohne die Befehlszeile von Dump Forge steht der Grund je Abbild da
+        (``_forge_wiederherstellen_klaeren``); bis dahin brach die Schleife hier ab, und die eigenen Wege liefen am halb geaenderten Abbild.
 
         Returns:
             ``False`` nur nach ABBRECHEN.
         """
-        if getattr(self, "_cli_mode", False) or getattr(self, "root", None) is None:
+        cli = getattr(self, "_cli_mode", False)
+        if cli is True:
+            if getattr(self, "_cli_wiederherstellen", False) is not True:
+                return True
+        elif cli or getattr(self, "root", None) is None:
             return True
         zum_paket = target_type == pkg_quelle.ZIEL_PAKET
-        exe = ""
+        exe = None
         for src in sources:
             if not self.is_running:
                 return False
             if not forge_cli.aendern_unterbrochen(src):
                 continue
+            if self._batch_bleibt_im_zielformat(src, target_type) is True:
+                continue                            # wird als "schon im Zielformat" uebersprungen
             if zum_paket:
                 if str(src).lower().endswith(pkg_quelle.ENDUNG):
                     continue                        # ein Paket wird nicht neu gepackt
                 if self._batch_ueberschreiben is False and os.path.exists(
                         os.path.join(dst, self._batch_zielname(src, target_type) + pkg_quelle.ENDUNG)):
                     continue                        # wird uebersprungen
-            exe = exe or self._forge_befehlszeile()
-            if not exe:
-                break                               # ohne Befehlszeile stellt niemand wieder her - die Wege laufen wie bisher
+            if exe is None:
+                exe = self._forge_befehlszeile() or ""
             self._forge_wiederherstellen_klaeren(exe, src, protokoll=False)
         return bool(self.is_running)
 
@@ -38774,9 +39158,8 @@ class PS5ConverterGUI:
             Ueberspringer mit eigenem Grund (``skipped_unterbrochen``, wie nach "Nein" zum Ueberschreiben), sonst ein Fehlschlag mit
             dem Grund (Forge konnte nicht wiederherstellen; ohne Fenster aendert das Programm die Quelle nicht).
         """
-        exe = self._forge_befehlszeile()
-        if not exe or self._forge_wiederherstellen_klaeren(exe, quelle, protokoll=False):
-            return None                              # ohne Befehlszeile sagt es gleich der Bau
+        if self._forge_wiederherstellen_klaeren(self._forge_befehlszeile() or "", quelle, protokoll=False):
+            return None
         name = os.path.basename(os.path.normpath(quelle))
         schluessel = os.path.normcase(os.path.abspath(str(quelle)))
         stand = getattr(self, "_forge_unterbrochen_stand", None)
@@ -38785,10 +39168,12 @@ class PS5ConverterGUI:
         if nein:
             detail = self._t("ps5pkg.forge_unterbrochen_log_nein", name=name)
             self._append_to_log(self._t('pkgquelle.log_uebersprungen', grund=detail) + "\n")
-        elif getattr(self, "_cli_mode", False):
-            detail = self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=name + forge_cli.JOURNAL_ENDUNG)
         else:
-            detail = str(stand.get(schluessel) or self._t("batch.konvertierung_fehlgeschlagen"))
+            # Der Grund: fuer den Lauf gemerkt (Forge konnte nicht, Dump Forge fehlt) oder nur fuer diesen Augenblick (die Datei ist
+            # in Gebrauch; ohne Fenster und ohne den Schalter aendert das Programm die Quelle nicht).
+            zuletzt = getattr(self, "_forge_unterbrochen_zuletzt", "")
+            detail = str(stand.get(schluessel) or (zuletzt if isinstance(zuletzt, str) else "")
+                         or self._t("batch.konvertierung_fehlgeschlagen"))
         return {"source": anzeige, "output": "", "ok": False, "skipped": nein, "skipped_unterbrochen": nein, "detail": detail}
 
     def _mode_zu_paket(self, src: str, dst: str) -> bool:
@@ -40892,6 +41277,11 @@ class PS5ConverterGUI:
                 unterbrochen = getattr(self, "_forge_unterbrochen_stand", None)
                 if isinstance(unterbrochen, dict) and os.path.normcase(os.path.abspath(str(src))) in unterbrochen:
                     continue                        # wird nicht umgewandelt (Punkt 3: "Nein", oder Forge stellte nicht wieder her)
+                if forge_cli.aendern_unterbrochen(str(src)):
+                    # Ebenso, wenn die Datei gerade in Gebrauch ist: Das merkt sich Punkt 3 nicht (es gilt nur fuer den Augenblick),
+                    # ihr Protokoll liegt aber noch daneben - und ein halb geaendertes Abbild liest hier niemand (Gegenlesen 28.12.2026:
+                    # Forges ``inspect`` las es, waehrend Dump Forge es in einem anderen Fenster noch aenderte).
+                    continue
                 self._set_status(self._t("status.batch_playgo_pruefen", nummer=nummer, gesamt=len(sources)))
                 fakten = self._quellfakten_der_quelle(src)
                 self._sony_metadaten_klaeren(src, fakten, protokoll=False)
@@ -82989,6 +83379,12 @@ def _build_cli_parser() -> argparse.ArgumentParser:
               "fehlt oder leer ist, die Quelle sich waehrend des Laufs geaendert hat oder das Ergebnis die Quelle ersetzt hat. "
               "Auf der Kommandozeile gibt es keine Rueckfrage: Der Schalter ist die Bestaetigung."))
     parser.add_argument(
+        "--wiederherstellen", action="store_true",
+        help=("Liegt neben einem Abbild das Protokoll einer unterbrochenen Aenderung mit Dump Forge (<Abbild>.forge-undo), laesst das "
+              "Programm Dump Forge das Abbild vor dem Lauf wiederherstellen (das halbe Aendern rueckgaengig machen). Ohne den "
+              "Schalter aendert es die Quelle nicht und weist sie mit Grund ab. Auf der Kommandozeile gibt es keine Rueckfrage: "
+              "Der Schalter ist die Bestaetigung."))
+    parser.add_argument(
         "--shutdown-on-success", action="store_true",
         help=(
             "Rechner nach erfolgreichem Abschluss herunterfahren (nach dem Lösen "
@@ -83519,6 +83915,7 @@ def _run_cli(args: argparse.Namespace) -> int:
     app._cli_quiet = bool(args.quiet)
     app._cli_archiv_passwort = str(getattr(args, "archiv_passwort", "") or "")
     app._cli_quelle_loeschen = bool(getattr(args, "quelle_loeschen", False))
+    app._cli_wiederherstellen = bool(getattr(args, "wiederherstellen", False))
     _cli_schalter_uebernehmen(app, args)
     # Im CLI-Modus entscheidet allein der Schalter, nicht die gespeicherte Wahl
     # aus der Oberflaeche. Das Ankreuzfeld wird mitgesetzt, damit

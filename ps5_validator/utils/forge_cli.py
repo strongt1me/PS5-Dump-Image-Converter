@@ -24,11 +24,14 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import os
 import platform
 import re
 import stat
+import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
@@ -41,6 +44,8 @@ from . import ps5_pkg_werkzeug as wz
 from .plattform import temp_ordner_anlegen
 #: Die Abbildformate, die Forge als Quelle liest, nach Endung (klein) - der Wert ist Forges eigener Formatname.
 from .pkg_plattform import ENDUNGEN_ABBILD, quelle_ist_ps4
+
+logger = logging.getLogger(__name__)
 
 #: Ordner im Projekt (und im Bau), darin je Plattform ein Unterordner.
 ORDNER = "Dump-Forge-CLI"
@@ -867,6 +872,8 @@ EIGENE_SAETZE = {
     "ps4_nicht_drin": "Dump Forge meldet Erfolg, im Paket steht aber noch die alte Datei {datei}",
     "weitere_zeilen": "... und {n} weitere Zeilen dieser Art",
     "protokoll_bleibt": "Dump Forge meldet Erfolg, aber {pfad} liegt noch neben dem Abbild",
+    "in_gebrauch": "{pfad} wird gerade von einem anderen Programm verwendet: {wer}",
+    "wird_geaendert": "{pfad} wird gerade geaendert - die Datei oder ihr Protokoll aendert sich noch",
 }
 
 
@@ -1374,6 +1381,204 @@ def aendern_unterbrochen(pfad: str) -> bool:
         return False
 
 
+#: Pausen, in denen :func:`in_gebrauch` einem Programm Zeit laesst, das die Datei nur kurz offen hat (Virenwaechter, Indexdienst,
+#: ein Lesen des Programms selbst), bevor es "in Gebrauch" meldet. Ein Aendern in Dump Forge haelt das Abbild die ganze Zeit offen.
+_GEBRAUCH_PAUSEN = (0.4, 0.6)
+#: Name fuer ein Programm, das die Datei aendert, sich aber nicht benennen laesst (:func:`_aendert_sich`).
+GEBRAUCH_UNBEKANNT = "?"
+
+
+def _benutzer_windows(pfade: "list[str]") -> "list[str] | None":
+    """Windows: die Programme, die eine der Dateien offen haben - ueber den Neustart-Manager, ohne die Datei selbst zu oeffnen.
+
+    Ein Oeffnen "ohne Teilen" faende es auch heraus, sperrte die Datei aber fuer einen Augenblick gegen alle anderen - auch gegen
+    ein Dump Forge, das sie in diesem Augenblick oeffnen will. ``RmGetList`` fragt nur. Der eigene Prozess zaehlt nicht.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class _Prozess(ctypes.Structure):
+        _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", wintypes.FILETIME)]
+
+    class _Info(ctypes.Structure):
+        _fields_ = [("Process", _Prozess), ("strAppName", wintypes.WCHAR * 256), ("strServiceShortName", wintypes.WCHAR * 64),
+                    ("ApplicationType", ctypes.c_int), ("AppStatus", wintypes.ULONG), ("TSSessionId", wintypes.DWORD),
+                    ("bRestartable", wintypes.BOOL)]
+
+    try:
+        rm = ctypes.WinDLL("rstrtmgr", use_last_error=True)
+    except OSError:
+        return None
+    sitzung = wintypes.DWORD(0)
+    if rm.RmStartSession(ctypes.byref(sitzung), 0, ctypes.create_unicode_buffer(33)):
+        return None
+    try:
+        dateien = (wintypes.LPCWSTR * len(pfade))(*pfade)
+        if rm.RmRegisterResources(sitzung, len(pfade), dateien, 0, None, 0, None):
+            return None
+        for _versuch in range(3):                    # zwischen beiden Aufrufen kann ein Programm dazukommen: dann noch einmal
+            noetig, anzahl, gruende = wintypes.UINT(0), wintypes.UINT(0), wintypes.DWORD(0)
+            rc = rm.RmGetList(sitzung, ctypes.byref(noetig), ctypes.byref(anzahl), None, ctypes.byref(gruende))
+            if rc == 0:
+                return []
+            if rc != 234:                            # ERROR_MORE_DATA heisst: Es gibt Eintraege
+                return None
+            infos = (_Info * noetig.value)()
+            anzahl = wintypes.UINT(noetig.value)
+            rc = rm.RmGetList(sitzung, ctypes.byref(noetig), ctypes.byref(anzahl), infos, ctypes.byref(gruende))
+            if rc == 0:
+                eigen = os.getpid()
+                return [str(i.strAppName) or "PID %d" % i.Process.dwProcessId
+                        for i in infos[:anzahl.value] if i.Process.dwProcessId != eigen]
+            if rc != 234:
+                return None
+        return None
+    finally:
+        rm.RmEndSession(sitzung)
+
+
+def _benutzer_proc(pfade: "list[str]", wurzel: str = "/proc") -> "list[str] | None":
+    """Linux: die Programme, die eine der Dateien offen haben - aus ``/proc/<pid>/fd``. Fremde Prozesse anderer Benutzer bleiben
+    unsichtbar (kein Lesezugriff); der eigene Prozess zaehlt nicht."""
+    try:
+        eintraege = os.listdir(wurzel)
+    except OSError:
+        return None
+    ziele = {os.path.realpath(p) for p in pfade}
+    eigen = str(os.getpid())
+    namen = []
+    for pid in eintraege:
+        if not pid.isdigit() or pid == eigen:
+            continue
+        ordner = os.path.join(wurzel, pid, "fd")
+        try:
+            offen = os.listdir(ordner)
+        except OSError:
+            continue
+        for fd in offen:
+            try:
+                if os.readlink(os.path.join(ordner, fd)) not in ziele:
+                    continue
+            except OSError:
+                continue
+            try:
+                with open(os.path.join(wurzel, pid, "comm"), encoding="utf-8", errors="replace") as datei:
+                    name = datei.read().strip()
+            except OSError:
+                name = ""
+            namen.append(name or "PID " + pid)
+            break
+    return namen
+
+
+def _benutzer_lsof(pfade: "list[str]") -> "list[str] | None":
+    """macOS (und was sonst ``lsof`` hat): die Programme, die eine der Dateien offen haben. Der eigene Prozess zaehlt nicht."""
+    try:
+        lauf = subprocess.run(["lsof", "-F", "pc", "--", *pfade], capture_output=True, text=True, timeout=10,
+                              stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if lauf.returncode not in (0, 1):                # 1 = niemand hat sie offen
+        return None
+    eigen, namen, pid = str(os.getpid()), [], ""
+    for zeile in lauf.stdout.splitlines():
+        if zeile.startswith("p"):
+            pid = zeile[1:].strip()
+        elif zeile.startswith("c") and pid and pid != eigen:
+            namen.append(zeile[1:].strip() or "PID " + pid)
+            pid = ""
+    return namen
+
+
+def _benutzer(pfade: "list[str]") -> "list[str] | None":
+    """Die fremden Programme, die eine der Dateien gerade offen haben; ``None``, wenn es sich hier nicht feststellen laesst."""
+    if os.name == "nt":
+        return _benutzer_windows(pfade)
+    if os.path.isdir("/proc/self/fd"):
+        return _benutzer_proc(pfade)
+    return _benutzer_lsof(pfade)
+
+
+def _aendert_sich(pfade: "list[str]", pausen: "tuple[float, ...]" = _GEBRAUCH_PAUSEN) -> bool:
+    """Aendern sich Groesse oder Zeitstempel einer der Dateien, waehrend man zusieht? Der Ersatz, wo sich die Programme nicht
+    auflisten lassen (:func:`_benutzer` liefert ``None``)."""
+    def stand() -> list:
+        werte = []
+        for pfad in pfade:
+            try:
+                angaben = os.stat(pfad)
+                werte.append((angaben.st_size, angaben.st_mtime_ns))
+            except OSError:
+                werte.append(None)
+        return werte
+
+    vorher = stand()
+    for pause in pausen:
+        time.sleep(pause)
+        if stand() != vorher:
+            return True
+    return False
+
+
+def in_gebrauch(pfad: str) -> str:
+    """Hat gerade ein anderes Programm dieses Abbild oder sein Protokoll offen - laeuft das Aendern in Dump Forge also noch?
+
+    Forge sperrt ein Abbild beim Aendern nicht (es oeffnet es zum Lesen und Schreiben ohne Ausschluss), und sein Protokoll liegt
+    waehrenddessen genauso daneben wie nach einem harten Ende. Ein Wiederherstellen mitten hinein zerstoerte das Abbild. Bis zum
+    28.12.2026 stand davor nur ein Satz in der Rueckfrage; seitdem prueft das Programm es selbst (gemessen an Forge 0.7.3 unter
+    Windows und Linux: waehrend ``edit`` laeuft, nennt die Abfrage ``ps5-dump-forge``; nach seinem Ende und nach einem harten
+    Ende niemanden).
+
+    Ein Programm, das die Datei nur kurz offen hat, zaehlt nicht (:data:`_GEBRAUCH_PAUSEN`): Nur wer nach den Pausen immer noch
+    daran haengt, haelt sie in Gebrauch. Das kostet nur dann Zeit, wenn beim ersten Blick jemand die Datei offen hat.
+
+    Returns:
+        ``""``: frei. Sonst die Namen der Programme (mit Komma getrennt) - oder :data:`GEBRAUCH_UNBEKANNT`, wo sich die Programme
+        nicht auflisten lassen und die Datei oder ihr Protokoll sich gerade aendert.
+    """
+    ganz = os.path.abspath(str(pfad))
+    pfade = [p for p in (ganz, ganz + JOURNAL_ENDUNG) if os.path.isfile(p)]
+    if not pfade:
+        return ""
+    wer: "list[str] | None" = []
+    for pause in (0.0, *_GEBRAUCH_PAUSEN):
+        if pause:
+            time.sleep(pause)
+        try:
+            wer = _benutzer(pfade)
+        except Exception as exc:  # noqa: BLE001 - eine Vorsicht vor dem Wiederherstellen, kein Hindernis fuer den Lauf
+            logger.debug("Wer %s offen hat, ist nicht feststellbar: %s", ganz, exc)
+            wer = None
+        if not wer:
+            break
+    if wer is None:
+        return GEBRAUCH_UNBEKANNT if _aendert_sich(pfade) else ""
+    return ", ".join(sorted(set(wer)))
+
+
+def gebrauch_fehler(pfad: str) -> str:
+    """Der eigene Satz (:data:`EIGENE_SAETZE`), wenn das Abbild gerade in Gebrauch ist (:func:`in_gebrauch`) - sonst ``""``.
+
+    Deutsch fuer Protokolldatei und Ausnahme; im Fenster uebersetzt ihn :func:`fehler_verstaendlich`.
+    """
+    wer = in_gebrauch(pfad)
+    if not wer:
+        return ""
+    if wer == GEBRAUCH_UNBEKANNT:
+        return EIGENE_SAETZE["wird_geaendert"].format(pfad=str(pfad))
+    return EIGENE_SAETZE["in_gebrauch"].format(pfad=str(pfad), wer=wer)
+
+
+def ist_gebrauch_fehler(text: str) -> bool:
+    """Ob ``text`` einer der beiden Saetze von :func:`gebrauch_fehler` ist (auch als Text der Ausnahme aus :func:`wiederherstellen`).
+
+    Fuer die Aufrufer: Das ist kein Fehler von Dump Forge und gilt nur fuer den Augenblick - kein "Dump Forge meldet einen Fehler"
+    davor, und nichts, was sich ein Lauf als Ergebnis merkt.
+    """
+    text = str(text).strip()
+    return any(_SATZ_MUSTER[kennung].match(text) for kennung in ("in_gebrauch", "wird_geaendert"))
+
+
 def wiederherstellen(werkzeug: str, abbild: str, *, abbruch: "_Abbruch | None" = None, popen_extra: "dict | None" = None,
                      vorspann: "tuple[str, ...]" = ()) -> None:
     """Laesst Forge ein Abbild nach einer unterbrochenen Aenderung wiederherstellen (das Protokoll daneben abschliessen).
@@ -1384,21 +1589,32 @@ def wiederherstellen(werkzeug: str, abbild: str, *, abbruch: "_Abbruch | None" =
     Abbilds; ein Abbild ohne Protokoll bleibt Byte fuer Byte gleich. Der Ordnername hinter ``--mkdir`` spielt keine Rolle (gemessen
     auch mit einem, den es im Abbild schon gibt).
 
-    Das aendert die Quelle des Anwenders: Wer das aufruft, hat vorher gefragt (Fenster "7. PKG / FPKG" und Aufgaben 5/6). Die Frage
-    warnt auch vor einem Aendern, das in Dump Forge gerade noch laeuft: Forge sperrt das Abbild dabei nicht (es oeffnet es zum Lesen und
-    Schreiben ohne Ausschluss), und sein Protokoll liegt dann ebenso daneben.
+    Das aendert die Quelle des Anwenders: Wer das aufruft, hat vorher gefragt (Fenster "7. PKG / FPKG" und Aufgaben 5/6). Laeuft das
+    Aendern in Dump Forge gerade noch, stellt diese Funktion nicht wieder her (:func:`in_gebrauch`): Forge sperrt das Abbild dabei
+    nicht, und sein Protokoll liegt dann ebenso daneben. Geprueft wird hier, unmittelbar vor dem Aufruf - die Rueckfrage davor kann
+    lange offen gestanden haben.
 
     Raises:
-        wz.Fehler: ``abgebrochen``; Forges Meldung, wenn es das Protokoll nicht auswerten kann (es bleibt dann liegen und das Abbild
-            unberuehrt - gemessen mit einer fremden Datei, dem Protokoll eines anderen Abbilds und einem beschaedigten); oder
-            :data:`EIGENE_SAETZE` ``protokoll_bleibt``, wenn es ohne Meldung liegen blieb.
+        wz.Fehler: ``abgebrochen`` (nur solange das Protokoll noch daneben liegt: Kam der Abbruch erst, als Forge es schon
+            abgeschlossen hatte, ist das Abbild wiederhergestellt, und die Funktion kehrt normal zurueck);
+            :data:`EIGENE_SAETZE` ``in_gebrauch`` / ``wird_geaendert``, wenn ein anderes Programm das Abbild
+            gerade offen hat (nichts wird angefasst); Forges Meldung, wenn es das Protokoll nicht auswerten kann (es bleibt dann
+            liegen und das Abbild unberuehrt - gemessen mit einer fremden Datei, dem Protokoll eines anderen Abbilds und einem
+            beschaedigten); oder :data:`EIGENE_SAETZE` ``protokoll_bleibt``, wenn es ohne Meldung liegen blieb.
     """
+    belegt = gebrauch_fehler(abbild)
+    if belegt:
+        raise wz.Fehler(belegt)
     rc, aus = wz.laufen(werkzeug, [*vorspann, "edit", abbild, "--mkdir", _PROBE_ORDNER, "--check"], abbruch=abbruch,
                         popen_extra=popen_extra)
+    if not aendern_unterbrochen(abbild):
+        # Der Rueckgabewert zaehlt nicht: ``--check`` meldet auch eigene Befunde mit 1. Auch ein Abbruch aendert daran nichts, wenn
+        # er erst kam, als Forge das Protokoll schon abgeschlossen hatte (es pruefte noch): Das Abbild ist wiederhergestellt. Bis zum
+        # Gegenlesen am 28.12.2026 hiess das "abgebrochen" - und der Aufrufer rechnete weiter mit dem, was er vom halb geaenderten
+        # Abbild wusste (keine Zeile "wiederhergestellt", keine neue Pruefung der Quelle).
+        return
     if rc == -1:
         raise wz.Fehler("abgebrochen")
-    if not aendern_unterbrochen(abbild):
-        return                                       # der Rueckgabewert zaehlt nicht: ``--check`` meldet auch eigene Befunde mit 1
     # Forges Befund steht hinter "ps5-dump-forge:" (stderr); daneben liegt auf stdout der Bericht von ``--check`` (mehrzeiliges JSON).
     befunde = [z.split(":", 1)[1].strip() for z in str(aus).splitlines() if z.startswith("ps5-dump-forge:")]
     raise wz.Fehler("\n".join(befunde) or EIGENE_SAETZE["protokoll_bleibt"].format(pfad=str(abbild) + JOURNAL_ENDUNG))

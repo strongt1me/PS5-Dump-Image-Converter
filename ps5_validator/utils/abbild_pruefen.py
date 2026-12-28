@@ -51,6 +51,10 @@ from ps5_validator.utils.plattform import ist_administrator, prozess_flags
 
 logger = logging.getLogger("PS5Converter.utils.abbild_pruefen")
 
+#: Dump Forges Protokoll neben einem Abbild, dessen Aendern nicht abgeschlossen ist (``forge_cli.JOURNAL_ENDUNG`` - hier als Wert,
+#: damit dieses Modul ``forge_cli`` nicht laden muss; ein Test haelt beide gleich).
+_FORGE_PROTOKOLL = ".forge-undo"
+
 
 def _archive_im_ordner(ordner: str) -> "tuple[str, int]":
     """``(erster Teil eines geteilten Archivs, Zahl der Archive)`` unmittelbar in ``ordner``.
@@ -554,6 +558,16 @@ class Pruefstand:
         "exfat_to_folder": (".exfat",),
     }
 
+    #: Der Rat zu einem Teil eines geteilten Archivs (``spiel.7z.001``) je Aufgabe: den Spielordner waehlen (1, 5) oder den
+    #: Spielordner oder die Abbilddatei (6, 7, 8). Wo die Aufgabe genau eine Abbilddatei erwartet (:data:`_ENDUNGEN`), die Datei.
+    _TEILARCHIV_RAT = {
+        "pack_folder": "srccheck.teilarchiv",
+        "batch_convert": "srccheck.teilarchiv",
+        "universal_convert": "srccheck.teilarchiv_beides",
+        "ampr_manager": "srccheck.teilarchiv_beides",
+        "dump_validator": "srccheck.teilarchiv_beides",
+    }
+
     #: Was Aufgabe 5, 6, 7 und 8 an Dateien durchlassen.
     _ALLE_ABBILDER = (".ffpfsc", ".ffpfs", ".exfat", ".ffpkg")
 
@@ -584,7 +598,16 @@ class Pruefstand:
 
         Gilt nicht fuer Aufgabe 8: Der Validator muss auch ein kaputtes Abbild
         oeffnen koennen, um es zu beanstanden.
+
+        Gilt auch nicht, solange Dump Forges Protokoll daneben liegt (``_FORGE_PROTOKOLL``): Mitten im Aendern passen Anfang
+        und Groesse nicht sicher zusammen. Beurteilt wird das Abbild, wenn es wiederhergestellt ist.
         """
+        if os.path.lexists(path + _FORGE_PROTOKOLL):
+            # Jeder Weg klaert das Wiederherstellen, bevor er das Abbild liest: der Start, die Sammelkonvertierung, die
+            # Kommandozeile mit --wiederherstellen. Bis zum Gegenlesen am 28.12.2026 prueften die Kommandozeile (_run_cli, noch vor
+            # _launch_task) und die Sammelkonvertierung hier schon davor - ein falsches "abgeschnitten" beendete den Lauf, ohne dass
+            # das Wiederherstellen zum Zug kam.
+            return ""
         endung = os.path.splitext(path)[1].lower()
         if endung in self._PAKETE and os.path.isfile(path):
             # Ein Paket (seit 28.11.2026): Kennung \x7fCNT, \x7fFIH oder \x7fLIH am Anfang, und nicht leer oder winzig.
@@ -656,9 +679,11 @@ class Pruefstand:
         """
         was = self._WAS_ERWARTET.get(mode, "")
 
-        # Ein Teil eines geteilten Archivs (spiel.7z.001) in den Aufgaben, die Archive annehmen: der Grund statt nur "kein Ordner".
-        if mode in ("pack_folder", "batch_convert") and _ist_teilarchiv(path):
-            return self._t("srccheck.teilarchiv", name=os.path.basename(path))
+        # Ein Teil eines geteilten Archivs (spiel.7z.001): der Grund statt nur "kein Ordner" oder "keine gueltige Endung" - in jeder
+        # Aufgabe (Nachtrag 28.12.2026; bis dahin nur in den Aufgaben 1 und 5, die Archive annehmen - Aufgabe 6 nannte bloss die
+        # Endung). Der Rat passt zur Aufgabe: den Spielordner, die Abbilddatei oder eines von beiden waehlen (:data:`_TEILARCHIV_RAT`).
+        if (mode in self._ENDUNGEN or mode in self._TEILARCHIV_RAT) and _ist_teilarchiv(path):
+            return self._t(self._TEILARCHIV_RAT.get(mode, "srccheck.teilarchiv_abbild"), name=os.path.basename(path))
         # Ein spaeteres Band eines mehrteiligen RAR (spiel.part2.rar, spiel.r00): 7-Zip liest das Archiv nur vom ersten aus.
         if mode in ("pack_folder", "batch_convert") and os.path.isfile(path):
             erster = _rar_erster_teil(path)

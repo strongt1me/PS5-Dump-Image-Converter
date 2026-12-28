@@ -415,6 +415,14 @@
 [
 "check: fpkg verify: cnt package digest",
 "ps5pkg.forge_check"
+],
+[
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: 0 path bytes",
+"ps5pkg.forge_ampr_index_kaputt"
+],
+[
+"LZ4: 1 files both packed and on disk: 1 different (packed copy used): assets/gross1.dat",
+"ps5pkg.forge_packs_doppelt"
 ]
 ],
 "befunde": [
@@ -449,6 +457,14 @@
 [
 "eboot.bin is missing at the game root",
 "ps5pkg.forge_vorab_eboot_fehlt"
+],
+[
+"LZ4 packs: ampr_assets.index is damaged: manifest header CRC mismatch",
+"ps5pkg.forge_befund_lz4_verzeichnis_kaputt"
+],
+[
+"name not ASCII (refused by .ffpfs): eboot.b￿n",
+"ps5pkg.forge_befund_name_nicht_ascii"
 ]
 ],
 "fehler": [
@@ -519,6 +535,62 @@
 [
 "D:\\Spiele\\n5\\basis.exfat: an earlier edit's undo journal could not be settled: D:\\Spiele\\n5\\basis.exfat.forge-undo: not an undo journal; it is kept",
 "ps5pkg.forge_edit_nicht_abschliessbar"
+],
+[
+"<m>\\qb_pkg\\bild.pkg: corrupt package: header block size 0x100ff",
+"ps5pkg.forge_paket_beschaedigt"
+],
+[
+"<m>\\qb_pkg\\bild.pkg: retail package: the header's signed byte is 0xff (debug packages carry 0x00); retail packages are out of scope",
+"ps5pkg.forge_paket_verkaufsfassung"
+],
+[
+"<m>\\qb_ffpfsc\\bild.ffpfsc: damaged PFSC container: its length or table position disagrees with the file",
+"ps5pkg.forge_pfsc_beschaedigt"
+],
+[
+"opening the zstd packs: missing ampr_zstd-000.pak",
+"ps5pkg.forge_packs_oeffnen"
+],
+[
+"assets/gross2.dat block 2 (ampr_assets-000.pak at 555456): LZ4 data does not decode to 65536 bytes",
+"ps5pkg.forge_lz4_block_kaputt"
+],
+[
+"assets/gross1.dat chunk 2: zstd frame or checksum",
+"ps5pkg.forge_zstd_stueck_kaputt"
+],
+[
+"<m>\\qb\\bild.ffpfs: / (inode 2) is not a directory",
+"ps5pkg.forge_abbild_grund"
+],
+[
+"inode 5 would point at block 4294967295 which is past the image's 2048 blocks",
+"ps5pkg.forge_abbild_grund_ufs2_block"
+],
+[
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: ffpkg <m>\\qd_nn_ffpkg\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data (unknown type)",
+"ps5pkg.forge_sonderdateien_kopf"
+],
+[
+"creating <m>\\qc_ziel\\a<b>.ffpfs.1-19984.part: Die Syntax für den Dateinamen, Verzeichnisnamen oder die Datenträgerbezeichnung ist falsch. (os error 123)",
+"ps5pkg.forge_anlegen"
+],
+[
+"a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files",
+"ps5pkg.forge_aendern_ffpfs_am_stueck"
+],
+[
+"a .ffpfsc can only be rebuilt, not edited in place",
+"ps5pkg.forge_aendern_nur_neu_bauen"
+],
+[
+"a .pkg can only be rebuilt, not edited in place",
+"ps5pkg.forge_aendern_nur_neu_bauen"
+],
+[
+"a patch package (LIH) can be browsed and extracted from, not edited",
+"ps5pkg.forge_aendern_patchpaket"
 ]
 ],
 "folgezeilen": [
@@ -601,6 +673,42 @@
 [
 "Mädia: non-ASCII name (PFS images hold ASCII names only)",
 "ps5pkg.forge_vorab_namen_zeile"
+],
+[
+"nested deeper than 32 directories (image readers' limit): t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/t/x.bin",
+"ps5pkg.forge_vorab_zu_tief"
+],
+[
+"remove backport: eboot.bin has no readable SDK version, so whether the backport lowered it can't be told",
+"ps5pkg.forge_vorab_backport_sdk_unlesbar"
+],
+[
+"sce_sys/param.json applicationCategoryType is not a number: only a base game (0) or an app (65536) can be packaged; patches and DLC are not supported yet",
+"ps5pkg.forge_vorab_kategorie_keine_zahl"
+],
+[
+"a PS4 game takes no LZ4 or zstd pack, backport, AMPR runtime, metadata, DLC package or DLC strip option",
+"ps5pkg.forge_vorab_ps4_schalter"
+],
+[
+"a patch package (LIH) holds only what its update changed, so it can't be converted: open it in Edit to extract its files",
+"ps5pkg.forge_vorab_patchpaket"
+],
+[
+"<m>\\qc_undo\\b.ffpfs: an earlier edit's undo journal could not be settled: <m>\\qc_undo\\b.ffpfs.forge-undo: not an undo journal; it is kept",
+"ps5pkg.forge_edit_nicht_abschliessbar"
+],
+[
+"a .ffpfs keeps every file in one run: convert it to .exfat or .ffpkg to add files",
+"ps5pkg.forge_aendern_ffpfs_am_stueck"
+],
+[
+"a .ffpfsc can only be rebuilt, not edited in place",
+"ps5pkg.forge_aendern_nur_neu_bauen"
+],
+[
+"a patch package (LIH) can be browsed and extracted from, not edited",
+"ps5pkg.forge_aendern_patchpaket"
 ]
 ],
 "gruende": [
@@ -1697,13 +1805,6 @@ false
 false
 ],
 [
-"zeilen",
-"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: a record runs past the file; a package, image or folder made from it carries one generated from its files)",
-"ps5pkg.forge_bereit_warnung",
-"ps5pkg.forge_punkt_ampr_index_beanstandet",
-false
-],
-[
 "folgezeilen",
 "add D:\\Spiele\\neu.bin as data/neu.bin: D:\\Spiele\\anders.bin does not exist",
 "ps5pkg.forge_vorab_hinzu",
@@ -2010,6 +2111,1077 @@ false
 "ps5pkg.forge_edit_nicht_abschliessbar",
 "ps5pkg.forge_journal_grund_unstimmig",
 false
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: 0 path bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_groesse",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 3 bytes, not a path index: bad magic",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_kennung",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: 0 path bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfadindex",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 512 bytes, path index: record 0: empty path",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_eintrag",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 1: unknown flags 0x4",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_platz",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 28 bytes, path index: shorter than its header",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_kopf_kurz",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: version 4, expected 3",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_version",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: record size 32 / slot size 16, expected 24 / 16",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_groessen",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: 0 records (1..=2000000 allowed)",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_eintragszahl",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: 0 path bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfadbytes",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 320 bytes, path index: 6 slots for 4 records (power of two, at least 2 and the record count)",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_platzzahl",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 256 bytes, path index: slot table overflows",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_tabelle_ueberlauf",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot table at 52 is misaligned or overlaps the path blob (ends 224)",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_tabelle_lage",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 336 bytes, path index: truncated: slot table ends at 352, file is 336 bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_abgeschnitten",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: record 0: path 0+16 is outside the blob or not NUL-terminated",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_ausserhalb",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 520 bytes, path index: record 0: path is not UTF-8",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_utf8",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: record 0: path \"/app1/data/a.bin\" does not start with /app0/",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_app0",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 1680 bytes, path index: record 0: path \"/app0/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh/abcdefgh\" is over 1023 bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_zu_lang",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 512 bytes, path index: record 0: empty path",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_leer",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 520 bytes, path index: record 0: path \"data\\\\x.bin\" has a backslash or NUL",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_rueckstrich",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 520 bytes, path index: record 0: path \"data/../x.bin\" has an empty, `.` or `..` component",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_punkt",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 808 bytes, path index: record 0: path \"d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" has a component over 255 bytes",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_teil_lang",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 520 bytes, path index: record 1: duplicate path \"/app0/data/a.bin\"",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_pfad_doppelt",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 0: empty slot is not zero",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_platz_nicht_null",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 1: record 9 does not exist",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_eintrag_fehlt",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 1: unknown flags 0x4",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_merker",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 1: record 1 is referenced twice",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_eintrag_doppelt",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: slot 1: hash does not match record 1",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_hash",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: record 3 has no slot",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_ohne_platz",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\kurz.pkg: corrupt package: a read of 512 bytes at 0x83560 runs past the package's end 0x834e1 (truncated?)",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_lesen",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: outer image offset 0x100ff",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_aussen_lage",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: outer image size 0x700ff is not a whole number of blocks",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_aussen_groesse",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: the outer image (0x70000 bytes at 0xff0000) runs past the package's end 0x934e1 (truncated?)",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_aussen_ende",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: the header's superblock offset 0x300ff is outside the outer image",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_superblock_lage",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: the container offset 0xff0000 is past the package's end 0x934e1 (truncated?)",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_container_lage",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: header block size 0x100ff",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_blockgroesse",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: no \\x7FCNT container at 0x800ff",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_kein_container",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: outer block 0 does not match its imagedigs entry",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_block_pruefsumme",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: the outer superblock does not match its digests",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_superblock_pruefsumme",
+true
+],
+[
+"fehler",
+"<m>\\qb_pkg\\bild.pkg: corrupt package: the metadata base 0xff0000 is past the mount's 0x4a0000",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_metadaten_lage",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\lih_4.pkg: corrupt package: the patch header is truncated",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_patchkopf_kurz",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\lih_nullen.pkg: corrupt package: the patch header says 0 bytes, the file has 300004 (truncated?)",
+"ps5pkg.forge_paket_beschaedigt",
+"ps5pkg.forge_paketschaden_patchkopf_laenge",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest is shorter than its header",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_kopf_kurz",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest flags is 0xffffffff, not 0x0",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_feld",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest version is 0xcae806e8, not 0x4",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_version",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest header size is 0xffffffff, not 0x80",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_kopfgroesse",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest flags is 0xffffffff, not 0x0",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_merker",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest endian marker is 0xffffffff, not 0x1020304",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_bytefolge",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest file record size is 0xffffffff, not 0x30",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_dateieintrag",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest chunk record size is 0xffffffff, not 0xc",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_stueckeintrag",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest pack record size is 0xffffffff, not 0x20",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_feld_bandeintrag",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest header CRC mismatch",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_kopf_crc",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest payload CRC mismatch",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_inhalt_crc",
+true
+],
+[
+"befunde",
+"LZ4 packs: ampr_assets.index is damaged: manifest is 616 bytes, its header declares 1012 + 220",
+"ps5pkg.forge_befund_lz4_verzeichnis_kaputt",
+"ps5pkg.forge_pack_grund_laenge",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: manifest reserved field is not zero",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_reserviert",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: ampr_assets-000.pak: 557056 bytes with payload 1048576 at 65536, the manifest says 1114112 bytes with payload 1048576",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_band_groesse",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: not an AMPRDAT3 volume (ampr_assets-000.pak): bad magic",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_band_kennung",
+true
+],
+[
+"fehler",
+"opening the LZ4 packs: volume ampr_assets-000.pak named in ampr_assets.index is missing",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_band_fehlt",
+true
+],
+[
+"fehler",
+"opening the zstd packs: ampr_zstd.index: invalid size 16",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_zstd_index_groesse",
+true
+],
+[
+"fehler",
+"opening the zstd packs: invalid zstd pack index header or CRC",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_zstd_index_kopf",
+true
+],
+[
+"fehler",
+"opening the zstd packs: ampr_zstd-000.pak: invalid zstd pack volume header",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_zstd_band_kopf",
+true
+],
+[
+"fehler",
+"opening the zstd packs: ampr_zstd-000.pak: size 310009, expected 620019",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_zstd_band_groesse",
+true
+],
+[
+"fehler",
+"opening the zstd packs: missing ampr_zstd-000.pak",
+"ps5pkg.forge_packs_oeffnen",
+"ps5pkg.forge_pack_grund_zstd_band_fehlt",
+true
+],
+[
+"zeilen",
+"LZ4: 1 files both packed and on disk: 1 different (packed copy used): assets/gross1.dat",
+"ps5pkg.forge_packs_doppelt",
+"ps5pkg.forge_doppelt_verschieden",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: signed PFS images are not supported",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_signiert",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: unsupported PFS block size 65791",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_blockgroesse",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the inode table declares 16711689 inodes (at most 1000016 are read)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_inodezahl",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the inode table does not fit the image",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_inodetabelle",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root is not a directory",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_wurzel_kein_ordner",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root (inode 0): unsupported PFS pointer layout",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_wurzel_inode",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root: damaged directory entry at byte 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_wurzel",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the flat path table (inode 1): unsupported PFS pointer layout",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_pfadtabelle_inode",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the flat path table does not match the directory tree (the console looks files up through it)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_pfadtabelle_passt_nicht",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: / (inode 2) is not a directory",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_kein_ordner",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: / (inode 2): unsupported PFS pointer layout",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_pfad_inode",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the flat path table (inode 4294967295): inode number out of range",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_inode_nummer",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: / (inode 2): unsupported PFS layout (two sizes on a plain file)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_zwei_groessen",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: / (inode 2): unsupported PFS pointer layout",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_zeiger",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root: damaged directory entry at byte 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_eintrag_kaputt",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root: an entry name at byte 0 is not UTF-8",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_name_utf8",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: the super-root: entry name \"\\0\\0\\0\\0t\" holds '/' or NUL",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_name_zeichen",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: /data: listed as a directory, inode 3 is not one",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_ordner_eingetragen",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: /eboot.bin: listed as a file, inode 7 is not one",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_datei_eingetragen",
+true
+],
+[
+"fehler",
+"<m>\\qb\\bild.ffpfs: /uroot: directory inode 0 is reached twice (a cycle?)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_pfs_kreis",
+true
+],
+[
+"fehler",
+"<m>\\qb_ffpkg\\bild.ffpkg: ffpkg <m>\\qb_ffpkg\\bild.ffpkg: UFS2 superblock has bad cg_count: 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_superblock",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: cannot read the inode of data: inode number 4294967295 is out of range (image has 3072 inodes)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_inode_lesen",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: cannot read the inode of data: inode number 4294967295 is out of range (image has 3072 inodes)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_inode_nummer",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: directory data: directory entry at offset 0 has invalid record length 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_eintragslaenge",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: directory data: the image's directories add up to more than 2147483648 bytes: the image is damaged",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_ordner_zu_gross",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: directory data: directory inode 3 holds a name that contains a NUL (bytes 00)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_name_nul",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: directory data: directory inode 3 holds a name that is not UTF-8 (bytes ff)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_name_utf8",
+true
+],
+[
+"fehler",
+"<m>\\qb_ffpkg\\bild.ffpkg: ffpkg <m>\\qb_ffpkg\\bild.ffpkg holds no files",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ufs2_leer",
+true
+],
+[
+"fehler",
+"<m>\\qb_ffpkg\\kurz.ffpkg: io: failed to fill whole buffer",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_datei_endet",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: the root directory: directory entry at offset 0 has invalid record length 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_stamm",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: directory data: directory entry at offset 0 has invalid record length 0",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ordner",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: <m>\\qb_exfat\\bild.exfat: exFAT sector shift 255 is out of range",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_sektor",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: <m>\\qb_exfat\\bild.exfat: exFAT cluster shift 255 is out of range for 512-byte sectors",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_cluster",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: <m>\\qb_exfat\\bild.exfat: exFAT heap ends at 0x611fe00, past the image's 0x6100000",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_datenbereich",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: <m>\\qb_exfat\\bild.exfat: exFAT FAT at 0x1fe010000 is past the image",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_fat",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: cluster 65535 is outside the volume's 1550 clusters",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_cluster_ausserhalb",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: the volume's directories add up to more than its 101580800 bytes: they overlap, so the image is damaged",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_ordner_zu_gross",
+true
+],
+[
+"fehler",
+"<m>\\qb_exfat\\bild.exfat: the root directory holds a name that contains a NUL (UTF-16 units 0064 0061 0074 0000)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_stamm_name_nul",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_exfat\\bild.exfat: directory data holds a name that contains a NUL (UTF-16 units 0061 002e 0062 0000 0000)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_ordner_name_nul",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_exfat\\bild.exfat: data/a.bin claims 4294967295 bytes, more than the volume's 101580800",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_exfat_datei_zu_gross",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\cnt_zufall.pkg: CNT claims 3011866607 entries (at most 4096 accepted)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_cnt_eintraege",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\cnt_echt_rest.pkg: CNT claims 4398046511104 bytes (at most 1073741824 accepted)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_cnt_bytes",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\fih_zufall.pkg: FIH outer image range overflows",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_fih_ueberlauf",
+true
+],
+[
+"fehler",
+"<m>\\qd_magie\\cnt_nullen.pkg: the PS4 package has no usable content ID",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_ohne_cid",
+true
+],
+[
+"fehler",
+"<m>\\qe_ps4k\\bild.pkg: this PS4 package holds no image, so it has no files to read",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_ohne_abbild",
+true
+],
+[
+"fehler",
+"<m>\\qe_ps4k\\bild.pkg: the PS4 package's image has no PFS superblock",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_ohne_superblock",
+true
+],
+[
+"fehler",
+"<m>\\qe_ps4k\\bild.pkg: the PS4 package's image has no pfs_image.dat",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_ohne_pfs_image",
+true
+],
+[
+"fehler",
+"<m>\\qe_ps4k\\bild.pkg: this PS4 package isn't made with the usual all-zero passcode, or it is damaged, so its files can't be read",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_passcode",
+true
+],
+[
+"fehler",
+"<m>\\qe_ps4k\\bild.pkg: this PS4 update is a delta update: it holds differences from the previous version, not files, so it can't be read or merged here",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ps4_delta",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: ffpkg <m>\\qd_nn_ffpkg\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data (unknown type)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonderdatei_zeile",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: ffpkg <m>\\qd_nn_ffpkg\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data (unallocated inode)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_frei",
+true
+],
+[
+"fehler",
+"<m>\\qd_nn_ffpkg\\bild.ffpkg: ffpkg <m>\\qd_nn_ffpkg\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data (unknown type)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_unbekannt",
+true
+],
+[
+"folgezeilen",
+"add <m>\\qc_aendern\\neu.bin as ../x.bin: \"../x.bin\" is not a valid game path",
+"ps5pkg.forge_vorab_hinzu",
+"ps5pkg.forge_aendern_grund_kein_spielpfad",
+true
+],
+[
+"folgezeilen",
+"add <m>\\qc_aendern\\neu.bin as eboot.bin/x.bin: eboot.bin is a file",
+"ps5pkg.forge_vorab_hinzu",
+"ps5pkg.forge_aendern_grund_datei",
+true
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 99999999 bytes, over the 67108864 bytes read for a check",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_zu_gross",
+false
+],
+[
+"zeilen",
+"AMPR: ampr_emu.index does not read (damaged): 352 bytes, path index: record 3 is unreachable by its probe chain",
+"ps5pkg.forge_ampr_index_kaputt",
+"ps5pkg.forge_index_grund_unerreichbar",
+false
+],
+[
+"zeilen",
+"LZ4: 2 files both packed and on disk: 2 identical (plain copy kept): assets/a.dat, assets/b.dat",
+"ps5pkg.forge_packs_doppelt",
+"ps5pkg.forge_doppelt_gleich",
+false
+],
+[
+"fehler",
+"D:\\x\\spiel.pkg: not a PS5 package (no \\x7FFIH header)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_kein_ps5_paket",
+false
+],
+[
+"fehler",
+"D:\\x\\spiel.pkg: not a finalized PS5 package (no \\x7FFIH magic)",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_kein_fertiges_paket",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (symlink)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_verknuepfung",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (FIFO)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_fifo",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (character device)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_zeichengeraet",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (block device)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_blockgeraet",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (socket)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_socket",
+false
+],
+[
+"fehler",
+"D:\\x\\bild.ffpkg: ffpkg D:\\x\\bild.ffpkg holds 1 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot hold:\n  data/sonder (whiteout)",
+"ps5pkg.forge_sonderdateien_kopf",
+"ps5pkg.forge_sonder_whiteout",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it has no AMPRIDX3 header; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_laufzeit",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it has no AMPRIDX3 header; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_kennung",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: its header names another version or record size; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_version",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it lists no file; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_leer",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it lists more files or path bytes than the runtime takes; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_zu_viel",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: its hash table is not a power of two at least as large as its records; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_tabelle_groesse",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: its hash table overlaps its paths or is not 8-byte aligned; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_tabelle_lage",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it is shorter than its header says; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_zu_kurz",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: record 3's path is out of bounds or too long; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_eintrag_pfad",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/a.bin: its path has no NUL after it; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_kein_nul",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/lang.bin: the path is 1100 bytes long; the AMPR runtime takes paths under 1024 bytes (with /app0/); a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_pfad_lang",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/lang.bin: a name in the path is 300 bytes long; the AMPR runtime takes names of at most 255 bytes; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_name_lang",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /appX/data/a.bin: the path does not start with /app0/; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_kein_app0",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/a.bin: the path holds a NUL byte; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_pfad_nul",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data\\a.bin: the path holds a backslash (\\); a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_rueckstrich",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/../a.bin: the path has an empty, \".\" or \"..\" part; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_pfad_punkt",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: an empty hash slot is not zero; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_platz_nicht_null",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: a hash slot names no record or carries unknown flags; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_platz_fremd",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/a.bin: its hash slot holds another hash; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_hash",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: its hash table does not hold every record once; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_nicht_jeder",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: its hash table is too crowded to look every file up; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_zu_voll",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/A.bin and /app0/data/a.bin differ only in letter case; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_gross_klein",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: /app0/data/a.bin is not found through its hash; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_index_urteil_nicht_gefunden",
+false
+],
+[
+"zeilen",
+"readiness [warning] not met: ampr_emu.index for a libSceAmpr title (ampr_emu.index is not one the AMPR runtime accepts: it has no AMPRIDX3 header; a package, image or folder made from it carries one generated from its files)",
+"ps5pkg.forge_bereit_warnung",
+"ps5pkg.forge_punkt_ampr_index_beanstandet",
+false
 ]
 ],
 "gelesen": [
@@ -2142,6 +3314,11 @@ false
 "folgezeilen",
 "E:\\ (vfat) cannot hold a file over 4 GiB (5368709120 bytes needed)",
 "ps5pkg.forge_vorab_dateigrenze"
+],
+[
+"fehler",
+"install: D:\\x\\spiel.pkg is not a PS5 package (no \\x7FFIH, \\x7FCNT or \\x7FLIH header)",
+"ps5pkg.forge_kein_ps5_paket_kopf"
 ]
 ]
 }

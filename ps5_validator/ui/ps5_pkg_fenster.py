@@ -2603,6 +2603,13 @@ class Ps5PkgFenster:
         if aktion == AKTION_PRUEFEN:
             self._job_starten("pruefen", self._lauf_pruefen, info, "")
             return
+        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung: Auch "Extrahieren", "Konsole" und das Umwandeln ueber
+        # den Arbeitsordner fragen jetzt (Nachtrag 28.12.2026). Bis dahin fragten nur die Wege ueber Dump Forge
+        # (``_forge_bauen_starten``) - mit der Begruendung, ein Paket koenne nie halb geaendert sein; Forge legt sein Protokoll aber
+        # auch neben ein Paket (``forge._JOURNAL_FUER``). "Pruefen" sieht nur an und fragt nicht.
+        if not forge_weg and forge.aendern_unterbrochen(info.pfad):
+            self._wiederherstellen_dann_starten(info)
+            return
         if aktion == AKTION_KONSOLE:
             self._konsole_starten(info)
             return
@@ -2772,6 +2779,31 @@ class Ps5PkgFenster:
                      "sony_metadaten": sony_metadaten}
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
 
+    def _wiederherstellen_dann_starten(self, info: "wz.PaketInfo") -> None:
+        """Hauptfaden: fragen, Dump Forge wiederherstellen lassen, die Quelle neu lesen - danach beginnt STARTEN von vorn.
+
+        Fuer die Wege, die nicht ueber Dump Forge gehen ("Extrahieren", "Konsole", Umwandeln ueber den Arbeitsordner): derselbe Auftrag
+        "wiederherstellen" wie vor dem Bau, nur dass danach nicht der Bau gerufen wird, sondern :meth:`_starten` - mit allen Pruefungen
+        und Rueckfragen am wiederhergestellten Stand. Wiederherstellen kann nur Dump Forge: Fehlt seine Befehlszeile, steht das als
+        Grund da, und die Quelle wird in diesem Zustand nicht verwendet.
+        """
+        if not self._werkzeug_forge():
+            name = os.path.basename(os.path.normpath(info.pfad))
+            self._fehler(self.t("ps5pkg.forge_unterbrochen_ohne_forge", name=name, journal=name + forge.JOURNAL_ENDUNG))
+            return
+        self._beim_start = []                   # Zeilen eines frueher abgebrochenen Starts gelten nicht mehr
+        if self._wiederherstellen_fragen(info):
+            arbeit = self._arbeitsordner()
+            # Was STARTEN jetzt ausfuehren wuerde: Nur dafuer gilt das Ja - ``_job_beendet`` beginnt danach nichts anderes von selbst.
+            wahl = self._start_wahl()
+            self._job_starten("wiederherstellen",
+                              lambda i, _ziel, _art: self._lauf_wiederherstellen(i, "", arbeit, danach="starten", wahl=wahl),
+                              info, "")
+
+    def _start_wahl(self) -> tuple:
+        """Was STARTEN gerade ausfuehren wuerde: Aktion, Ziel und Zielformat - fuer den Vergleich nach dem Wiederherstellen."""
+        return (self.aktion_var.get(), self.ziel_var.get().strip(), self.format_schluessel)
+
     def _wiederherstellen_fragen(self, info: "wz.PaketInfo") -> bool:
         """Vor dem Bau: Ein frueheres Aendern der Quelle mit Dump Forge wurde unterbrochen - soll Forge sie wiederherstellen?
 
@@ -2779,10 +2811,18 @@ class Ps5PkgFenster:
         das Protokoll abgeschlossen ist. Wiederherstellen aendert die Quelle (macht das halbe Aendern rueckgaengig) - deshalb nur nach
         Ja. Die Arbeit macht ein eigener Auftrag vor dem Bau (:meth:`_lauf_wiederherstellen`), mit zwei Zeilen im Protokoll.
 
+        Vor der Frage (Nachtrag 28.12.2026): Arbeitet gerade ein anderes Programm an der Datei - Dump Forge in einem anderen Fenster,
+        dessen Aendern noch laeuft -, wird nicht gefragt und nichts angefasst (:func:`forge.gebrauch_fehler`). Bis dahin stand das nur
+        als Warnung in der Frage; ein Wiederherstellen neben einem laufenden Aendern zerstoerte das Abbild.
+
         Returns:
             ``True`` bei Ja. Bei Nein startet nichts, und das Protokoll sagt, warum.
         """
         name = os.path.basename(os.path.normpath(info.pfad))
+        belegt = forge.gebrauch_fehler(info.pfad)
+        if belegt:
+            self._fehler(forge.fehler_verstaendlich(belegt, self.t))
+            return False
         if messagebox.askyesno(self.t("ps5pkg.forge_unterbrochen_titel"),
                                self.t("ps5pkg.forge_unterbrochen_frage", name=name, journal=name + forge.JOURNAL_ENDUNG),
                                parent=self.win):
@@ -2790,13 +2830,17 @@ class Ps5PkgFenster:
         self._protokoll(self.t("ps5pkg.forge_unterbrochen_log_nein", name=name))
         return False
 
-    def _lauf_wiederherstellen(self, info: "wz.PaketInfo", abbild: str, arbeit: str) -> None:
+    def _lauf_wiederherstellen(self, info: "wz.PaketInfo", abbild: str, arbeit: str, danach: str = "",
+                               wahl: "tuple | None" = None) -> None:
         """Arbeitsfaden: Dump Forge macht das unterbrochene Aendern der Quelle rueckgaengig, danach wird sie neu gelesen.
 
         Beide Schritte stehen im Protokoll - an der Quelle aendert sich nichts still. Das Ende traegt die neu gelesene Quelle (``neu``)
         und das Ziel des Baus, um den es ging (``abbild``: leer = Paket); ``_job_beendet`` uebernimmt sie und ruft den Bau noch einmal.
         ABBRECHEN beendet Forge; das Protokoll neben der Quelle bleibt dann meist liegen, und der naechste Start fragt wieder. War
         Forge schon fertig (das Protokoll ist weg), traegt das Ende ``neu_lesen``: Die Quelle wird neu gelesen, gebaut wird nicht.
+        ``danach="starten"``: Es ging nicht um einen Bau mit Dump Forge - ``_job_beendet`` ruft dann :meth:`_starten` von vorn
+        (:meth:`_wiederherstellen_dann_starten`), aber nur, wenn dann noch gewaehlt ist, was beim Ja gewaehlt war (``wahl``,
+        :meth:`_start_wahl`).
         """
         try:
             exe = self._werkzeug_forge()
@@ -2810,6 +2854,10 @@ class Ps5PkgFenster:
             else:
                 neu = wz.lesen(self._werkzeug(), info.pfad, arbeit, passcode=self._passcode(), popen_extra=extra)
             ende = {"ok": True, "neu": neu, "abbild": abbild}
+            if danach:
+                ende["danach"] = danach
+            if wahl is not None:
+                ende["wahl"] = wahl
         except wz.Fehler as exc:
             ende = self._ende_bei_fehler(exc)
         except Exception as exc:  # noqa: BLE001
@@ -4042,7 +4090,14 @@ class Ps5PkgFenster:
             # Nur wenn diese Quelle noch gewaehlt ist und das Quellfeld keine andere nennt (``_wahl_offen``: Dort steht schon eine
             # neue Quelle, die noch gelesen wird - STARTEN wiese das ab, Gegenlesen 28.12.2026). Sonst baut STARTEN, nicht dieser Auftrag.
             if self.aktuell is neu and not self._wahl_offen:
-                self._forge_bauen_starten(neu, job["ziel"], str(ende.get("abbild") or ""))
+                if ende.get("danach") == "starten":
+                    # Extrahieren, Konsole, Umwandeln ueber den Arbeitsordner: von vorn, am neuen Stand - aber nur, wenn noch gewaehlt
+                    # ist, was beim Ja gewaehlt war. Wer waehrend des Wiederherstellens Aktion, Ziel oder Zielformat umstellt, bekam
+                    # bis zum Gegenlesen am 28.12.2026 das Neue ohne eigenen Klick gestartet; jetzt beginnt es erst STARTEN.
+                    if ende.get("wahl") in (None, self._start_wahl()):
+                        self._starten()
+                else:
+                    self._forge_bauen_starten(neu, job["ziel"], str(ende.get("abbild") or ""))
             return
         if art == "bauen":
             self._staging_raeumen()

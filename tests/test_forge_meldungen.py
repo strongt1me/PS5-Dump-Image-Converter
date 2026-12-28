@@ -8,6 +8,10 @@ Umlauten in Dateinamen. Die Beispiele in ``forge_meldungen_beispiele.json`` sind
 Am selben Tag hat ein Gegenleser jeden Text gegen Forges Quelltext gehalten (15 Fehler, 6 Verdachtsfaelle: ein Satz kehrte den
 Sinn um, Zusaetze blieben englisch, Zeilen unter den Marken ``zstd:``/``LZ4:`` trafen nicht). Wortlaute, die kein Testspiel
 ausloest, stehen seitdem im Abschnitt ``gelesen`` der Beispiele - abgeschrieben aus Forges Quelltext, nicht gemessen.
+
+Eine zweite Messung am 28.12.2026 (12 831 Ausgabezeilen, 539 verschiedene Wortlaute an beschaedigten Abbildern, Paketen, Packs und
+``ampr_emu.index``) hat die Gruende gebracht, die bis dahin englisch im Satz standen; seitdem bleibt in keinem Beispiel ein englisches
+Fuellwort stehen. Ein Grund, den keine Liste kennt, bleibt weiter, wie Forge ihn schreibt.
 """
 from __future__ import annotations
 
@@ -131,9 +135,8 @@ class GemesseneWortlauteTests(unittest.TestCase):
 
     #: Englische Fuellwoerter, die in einem deutschen Satz nichts verloren haben (als ganzes Wort).
     ENGLISCH = re.compile(r"\b(the|is|are|not|with|from|its|has|have|cannot|can't|does|which|only|needs|keeping|leaving)\b")
-    #: Wo Forges Wortlaut mit Absicht stehen bleibt: die beiden Meldungen, die Forges eigenen Lesefehler zu einer ampr_emu.index
-    #: woertlich weitergeben ("3 bytes, not a path index: bad magic"). Bei einem Satz mit Grund zaehlt der Grund.
-    ENGLISCH_BLEIBT = {"ps5pkg.forge_ampr_index_kaputt", "ps5pkg.forge_punkt_ampr_index_beanstandet"}
+    #: Bis zur zweiten Messung blieb Forges Lesefehler zu einer ampr_emu.index woertlich stehen ("3 bytes, not a path index: bad
+    #: magic"); seitdem gibt es hier keine Ausnahme mehr.
 
     def test_im_deutschen_satz_steht_kein_englisches_fuellwort(self) -> None:
         de = _t("de")
@@ -142,8 +145,6 @@ class GemesseneWortlauteTests(unittest.TestCase):
         faelle += [(art, roh, grund) for art, roh, _schluessel, grund, _gemessen in BEISPIELE["gruende"]]
         self.assertGreater(len(faelle), 330)
         for art, roh, schluessel in faelle:
-            if schluessel in self.ENGLISCH_BLEIBT:
-                continue
             with self.subTest(roh=roh[:90]):
                 satz = _uebersetzen(art, roh, de)
                 self.assertEqual([], self.ENGLISCH.findall(satz), satz)
@@ -277,8 +278,8 @@ class WortlautTests(unittest.TestCase):
                                  fc.zeile_verstaendlich(marke + ": installing ampr-emu-ng 0.5.1 at fakelib/libSceAmpr.sprx", de))
                 self.assertEqual("AMPR EMU: fakelib/alt.sprx wird weggelassen.",
                                  fc.zeile_verstaendlich(marke + ": leaving out fakelib/alt.sprx", de))
-                self.assertEqual("⚠ AMPR EMU: ampr_emu.index lässt sich nicht lesen (beschädigt). Dump Forge meldet: 3 bytes, not a path "
-                                 "index: bad magic",
+                self.assertEqual("⚠ AMPR EMU: ampr_emu.index lässt sich nicht lesen (beschädigt). Dump Forge meldet: Größe in Bytes: 3; "
+                                 "kein Pfadindex (falsche Kennung am Dateianfang)",
                                  fc.zeile_verstaendlich(marke + ": ampr_emu.index does not read (damaged): 3 bytes, not a path index: "
                                                         "bad magic", de))
         self.assertEqual("XYZ: installing ampr-emu-ng 0.5.1 at fakelib/libSceAmpr.sprx",
@@ -301,12 +302,55 @@ class WortlautTests(unittest.TestCase):
                          "aus seinen Dateien",
                          fc.zeile_verstaendlich(name + "(the folder's ampr_emu.index is stale (0 listed missing, 1 unlisted, 0 sizes "
                                                 "differ; data/neu.bin is not listed): " + folge + ")", de))
-        self.assertIn("Dump Forge beanstandet die ampr_emu.index (Meldung: ampr_emu.index is not one the AMPR runtime accepts: a record "
-                      "runs past the file) – ein Paket,",
-                      fc.zeile_verstaendlich(name + "(ampr_emu.index is not one the AMPR runtime accepts: a record runs past the file; "
+        self.assertIn("Dump Forge beanstandet die ampr_emu.index (Meldung: die AMPR-Laufzeit nimmt die ampr_emu.index so nicht an – ihr "
+                      "fehlt der Kopf mit der Kennung AMPRIDX3) – ein Paket,",
+                      fc.zeile_verstaendlich(name + "(ampr_emu.index is not one the AMPR runtime accepts: it has no AMPRIDX3 header; "
                                              + folge + ")", de))
+        self.assertIn("(Meldung: die AMPR-Laufzeit nimmt die ampr_emu.index so nicht an – a reason Forge added later) – ein Paket,",
+                      fc.zeile_verstaendlich(name + "(ampr_emu.index is not one the AMPR runtime accepts: a reason Forge added later; "
+                                             + folge + ")", de), "ein unbekannter Grund bleibt, wie Forge ihn schreibt")
         self.assertEqual("⚠ Vorabprüfung, Bedingung nicht erfüllt: ampr_emu.index for a libSceAmpr title (a verdict Forge added later)",
                          fc.zeile_verstaendlich(name + "(a verdict Forge added later)", de), "ein unbekanntes Urteil bleibt stehen")
+
+    def test_der_grund_zu_einer_beschaedigten_ampr_emu_index_ist_geschachtelt(self) -> None:
+        """Zweite Messung: "352 bytes, path index: record 3 has no slot" - Groesse, Teil der Datei, Befund; jeder Teil wird uebersetzt."""
+        de = _t("de")
+        kopf = "AMPR: ampr_emu.index does not read (damaged): "
+        self.assertEqual("⚠ AMPR EMU: ampr_emu.index lässt sich nicht lesen (beschädigt). Dump Forge meldet: Größe in Bytes: 352; Pfadindex: "
+                         "Eintrag 3 hat keinen Tabellenplatz", fc.zeile_verstaendlich(kopf + "352 bytes, path index: record 3 has no slot", de))
+        self.assertTrue(fc.zeile_verstaendlich(kopf + "352 bytes, path index: something Forge added later", de)
+                        .endswith("Größe in Bytes: 352; Pfadindex: something Forge added later"), "ein unbekannter Befund bleibt stehen")
+
+    def test_ein_beschaedigtes_abbild_nennt_seinen_grund(self) -> None:
+        """Der Rahmen ``<Abbild>: <Grund>`` steht als letzter Eintrag: Er uebersetzt nur den Grund, und nur einen, den er kennt."""
+        de = _t("de")
+        self.assertEqual("D:\\x\\bild.ffpfs: / (Inode 2) ist kein Verzeichnis",
+                         fc.fehler_verstaendlich("D:\\x\\bild.ffpfs: / (inode 2) is not a directory", de))
+        self.assertEqual("D:\\x\\spiel.pkg: Das Paket ist beschädigt (an Stelle 0x800ff fehlt der Container mit der Kennung \\x7FCNT).",
+                         fc.fehler_verstaendlich("D:\\x\\spiel.pkg: corrupt package: no \\x7FCNT container at 0x800ff", de))
+        for text in ("D:\\x\\bild.exfat: something Forge added later", "D:\\x\\bild.ffpkg: Zugriff verweigert. (os error 5)"):
+            self.assertEqual(text, fc.fehler_verstaendlich(text, de), "ein unbekannter Grund und ein Text des Betriebssystems bleiben")
+        self.assertEqual(fm.FEHLER[-1][1], "ps5pkg.forge_abbild_grund", "der Rahmen muss der letzte Eintrag bleiben")
+
+    def test_der_zweite_mehrzeilige_fehler(self) -> None:
+        """Sonderdateien in einem .ffpkg: ein eigener Kopf, je Datei eine Zeile; eine unbekannte Art bleibt stehen."""
+        roh = ("D:\\x\\b.ffpkg: ffpkg D:\\x\\b.ffpkg holds 2 special file(s) (symlinks, devices, FIFOs, sockets), which a package cannot "
+               "hold:\n  data/a (unknown type)\n  data/b (something new)")
+        self.assertEqual("D:\\x\\b.ffpkg: Das Abbild enthält Sonderdateien (Anzahl: 2; Verknüpfungen, Gerätedateien, FIFOs, Sockets), die ein "
+                         "Paket nicht aufnehmen kann:\n  data/a (unbekannte Art)\n  data/b (something new)", fc.fehler_verstaendlich(roh, _t("de")))
+
+    def test_gepackt_und_lose_zugleich_mit_beiden_teilen(self) -> None:
+        self.assertEqual("LZ4: Dateien, die gepackt und zugleich lose vorliegen: 3 – gleich: 2 (die lose Datei bleibt), verschieden: 1 (die "
+                         "gepackte Fassung wird genommen): a.dat, b.dat, c.dat",
+                         fc.zeile_verstaendlich("LZ4: 3 files both packed and on disk: 2 identical (plain copy kept), 1 different (packed copy "
+                                                "used): a.dat, b.dat, c.dat", _t("de")))
+
+    def test_absagen_beim_direkten_aendern(self) -> None:
+        """So antwortet Forge auf den Aufruf des Wiederherstellens (``edit --mkdir ... --check``) bei Abbildern, die es nur neu baut."""
+        de = _t("de")
+        self.assertEqual("Ein .pkg lässt sich nur neu bauen, nicht direkt ändern.", fc.fehler_verstaendlich("a .pkg can only be rebuilt, not edited in place", de))
+        self.assertIn("  Hinzufügen von D:\\neu.bin als ../x.bin: „../x.bin“ ist kein gültiger Pfad im Spiel",
+                      fc.fehler_verstaendlich("preflight failed:\n  add D:\\neu.bin as ../x.bin: \"../x.bin\" is not a valid game path", de))
 
     def test_die_geometrie_in_der_klammer_ist_die_des_schnellen_wegs(self) -> None:
         """Gegenlesen: Im deutschen Satz stand die Klammer hinter "ab" und las sich wie die Geometrie des Abbilds."""

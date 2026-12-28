@@ -323,10 +323,11 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--param-json-reparieren` | fehlerhafte `param.json` ohne Rückfrage reparieren (PS4-Spiel: die `param.json` entsteht aus der `param.sfo` – eine fehlende anlegen, die eigene des Spiels ohne gültige Title-ID ergänzen, eine unlesbare oder eine mit anderer Title-ID ersetzen) |
 | `--param-json-online` | Titel und Content-ID dafür im Netz nachschlagen |
 | `--quelle-loeschen` | die Quelle nach einem erfolgreich geprüften Lauf endgültig löschen (kein Papierkorb, keine Rückfrage); sie bleibt, wenn das Ergebnis fehlt, die Quelle sich während des Laufs geändert hat oder das Ergebnis sie ersetzt hat |
+| `--wiederherstellen` | ein Abbild, dessen früheres Ändern mit Dump Forge unterbrochen wurde (daneben liegt `<Abbild>.forge-undo`), vor dem Lauf von Dump Forge wiederherstellen lassen (keine Rückfrage); ohne den Schalter wird es mit Grund abgewiesen und nicht verändert |
 
-Die letzten sieben entscheiden Rückfragen, die `--yes` bewusst **nicht** beantwortet: Ein Schalter für
+Die letzten acht entscheiden Rückfragen, die `--yes` bewusst **nicht** beantwortet: Ein Schalter für
 Überschreib-Rückfragen soll nicht nebenbei den Weg wechseln, ein Asset-Pack unbrauchbar machen,
-Spieldateien entfernen, die Quelle löschen oder Daten ins Netz schicken.
+Spieldateien entfernen, die Quelle verändern oder löschen oder Daten ins Netz schicken.
 
 Rückgabewerte: `0` Erfolg · `1` Fehler oder Abbruch · `2` ungültige Argumente · `3` fehlende
 Administratorrechte · `4` nicht geprüft (Aufgabe 8 ohne die nötigen Rechte – kein Urteil über die Datei).

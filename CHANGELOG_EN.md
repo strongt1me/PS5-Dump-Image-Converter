@@ -13,6 +13,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **New:** The log says in the program's language whether a package keeps the game's own PlayGo layout and, if not, why.
 - **Changed:** If Dump Forge refuses a PS4 folder because its `param.sfo` names an update, the program explains the reason in its own language instead of only in English.
 - **Changed:** Dump Forge's other messages now appear in the program's language too: log lines, verification steps, errors and notes on a source, including the refusal of a PS4 package with non-ASCII file names. Only wordings the program does not know yet stay in English.
+- **Changed:** Dump Forge: the reasons inside its messages appear in the program's language too, for example for damaged images, packages, asset packs or a damaged `ampr_emu.index`, plus the refusals when editing in place. About 170 more wordings.
 - **Updated:** Kraken Mount 0.6.3 → 0.6.4: recognises PS4 games without a `CUSA` id too, “Cancel” also works on waiting installs, it no longer gets stuck when the PS5 installer does not answer, and copes with rest mode.
 - **Updated:** LibProsperoPkg 2.6.0 → 3.0.0, the tool behind “Read PS4 & PS5 PKG”. The display stays the same. Your own `LibProsperoPkg.dll` in the `libs` folder must now be version 3.0.0, otherwise the program uses the bundled one.
 - **Updated:** kstuff-ng-p2k 1.05.2 → 1.06.1: one file for firmware 1.00 to 14.42, it picks the matching mode itself.
@@ -40,11 +41,12 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** Task 8 recognises an `.ffpkg` that is cut off at the end.
 - **Fixed:** “Cancel” also works while a finished package or image is being copied to the target (PKG / FPKG, tasks 1 to 6), and the display keeps moving. Before, the copy ran to the end first.
 - **Fixed:** When unpacking an `.ffpkg` with umlauts or Japanese characters in the file names, the files keep the date from the image. Before, they carried the time of unpacking.
-- **Changed:** One part of a split archive (`game.7z.001`, `game.zip.001`) is refused as a source with the reason: extract it with 7-Zip first, then choose the game folder. Before, the message only said “not a folder” or “Not an archive”.
+- **Changed:** One part of a split archive (`game.7z.001`, `game.zip.001`) is refused as a source in every task with the reason: extract it with 7-Zip first, then choose the game folder or image from it. Before, task 6 gave no reason.
 - **Fixed:** “Delete source after success” deletes every part of a multi-part RAR archive; before, the other parts were left behind. A later part chosen as the source is refused with a pointer to the first part.
 - **Changed:** Task 5: if a folder holds nothing but archives, the message says why. The task takes archives only when they are chosen as the source themselves.
 - **Fixed:** If the old PS4 unpacker is still running, the program asks before it quits instead of cancelling it without a question.
-- **Changed:** All designs are easier to read: text stands out from its background by at least 4.5:1 (before: 2:1), also in the views for colour vision deficiency. Only “success” reaches about 4:1 for achromatopsia in two dark designs.
+- **Changed:** All designs are easier to read: text stands out from its background by at least 4.5:1 (before: 2:1), also in the views for colour vision deficiency.
+- **Changed:** Achromatopsia view in the designs “Futuristic” and “Calm Graphite”: “Cancel” and the other red buttons are now grey with white text instead of white. Only this way do success and warning texts both stay easy to read.
 - **New:** The diagnostics window points out that its report names folders of this computer including the user name, and the PS5's address. Check it before passing it on.
 - **Changed:** The space check is more accurate: archives by their unpacked size, and no working copies that do not exist. The program refuses a target inside the game folder before the start.
 - **Changed:** Security: the program starts Windows commands and Python only by their fixed path, never a file of the same name next to the EXE. Orbit Play starts without admin rights.
@@ -56,7 +58,13 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **New:** The batch conversion asks this question before the run, once per file, and restores right after Yes. After No it skips the file and builds the others.
 - **New:** The question comes on every route that builds something from an image – also without Dump Forge (image to image or folder) – and before all other questions. PKG / FPKG reads the file again after the restore.
 - **New:** After No a single run ends as cancelled, not as an error. A result that is already in the target then stays, and “Delete the source after success” also applies after the restore.
+- **New:** The question comes right after START, before the checks of the source; after the restore the source is checked again. On the PKG / FPKG page “Extract” and “Unpack to the PS5” ask too.
+- **New:** The batch conversion does not ask for an image it skips anyway because it is already in the target format. The log points it out.
+- **New:** Command line: with `--wiederherstellen` Dump Forge restores such an image before the run. Without the switch the program refuses it with the reason and changes nothing; an older result in the target stays.
+- **New:** Nothing is restored while another program is using the image or it is still changing, for example because Dump Forge is still working on it. The message names that program where it can be determined.
+- **New:** While Dump Forge restores, a small window with CANCEL is shown. As long as it is open, no second start begins (Ctrl+B) and the program does not quit (Ctrl+Q, closing); the window comes to the front instead.
 - **Fixed:** If a game folder holds links (junctions) or other entries that cannot be converted, the message shown when the source is read now lists those entries too. Before, it ended after the colon.
+- **Changed:** Spanish, Italian and French: 95 interface texts proofread and corrected.
 
 ---
 

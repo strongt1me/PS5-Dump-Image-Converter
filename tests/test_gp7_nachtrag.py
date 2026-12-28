@@ -207,7 +207,8 @@ class TeilarchivTests(_Ablage):
         for aufgabe in ("pack_folder", "batch_convert"):
             with self.subTest(aufgabe=aufgabe):
                 self.assertEqual("srccheck.teilarchiv|spiel.7z.001", stand._validate_source_path(teil, aufgabe))
-        self.assertTrue(stand._validate_source_path(teil, "pack_file").startswith("srccheck.wrong_extension"), "Aufgabe 3 wie bisher")
+        # Seit dem Nachtrag am 28.12.2026 nennt jede Aufgabe den Grund (``test_forge_unterbrochen_start.TeilarchivTests``).
+        self.assertEqual("srccheck.teilarchiv_abbild|spiel.7z.001", stand._validate_source_path(teil, "pack_file"))
         self.assertTrue(stand._validate_source_path(self._datei("spiel.001"), "pack_folder").startswith("srccheck.not_a_folder"))
         ordner = self.t / "spiel"
         ordner.mkdir()
