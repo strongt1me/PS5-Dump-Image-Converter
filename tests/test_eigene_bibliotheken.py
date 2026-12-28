@@ -26,12 +26,17 @@ from ps5_validator.utils import eigene_bibliotheken as eb   # noqa: E402
 
 PROJEKT = Path(__file__).resolve().parent.parent
 
+#: Der Dateiname der Huelle auf dieser Plattform - so sucht ``eb.kopie_taugt`` sie. Bis zum 28.12.2026 legten die Tests immer
+#: ``prosperopkg.exe`` an; unter Linux fand der Selbsttest die Huelle dann nicht, es blieb beim mitgelieferten Werkzeug, und drei
+#: Tests scheiterten dort (gemessen in WSL).
+PROGRAMM = "prosperopkg.exe" if sys.platform == "win32" else "prosperopkg"
+
 
 def _werkzeugordner_bauen(wo: Path) -> Path:
-    """Ein Werkzeugordner, wie ProsperoPkg-2.5/win-x64 einer ist."""
+    """Ein Werkzeugordner, wie ProsperoPkg-2.5/win-x64 (oder linux-x64) einer ist."""
     ordner = wo / "werkzeug"
     ordner.mkdir(parents=True)
-    (ordner / "prosperopkg.exe").write_bytes(b"MZ-werkzeug")
+    (ordner / PROGRAMM).write_bytes(b"MZ-werkzeug")
     (ordner / "LibProsperoPkg.dll").write_bytes(b"mitgeliefert" * 10)
     (ordner / "prosperopkg.runtimeconfig.json").write_text("{}", encoding="utf-8")
     return ordner
@@ -152,7 +157,7 @@ class EinsatzordnerTests(unittest.TestCase):
         self.assertEqual(b"meine-eigene",
                          (kopie / "LibProsperoPkg.dll").read_bytes())
         # Der Rest des Werkzeugs muss mitgekommen sein, sonst startet nichts.
-        self.assertEqual(b"MZ-werkzeug", (kopie / "prosperopkg.exe").read_bytes())
+        self.assertEqual(b"MZ-werkzeug", (kopie / PROGRAMM).read_bytes())
         self.assertTrue((kopie / "prosperopkg.runtimeconfig.json").is_file())
 
     def test_mitgeliefertes_werkzeug_bleibt_unberuehrt(self):
@@ -171,7 +176,7 @@ class EinsatzordnerTests(unittest.TestCase):
         (self.libs / "LibProsperoPkg.dll").write_bytes(b"meine-eigene")
         ordner = eb.einsatzordner(str(self.werkzeug), str(self.arbeit),
                                   str(self.libs))
-        marke = Path(ordner) / "prosperopkg.exe"
+        marke = Path(ordner) / PROGRAMM
         zeit = marke.stat().st_mtime_ns
         zweiter = eb.einsatzordner(str(self.werkzeug), str(self.arbeit),
                                    str(self.libs))
@@ -405,7 +410,7 @@ class VeralteteKopieTests(unittest.TestCase):
 
     def test_gleiche_fassung_wird_nicht_neu_gespiegelt(self):
         eb.einsatzordner(str(self.werkzeug), str(self.arbeit), str(self.libs))
-        marke = self.arbeit / eb.KOPIE_NAME / "prosperopkg.exe"
+        marke = self.arbeit / eb.KOPIE_NAME / PROGRAMM
         zeit = marke.stat().st_mtime_ns
         eb.einsatzordner(str(self.werkzeug), str(self.arbeit), str(self.libs))
         self.assertEqual(zeit, marke.stat().st_mtime_ns)

@@ -9,6 +9,17 @@
   an ``.exfat`` und ``.ffpkg`` gemessen, danach Inhalt Datei fuer Datei wie im unberuehrten Abbild).
 * **Teilreste (``.part``) nach einem abgebrochenen Neuschreiben** stoeren weder das Umwandeln noch ein zweites Aendern (gemessen);
   die Betriebspruefung kennt sie als Rest - hier nur festgehalten.
+* **Nachpruefung am echten Fenster (28.12.2026):** In der Sammelkonvertierung nach ``.pkg`` kam die Frage erst, wenn das Abbild
+  drankam - mitten im Lauf, nach dem Bericht je Spiel, und ein "Nein" endete als "Konvertierung fehlgeschlagen". Jetzt fragt die
+  Vorpruefung vor dem Lauf und stellt gleich wieder her; "Nein" ist ein Ueberspringer mit eigenem Grund (``SammelTests``).
+* **Was das halb geaenderte Abbild von sich sagt, gilt nicht (gemessen 28.12.2026, fuenf hart beendete Aenderungen):** ``inspect``
+  nannte dort eine Datei und 48 MB mehr, die es nach dem Wiederherstellen nicht gibt. Die Seite "7. PKG / FPKG" fragte aber erst nach
+  ihren uebrigen Rueckfragen und stellte im Bau wieder her. Jetzt ist das Wiederherstellen dort ein eigener Auftrag vor allem anderen:
+  danach wird die Quelle neu gelesen, und der Bau beginnt mit dem neuen Stand (``PaketFensterTests``).
+* **Die Wege ohne Dump Forge fragten nie (Nachpruefung 28.12.2026):** Abbild -> Abbild und Abbild -> Ordner gehen ueber die eigenen
+  Wege des Programms; sie lasen das halb geaenderte Abbild ohne ein Wort. Jetzt klaert der Einzellauf vor allen Rueckfragen
+  (``_unterbrochenes_vor_dem_lauf_klaeren``), die Sammelkonvertierung vor der gesammelten Frage nach AMPR EMU, DLC EMU und PlayGo
+  und in der Schleife bei jedem Zielformat (``SammelTests``).
 """
 from __future__ import annotations
 
@@ -53,7 +64,8 @@ KAPUTT = NICHT + "the undo journal " + BILD + ".forge-undo is damaged; the image
 NEUE_TEXTE = ("ps5pkg.forge_edit_nicht_abschliessbar", "ps5pkg.forge_journal_grund_keins", "ps5pkg.forge_journal_grund_andere_laenge",
               "ps5pkg.forge_journal_grund_beschaedigt", "ps5pkg.forge_journal_grund_unstimmig", "ps5pkg.forge_protokoll_bleibt",
               "ps5pkg.forge_unterbrochen_titel", "ps5pkg.forge_unterbrochen_frage", "ps5pkg.forge_unterbrochen_log_nein",
-              "ps5pkg.forge_unterbrochen_cli", "ps5pkg.forge_wiederherstellen_log", "ps5pkg.forge_wiederhergestellt_log")
+              "ps5pkg.forge_unterbrochen_cli", "ps5pkg.forge_wiederherstellen_log", "ps5pkg.forge_wiederhergestellt_log",
+              "ps5pkg.job_wiederherstellen")
 
 
 def _t(sprache: str = "de"):
@@ -277,7 +289,7 @@ class RestTests(unittest.TestCase):
 
 
 class PaketFensterTests(unittest.TestCase):
-    """Fenster "7. PKG / FPKG": vor dem Bau fragen, bei Ja stellt der Bau zuerst wieder her."""
+    """Fenster "7. PKG / FPKG": vor allem anderen fragen; bei Ja stellt ein eigener Auftrag wieder her, liest neu und ruft den Bau."""
 
     def setUp(self) -> None:
         self._temp = tempfile.TemporaryDirectory()
@@ -293,7 +305,10 @@ class PaketFensterTests(unittest.TestCase):
                                         ueberschreiben_var=types.SimpleNamespace(get=lambda: False))
         fenster._protokoll = fenster.protokoll.append
         fenster._werkzeug_forge = lambda: "forge.exe"
-        fenster._gepackt_verfahren = lambda info: ""
+        fenster._gepackt_verfahren = reihe.gepackt
+        reihe.gepackt.return_value = ""
+        fenster._arbeitsordner = lambda: self.ordner
+        fenster._lauf_wiederherstellen = reihe.lauf
         fenster._forge_dateiname = lambda info: "Spiel.pkg"
         fenster._forge_abbild_name = lambda info, abbild: "Spiel." + abbild
         fenster._platz_reicht = lambda *a, **k: True
@@ -307,34 +322,48 @@ class PaketFensterTests(unittest.TestCase):
         fenster._wiederherstellen_fragen = lambda info: pf.Ps5PkgFenster._wiederherstellen_fragen(fenster, info)
         return fenster, reihe
 
-    def _starten(self, antwort):
+    def _starten(self, antwort, abbild: str = ""):
         ziel = os.path.join(self.ordner, "ziel")
         os.makedirs(ziel, exist_ok=True)
         fenster, reihe = self._fenster()
         with mock.patch.object(pf.messagebox, "askyesno", return_value=antwort) as frage, \
                 mock.patch.object(pf.plattform, "temp_ordner_anlegen", side_effect=lambda p, z: tempfile.mkdtemp(prefix=p, dir=z)):
-            pf.Ps5PkgFenster._forge_bauen_starten(fenster, self.info, ziel)
+            pf.Ps5PkgFenster._forge_bauen_starten(fenster, self.info, ziel, abbild)
         return fenster, reihe, frage, ziel
 
     def test_ohne_protokoll_keine_frage(self) -> None:
         fenster, reihe, frage, _ziel = self._starten(True)
         frage.assert_not_called()
         reihe.job.assert_called_once()
-        self.assertIs(False, fenster._bau["wiederherstellen"])
+        self.assertEqual("bauen", reihe.job.call_args.args[0])
+        self.assertNotIn("wiederherstellen", fenster._bau, "der Bau selbst stellt nichts mehr wieder her")
 
-    def test_ja_legt_das_wiederherstellen_in_den_bau(self) -> None:
+    def test_ja_startet_zuerst_den_auftrag_wiederherstellen(self) -> None:
         Path(self.bild + fc.JOURNAL_ENDUNG).write_bytes(b"x")
-        fenster, reihe, frage, _ziel = self._starten(True)
+        fenster, reihe, frage, ziel = self._starten(True)
         titel, text = frage.call_args.args[:2]
         self.assertEqual(_t()("ps5pkg.forge_unterbrochen_titel"), titel)
         self.assertIn("„Spiel.exfat“", text)
         self.assertIn("„Spiel.exfat.forge-undo“", text)
         self.assertIn("Bei Nein bleibt alles, wie es ist", text)
         self.assertIn("Ändert Dump Forge die Datei gerade noch in einem anderen Fenster", text)
-        self.assertIs(True, fenster._bau["wiederherstellen"])
         reihe.job.assert_called_once()
-        self.assertEqual(["emulatoren", "job"], [name for name, _a, _k in reihe.mock_calls], "die Frage steht vor den uebrigen")
+        art, lauf, info, ziel_des_auftrags = reihe.job.call_args.args
+        self.assertEqual(("wiederherstellen", self.info, ziel), (art, info, ziel_des_auftrags))
+        # Nichts, was die Quelle liest oder den Bau vorbereitet, steht vor dem Wiederherstellen: Forges Angaben zum halb geaenderten
+        # Abbild nennen Dateien, die es danach nicht mehr gibt (gemessen 28.12.2026).
+        self.assertEqual(["job"], [name for name, _a, _k in reihe.mock_calls], "weder Packs noch Emulatoren noch Laufzeit vorher")
+        self.assertIsNone(fenster._bau)
+        self.assertEqual([], os.listdir(ziel), "kein Arbeitsordner, solange nicht gebaut wird")
         self.assertEqual([], fenster.protokoll)
+        lauf(self.info, ziel, "wiederherstellen")
+        reihe.lauf.assert_called_once_with(self.info, "", self.ordner)
+
+    def test_auch_der_weg_vom_paket_zum_abbild_behaelt_sein_ziel(self) -> None:
+        Path(self.bild + fc.JOURNAL_ENDUNG).write_bytes(b"x")
+        _fenster, reihe, _frage, ziel = self._starten(True, abbild="ffpkg")
+        reihe.job.call_args.args[1](self.info, ziel, "wiederherstellen")
+        reihe.lauf.assert_called_once_with(self.info, "ffpkg", self.ordner)
 
     def test_nein_startet_nichts_und_sagt_warum(self) -> None:
         Path(self.bild + fc.JOURNAL_ENDUNG).write_bytes(b"x")
@@ -364,31 +393,91 @@ class PaketFensterTests(unittest.TestCase):
         fenster._paket_behalten = lambda ende, paket, temp: ende
         return fenster
 
-    def test_der_bau_stellt_zuerst_wieder_her_und_zeigt_es(self) -> None:
+    def test_der_auftrag_stellt_wieder_her_und_liest_die_quelle_neu(self) -> None:
         reihenfolge: list = []
         fenster = self._bau_fenster()
-        temp, ziel = tempfile.mkdtemp(dir=self.ordner), tempfile.mkdtemp(dir=self.ordner)
-
-        def bauen(exe, quelle, ziel_datei, **kw):
-            reihenfolge.append("bauen")
-            Path(ziel_datei).write_bytes(b"\x7fFIH")
-            return fc.ForgeBau(pfad=ziel_datei)
+        neu = types.SimpleNamespace(pfad=self.bild)
+        wiederhergestellt = _t()("ps5pkg.forge_wiederhergestellt_log", name="Spiel.exfat")
 
         def wiederherstellen(exe, abbild, **kw):
             reihenfolge.append(("wiederherstellen", exe, abbild, sorted(kw)))
-            self.assertEqual([_t()("ps5pkg.forge_wiederherstellen_log", name="Spiel.exfat")], fenster.zeilen,
-                             "die Zeile steht im Protokoll, bevor Forge die Quelle anfasst")
+            self.assertEqual([], fenster.zeilen, "vor dem Erfolg steht nicht da, das Abbild sei wiederhergestellt")
 
-        with mock.patch.object(pf.forge, "bauen", side_effect=bauen), \
-                mock.patch.object(pf.forge, "wiederherstellen", side_effect=wiederherstellen):
-            ende = pf.Ps5PkgFenster._lauf_bauen_forge(fenster, self.info, ziel, {"temp": temp, "format": "pkg", "name": "Spiel.pkg",
-                                                                               "wiederherstellen": True})
-        self.assertTrue(ende["ok"], ende)
-        self.assertEqual([("wiederherstellen", "forge.exe", self.bild, ["abbruch", "popen_extra"]), "bauen"], reihenfolge)
-        self.assertEqual([_t()("ps5pkg.forge_wiederherstellen_log", name="Spiel.exfat"),
-                          _t()("ps5pkg.forge_wiederhergestellt_log", name="Spiel.exfat")], fenster.zeilen[:2])
+        def lesen(exe, pfad, arbeit, **kw):
+            reihenfolge.append(("lesen", exe, pfad, arbeit, sorted(kw)))
+            self.assertEqual([wiederhergestellt], fenster.zeilen, "gelesen wird erst das wiederhergestellte Abbild")
+            return neu
 
-    def test_ohne_ja_fasst_der_bau_die_quelle_nicht_an(self) -> None:
+        with mock.patch.object(pf.forge, "wiederherstellen", side_effect=wiederherstellen), \
+                mock.patch.object(pf.forge, "lesen", side_effect=lesen):
+            pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, self.info, "ffpkg", "D:\\arbeit")
+        self.assertEqual([("wiederherstellen", "forge.exe", self.bild, ["abbruch", "popen_extra"]),
+                          ("lesen", "forge.exe", self.bild, "D:\\arbeit", ["abbruch", "popen_extra"])], reihenfolge)
+        self.assertEqual({"ok": True, "neu": neu, "abbild": "ffpkg"}, fenster._z["fertig"])
+
+    def test_scheitert_das_wiederherstellen_wird_nicht_neu_gelesen(self) -> None:
+        Path(self.bild + fc.JOURNAL_ENDUNG).write_bytes(b"x")          # bleibt liegen: Forge konnte es nicht auswerten
+        fenster = self._bau_fenster()
+        with mock.patch.object(pf.forge, "lesen") as gelesen, \
+                mock.patch.object(pf.forge, "wiederherstellen", side_effect=wz.Fehler(KEINS)):
+            pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, self.info, "", self.ordner)
+        gelesen.assert_not_called()
+        ende = fenster._z["fertig"]
+        self.assertFalse(ende["ok"])
+        self.assertNotIn("neu_lesen", ende, "die Quelle ist unveraendert - was das Fenster ueber sie weiss, gilt weiter")
+        self.assertIn("kein Protokoll zum Rückgängigmachen", fc.fehler_verstaendlich(ende["text"], _t("de")))
+        self.assertEqual([], fenster.zeilen, "ohne Erfolg steht nicht da, das Abbild sei wiederhergestellt")
+
+    def test_laesst_sich_die_quelle_danach_nicht_lesen_ist_es_ein_fehlschlag(self) -> None:
+        fenster = self._bau_fenster()
+        with mock.patch.object(pf.forge, "wiederherstellen"), \
+                mock.patch.object(pf.forge, "lesen", side_effect=wz.Fehler("unlesbar")):
+            pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, self.info, "", self.ordner)
+        self.assertEqual({"ok": False, "text": "unlesbar", "neu_lesen": True}, fenster._z["fertig"],
+                         "das Protokoll ist weg: Das Fenster liest die Quelle neu, statt den alten Stand zu behalten")
+        self.assertEqual([_t()("ps5pkg.forge_wiederhergestellt_log", name="Spiel.exfat")], fenster.zeilen,
+                         "wiederhergestellt ist das Abbild trotzdem - das steht da")
+
+    def test_war_forge_beim_abbrechen_schon_fertig_wird_die_quelle_neu_gelesen(self) -> None:
+        """``forge.wiederherstellen`` meldet nach ABBRECHEN "abgebrochen" - auch wenn Forge das Protokoll schon abgeschlossen hatte."""
+        for fertig in (True, False):
+            with self.subTest(forge_war_fertig=fertig):
+                journal = Path(self.bild + fc.JOURNAL_ENDUNG)
+                journal.write_bytes(b"x")
+                fenster = self._bau_fenster()
+                fenster._ende_bei_fehler = lambda exc: {"ok": True, "abgebrochen": True, "text": "abgebrochen"}
+
+                def wiederherstellen(_exe, _abbild, **_kw):
+                    if fertig:
+                        journal.unlink()
+                    raise wz.Fehler("abgebrochen")
+
+                with mock.patch.object(pf.forge, "wiederherstellen", side_effect=wiederherstellen), \
+                        mock.patch.object(pf.forge, "lesen") as gelesen:
+                    pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, self.info, "", self.ordner)
+                gelesen.assert_not_called()
+                self.assertEqual(fertig, bool(fenster._z["fertig"].get("neu_lesen")))
+                self.assertTrue(fenster._z["fertig"]["abgebrochen"])
+
+    def test_ein_paket_wird_danach_als_paket_gelesen(self) -> None:
+        """Weg Paket -> Abbild: Forge lehnt ein Paket mit Protokoll daneben ab (gemessen 28.12.2026). Neu gelesen wird es wie beim Waehlen
+        der Quelle - mit ffpfsc-pkg-tool; von Dump Forge gelesen stand es danach als Abbild in der Liste."""
+        paket = os.path.join(self.ordner, "Spiel.pkg")
+        Path(paket).write_bytes(b"paket")
+        info = types.SimpleNamespace(titel="Spiel", title_id="PPSA01557", pfad=paket, groesse=1000, ist_ordner=False)
+        fenster = self._bau_fenster()
+        fenster._werkzeug = lambda: "pkgtool.exe"
+        fenster._passcode = lambda: "PASS"
+        neu = types.SimpleNamespace(pfad=paket)
+        with mock.patch.object(pf.forge, "wiederherstellen") as wieder, mock.patch.object(pf.forge, "lesen") as forge_liest, \
+                mock.patch.object(pf.wz, "lesen", return_value=neu) as paket_liest:
+            pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, info, "exfat", "D:\\arbeit")
+        wieder.assert_called_once()
+        forge_liest.assert_not_called()
+        paket_liest.assert_called_once_with("pkgtool.exe", paket, "D:\\arbeit", passcode="PASS", popen_extra={})
+        self.assertEqual({"ok": True, "neu": neu, "abbild": "exfat"}, fenster._z["fertig"])
+
+    def test_der_bau_selbst_fasst_die_quelle_nicht_an(self) -> None:
         fenster = self._bau_fenster()
         temp, ziel = tempfile.mkdtemp(dir=self.ordner), tempfile.mkdtemp(dir=self.ordner)
 
@@ -397,21 +486,279 @@ class PaketFensterTests(unittest.TestCase):
             return fc.ForgeBau(pfad=ziel_datei)
 
         with mock.patch.object(pf.forge, "bauen", side_effect=bauen), mock.patch.object(pf.forge, "wiederherstellen") as wieder:
-            pf.Ps5PkgFenster._lauf_bauen_forge(fenster, self.info, ziel, {"temp": temp, "format": "pkg", "name": "Spiel.pkg"})
-        wieder.assert_not_called()
-
-    def test_scheitert_das_wiederherstellen_wird_nicht_gebaut(self) -> None:
-        fenster = self._bau_fenster()
-        temp, ziel = tempfile.mkdtemp(dir=self.ordner), tempfile.mkdtemp(dir=self.ordner)
-        with mock.patch.object(pf.forge, "bauen") as gebaut, \
-                mock.patch.object(pf.forge, "wiederherstellen", side_effect=wz.Fehler(KEINS)):
             ende = pf.Ps5PkgFenster._lauf_bauen_forge(fenster, self.info, ziel, {"temp": temp, "format": "pkg", "name": "Spiel.pkg",
                                                                                "wiederherstellen": True})
-        gebaut.assert_not_called()
-        self.assertFalse(ende["ok"])
-        self.assertIn("kein Protokoll zum Rückgängigmachen", fc.fehler_verstaendlich(ende["text"], _t("de")))
+        self.assertTrue(ende["ok"], ende)
+        wieder.assert_not_called()
+        self.assertEqual([], [z for z in fenster.zeilen if "wiederher" in z])
+
+    def _ende_fenster(self, ziel: str):
+        fenster = mock.Mock()
+        fenster.t = _t("de")
+        fenster._job = {"art": "wiederherstellen", "info": self.info, "ziel": ziel}
+        fenster._staging = []
+        fenster.zeilen = []
+        fenster._protokoll = fenster.zeilen.append
+        fenster._abbruch = False
+        fenster._wahl_offen = ""
+        fenster.aktuell = self.info
+        fenster.pakete = [self.info]
+        fenster._ergebnis_namen = {}
+        fenster._sperre = threading.Lock()
+        fenster._z = {"verworfen": set(), "lesen_laeuft": 0}
+        fenster._wiederhergestelltes_uebernehmen = (
+            lambda alt, ende: pf.Ps5PkgFenster._wiederhergestelltes_uebernehmen(fenster, alt, ende))
+        return fenster
+
+    def test_nach_dem_auftrag_gilt_die_neu_gelesene_quelle_und_der_bau_beginnt(self) -> None:
+        fenster = self._ende_fenster("D:\\ziel")
+        neu = types.SimpleNamespace(pfad=self.bild)
+        reihe = mock.Mock()
+        fenster._gelesen_uebernehmen = reihe.uebernehmen
+        reihe.uebernehmen.side_effect = lambda fertig, waehlen: setattr(fenster, "aktuell", fertig[0])
+        fenster._forge_bauen_starten = reihe.bauen
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": neu, "abbild": "ffpkg"})
+        self.assertEqual([mock.call.uebernehmen([neu], self.bild), mock.call.bauen(neu, "D:\\ziel", "ffpkg")], reihe.mock_calls,
+                         "erst die neu gelesene Quelle, dann der Bau mit ihr")
+        self.assertIsNone(fenster._job)
+        fenster._nach_erfolg.assert_not_called()
+        self.assertEqual([], fenster.zeilen)
+
+    def test_ist_inzwischen_eine_andere_quelle_gewaehlt_baut_der_auftrag_nicht(self) -> None:
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster.aktuell = types.SimpleNamespace(pfad="D:\\andere.exfat")
+        neu = types.SimpleNamespace(pfad=self.bild)
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": neu, "abbild": ""})
+        fenster._gelesen_uebernehmen.assert_called_once_with([neu], self.bild)
+        fenster._forge_bauen_starten.assert_not_called()
+
+    def test_nach_einem_gescheiterten_auftrag_wird_nicht_gebaut(self) -> None:
+        fenster = self._ende_fenster("D:\\ziel")
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": False, "text": KEINS})
+        fenster._forge_bauen_starten.assert_not_called()
+        fenster._gelesen_uebernehmen.assert_not_called()
+        fenster._lesen_starten.assert_not_called()
+        self.assertEqual(1, len(fenster.zeilen))
+        self.assertIn("kein Protokoll zum Rückgängigmachen", fenster.zeilen[0])
+
+    def test_nennt_das_quellfeld_schon_eine_andere_quelle_baut_der_auftrag_nicht(self) -> None:
+        """Im Feld steht schon eine neue Quelle, die noch gelesen wird (``_wahl_offen``): STARTEN wiese das ab - der Auftrag auch."""
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster._wahl_offen = "D:\\neu.exfat"
+        neu = types.SimpleNamespace(pfad=self.bild)
+        fenster._gelesen_uebernehmen.side_effect = lambda fertig, waehlen: setattr(fenster, "aktuell", fertig[0])
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": neu, "abbild": ""})
+        fenster._gelesen_uebernehmen.assert_called_once_with([neu], self.bild)
+        fenster._forge_bauen_starten.assert_not_called()
+
+    def test_nach_abbrechen_folgt_kein_bau_die_neue_quelle_gilt_trotzdem(self) -> None:
+        """ABBRECHEN kam, als der Auftrag gerade noch fertig wurde: Die Quelle ist wiederhergestellt und neu gelesen - gebaut wird nicht."""
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster._abbruch = True
+        neu = types.SimpleNamespace(pfad=self.bild)
+        fenster._gelesen_uebernehmen.side_effect = lambda fertig, waehlen: setattr(fenster, "aktuell", fertig[0])
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": neu, "abbild": ""})
+        fenster._gelesen_uebernehmen.assert_called_once_with([neu], self.bild)
+        fenster._forge_bauen_starten.assert_not_called()
+        self.assertEqual([_t()("ps4pkg.status_cancelled")], fenster.zeilen)
+
+    def test_ohne_neu_gelesene_quelle_liest_das_fenster_die_wiederhergestellte_selbst(self) -> None:
+        """Abbruch oder Lesefehler nach dem Wiederherstellen: Bliebe das alte Objekt, baute der naechste STARTEN ohne Frage mit dem
+        Stand des halb geaenderten Abbilds."""
+        for name, ende in (("abgebrochen", {"ok": True, "abgebrochen": True, "text": "Vorgang abgebrochen.", "neu_lesen": True}),
+                           ("lesefehler", {"ok": False, "text": "unlesbar", "neu_lesen": True})):
+            with self.subTest(name):
+                fenster = self._ende_fenster("D:\\ziel")
+                pf.Ps5PkgFenster._job_beendet(fenster, ende)
+                fenster._lesen_starten.assert_called_once_with([self.bild])
+                fenster._forge_bauen_starten.assert_not_called()
+                self.assertEqual(1, len(fenster.zeilen))
+                self.assertEqual(self.bild, fenster._wahl_offen, "bis sie neu gelesen ist, gilt die Quelle als noch nicht eingelesen")
+                self.assertGreater(fenster._z["wiederhergestellt"][self.bild], 0.0)
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster._z["verworfen"].add(self.bild)    # inzwischen in den Optionen aus der Liste genommen: nicht wieder einblenden
+        fenster.pakete = []
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": False, "text": "unlesbar", "neu_lesen": True})
+        fenster._lesen_starten.assert_not_called()
+        self.assertEqual("", fenster._wahl_offen)
+
+    def test_nach_aktualisieren_waehrend_des_auftrags_wird_die_quelle_trotzdem_neu_gelesen(self) -> None:
+        """AKTUALISIEREN leert die Liste und liest alles neu - womoeglich mitten im Wiederherstellen. Das alte Objekt steht dann nicht
+        mehr in der Liste; die Quelle ist aber nicht entfernt, und ihr Stand von eben gilt nicht (zweites Gegenlesen 28.12.2026)."""
+        for name, pakete in (("liste noch leer", []), ("schon neu eingetragen", [types.SimpleNamespace(pfad=self.bild)])):
+            with self.subTest(name):
+                fenster = self._ende_fenster("D:\\ziel")
+                fenster.pakete = pakete
+                pf.Ps5PkgFenster._job_beendet(
+                    fenster, {"ok": True, "abgebrochen": True, "text": "Vorgang abgebrochen.", "neu_lesen": True})
+                fenster._lesen_starten.assert_called_once_with([self.bild])
+
+    def test_was_der_anwender_inzwischen_gewaehlt_hat_bleibt_gewaehlt(self) -> None:
+        for name, aktuell, offen in (("andere Quelle in der Liste", types.SimpleNamespace(pfad="D:\\andere.exfat"), ""),
+                                     ("das Quellfeld nennt schon eine neue", None, "D:\\neu.exfat")):
+            with self.subTest(name):
+                fenster = self._ende_fenster("D:\\ziel")
+                if aktuell is not None:
+                    fenster.aktuell = aktuell
+                fenster._wahl_offen = offen
+                pf.Ps5PkgFenster._job_beendet(fenster, {"ok": False, "text": "unlesbar", "neu_lesen": True})
+                fenster._lesen_starten.assert_called_once_with([self.bild])
+                self.assertEqual(offen, fenster._wahl_offen)
+
+    def test_starten_baut_nicht_mit_dem_alten_objekt_solange_die_quelle_nicht_neu_gelesen_ist(self) -> None:
+        """Wiederhergestellt, aber das Neu-Lesen laeuft noch oder scheiterte wieder: STARTEN nahm das alte Objekt - und baute ohne
+        Frage mit Name, Platz und Empfehlungen des halb geaenderten Abbilds (zweites Gegenlesen 28.12.2026)."""
+        self.info.groesse_offen = False
+        for name, liest in (("liest noch", 1), ("wieder unlesbar", 0)):
+            with self.subTest(name):
+                fenster = self._ende_fenster("D:\\ziel")
+                fenster._uebergabe = None
+                fenster.vor_start = None
+                pf.Ps5PkgFenster._job_beendet(fenster, {"ok": False, "text": "unlesbar", "neu_lesen": True})
+                fenster._z["lesen_laeuft"] = liest
+                fenster._status.reset_mock()
+                pf.Ps5PkgFenster._starten(fenster)
+                fenster._pruefung_laeuft.assert_not_called()         # so weit kommt STARTEN nicht: Es nimmt ``aktuell`` gar nicht
+                fenster._forge_bauen_starten.assert_not_called()
+                if liest:
+                    fenster._status.assert_called_once_with(_t()("ps5pkg.wahl_liest"))
+                else:
+                    fenster._fehler.assert_called_once_with(_t()("ps5pkg.wahl_unlesbar", name=os.path.basename(self.bild)))
+
+    def test_am_ende_des_auftrags_wird_die_neu_gelesene_quelle_wirklich_gewaehlt(self) -> None:
+        """Mit der echten Uebernahme (``_gelesen_uebernehmen``): Das neu gelesene Objekt ersetzt das alte in der Liste und wird
+        ``aktuell`` - nur dann beginnt der Bau. Haengt daran, dass das Lesen den Pfad der Quelle woertlich uebernimmt."""
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster._cover_ordner = []
+        fenster._gelesen_uebernehmen = lambda fertig, waehlen: pf.Ps5PkgFenster._gelesen_uebernehmen(fenster, fertig, waehlen)
+        fenster._paket_waehlen = lambda gewaehlen_info, aus_liste=False: setattr(fenster, "aktuell", gewaehlen_info)
+        neu = types.SimpleNamespace(pfad=self.bild, arbeit="")
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": neu, "abbild": "exfat"})
+        self.assertEqual([neu], fenster.pakete)
+        self.assertIs(neu, fenster.aktuell)
+        fenster._forge_bauen_starten.assert_called_once_with(neu, "D:\\ziel", "exfat")
+
+    def _lese_fenster(self):
+        fenster = mock.Mock()
+        fenster.t = _t("de")
+        fenster._sperre = threading.Lock()
+        fenster._schliesst = False
+        fenster._z = {"lesen_laeuft": 0, "verworfen": set(), "gelesen": [], "lesefehler": "", "wiederhergestellt": {}}
+        fenster._arbeitsordner.return_value = self.ordner
+        fenster._popen_extra.return_value = {}
+        return fenster
+
+    def _lesen(self, fenster, pfade: "list[str]", waehrenddessen=None) -> list:
+        """Das echte ``_lesen_starten`` samt Arbeitsfaden (hier im Aufrufer); zurueck kommt, was das Fenster uebernehmen wuerde."""
+        def lesen(_exe, pfad, _arbeit, popen_extra=None):
+            if waehrenddessen is not None:
+                waehrenddessen(pfad)
+            return types.SimpleNamespace(pfad=pfad, arbeit=pfad + ".cover")
+
+        with mock.patch.object(pf.threading, "Thread") as faden, mock.patch.object(pf.forge, "abbild_art", return_value="exfat"), \
+                mock.patch.object(pf.forge, "lesen", side_effect=lesen):
+            pf.Ps5PkgFenster._lesen_starten(fenster, pfade)
+            faden.call_args.kwargs["target"]()
+        (fertig, _waehlen), = fenster._z["gelesen"]
+        self.assertEqual(0, fenster._z["lesen_laeuft"])
+        return fertig
+
+    def test_ein_lesen_das_vor_dem_ende_des_wiederherstellens_begann_gilt_nicht(self) -> None:
+        """AKTUALISIEREN (oder dieselbe Quelle noch einmal gewaehlt), waehrend Dump Forge wiederherstellt: Dieses Lesen kann den halb
+        geaenderten Stand zeigen. Kam es nach dem Auftrag an, ersetzte es die eben neu gelesene Quelle (zweites Gegenlesen)."""
+        andere = os.path.join(self.ordner, "Anderes.exfat")
+        fenster = self._lese_fenster()
+
+        def auftrag_endet(pfad: str) -> None:      # waehrend dieses Lesens holt der Takt das Ende des Auftrags ab
+            if pfad == self.bild:
+                fenster._z["wiederhergestellt"][self.bild] = time.monotonic() + 60.0
+
+        fertig = self._lesen(fenster, [self.bild, andere], auftrag_endet)
+        self.assertEqual([andere], [i.pfad for i in fertig], "nur das Abbild, das nicht gerade wiederhergestellt wurde")
+        fenster._cover_ordner_entfernen.assert_called_once_with([self.bild + ".cover"])
+
+    def test_ein_lesen_nach_dem_wiederherstellen_gilt(self) -> None:
+        """Das Neu-Lesen, das das Fenster am Ende des Auftrags selbst beginnt - auch im selben Augenblick wie die Marke."""
+        fenster = self._lese_fenster()
+        fenster._z["wiederhergestellt"][self.bild] = time.monotonic()
+        fertig = self._lesen(fenster, [self.bild])
+        self.assertEqual([self.bild], [i.pfad for i in fertig])
+        fenster._cover_ordner_entfernen.assert_called_once_with([])
+        # ein Fenster ohne den Eintrag (aeltere Vorrichtungen in anderen Tests) liest wie bisher
+        fenster = self._lese_fenster()
+        del fenster._z["wiederhergestellt"]
+        self.assertEqual([self.bild], [i.pfad for i in self._lesen(fenster, [self.bild])])
+
+    def test_ein_gemerkter_ergebnisname_gilt_nach_dem_wiederherstellen_nicht_mehr(self) -> None:
+        fenster = self._ende_fenster("D:\\ziel")
+        eigener = (os.path.normcase(os.path.abspath(self.bild)), "pkg", "{title}")
+        fremder = (os.path.normcase(os.path.abspath("D:\\andere.exfat")), "pkg", "{title}")
+        fenster._ergebnis_namen = {eigener: "Name vom halb geaenderten Abbild", fremder: "bleibt"}
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": True, "neu": types.SimpleNamespace(pfad=self.bild), "abbild": ""})
+        self.assertEqual({fremder: "bleibt"}, fenster._ergebnis_namen)
+        # nach einem gescheiterten Wiederherstellen (die Quelle ist unveraendert) bleibt der Name
+        fenster = self._ende_fenster("D:\\ziel")
+        fenster._ergebnis_namen = {eigener: "bleibt"}
+        pf.Ps5PkgFenster._job_beendet(fenster, {"ok": False, "text": KEINS})
+        self.assertEqual({eigener: "bleibt"}, fenster._ergebnis_namen)
+
+    def test_beim_schliessen_wird_auch_der_cover_ordner_eines_fertigen_auftrags_geraeumt(self) -> None:
+        """Der Auftrag war fertig, der Takt hatte sein Ende noch nicht abgeholt: Der Cover-Ordner der neu gelesenen Quelle blieb liegen."""
+        fenster = mock.Mock()
+        fenster._sperre = threading.Lock()
+        fenster._job = None
+        fenster._takt_id = None
+        fenster._cover_ordner = ["D:\\a"]
+        fenster._z = {"gelesen": [([types.SimpleNamespace(arbeit="D:\\b")], "")],
+                      "fertig": {"ok": True, "neu": types.SimpleNamespace(pfad=self.bild, arbeit="D:\\cover"), "abbild": ""}}
+        pf.Ps5PkgFenster._bei_zerstoerung(fenster, types.SimpleNamespace(widget=fenster.win))
+        fenster._cover_ordner_entfernen.assert_called_once_with(["D:\\a", "D:\\b", "D:\\cover"])
+        # das Ende eines anderen Auftrags traegt keine Quelle
+        fenster = mock.Mock()
+        fenster._sperre = threading.Lock()
+        fenster._job = None
+        fenster._takt_id = None
+        fenster._cover_ordner = []
+        fenster._z = {"gelesen": [], "fertig": {"ok": True, "pkg": "D:\\x.pkg"}}
+        pf.Ps5PkgFenster._bei_zerstoerung(fenster, types.SimpleNamespace(widget=fenster.win))
+        fenster._cover_ordner_entfernen.assert_called_once_with([])
+
+    def test_ist_das_fenster_schon_zu_raeumt_der_auftrag_den_cover_ordner_selbst(self) -> None:
+        for zu in (True, False):
+            with self.subTest(zu=zu):
+                fenster = self._bau_fenster()
+                fenster._schliesst = zu
+                neu = types.SimpleNamespace(pfad=self.bild, arbeit="D:\\cover")
+                with mock.patch.object(pf.forge, "wiederherstellen"), mock.patch.object(pf.forge, "lesen", return_value=neu):
+                    pf.Ps5PkgFenster._lauf_wiederherstellen(fenster, self.info, "", self.ordner)
+                fenster._cover_ordner_entfernen.assert_called_once_with(["D:\\cover"] if zu else [])
+
+    def test_waehrend_des_wiederherstellens_nennt_die_seite_dump_forge(self) -> None:
+        self.assertEqual("Dump Forge", pf.Ps5PkgFenster._werkzeug_name(mock.Mock(), "wiederherstellen", self.info))
+        self.assertEqual("LibProsperoPkg", pf.Ps5PkgFenster._werkzeug_name(mock.Mock(), "pruefen", self.info))
+
+    def test_der_auftrag_zeigt_was_er_tut_und_fragt_nicht_nach_dem_loeschen(self) -> None:
+        fenster = mock.Mock()
+        fenster.t = _t("de")
+        fenster._sperre = threading.Lock()
+        fenster._z = {}
+        fenster._beim_start = ["Zeile eines Baus"]
+        fenster.zeilen = []
+        fenster._protokoll = fenster.zeilen.append
+        fenster.ERGEBNIS_ARTEN = pf.Ps5PkgFenster.ERGEBNIS_ARTEN
+        fenster._loeschen_vorbereiten = lambda art, info: pf.Ps5PkgFenster._loeschen_vorbereiten(fenster, art, info)
+        lauf = mock.Mock()
+        with mock.patch.object(pf.threading, "Thread") as faden:
+            pf.Ps5PkgFenster._job_starten(fenster, "wiederherstellen", lauf, self.info, "D:\\ziel")
+        fenster.g._quelle_loeschen_bestaetigen.assert_not_called()       # auch mit dem Haken "Quelle nach Erfolg loeschen"
+        self.assertNotIn("wiederherstellen", pf.Ps5PkgFenster.MELDUNG_ARTEN)
+        self.assertEqual("wiederherstellen", fenster._job["art"])
+        fenster.auftrag_var.set.assert_called_once_with(_t()("ps5pkg.job_wiederherstellen", name="Spiel [PPSA01557]"))
+        fenster._balken_wandern.assert_called_once_with(True)
         self.assertEqual([_t()("ps5pkg.forge_wiederherstellen_log", name="Spiel.exfat")], fenster.zeilen,
-                         "ohne Erfolg steht nicht da, das Abbild sei wiederhergestellt")
+                         "die Datei und was mit ihr geschieht; die Zeilen eines Baus gehoeren nicht dazu")
+        self.assertIs(lauf, faden.call_args.kwargs["target"])
+        self.assertEqual((self.info, "D:\\ziel", "wiederherstellen"), faden.call_args.kwargs["args"])
 
 
 class AufgabenTests(unittest.TestCase):
@@ -518,6 +865,618 @@ class AufgabenTests(unittest.TestCase):
         APP.PS5ConverterGUI._forge_umwandeln(gui, self.bild, self._temp.name, "Spiel", "pkg")
         gui._forge_wiederherstellen_klaeren.assert_not_called()
         gui._temp_ordner_anlegen.assert_called_once()
+
+
+class SammelTests(unittest.TestCase):
+    """Sammelkonvertierung nach ``.pkg``: Die Frage kommt vor dem Lauf, je Abbild hoechstens einmal; "Nein" ist ein Ueberspringer."""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.ordner = Path(self._temp.name)
+        self.ziel = self.ordner / "Ziel"
+        self.ziel.mkdir()
+
+    def _bild(self, name: str, unterbrochen: bool = True) -> str:
+        pfad = self.ordner / name
+        pfad.write_bytes(b"abbild")
+        if unterbrochen:
+            Path(str(pfad) + fc.JOURNAL_ENDUNG).write_bytes(b"x")
+        return str(pfad)
+
+    def _gui(self, antworten, cli: bool = False):
+        gui = AufgabenTests._gui(self, True, cli)
+        gui._ask_yesno_threadsafe = mock.Mock(side_effect=list(antworten))
+        gui._forge_befehlszeile = lambda: "forge.exe"
+        gui._forge_unterbrochen_stand = {}
+        gui._quellfakten_zwischen = {}
+        gui._forge_wiederherstellen_klaeren = (
+            lambda exe, quelle, **k: APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, exe, quelle, **k))
+        gui._batch_ueberschreiben = None
+        gui._batch_arbeitskopie_vorab = True          # Punkt 2 der Vorpruefung fragt dann nicht
+        gui._sony_metadaten_antwort = False           # Punkt 4 ebenso
+        gui._batch_zielname = lambda src, _fmt: Path(src).stem
+        gui._batch_unterbrochene_vorab_klaeren = (
+            lambda quellen, ziel, fmt: APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, quellen, ziel, fmt))
+        return gui
+
+    @staticmethod
+    def _stellt_wieder_her(_exe, abbild, **_k) -> None:
+        os.remove(abbild + fc.JOURNAL_ENDUNG)
+
+    @staticmethod
+    def _schluessel(pfad: str) -> str:
+        return os.path.normcase(os.path.abspath(pfad))
+
+    def test_die_vorpruefung_fragt_vor_dem_lauf_und_stellt_gleich_wieder_her(self) -> None:
+        a, b, c = self._bild("A.exfat"), self._bild("B.ffpkg"), self._bild("C.exfat", unterbrochen=False)
+        gui = self._gui([True, False])
+        with mock.patch.object(fc, "wiederherstellen", side_effect=self._stellt_wieder_her) as wieder:
+            self.assertTrue(APP.PS5ConverterGUI._batch_vorpruefung(gui, [a, b, c], str(self.ziel), "pkg"))
+        fragen = [k.args[1] for k in gui._ask_yesno_threadsafe.call_args_list]
+        self.assertEqual(2, len(fragen), "je unterbrochenem Abbild eine Frage - vor dem Lauf, nicht erst beim Abbild")
+        self.assertIn("„A.exfat“", fragen[0])
+        self.assertIn("„B.ffpkg“", fragen[1])
+        self.assertEqual([("forge.exe", a)], [k.args for k in wieder.call_args_list], "nach Ja sofort, nach Nein nicht")
+        self.assertEqual({self._schluessel(b): None}, gui._forge_unterbrochen_stand)
+        self.assertEqual([_t()("progress.log_taetigkeit", text=_t()("ps5pkg.forge_wiederherstellen_log", name="A.exfat")),
+                          _t()("ps5pkg.forge_wiederhergestellt_log", name="A.exfat") + "\n"], gui.protokoll,
+                         "die Zeile zu Nein schreibt erst die Schleife, beim Abbild")
+
+    def test_im_lauf_fragt_das_abbild_nicht_noch_einmal(self) -> None:
+        b = self._bild("B.ffpkg")
+        gui = self._gui([False])
+        with mock.patch.object(fc, "wiederherstellen") as wieder:
+            APP.PS5ConverterGUI._batch_vorpruefung(gui, [b, self._bild("C.exfat", unterbrochen=False)], str(self.ziel), "pkg")
+            eintrag = APP.PS5ConverterGUI._batch_unterbrochenes_klaeren(gui, b, b)
+            self.assertIs(False, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "forge.exe", b))
+        wieder.assert_not_called()
+        self.assertEqual(1, gui._ask_yesno_threadsafe.call_count, "eine Frage, vor dem Lauf")
+        grund = _t()("ps5pkg.forge_unterbrochen_log_nein", name="B.ffpkg")
+        self.assertEqual({"source": b, "output": "", "ok": False, "skipped": True, "skipped_unterbrochen": True, "detail": grund},
+                         eintrag, "nach Nein ein Ueberspringer mit eigenem Grund")
+        self.assertEqual([_t()("pkgquelle.log_uebersprungen", grund=grund) + "\n", _t()("log.auto.0088", v0=grund)], gui.protokoll)
+
+    def test_ein_gescheitertes_wiederherstellen_wird_im_lauf_nicht_wiederholt(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._gui([True])
+        with mock.patch.object(fc, "wiederherstellen", side_effect=wz.Fehler(KEINS)) as wieder:
+            APP.PS5ConverterGUI._batch_vorpruefung(gui, [a, self._bild("C.exfat", unterbrochen=False)], str(self.ziel), "pkg")
+            eintrag = APP.PS5ConverterGUI._batch_unterbrochenes_klaeren(gui, a, a)
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual(1, gui._ask_yesno_threadsafe.call_count)
+        self.assertIs(False, eintrag["ok"])
+        self.assertIs(False, eintrag["skipped"], "ein Fehlschlag, kein Ueberspringer")
+        self.assertIn("kein Protokoll zum Rückgängigmachen", eintrag["detail"])
+        self.assertNotIn("could not be settled", eintrag["detail"])
+        self.assertEqual(2, sum("kein Protokoll zum Rückgängigmachen" in z for z in gui.protokoll), "vor dem Lauf und beim Abbild")
+
+    def test_nach_dem_wiederherstellen_gilt_nichts_vorher_gelesenes_mehr(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._gui([True])
+        gui._quellfakten_zwischen = {self._schluessel(a): "halb geaendert", "anderes": "bleibt"}
+        with mock.patch.object(fc, "wiederherstellen", side_effect=self._stellt_wieder_her):
+            self.assertIs(True, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "forge.exe", a))
+        self.assertEqual({"anderes": "bleibt"}, gui._quellfakten_zwischen)
+        self.assertEqual({}, gui._forge_unterbrochen_stand, "nach dem Wiederherstellen ist nichts zu merken")
+
+    def test_nach_dem_wiederherstellen_wird_der_ergebnisname_neu_gebildet(self) -> None:
+        """Mit einer Namensvorlage hat die Vorpruefung den Namen schon aus den Angaben des halb geaenderten Abbilds gebildet: Bliebe er
+        gemerkt, hiesse das Ergebnis danach (zweites Gegenlesen 28.12.2026). Fremde Quellen und ein "Nein" aendern nichts."""
+        a, b = self._bild("A.exfat"), self._bild("B.exfat")
+        eigene = [(self._schluessel(a), fmt, "{title} [{title_id}]", "A") for fmt in ("pkg", "ffpfsc")]
+        fremde = (self._schluessel(b), "pkg", "{title} [{title_id}]", "B")
+        gui = self._gui([True])
+        gui._ausgabe_cache = dict.fromkeys(eigene, "Halb [PPSA00001]") | {fremde: "Bleibt [PPSA00002]"}
+        with mock.patch.object(fc, "wiederherstellen", side_effect=self._stellt_wieder_her):
+            self.assertIs(True, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "forge.exe", a))
+        self.assertEqual({fremde: "Bleibt [PPSA00002]"}, gui._ausgabe_cache)
+        gui = self._gui([False])
+        gui._ausgabe_cache = {fremde: "Bleibt [PPSA00002]"}
+        with mock.patch.object(fc, "wiederherstellen") as wieder:
+            self.assertIs(False, APP.PS5ConverterGUI._forge_wiederherstellen_klaeren(gui, "forge.exe", b))
+        wieder.assert_not_called()
+        self.assertEqual({fremde: "Bleibt [PPSA00002]"}, gui._ausgabe_cache)
+
+    def test_keine_frage_fuer_pakete_uebersprungene_ziele_andere_formate_und_ohne_fenster(self) -> None:
+        a, paket = self._bild("A.exfat"), self._bild("P.pkg")
+        (self.ziel / "A.pkg").write_bytes(b"alt")
+        faelle = {"ein Paket wird nicht neu gepackt": ([paket], "pkg", {}),
+                  "das Ziel wird uebersprungen": ([a], "pkg", {"_batch_ueberschreiben": False}),
+                  "anderes Zielformat": ([a], "ffpkg", {"_batch_ueberschreiben": True}),
+                  "ohne Fenster": ([a], "pkg", {"_cli_mode": True, "_batch_ueberschreiben": True})}
+        for name, (quellen, zielformat, werte) in faelle.items():
+            with self.subTest(name):
+                gui = self._gui([])
+                for attribut, wert in werte.items():
+                    setattr(gui, attribut, wert)
+                with mock.patch.object(fc, "wiederherstellen") as wieder:
+                    self.assertTrue(APP.PS5ConverterGUI._batch_vorpruefung(gui, quellen, str(self.ziel), zielformat))
+                gui._ask_yesno_threadsafe.assert_not_called()
+                wieder.assert_not_called()
+                self.assertEqual([], gui.protokoll)
+        # Gegenprobe: dieselbe Quelle, das Ziel wird ersetzt - dann wird gefragt
+        gui = self._gui([False])
+        gui._batch_ueberschreiben = True
+        APP.PS5ConverterGUI._batch_vorpruefung(gui, [a], str(self.ziel), "pkg")
+        self.assertEqual(1, gui._ask_yesno_threadsafe.call_count)
+
+    def test_ein_ausgelassenes_abbild_loest_keine_sony_frage_aus(self) -> None:
+        """Fenstermessung 28.12.2026: Die Vorpruefung las nach "Nein" trotzdem das halb geaenderte Abbild ("Pruefe Spiel 1 von 3")."""
+        b, c = self._bild("B.ffpkg"), self._bild("C.exfat", unterbrochen=False)
+        gui = self._gui([False])
+        gui._sony_metadaten_antwort = None            # Punkt 4 der Vorpruefung ist an
+        gui._quellfakten_der_quelle = mock.Mock(return_value=None)
+        gui._sony_metadaten_klaeren = mock.Mock(return_value=False)
+        with mock.patch.object(fc, "wiederherstellen"):
+            self.assertTrue(APP.PS5ConverterGUI._batch_vorpruefung(gui, [b, c], str(self.ziel), "pkg"))
+        self.assertEqual([c], [k.args[0] for k in gui._quellfakten_der_quelle.call_args_list],
+                         "gelesen wird nur, was auch umgewandelt wird")
+        self.assertEqual([_t()("progress.log_taetigkeit", text=_t()("status.batch_playgo_pruefen", nummer=2, gesamt=2))],
+                         gui.protokoll)
+
+    def test_abbrechen_in_der_frage_beendet_die_vorpruefung(self) -> None:
+        a, b = self._bild("A.exfat"), self._bild("B.exfat")
+        gui = self._gui([])
+        gui._ask_yesno_threadsafe = mock.Mock(side_effect=lambda *_a, **_k: setattr(gui, "is_running", False) or True)
+        with mock.patch.object(fc, "wiederherstellen") as wieder:
+            self.assertFalse(APP.PS5ConverterGUI._batch_vorpruefung(gui, [a, b], str(self.ziel), "pkg"))
+        wieder.assert_not_called()
+        self.assertEqual(1, gui._ask_yesno_threadsafe.call_count, "nach dem Abbruch keine weitere Frage")
+        self.assertEqual({}, gui._forge_unterbrochen_stand)
+
+    def test_ohne_fenster_ist_es_ein_fehlschlag_mit_grund(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._gui([], cli=True)
+        with mock.patch.object(fc, "wiederherstellen") as wieder:
+            eintrag = APP.PS5ConverterGUI._batch_unterbrochenes_klaeren(gui, a, a)
+        wieder.assert_not_called()
+        self.assertIs(False, eintrag["skipped"])
+        self.assertIn("Ohne Fenster ändert das Programm die Quelle nicht", eintrag["detail"])
+        self.assertEqual(1, len(gui.protokoll), gui.protokoll)
+
+    def test_der_weg_nach_pkg_klaert_bevor_er_die_quelle_liest(self) -> None:
+        """Aufgabe 6 und jeder andere Weg nach ``.pkg``: erst wiederherstellen, dann Forges Angaben lesen und nach Sonys Tabelle fragen."""
+        a = self._bild("A.exfat")
+        for antwort in (False, True):
+            with self.subTest(antwort=antwort):
+                ereignisse: list = []
+                gui = mock.Mock()
+                gui._t = _t("de")
+                gui.is_running = True
+                gui._ps4_kennung_grund = lambda _q: ""
+                gui._integration_gewaehlt = lambda: False
+                gui._forge_befehlszeile = lambda: "forge.exe"
+                gui._forge_wiederherstellen_klaeren = lambda exe, q: ereignisse.append(("klaeren", exe, q)) or antwort
+                gui._quellfakten_der_quelle = lambda q: ereignisse.append(("lesen", q))
+                gui._sony_metadaten_klaeren = lambda q, _f: bool(ereignisse.append(("sony", q)))
+                gui._quellgroesse_ermitteln = lambda _q: 0
+                gui._paket_ziel_stamm = lambda _q: "A"
+                gui._forge_umwandeln = mock.Mock(return_value=True)
+                self.assertIs(antwort, APP.PS5ConverterGUI._mode_zu_paket(gui, a, str(self.ziel)))
+                self.assertEqual([("klaeren", "forge.exe", a)] + ([("lesen", a), ("sony", a)] if antwort else []), ereignisse)
+                self.assertEqual(1 if antwort else 0, gui._forge_umwandeln.call_count)
+
+    def _schleife(self, quellen: "list[str]", antwort: bool, zielformat: str = "pkg", fenster: bool = False,
+                  ueberschreiben_echt: bool = False, wieder_effekt=None, quelle_loeschen: bool = False):
+        """Die echte Schleife der Sammelkonvertierung, der Bau selbst ersetzt. Mit ``fenster`` laufen auch die Fragen vor dem Lauf.
+
+        ``ueberschreiben_echt``: die echte Ueberschreib-Klaerung (sie raeumt ein altes Ergebnis weg). ``quelle_loeschen``: der Haken
+        "Quelle nach Erfolg loeschen" - was dem Loeschen uebergeben wuerde, steht in ``app.test_loeschen``.
+        """
+        import tkinter as tk
+        try:
+            wurzel = tk._default_root or tk.Tk()
+        except tk.TclError:
+            self.skipTest("Keine Anzeige verfuegbar")
+        wurzel.withdraw()
+        app = APP.PS5ConverterGUI(wurzel)
+        app._current_language = "de"
+        app.is_running, app.root = True, (mock.Mock() if fenster else None)
+        app._batch_sources = list(quellen)
+        app._lauf_quelle_loeschen = quelle_loeschen
+        app.test_loeschen = []
+        log: list = []
+        ereignisse: list = []
+
+        def umwandeln(_art, _fmt, src, dst):
+            ereignisse.append(("bau", os.path.basename(src)))
+            app.task_final_output_path = os.path.join(dst, Path(src).stem + "." + zielformat)
+            return True
+
+        def lesen(quelle):
+            """Forges Angaben zur Quelle (``inspect``) - "halb", solange das Protokoll der unterbrochenen Aenderung daneben liegt."""
+            ereignisse.append(("lesen halb" if os.path.exists(str(quelle) + fc.JOURNAL_ENDUNG) else "lesen", os.path.basename(quelle)))
+
+        def fragen(_titel, frage, *_a, **_k):
+            ereignisse.append(("frage", frage.split("“")[0].split("„")[-1]))
+            return antwort
+
+        with mock.patch.multiple(app, _get_runtime_temp_dir=lambda anlegen=True: str(self.ordner),
+                                 _get_selected_target_type=lambda *_a: zielformat, _batch_spiel_zeigen=mock.DEFAULT,
+                                 _quellfakten_der_quelle=lesen, _ps4_haken_abschalten=lambda *_a: False,
+                                 _batch_cover_vorladen=mock.DEFAULT, _append_to_log=lambda text, *a, **k: log.append(str(text)),
+                                 _set_status=lambda text, *a, **k: None,
+                                 _quellbericht_schreiben=lambda q: ereignisse.append(("bericht", os.path.basename(q))),
+                                 _conversion_block_reason=lambda *a, **k: "", _abbild_kennung_problem=lambda *_a: "",
+                                 _batch_arbeitskopien_raeumen=mock.DEFAULT,
+                                 _verify_output_artifact=lambda *a, **k: {"ok": True, "detail": "ok"},
+                                 _quelle_nach_erfolg_loeschen=lambda quelle, ergebnis, stempel: app.test_loeschen.append(
+                                     (os.path.basename(quelle), stempel)),
+                                 _execute_conversion_by_type=umwandeln, _forge_befehlszeile=lambda: "forge.exe",
+                                 _ask_yesno_threadsafe=fragen,
+                                 **({} if ueberschreiben_echt else {"_batch_ueberschreiben_klaeren": lambda *a, **k: True})), \
+                mock.patch.object(fc, "wiederherstellen", side_effect=wieder_effekt or self._stellt_wieder_her) as wieder:
+            ok = app._run_flexible_conversion("batch_convert", quellen[0], str(self.ziel))
+        return app, ok, log, ereignisse, wieder
+
+    def test_die_schleife_ueberspringt_nach_nein_und_baut_die_anderen(self) -> None:
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        app, ok, log, ereignisse, wieder = self._schleife([a, c], antwort=False)
+        wieder.assert_not_called()
+        self.assertTrue(ok, "ein bewusst ausgelassenes Abbild macht den Lauf nicht zum Fehlschlag")
+        self.assertEqual([("frage", "A.exfat"), ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse,
+                         "kein Bericht und kein Bau fuer das ausgelassene Abbild")
+        erstes, zweites = app.task_batch_results
+        self.assertEqual((False, True, True), (erstes["ok"], erstes["skipped"], erstes["skipped_unterbrochen"]))
+        self.assertTrue(zweites["ok"])
+        grund = _t()("ps5pkg.forge_unterbrochen_log_nein", name="A.exfat")
+        self.assertEqual(grund, erstes["detail"])
+        self.assertIn(_t()("pkgquelle.log_uebersprungen", grund=grund) + "\n", log)
+        self.assertIn(_t()("batch.skipped_summary_unterbrochen", count=1), log)
+        self.assertNotIn(_t()("batch.skipped_summary", count=1), log, "nicht der Grund 'lag schon im Zielformat vor'")
+        self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG), "nach Nein bleibt alles, wie es ist")
+
+    def test_nach_nein_bleibt_das_alte_ergebnis_liegen(self) -> None:
+        """Bis zum Gegenlesen am 28.12.2026 raeumte die Ueberschreib-Klaerung das alte Ergebnis weg, bevor das Abbild nach "Nein"
+        uebersprungen wurde - das alte war geloescht, und nichts Neues entstand."""
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        # Zielformat Dump-Ordner: Nur dort raeumt die Klaerung sofort (ein Ordner wird ersetzt, nicht aufgefuellt); eine Datei
+        # ersetzen die Wege erst am Schluss.
+        for name in ("A", "C"):
+            (self.ziel / name).mkdir()
+            (self.ziel / name / "alt.txt").write_bytes(b"altes Ergebnis " + name.encode())
+        app, ok, _log, ereignisse, wieder = self._schleife([a, c], antwort=False, zielformat="folder", ueberschreiben_echt=True)
+        wieder.assert_not_called()
+        self.assertTrue(ok)
+        self.assertEqual([("frage", "A.exfat"), ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse)
+        self.assertEqual(b"altes Ergebnis A", (self.ziel / "A" / "alt.txt").read_bytes(),
+                         "aus dem ausgelassenen Abbild entsteht nichts - sein altes Ergebnis bleibt")
+        self.assertFalse((self.ziel / "C").exists(), "der Ordner, der neu gebaut wird, ist wie bisher weggeraeumt (ohne Fenster ohne Frage)")
+        self.assertTrue(app.task_batch_results[0]["skipped_unterbrochen"])
+
+    def test_ein_ziel_das_stehen_bleibt_loest_keine_frage_aus(self) -> None:
+        """Die beiden Faelle, in denen die Ueberschreib-Klaerung ohne Frage ueberspringt - dort fragt auch niemand nach dem Protokoll.
+        Waechter: Sagt ``_batch_ziel_bleibt_ohne_frage`` Ja, muss ``_batch_ueberschreiben_klaeren`` ueberspringen (sonst wuerde ein
+        halb geaendertes Abbild ohne Frage gebaut)."""
+        klasse = APP.PS5ConverterGUI
+        a = self._bild("A.exfat")
+        ziel = self.ziel / "A.ffpfsc"
+
+        def gui(gemerkt, erzeugt=()):
+            g = mock.Mock()
+            g._t = _t("de")
+            g._batch_ueberschreiben = gemerkt
+            g._batch_erzeugte_ziele = set(erzeugt)
+            g._batch_zielname = lambda src, _fmt: Path(src).stem
+            return g
+
+        self.assertFalse(klasse._batch_ziel_bleibt_ohne_frage(gui(False), a, str(self.ziel), "ffpfsc"), "es liegt kein Ziel da")
+        ziel.write_bytes(b"alt")
+        for name, g, bleibt in (("Nein zum Ueberschreiben gilt schon", gui(False), True),
+                                ("noch nicht gefragt", gui(None), False), ("Ja zum Ueberschreiben", gui(True), False),
+                                ("dieser Lauf hat das Ziel geschrieben", gui(True, [os.path.normcase(os.path.abspath(ziel))]), True),
+                                ("unbekanntes Zielformat", gui(False), None)):
+            with self.subTest(name):
+                fmt = "ffpfsc" if bleibt is not None else "unbekannt"
+                self.assertIs(bool(bleibt), klasse._batch_ziel_bleibt_ohne_frage(g, a, str(self.ziel), fmt))
+                if bleibt:
+                    self.assertFalse(klasse._batch_ueberschreiben_klaeren(g, a, str(self.ziel), fmt))
+                    self.assertEqual(b"alt", ziel.read_bytes())
+        self.assertFalse(klasse._batch_ziel_bleibt_ohne_frage(gui(False), str(ziel), str(self.ziel), "ffpfsc"),
+                         "Ziel und Quelle sind dieselbe Datei")
+
+    def test_nach_nein_zum_ueberschreiben_fragt_die_schleife_nicht_nach_dem_protokoll(self) -> None:
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        (self.ziel / "A.pkg").write_bytes(b"altes Ergebnis")
+        app, _ok, _log, ereignisse, wieder = self._schleife([a, c], antwort=False, fenster=True, ueberschreiben_echt=True)
+        wieder.assert_not_called()
+        self.assertEqual(1, len([e for e in ereignisse if e[0] == "frage"]), "nur die Frage nach dem Ueberschreiben")
+        self.assertEqual([("bericht", "C.exfat"), ("bau", "C.exfat")], [e for e in ereignisse if e[0] in ("bericht", "bau")])
+        self.assertTrue(app.task_batch_results[0]["skipped_vorhanden"])
+        self.assertEqual(b"altes Ergebnis", (self.ziel / "A.pkg").read_bytes())
+
+    def test_nach_dem_wiederherstellen_in_der_schleife_gilt_ein_neuer_stempel_fuers_loeschen(self) -> None:
+        """"Quelle nach Erfolg loeschen": Der Stempel vom Anfang der Datei galt dem Abbild vor dem Wiederherstellen - mit ihm bliebe die
+        Quelle als "waehrend des Laufs geaendert" liegen."""
+        a = self._bild("A.exfat")
+
+        def stellt_wieder_her(_exe, abbild, **_k) -> None:
+            with open(abbild, "ab") as datei:
+                datei.write(b" und wieder wie vorher")
+            os.remove(abbild + fc.JOURNAL_ENDUNG)
+
+        app, ok, _log, _ereignisse, wieder = self._schleife([a], antwort=True, wieder_effekt=stellt_wieder_her, quelle_loeschen=True)
+        self.assertTrue(ok)
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual([("A.exfat", APP.quelle_loeschen.stempel_nehmen(a))], app.test_loeschen)
+
+    def test_abbrechen_vor_dem_lauf_beendet_ihn_ohne_weitere_frage(self) -> None:
+        """ABBRECHEN waehrend der Frage vor dem Lauf: Bis zum Gegenlesen am 28.12.2026 fragte die Vorpruefung danach noch nach dem
+        Ueberschreiben."""
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        (self.ziel / "C.ffpfsc").write_bytes(b"altes Ergebnis")
+        import tkinter as tk
+        try:
+            wurzel = tk._default_root or tk.Tk()
+        except tk.TclError:
+            self.skipTest("Keine Anzeige verfuegbar")
+        wurzel.withdraw()
+        app = APP.PS5ConverterGUI(wurzel)
+        app._current_language = "de"
+        app.is_running, app.root = True, mock.Mock()
+        app._batch_sources = [a, c]
+        fragen: list = []
+
+        def frage(_titel, text, *_a, **_k):
+            fragen.append(text)
+            app.is_running = False                  # ABBRECHEN, waehrend die Frage offen ist
+            return True
+
+        with mock.patch.multiple(app, _get_runtime_temp_dir=lambda anlegen=True: str(self.ordner),
+                                 _get_selected_target_type=lambda *_a: "ffpfsc", _batch_spiel_zeigen=mock.DEFAULT,
+                                 _quellfakten_der_quelle=mock.DEFAULT, _ps4_haken_abschalten=lambda *_a: False,
+                                 _batch_cover_vorladen=mock.DEFAULT, _append_to_log=lambda *a, **k: None,
+                                 _set_status=lambda *a, **k: None, _execute_conversion_by_type=mock.DEFAULT,
+                                 _forge_befehlszeile=lambda: "forge.exe", _ask_yesno_threadsafe=frage) as ersetzt, \
+                mock.patch.object(fc, "wiederherstellen") as wieder:
+            ok = app._run_flexible_conversion("batch_convert", a, str(self.ziel))
+        self.assertFalse(ok)
+        self.assertEqual(1, len(fragen), "nach ABBRECHEN kommt keine Frage mehr")
+        wieder.assert_not_called()
+        ersetzt["_quellfakten_der_quelle"].assert_not_called()
+        ersetzt["_execute_conversion_by_type"].assert_not_called()
+        self.assertEqual(b"altes Ergebnis", (self.ziel / "C.ffpfsc").read_bytes())
+
+    def test_die_schleife_stellt_vor_dem_bericht_wieder_her(self) -> None:
+        a = self._bild("A.exfat")
+        _app, ok, log, ereignisse, wieder = self._schleife([a], antwort=True)
+        self.assertTrue(ok)
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual([("frage", "A.exfat"), ("bericht", "A.exfat"), ("bau", "A.exfat")], ereignisse,
+                         "der Bericht je Spiel beschreibt das wiederhergestellte Abbild")
+        self.assertIn(_t()("ps5pkg.forge_wiederhergestellt_log", name="A.exfat") + "\n", log)
+
+    def test_nur_ausgelassene_abbilder_ergeben_keinen_erfolg(self) -> None:
+        a = self._bild("A.exfat")
+        _app, ok, log, ereignisse, _wieder = self._schleife([a], antwort=False)
+        self.assertFalse(ok)
+        self.assertEqual([("frage", "A.exfat")], ereignisse)
+        self.assertIn(_t()("batch.nothing_to_do_vorhanden"), log)
+        self.assertNotIn(_t()("batch.nothing_to_do"), log)
+
+    def test_auch_ohne_dump_forge_im_weg_ueberspringt_die_schleife_nach_nein(self) -> None:
+        """Abbild -> Abbild geht ueber die eigenen Wege des Programms: Bis 28.12.2026 fragte dort niemand, und das Abbild wurde gebaut."""
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        app, ok, log, ereignisse, wieder = self._schleife([a, c], antwort=False, zielformat="ffpfsc")
+        wieder.assert_not_called()
+        self.assertTrue(ok)
+        self.assertEqual([("frage", "A.exfat"), ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse)
+        erstes, zweites = app.task_batch_results
+        self.assertEqual((False, True, True), (erstes["ok"], erstes["skipped"], erstes["skipped_unterbrochen"]))
+        self.assertTrue(zweites["ok"])
+        self.assertIn(_t()("batch.skipped_summary_unterbrochen", count=1), log)
+        self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG), "nach Nein bleibt alles, wie es ist")
+
+    def test_andere_zielformate_stellen_wieder_her_bevor_die_gesammelte_frage_liest(self) -> None:
+        """Mit Fenster: erst fragen und wiederherstellen, dann liest die gesammelte Frage nach AMPR EMU, DLC EMU und PlayGo jede Quelle."""
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        _app, ok, log, ereignisse, wieder = self._schleife([a, c], antwort=True, zielformat="ffpfsc", fenster=True)
+        self.assertTrue(ok)
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual([("frage", "A.exfat"), ("lesen", "A.exfat"), ("lesen", "C.exfat"), ("bericht", "A.exfat"), ("bau", "A.exfat"),
+                          ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse, "nichts wird am halb geaenderten Abbild gelesen")
+        self.assertIn(_t()("ps5pkg.forge_wiederhergestellt_log", name="A.exfat") + "\n", log)
+
+    def test_ein_ausgelassenes_abbild_liest_die_gesammelte_frage_nicht(self) -> None:
+        a, c = self._bild("A.exfat"), self._bild("C.exfat", unterbrochen=False)
+        _app, ok, _log, ereignisse, wieder = self._schleife([a, c], antwort=False, zielformat="ffpfsc", fenster=True)
+        wieder.assert_not_called()
+        self.assertTrue(ok)
+        self.assertEqual([("frage", "A.exfat"), ("lesen", "C.exfat"), ("bericht", "C.exfat"), ("bau", "C.exfat")], ereignisse,
+                         "eine Frage, vor dem Lauf - und ueber das ausgelassene Abbild wird nichts gelesen")
+
+    def test_andere_zielformate_fragen_fuer_jedes_abbild_auch_fuer_ein_paket(self) -> None:
+        a, paket, heil = self._bild("A.exfat"), self._bild("P.pkg"), self._bild("H.ffpkg", unterbrochen=False)
+        gui = self._gui([True, False])
+        with mock.patch.object(fc, "wiederherstellen", side_effect=self._stellt_wieder_her) as wieder:
+            self.assertTrue(APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, [a, heil, paket], str(self.ziel), "ffpfsc"))
+        fragen = [k.args[1] for k in gui._ask_yesno_threadsafe.call_args_list]
+        self.assertEqual(2, len(fragen))
+        self.assertIn("„A.exfat“", fragen[0])
+        self.assertIn("„P.pkg“", fragen[1])       # ein Paket als Quelle wandelt Forge um - mit Protokoll daneben lehnt es ab
+        self.assertEqual([("forge.exe", a)], [k.args for k in wieder.call_args_list])
+        self.assertEqual({self._schluessel(paket): None}, gui._forge_unterbrochen_stand)
+        # ohne Fenster fragt niemand - die Schleife sagt beim Abbild, warum es scheitert
+        gui = self._gui([], cli=True)
+        self.assertTrue(APP.PS5ConverterGUI._batch_unterbrochene_vorab_klaeren(gui, [paket], str(self.ziel), "ffpfsc"))
+        gui._ask_yesno_threadsafe.assert_not_called()
+
+    def test_der_einzellauf_fragt_auf_jedem_weg_der_aus_der_quelle_baut(self) -> None:
+        a, heil = self._bild("A.exfat"), self._bild("H.exfat", unterbrochen=False)
+        klasse = APP.PS5ConverterGUI
+        for antwort in (True, False):
+            for aufgabe in ("unpack_to_exfat", "pack_file", "ffpkg_to_ffpfsc", "universal_convert", "ampr_manager",
+                            "unpack_to_game_folder", "exfat_to_folder"):
+                with self.subTest(aufgabe=aufgabe, antwort=antwort):
+                    gui = mock.Mock()
+                    gui._UNTERBROCHEN_NUR_LESEND = klasse._UNTERBROCHEN_NUR_LESEND
+                    gui._forge_befehlszeile = lambda: "forge.exe"
+                    gui._forge_wiederherstellen_klaeren = mock.Mock(return_value=antwort)
+                    self.assertIs(antwort, klasse._unterbrochenes_vor_dem_lauf_klaeren(gui, aufgabe, a))
+                    gui._forge_wiederherstellen_klaeren.assert_called_once_with("forge.exe", a, protokoll=False)
+        faelle = {"die Sammelkonvertierung klaert je Quelle selbst": ("batch_convert", a, "forge.exe"),
+                  "nur ansehen": ("inspect", a, "forge.exe"), "nur pruefen": ("dump_validator", a, "forge.exe"),
+                  "kein Protokoll daneben": ("universal_convert", heil, "forge.exe"),
+                  "ein Ordner": ("pack_folder", str(self.ordner), "forge.exe"),
+                  "ohne Befehlszeile laeuft der Weg wie bisher": ("universal_convert", a, "")}
+        for name, (aufgabe, quelle, exe) in faelle.items():
+            with self.subTest(name):
+                gui = mock.Mock()
+                gui._UNTERBROCHEN_NUR_LESEND = klasse._UNTERBROCHEN_NUR_LESEND
+                gui._forge_befehlszeile = lambda exe=exe: exe
+                self.assertIs(True, klasse._unterbrochenes_vor_dem_lauf_klaeren(gui, aufgabe, quelle))
+                gui._forge_wiederherstellen_klaeren.assert_not_called()
+
+    def _einzel_gui(self, antworten, cli: bool = False):
+        gui = self._gui(antworten, cli)
+        gui._UNTERBROCHEN_NUR_LESEND = APP.PS5ConverterGUI._UNTERBROCHEN_NUR_LESEND
+        return gui
+
+    def test_nein_im_einzellauf_ist_ein_abbruch_kein_fehlschlag(self) -> None:
+        """Wie die uebrigen Rueckfragen vor der Arbeit: kein Fehlerfenster, kein gescheiterter Lauf - die Zeile sagt, warum nichts entsteht."""
+        a = self._bild("A.exfat")
+        gui = self._einzel_gui([False])
+        self.assertIs(False, APP.PS5ConverterGUI._unterbrochenes_vor_dem_lauf_klaeren(gui, "exfat_to_folder", a))
+        self.assertIs(False, gui.is_running, "der Lauf endet als Abbruch")
+        self.assertEqual([_t()("ps5pkg.forge_unterbrochen_log_nein", name="A.exfat") + "\n"], gui.protokoll, "ohne [FEHLER] davor")
+        self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG))
+
+    def test_ein_gescheitertes_wiederherstellen_bleibt_im_einzellauf_ein_fehlschlag(self) -> None:
+        a = self._bild("A.exfat")
+        gui = self._einzel_gui([True])
+        with mock.patch.object(fc, "wiederherstellen", side_effect=wz.Fehler(KEINS)):
+            self.assertIs(False, APP.PS5ConverterGUI._unterbrochenes_vor_dem_lauf_klaeren(gui, "exfat_to_folder", a))
+        self.assertIs(True, gui.is_running)
+        self.assertEqual(1, len([z for z in gui.protokoll if z.startswith("[FEHLER]")]), gui.protokoll)
+        # ohne Fenster aendert das Programm die Quelle nicht: ein Fehlschlag mit Grund, kein Abbruch
+        gui = self._einzel_gui([], cli=True)
+        self.assertIs(False, APP.PS5ConverterGUI._unterbrochenes_vor_dem_lauf_klaeren(gui, "exfat_to_folder", a))
+        self.assertIs(True, gui.is_running)
+        self.assertEqual(["[FEHLER] " + _t()("ps5pkg.forge_unterbrochen_cli", name="A.exfat", journal="A.exfat.forge-undo") + "\n"],
+                         gui.protokoll)
+
+    def _einzellauf(self, antwort, *, quelle_loeschen: bool = False, wieder_effekt=None, cli: bool = False):
+        """Der echte Arbeitsfaden (``_run_engine_thread``), Aufgabe Abbild -> Spielordner; ersetzt sind nur Umgebung und Bau.
+
+        Im Ziel liegt schon ein Ordner ``Spiel`` - das alte Ergebnis. Die Frage nach dem Ueberschreiben wird mit Ja beantwortet,
+        die nach dem Wiederherstellen mit ``antwort``. Der Bau merkt sich, was er vorfindet (``gui.gesehen``), und scheitert.
+        """
+        a = self._bild("Spiel.exfat")
+        alt = self.ziel / "Spiel"
+        alt.mkdir()
+        (alt / "alt.txt").write_bytes(b"altes Ergebnis")
+        klasse = APP.PS5ConverterGUI
+        gui = klasse.__new__(klasse)
+        gui._current_language = "de"
+        gui.is_running = True
+        gui._cli_mode = cli
+        gui.protokoll, gui.status, gui.fragen, gui.gesehen = [], [], [], {}
+        gui._append_to_log = lambda text, *_a, **_k: gui.protokoll.append(str(text))
+        gui._set_status = lambda text, *_a, **_k: gui.status.append(str(text))
+        for name in ("_checkpoint_reste_raeumen", "_save_paths", "_save_runtime_checkpoint", "_reset_ui_after_task",
+                     "_speicher_beobachtung_starten", "_speicher_beobachtung_beenden", "_selbstziel_reste_entfernen",
+                     "_reste_nach_lauf", "_temp_reste_nach_aufgabe_abraeumen", "_hauptfaden_planen"):
+            setattr(gui, name, lambda *_a, **_k: None)
+        gui._snapshot_exit_cleanup_paths = lambda: set()
+        gui._archiv_schatten_vorbereiten = lambda *_a, **_k: True
+        gui._lauf_quelle_loeschen = quelle_loeschen
+        gui._ausgabe_stamm = lambda _src, standard, _fmt: standard
+        gui._abschlusspruefung = lambda *_a, **_k: {}
+        gui._write_task_report = lambda **_k: ""
+        gui._fehlergrund_ermitteln = lambda *_a: ""
+        gui._forge_befehlszeile = lambda: "forge.exe"
+        gui._werkzeug_popen_extra = lambda: {}
+        titel_wieder = _t()("ps5pkg.forge_unterbrochen_titel")
+
+        def frage(titel, _text, *_a, **_k):
+            gui.fragen.append(titel)
+            return antwort if titel == titel_wieder else True
+
+        def bau(src, _dst):
+            gui.gesehen.update(stempel=gui._lauf_quelle_stempel, altes_ergebnis=alt.exists(),
+                               protokoll=os.path.exists(src + fc.JOURNAL_ENDUNG))
+            return False                    # der Lauf endet hier als Fehlschlag - seine Erfolgspruefung gehoert nicht hierher
+
+        gui._ask_yesno_threadsafe = frage
+        gui._mode_exfat_to_folder = bau
+        with mock.patch.object(fc, "wiederherstellen", side_effect=wieder_effekt or self._stellt_wieder_her) as wieder:
+            gui._run_engine_thread("exfat_to_folder", a, str(self.ziel))
+        return gui, a, alt, wieder
+
+    def test_nach_nein_bleibt_im_einzellauf_das_alte_ergebnis_und_niemand_fragt_nach_dem_ueberschreiben(self) -> None:
+        """Abbild -> Spielordner raeumt das alte Ergebnis gleich nach dem Ja zum Ueberschreiben weg - bis zum Gegenlesen am 28.12.2026
+        noch vor der Frage nach dem Wiederherstellen: Nach "Nein" dort war es geloescht, und nichts Neues entstand."""
+        gui, a, alt, wieder = self._einzellauf(False)
+        wieder.assert_not_called()
+        self.assertTrue((alt / "alt.txt").exists(), "das alte Ergebnis ist geloescht, obwohl nichts Neues entsteht")
+        self.assertEqual([_t()("ps5pkg.forge_unterbrochen_titel")], gui.fragen, "eine Frage - die nach dem Wiederherstellen")
+        self.assertEqual({}, gui.gesehen, "gebaut wird nicht")
+        self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG))
+        self.assertIn(_t()("status.cancelled"), gui.status, "der Lauf endet als Abbruch")
+        self.assertEqual([_t()("ps5pkg.forge_unterbrochen_log_nein", name="Spiel.exfat") + "\n"],
+                         [z for z in gui.protokoll if "Spiel.exfat" in z])
+        self.assertFalse([z for z in gui.protokoll if z.startswith("[FEHLER]")], gui.protokoll)
+
+    def test_nach_ja_gilt_im_einzellauf_die_wiederhergestellte_quelle(self) -> None:
+        """Erst wiederherstellen, dann die Frage nach dem Ueberschreiben, dann der Stempel fuer "Quelle nach Erfolg loeschen": Mit dem
+        Stempel des halb geaenderten Abbilds galt die Quelle als waehrend des Laufs geaendert und blieb liegen."""
+        def stellt_wieder_her(_exe, abbild, **_k) -> None:
+            with open(abbild, "ab") as datei:
+                datei.write(b" und wieder wie vorher")
+            os.remove(abbild + fc.JOURNAL_ENDUNG)
+
+        gui, a, _alt, wieder = self._einzellauf(True, quelle_loeschen=True, wieder_effekt=stellt_wieder_her)
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual([_t()("ps5pkg.forge_unterbrochen_titel"), _t()("dialog.title.file_already_exists")], gui.fragen)
+        self.assertEqual({"stempel": APP.quelle_loeschen.stempel_nehmen(a), "altes_ergebnis": False, "protokoll": False}, gui.gesehen)
+        self.assertNotIn(_t()("status.cancelled"), gui.status)
+
+    def test_scheitert_das_wiederherstellen_bleibt_im_einzellauf_das_alte_ergebnis(self) -> None:
+        gui, a, alt, wieder = self._einzellauf(True, wieder_effekt=wz.Fehler(KEINS))
+        self.assertEqual(1, wieder.call_count)
+        self.assertEqual([_t()("ps5pkg.forge_unterbrochen_titel")], gui.fragen, "nach dem Ueberschreiben fragt dann niemand")
+        self.assertEqual(b"altes Ergebnis", (alt / "alt.txt").read_bytes())
+        self.assertEqual({}, gui.gesehen, "gebaut wird nicht")
+        self.assertNotIn(_t()("status.cancelled"), gui.status, "ein Fehlschlag, kein Abbruch")
+        self.assertEqual(1, len([z for z in gui.protokoll if z.startswith("[FEHLER]") and "Dump Forge" in z]), gui.protokoll)
+
+    def test_ohne_fenster_bleibt_im_einzellauf_das_alte_ergebnis(self) -> None:
+        """Kommandozeile: Das Programm aendert die Quelle nicht ungefragt - und loescht dann auch kein altes Ergebnis (``--yes``)."""
+        gui, a, alt, wieder = self._einzellauf(True, cli=True)
+        wieder.assert_not_called()
+        self.assertEqual([], gui.fragen)
+        self.assertEqual(b"altes Ergebnis", (alt / "alt.txt").read_bytes())
+        self.assertEqual({}, gui.gesehen, "gebaut wird nicht")
+        self.assertNotIn(_t()("status.cancelled"), gui.status, "ein Fehlschlag, kein Abbruch")
+        self.assertIn("[FEHLER] " + _t()("ps5pkg.forge_unterbrochen_cli", name="Spiel.exfat", journal="Spiel.exfat.forge-undo") + "\n",
+                      gui.protokoll)
+
+    def test_der_einzellauf_klaert_vor_allen_rueckfragen_und_vor_jeder_aufgabe(self) -> None:
+        """Quelltextpruefung der Reihenfolge im Arbeitsfaden - sein Verhalten messen die Tests mit ``_einzellauf`` und das echte Fenster."""
+        import inspect
+        text = inspect.getsource(APP.PS5ConverterGUI._run_engine_thread).replace("\r\n", "\n")
+        self.assertEqual(1, text.count("_unterbrochenes_vor_dem_lauf_klaeren("))
+        klaeren = text.index("unterbrochen_geklaert = self._unterbrochenes_vor_dem_lauf_klaeren(mode, src)")
+        for danach in ("self._lauf_quelle_stempel = (", "self._get_expected_output_path(mode, src, dst)",
+                       "dialog.title.file_already_exists", "self._altes_ergebnis_entfernen(output_exists_path)",
+                       "self._einbau_wirkungslos(mode, src)", "self._ampr_vor_dem_lauf_klaeren(mode, src)",
+                       "self._backport_vor_dem_lauf_klaeren(mode, src)", "self._playgo_vor_dem_lauf_klaeren(mode, src)",
+                       "self._quellbericht_ins_protokoll(mode, src)", "self._run_flexible_conversion(mode, src, dst)",
+                       "self._mode_ampr_manager(src, dst)", "self._mode_unpack_to_game_folder(src, dst)",
+                       "self._mode_exfat_to_folder(src, dst)"):
+            with self.subTest(danach):
+                self.assertLess(klaeren, text.index(danach))
+        # Die Aufgaben haengen an der Antwort: Nach "Nein" beginnt keine - und niemand fragt nach dem Ueberschreiben.
+        self.assertIn("self._get_expected_output_path(mode, src, dst) if unterbrochen_geklaert else None", text)
+        self.assertIn("            if not unterbrochen_geklaert:\n                success = False\n            elif mode in (", text)
+
+    def test_der_text_der_schlusszeile_steht_in_allen_sprachen(self) -> None:
+        for sprache in SPRACHEN:
+            with self.subTest(sprache=sprache):
+                text = STRINGS["batch.skipped_summary_unterbrochen"][sprache]
+                self.assertTrue(text.startswith("[INFO] {count} ") and text.endswith(").\n"), text)
+                self.assertIn("Dump Forge", text)
 
 
 _EXE = fc.werkzeug_suchen([str(PROJEKT)])

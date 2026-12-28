@@ -32973,6 +32973,8 @@ class PS5ConverterGUI:
         self._lauf_zielformat = self._get_selected_target_type()
         # "Sonys PlayGo-Tabelle holen?" einmal je Lauf (_sony_metadaten_klaeren) - eine Sammelkonvertierung fragt nicht je Spiel.
         self._sony_metadaten_antwort = None
+        # "Unterbrochenes Aendern wiederherstellen?" je Quelle hoechstens einmal je Lauf (_forge_wiederherstellen_klaeren).
+        self._forge_unterbrochen_stand = {}
         # Was Dump Forge ueber die Quelle sagt, auch: Beim Ziel .pkg entfaellt die Rueckfragenreihe, die den Zwischenspeicher sonst
         # leert - dann galten die Angaben des vorigen Laufs, obwohl der Spielordner sich geaendert hatte (16.12.2026).
         self._quellfakten_zwischen = {}
@@ -36855,6 +36857,18 @@ class PS5ConverterGUI:
             self._reset_ui_after_task()
             _interner_lauf_frueh_beenden()
             return
+        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``): klaeren, bevor irgendetwas
+        # anderes ueber die Quelle gefragt, gemerkt oder geloescht wird - auf jedem Weg (Nachpruefung 28.12.2026). Bis dahin fragten
+        # nur die Wege ueber Dump Forge; die eigenen Wege des Programms lasen das halb geaenderte Abbild ohne ein Wort. Hier, vor der
+        # Ueberschreib-Pruefung und vor dem Stempel fuer "Quelle nach Erfolg loeschen" (Gegenlesen 28.12.2026): Stand die Frage erst
+        # im Lauf, war ein altes Ergebnis nach "Nein" schon geloescht (Abbild -> Spielordner), und die wiederhergestellte Quelle galt
+        # als waehrend des Laufs geaendert und blieb liegen. Was herauskam, wertet der Lauf unten aus (``unterbrochen_geklaert``).
+        try:
+            unterbrochen_geklaert = self._unterbrochenes_vor_dem_lauf_klaeren(mode, src)
+        except Exception as exc:  # noqa: BLE001 - vor dem try/finally des Laufs: Der Faden darf hier nicht ohne Ende sterben
+            logger.exception("Unterbrochenes Aendern der Quelle nicht klaerbar")
+            self._append_to_log(self._t('log.auto.0088', v0=self._fehlertext_der_ausnahme(exc)))
+            unterbrochen_geklaert = False
         # Auf der Kommandozeile entscheidet allein der Schalter ``--quelle-loeschen`` (dort gibt es keine Rueckfrage).
         if getattr(self, "_cli_mode", False):
             self._lauf_quelle_loeschen = bool(getattr(self, "_cli_quelle_loeschen", False))
@@ -36873,7 +36887,8 @@ class PS5ConverterGUI:
         # Überschreib-Prüfung: existiert die Ausgabedatei bereits?
         # Wird im Hintergrund-Thread berechnet, Dialog im Haupt-Thread.
         # ------------------------------------------------------------------
-        output_exists_path = self._get_expected_output_path(mode, src, dst)
+        # Nach "Nein" oder einem gescheiterten Wiederherstellen beginnt nichts: Dann fragt auch niemand nach dem Ueberschreiben.
+        output_exists_path = self._get_expected_output_path(mode, src, dst) if unterbrochen_geklaert else None
         if output_exists_path and os.path.isdir(output_exists_path) \
                 and self._pfad_liegt_in(src, output_exists_path):
             # Die Quelle liegt IN dem Ordner, der als Ergebnis ersetzt wuerde:
@@ -36973,7 +36988,12 @@ class PS5ConverterGUI:
             # Bricht sie ab, nennt die Fehlermeldung knappen Speicher als
             # vermutliche Ursache. Beendet wird die Messung im finally.
             self._speicher_beobachtung_starten()
-            if mode in (
+            # Das unterbrochene Aendern der Quelle ist oben geklaert (``unterbrochen_geklaert``): Nach "Nein", oder wenn Forge nicht
+            # wiederherstellen kann, beginnt nichts - der Grund steht im Protokoll. "Nein" endet als Abbruch (``is_running`` ist dann
+            # schon ``False``), ein gescheitertes Wiederherstellen als Fehlschlag.
+            if not unterbrochen_geklaert:
+                success = False
+            elif mode in (
                 "pack_folder", "unpack_to_exfat", "pack_file", "ffpkg_to_ffpfsc",
                 "batch_convert", "universal_convert",
             ):
@@ -37528,10 +37548,24 @@ class PS5ConverterGUI:
             # Vorpruefung: Deren Frage nach der Arbeitskopie haengt davon ab.
             # Beim Zielformat .pkg wirkt kein Einbau, ein PS4-Paket bekommt keinen (seit 28.11.2026): Diese Quellen fragt der
             # Lauf nicht. Gerufen wird trotzdem - auch mit leerer Liste setzt es die Auswahl des vorigen Laufs zurueck.
+            # Abbilder mit unterbrochenem Aendern (``.forge-undo`` daneben) zuerst (Nachpruefung 28.12.2026): Die gesammelte Frage
+            # liest jede Quelle - nach dem Wiederherstellen, nicht am halb geaenderten Abbild. Was nach "Nein" ausgelassen wird, liest
+            # sie nicht. Beim Zielformat .pkg liest sie nichts; dort fragt die Vorpruefung (nach der Ueberschreibfrage). Nach
+            # ABBRECHEN kehrt die gesammelte Frage gleich zurueck (sie setzt nur noch zurueck), und der Lauf endet darunter.
+            if target_type != pkg_quelle.ZIEL_PAKET:
+                self._batch_unterbrochene_vorab_klaeren(sources, dst, target_type)
+            ausgelassen = getattr(self, "_forge_unterbrochen_stand", None)
+            ausgelassen = ausgelassen if isinstance(ausgelassen, dict) else {}
             self._batch_emulatoren_klaeren(
                 [] if target_type == pkg_quelle.ZIEL_PAKET else
                 [q for q in sources if not (str(q).lower().endswith(pkg_quelle.ENDUNG)
-                                            and self._pkg_quelle_lesen(q).plattform == pkg_quelle.PS4)])
+                                            and self._pkg_quelle_lesen(q).plattform == pkg_quelle.PS4)
+                 and os.path.normcase(os.path.abspath(str(q))) not in ausgelassen])
+            if not getattr(self, "is_running", True):
+                # ABBRECHEN waehrend der Fragen oben oder waehrend des Wiederherstellens: Danach kommt keine Frage mehr. Bis zum
+                # Gegenlesen am 28.12.2026 fragte die Vorpruefung dann noch nach dem Ueberschreiben, bevor die Schleife den Lauf beendete.
+                self._param_batch_aktiv = False
+                return False
             if not self._umhuellung_nach_den_rueckfragen(mode, src):
                 self._param_batch_aktiv = False
                 self.is_running = False                 # wie beim Start: ein Abbruch, kein Fehlschlag (Runde 2)
@@ -37719,6 +37753,22 @@ class PS5ConverterGUI:
                     })
                     all_ok = False
                     continue
+                # Neben dem Abbild liegt Forges Protokoll einer unterbrochenen Aenderung: klaeren, bevor ein altes Ergebnis weicht
+                # und bevor Bericht und Bau beginnen (_batch_unterbrochenes_klaeren) - bei jedem Zielformat, seit der Nachpruefung
+                # 28.12.2026 auch auf den Wegen ohne Dump Forge. Gefragt hat meist schon der Anfang des Laufs oder die Vorpruefung;
+                # dann gilt, was dort herauskam. Vor der Ueberschreib-Klaerung (Gegenlesen 28.12.2026): Sie raeumt ein altes Ergebnis
+                # gleich weg - nach "Nein" hier, oder ohne Fenster, war es dann geloescht, und nichts Neues entstand. Bleibt das Ziel
+                # ohnehin stehen (_batch_ziel_bleibt_ohne_frage), wird nicht gefragt: Der Ueberspringer darunter nennt den Grund.
+                if forge_cli.aendern_unterbrochen(candidate) and not self._batch_ziel_bleibt_ohne_frage(candidate, dst, target_type):
+                    eintrag = self._batch_unterbrochenes_klaeren(candidate, anzeige)
+                    if eintrag is not None:
+                        self.task_batch_results.append(eintrag)
+                        all_ok = all_ok and bool(eintrag.get("skipped"))
+                        continue
+                    if quellstempel is not None:
+                        # "Quelle nach Erfolg loeschen": Der Stempel von vorhin galt dem Abbild vor dem Wiederherstellen - mit ihm
+                        # bliebe die Quelle als "waehrend des Laufs geaendert" liegen.
+                        quellstempel = quelle_loeschen.stempel_nehmen(anzeige)
                 # Ueberschreiben klaeren, BEVOR gebaut wird. In den Aufgaben
                 # 1-4 und 6 macht das _launch_task; die Sammelkonvertierung
                 # kam dort nie an, weil _get_expected_output_path fuer
@@ -37791,7 +37841,9 @@ class PS5ConverterGUI:
             # Pakete, die kein Spiel sind (DLC, Update ohne Basis), haben einen dritten Grund (seit 28.11.2026; Messlauf T70: die
             # Schlusszeile nannte fuer zwei DLC und ein Update "bereits im Zielformat").
             paket_ohne = sum(1 for item in self.task_batch_results if item.get("skipped_paket"))
-            im_zielformat = uebersprungen - vorhanden - paket_ohne
+            # Abbilder, deren unterbrochenes Aendern der Anwender nicht wiederherstellen liess (seit 28.12.2026).
+            unterbrochen = sum(1 for item in self.task_batch_results if item.get("skipped_unterbrochen"))
+            im_zielformat = uebersprungen - vorhanden - paket_ohne - unterbrochen
             self._append_to_log(self._t('log.auto.0091', v0=succeeded, v1=len(sources)))
             if im_zielformat:
                 self._append_to_log(self._t('batch.skipped_summary', count=im_zielformat))
@@ -37799,10 +37851,12 @@ class PS5ConverterGUI:
                 self._append_to_log(self._t('batch.skipped_summary_vorhanden', count=vorhanden))
             if paket_ohne:
                 self._append_to_log(self._t('pkgquelle.uebersprungen_summe', count=paket_ohne))
+            if unterbrochen:
+                self._append_to_log(self._t('batch.skipped_summary_unterbrochen', count=unterbrochen))
             # Ein Lauf, in dem jede Quelle schon im Zielformat vorlag, hat nichts
             # zu tun gefunden - das als Erfolg zu melden waere irrefuehrend.
             if succeeded == 0 and uebersprungen == len(sources):
-                self._append_to_log(self._t('batch.nothing_to_do_vorhanden' if vorhanden
+                self._append_to_log(self._t('batch.nothing_to_do_vorhanden' if vorhanden or unterbrochen
                                             else 'pkgquelle.nichts_zu_tun' if paket_ohne and not im_zielformat
                                             else 'batch.nothing_to_do'))
                 all_ok = False
@@ -38547,7 +38601,7 @@ class PS5ConverterGUI:
             self._append_to_log(satz + "\n")
         return True
 
-    def _forge_wiederherstellen_klaeren(self, exe: str, quelle: str) -> bool:
+    def _forge_wiederherstellen_klaeren(self, exe: str, quelle: str, *, protokoll: bool = True) -> bool:
         """Ein frueheres Aendern der Quelle mit Dump Forge wurde unterbrochen: fragen, dann Forge wiederherstellen lassen.
 
         Neben einem Abbild, dessen ``edit`` hart beendet wurde, laesst Forge sein Protokoll liegen (``<Abbild>.forge-undo``) und lehnt
@@ -38555,6 +38609,11 @@ class PS5ConverterGUI:
         selbst. Wiederherstellen aendert die Quelle (macht das halbe Aendern rueckgaengig) - deshalb nur nach Ja, je Quelle; ohne
         Fenster (``--cli``) aendert das Programm sie nicht und sagt, warum. Beide Schritte stehen im Protokoll. Wie im Fenster
         "7. PKG / FPKG" (``Ps5PkgFenster._wiederherstellen_fragen``).
+
+        Je Quelle und Lauf hoechstens eine Frage und ein Versuch (``_forge_unterbrochen_stand``; Nachpruefung 28.12.2026): Die
+        Sammelkonvertierung fragt vor dem Lauf (``_batch_vorpruefung``), das Abbild selbst kommt spaeter dran - dann gilt, was vorhin
+        herauskam: ``None`` fuer "Nein", sonst Forges Grund fuer ein gescheitertes Wiederherstellen. ``protokoll=False`` laesst die
+        Zeile zu "Nein" weg - die Sammelkonvertierung schreibt sie beim Abbild, als Ueberspringer (``_batch_unterbrochenes_klaeren``).
 
         Returns:
             ``True``: wiederhergestellt, der Bau kann beginnen.
@@ -38564,25 +38623,173 @@ class PS5ConverterGUI:
         if getattr(self, "_cli_mode", False):
             self._append_to_log(self._t('log.auto.0088', v0=self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=journal)))
             return False
-        ja = self._ask_yesno_threadsafe(self._t("ps5pkg.forge_unterbrochen_titel"),
-                                        self._t("ps5pkg.forge_unterbrochen_frage", name=name, journal=journal))
-        if not self.is_running:
-            return False
-        if not ja:
+        schluessel = os.path.normcase(os.path.abspath(str(quelle)))
+        stand = getattr(self, "_forge_unterbrochen_stand", None)
+        if not isinstance(stand, dict):
+            stand = self._forge_unterbrochen_stand = {}
+        if schluessel not in stand:
+            ja = self._ask_yesno_threadsafe(self._t("ps5pkg.forge_unterbrochen_titel"),
+                                            self._t("ps5pkg.forge_unterbrochen_frage", name=name, journal=journal))
+            if not self.is_running:
+                return False
+            if not ja:
+                stand[schluessel] = None
+            else:
+                # Waehrend eines Laufs schreibt die Statuszeile eine neue Taetigkeit selbst ins Protokoll ("[…] ...") - eine Zeile, nicht zwei.
+                self._set_status(self._t("ps5pkg.forge_wiederherstellen_log", name=name))
+                try:
+                    forge_cli.wiederherstellen(exe, quelle, abbruch=lambda: not self.is_running,
+                                               popen_extra=self._werkzeug_popen_extra())
+                except ps5_pkg_werkzeug.Fehler as exc:
+                    if not self.is_running:
+                        return False
+                    stand[schluessel] = self._t(
+                        "pkgquelle.forge_fehler",
+                        grund=forge_cli.fehler_verstaendlich(konsole_ftp.fehler_text(exc, self._t), self._t))
+                else:
+                    # Was der Lauf ueber die Quelle schon gelesen hat (_quellfakten_der_quelle), galt dem halb geaenderten Abbild.
+                    zwischen = getattr(self, "_quellfakten_zwischen", None)
+                    if isinstance(zwischen, dict):
+                        zwischen.pop(schluessel, None)
+                    # Ebenso der Ergebnisname nach der Namensvorlage (_ausgabe_stamm): Start- und Vorpruefung haben ihn womoeglich
+                    # schon aus den Angaben des halb geaenderten Abbilds gebildet. Ueberschreib-Frage, Loeschen und Bau kommen erst
+                    # danach und rechnen dann alle mit dem wiederhergestellten (zweites Gegenlesen 28.12.2026).
+                    namen = getattr(self, "_ausgabe_cache", None)
+                    if isinstance(namen, dict):
+                        for eintrag in [k for k in namen if k[0] == schluessel]:
+                            del namen[eintrag]
+                    self._append_to_log(self._t("ps5pkg.forge_wiederhergestellt_log", name=name) + "\n")
+                    return True
+        grund = stand[schluessel]
+        if grund:
+            self._append_to_log(self._t('log.auto.0088', v0=grund))
+        elif protokoll:
             self._append_to_log(self._t('log.auto.0088', v0=self._t("ps5pkg.forge_unterbrochen_log_nein", name=name)))
+        return False
+
+    #: Aufgaben, die eine Quelle nur ansehen und nichts aus ihr bauen: Sie zeigen, was da ist, und fragen nicht.
+    _UNTERBROCHEN_NUR_LESEND = ("inspect", "dump_validator")
+
+    def _unterbrochenes_vor_dem_lauf_klaeren(self, mode: str, src: str) -> bool:
+        """Einzellauf: Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung - vor Rueckfragen und Arbeit klaeren.
+
+        Gerufen am Anfang des Arbeitsfadens (``_run_engine_thread``), fuer jede Aufgabe, die aus der Quelle etwas baut - vor der
+        Ueberschreib-Pruefung und vor dem Stempel fuer "Quelle nach Erfolg loeschen". Bis zur
+        Nachpruefung am 28.12.2026 fragten nur die Wege ueber Dump Forge (``_mode_zu_paket``, ``_forge_umwandeln``) - und erst nach
+        den Rueckfragen zu AMPR EMU, PlayGo und DLC EMU, die noch das halb geaenderte Abbild lasen. Die eigenen Wege des Programms
+        (Abbild -> Abbild, Abbild -> Ordner) fragten nie. Gemessen: Forges ``inspect`` nennt am halb geaenderten Abbild Dateien, die
+        es nach dem Wiederherstellen nicht gibt.
+
+        Die Sammelkonvertierung klaert je Quelle selbst (``_batch_unterbrochene_vorab_klaeren``, ``_batch_unterbrochenes_klaeren``).
+        Ohne Befehlszeile von Dump Forge kann niemand wiederherstellen: Dann laeuft der Weg wie bisher.
+
+        "Nein" ist kein Fehlschlag, sondern ein Abbruch - wie bei den uebrigen Rueckfragen vor der Arbeit (Gegenlesen 28.12.2026: kein
+        Fehlerfenster, kein gescheiterter Lauf zum Fortsetzen); die Zeile im Protokoll sagt, warum nichts umgewandelt wird.
+
+        Returns:
+            ``True``: nichts im Weg (kein Protokoll daneben, oder wiederhergestellt). ``False``: Der Lauf beginnt nicht - nach "Nein"
+            und nach ABBRECHEN als Abbruch (``is_running`` ist dann ``False``); als Fehlschlag, wenn Forge nicht wiederherstellen
+            konnte oder das Programm die Quelle ohne Fenster nicht aendert.
+        """
+        if mode == "batch_convert" or mode in self._UNTERBROCHEN_NUR_LESEND or not forge_cli.aendern_unterbrochen(src):
+            return True
+        exe = self._forge_befehlszeile()
+        if not exe:
+            return True
+        if self._forge_wiederherstellen_klaeren(exe, src, protokoll=False):
+            return True
+        stand = getattr(self, "_forge_unterbrochen_stand", None)
+        if isinstance(stand, dict) and stand.get(os.path.normcase(os.path.abspath(str(src))), "") is None:
+            name = os.path.basename(os.path.normpath(src))
+            self._append_to_log(self._t("ps5pkg.forge_unterbrochen_log_nein", name=name) + "\n")
+            self.is_running = False
+        return False
+
+    def _batch_unterbrochene_vorab_klaeren(self, sources: "list[str]", dst: str, target_type: str) -> bool:
+        """Sammelkonvertierung: vor dem Lauf je Abbild mit unterbrochenem Aendern fragen und nach Ja gleich wiederherstellen.
+
+        Kaeme die Frage erst, wenn das Abbild drankommt, stuende die Sammelkonvertierung mitten im Lauf still (Nachpruefung
+        28.12.2026). Nach Ja stellt Forge sofort wieder her: Was danach ueber das Abbild gelesen wird (die gesammelte Frage nach
+        AMPR EMU, DLC EMU und PlayGo, die Frage nach Sonys PlayGo-Tabelle, der Bericht je Spiel), gilt dem wiederhergestellten. Was
+        herauskam, merkt sich der Lauf (``_forge_wiederherstellen_klaeren``); die Zeile zu "Nein" schreibt die Schleife, wenn das
+        Abbild drankommt.
+
+        Zielformat ``.pkg`` (aus der Vorpruefung, nach der Ueberschreibfrage): Ein Paket wird nicht neu gepackt, und ein Ziel, das
+        nach "Nein" zum Ueberschreiben uebersprungen wird, loest keine Frage aus. Die uebrigen Zielformate fragen am Anfang des
+        Laufs, vor der gesammelten Frage. Ohne Fenster (``--cli``) fragt niemand - die Schleife sagt beim Abbild, warum es scheitert.
+
+        Returns:
+            ``False`` nur nach ABBRECHEN.
+        """
+        if getattr(self, "_cli_mode", False) or getattr(self, "root", None) is None:
+            return True
+        zum_paket = target_type == pkg_quelle.ZIEL_PAKET
+        exe = ""
+        for src in sources:
+            if not self.is_running:
+                return False
+            if not forge_cli.aendern_unterbrochen(src):
+                continue
+            if zum_paket:
+                if str(src).lower().endswith(pkg_quelle.ENDUNG):
+                    continue                        # ein Paket wird nicht neu gepackt
+                if self._batch_ueberschreiben is False and os.path.exists(
+                        os.path.join(dst, self._batch_zielname(src, target_type) + pkg_quelle.ENDUNG)):
+                    continue                        # wird uebersprungen
+            exe = exe or self._forge_befehlszeile()
+            if not exe:
+                break                               # ohne Befehlszeile stellt niemand wieder her - die Wege laufen wie bisher
+            self._forge_wiederherstellen_klaeren(exe, src, protokoll=False)
+        return bool(self.is_running)
+
+    def _batch_ziel_bleibt_ohne_frage(self, quelle: str, ziel_ordner: str, zielformat: str) -> bool:
+        """Sammelkonvertierung: Steht schon fest, dass diese Datei uebersprungen wird, weil ihr Ziel stehen bleibt - ohne weitere Frage?
+
+        Die beiden Faelle, in denen :meth:`_batch_ueberschreiben_klaeren` ohne Frage "ueberspringen" sagt: Das Ziel hat dieser Lauf
+        selbst geschrieben, oder "Nein" zum Ueberschreiben gilt schon und das Ziel liegt da. Dann loest ein Abbild keine Frage nach
+        seinem unterbrochenen Aendern aus (wie in der Vorpruefung, :meth:`_batch_unterbrochene_vorab_klaeren`). Ein Waechtertest haelt
+        beide Methoden beieinander.
+        """
+        endung = {"folder": "", "ffpfsc": ".ffpfsc", "ffpfs": ".ffpfs",
+                  "exfat": ".exfat", "ffpkg": ".ffpkg", "pkg": ".pkg"}.get(zielformat)
+        if endung is None:
             return False
-        # Waehrend eines Laufs schreibt die Statuszeile eine neue Taetigkeit selbst ins Protokoll ("[…] ...") - eine Zeile, nicht zwei.
-        self._set_status(self._t("ps5pkg.forge_wiederherstellen_log", name=name))
-        try:
-            forge_cli.wiederherstellen(exe, quelle, abbruch=lambda: not self.is_running, popen_extra=self._werkzeug_popen_extra())
-        except ps5_pkg_werkzeug.Fehler as exc:
-            if self.is_running:
-                self._append_to_log(self._t('log.auto.0088', v0=self._t(
-                    "pkgquelle.forge_fehler",
-                    grund=forge_cli.fehler_verstaendlich(konsole_ftp.fehler_text(exc, self._t), self._t))))
-            return False
-        self._append_to_log(self._t("ps5pkg.forge_wiederhergestellt_log", name=name) + "\n")
-        return True
+        ziel = os.path.join(ziel_ordner, self._batch_zielname(quelle, zielformat) + endung)
+        if os.path.normcase(os.path.abspath(ziel)) in (getattr(self, "_batch_erzeugte_ziele", None) or set()):
+            return True
+        return (getattr(self, "_batch_ueberschreiben", None) is False and os.path.exists(ziel)
+                and not pfadvergleich.gleicher_ort(ziel, quelle))
+
+    def _batch_unterbrochenes_klaeren(self, quelle: str, anzeige: str) -> "dict | None":
+        """Sammelkonvertierung: Neben dem Abbild liegt Forges Protokoll einer unterbrochenen Aenderung - vor Bericht und Bau klaeren.
+
+        Fragt und stellt wieder her wie :meth:`_forge_wiederherstellen_klaeren`; meist hat das der Anfang des Laufs oder die
+        Vorpruefung schon getan (:meth:`_batch_unterbrochene_vorab_klaeren`), dann gilt deren Ergebnis ohne zweite Frage. Gilt bei
+        jedem Zielformat. Bis zur Nachpruefung am 28.12.2026 kam die Frage nur beim Zielformat ``.pkg`` und erst im Bau
+        (``_forge_umwandeln``): nach dem Bericht je Spiel, der noch das halb geaenderte Abbild beschrieb, und ein "Nein" endete als
+        "Konvertierung fehlgeschlagen".
+
+        Returns:
+            ``None``: nichts mehr im Weg, das Abbild wird gebaut. Sonst der Eintrag fuer ``task_batch_results``: nach "Nein" ein
+            Ueberspringer mit eigenem Grund (``skipped_unterbrochen``, wie nach "Nein" zum Ueberschreiben), sonst ein Fehlschlag mit
+            dem Grund (Forge konnte nicht wiederherstellen; ohne Fenster aendert das Programm die Quelle nicht).
+        """
+        exe = self._forge_befehlszeile()
+        if not exe or self._forge_wiederherstellen_klaeren(exe, quelle, protokoll=False):
+            return None                              # ohne Befehlszeile sagt es gleich der Bau
+        name = os.path.basename(os.path.normpath(quelle))
+        schluessel = os.path.normcase(os.path.abspath(str(quelle)))
+        stand = getattr(self, "_forge_unterbrochen_stand", None)
+        stand = stand if isinstance(stand, dict) else {}
+        nein = schluessel in stand and not stand[schluessel]
+        if nein:
+            detail = self._t("ps5pkg.forge_unterbrochen_log_nein", name=name)
+            self._append_to_log(self._t('pkgquelle.log_uebersprungen', grund=detail) + "\n")
+        elif getattr(self, "_cli_mode", False):
+            detail = self._t("ps5pkg.forge_unterbrochen_cli", name=name, journal=name + forge_cli.JOURNAL_ENDUNG)
+        else:
+            detail = str(stand.get(schluessel) or self._t("batch.konvertierung_fehlgeschlagen"))
+        return {"source": anzeige, "output": "", "ok": False, "skipped": nein, "skipped_unterbrochen": nein, "detail": detail}
 
     def _mode_zu_paket(self, src: str, dst: str) -> bool:
         """Spielordner oder Abbild -> PS5-Paket (Debug, FPKG) mit Dump Forge (Aufgaben 5 und 6, Nutzerwunsch 28.11.2026).
@@ -38596,6 +38803,13 @@ class PS5ConverterGUI:
         if grund:                                    # vor allen Rueckfragen und vor dem langen Bau
             self._append_to_log(self._t('log.auto.0088', v0=grund))
             return False
+        # Neben dem Abbild liegt Forges Protokoll einer unterbrochenen Aenderung: klaeren, bevor etwas ueber die Quelle gelesen wird
+        # (Forges Angaben, die Sony-Frage) - sonst gaelte es dem halb geaenderten Abbild (Nachpruefung 28.12.2026). Die
+        # Sammelkonvertierung hat das schon vor dem Bericht je Spiel getan; _forge_umwandeln prueft es fuer alle Wege noch einmal.
+        if forge_cli.aendern_unterbrochen(src):
+            exe = self._forge_befehlszeile()
+            if exe and not self._forge_wiederherstellen_klaeren(exe, src):
+                return False
         if self._integration_gewaehlt():
             self._append_to_log(self._t("pkgquelle.log_einbau_wirkt_nicht",
                                         liste=", ".join(self._einbau_liste()) or "-"))
@@ -40581,6 +40795,8 @@ class PS5ConverterGUI:
         1. Vorhandene Zieldateien  -> ``_batch_ueberschreiben`` einmalig setzen.
         2. AMPR-EMU-/BACKPORT-Einbau in Ordner-Quellen ->
            ``_batch_arbeitskopie_vorab`` einmalig setzen.
+        3. Zielformat ``.pkg``: unterbrochenes Aendern eines Abbilds -> fragen und gleich wiederherstellen.
+        4. Zielformat ``.pkg``: "Sonys PlayGo-Tabelle holen?" -> ``_sony_metadaten_antwort``.
         """
         if getattr(self, "root", None) is None:
             # Kein Fenster (z. B. --cli): alle Dialoge entfallen.
@@ -40646,7 +40862,16 @@ class PS5ConverterGUI:
                 # False (Nein) = auf dem Originalordner arbeiten - kein Abbruch.
                 self._batch_arbeitskopie_vorab = bool(antwort)
 
-        # 3) Zielformat .pkg: "Sonys PlayGo-Tabelle holen?" vorab, sobald ein Spiel keine eigene hat. Bis zur Gesamtpruefung
+        # 3) Zielformat .pkg: Neben einem Abbild liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``) -
+        #    "wiederherstellen?" vorab, je Abbild (_batch_unterbrochene_vorab_klaeren). Bis zur Nachpruefung am 28.12.2026 kam die
+        #    Frage erst, wenn das Abbild drankam: Die Sammelkonvertierung stand dann mitten im Lauf still - derselbe Fehler wie
+        #    bis 15.12.2026 bei der Sony-Frage (Punkt 4). Hier, nach der Ueberschreibfrage: Ein Ziel, das uebersprungen wird, loest
+        #    keine Frage aus. Die uebrigen Zielformate haben am Anfang des Laufs gefragt (vor der gesammelten Frage, die jede
+        #    Quelle liest).
+        if target_type == pkg_quelle.ZIEL_PAKET and not self._batch_unterbrochene_vorab_klaeren(sources, dst, target_type):
+            return False
+
+        # 4) Zielformat .pkg: "Sonys PlayGo-Tabelle holen?" vorab, sobald ein Spiel keine eigene hat. Bis zur Gesamtpruefung
         #    15.12.2026 kam die Frage erst, wenn dieses Spiel drankam - eine Sammelkonvertierung ueber Nacht stand dann nach den
         #    ersten Paketen still. Die Antwort gilt fuer den Lauf (_sony_metadaten_klaeren); die Angaben aus Forges ``inspect``
         #    merkt sich der Lauf (_quellfakten_der_quelle), der Bau liest sie nicht noch einmal. Archive kennt Forge erst entpackt -
@@ -40664,6 +40889,9 @@ class PS5ConverterGUI:
                 if self._batch_ueberschreiben is False and os.path.exists(
                         os.path.join(dst, self._batch_zielname(src, target_type) + pkg_quelle.ENDUNG)):
                     continue                        # wird uebersprungen
+                unterbrochen = getattr(self, "_forge_unterbrochen_stand", None)
+                if isinstance(unterbrochen, dict) and os.path.normcase(os.path.abspath(str(src))) in unterbrochen:
+                    continue                        # wird nicht umgewandelt (Punkt 3: "Nein", oder Forge stellte nicht wieder her)
                 self._set_status(self._t("status.batch_playgo_pruefen", nummer=nummer, gesamt=len(sources)))
                 fakten = self._quellfakten_der_quelle(src)
                 self._sony_metadaten_klaeren(src, fakten, protokoll=False)

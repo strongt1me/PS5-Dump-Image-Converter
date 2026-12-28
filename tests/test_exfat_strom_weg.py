@@ -1626,7 +1626,15 @@ class FfpkgAusgabeTests(_Grundlage):
     def test_ein_name_den_ufs2_nicht_fasst_beendet_den_lauf(self) -> None:
         """Ueber 255 Bytes: kein Rueckfall auf UFS2Tool, das aus den Umlauten "?" machte (Gesamtpruefung 28.12.2026)."""
         Path(self.spiel, "data").mkdir(exist_ok=True)
-        Path(self.spiel, "data", "ü" * 128).write_bytes(b"x")
+        try:
+            Path(self.spiel, "data", "ü" * 128).write_bytes(b"x")
+        except OSError as exc:
+            # ext4 und APFS fassen selbst hoechstens 255 Bytes je Name (gemessen in WSL: Errno 36) - eine solche Datei kann es
+            # dort in einem Dump-Ordner nicht geben. NTFS zaehlt 255 Zeichen, dort entsteht sie.
+            import errno
+            if exc.errno != errno.ENAMETOOLONG:
+                raise
+            self.skipTest("Dieses Dateisystem fasst keinen Namen ueber 255 Bytes.")
         g, ergebnis = self.lauf(self.spiel, ordner=True)
         self.assertIs(False, ergebnis)
         self.assertEqual([], os.listdir(self.ziel))

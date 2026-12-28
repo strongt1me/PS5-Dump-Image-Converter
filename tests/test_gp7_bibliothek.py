@@ -295,6 +295,13 @@ class _MitSeite(_MitOrdner):
     def _chips(self, pfad: str) -> list:
         return [text for text, _art in self._karte(pfad)["chips"]]
 
+    def _firmware_steht(self, pfad: str, firmware: str) -> bool:
+        """Zeigt die Karte zu ``pfad`` diese Firmware schon? Ohne Karte (sie wird gerade neu gebaut): nein."""
+        for karte in self.seite["raster"].karten:
+            if os.path.normcase(karte.eintrag["path"]) == os.path.normcase(pfad):
+                return any(firmware in text for text, _art in karte.inhalt["chips"])
+        return False
+
     def _status(self) -> str:
         schluessel, werte = self.ansicht["status"]
         return self.app._t(schluessel, **werte) if schluessel else str(werte.get("text", ""))
@@ -318,6 +325,10 @@ class FirmwareTests(_MitSeite):
             # Das ist ein BACKPORT im selben Pfad: neuer Inhalt, neuer Stand der Datei.
             Path(pfad).write_bytes(b"NEU" * 200)
             self.seite["neu_suchen"]()
+            # Auf das Ergebnis warten, nicht nur auf Ruhe: Zwischen dem Ende des Suchfadens und dem Start des Lesefadens laeuft kurz kein
+            # Faden der Bibliothek - ``_ruhe`` allein sah dann die Karte noch ohne Firmware (breiter Lauf 28.12.2026 unter Last: nur
+            # ['ffpfsc']). Bleibt die alte Firmware wirklich stehen, laeuft die Grenze ab, und die Pruefung darunter schlaegt weiter an.
+            _schleife_bis(lambda: self._firmware_steht(pfad, "4.00"))
             self._ruhe()
         chips = self._chips(pfad)
         self.assertTrue(any("4.00" in chip for chip in chips), "Aktualisieren zeigt weiter die alte Firmware: %s" % chips)

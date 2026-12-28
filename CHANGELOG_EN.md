@@ -53,6 +53,9 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** Linux and macOS: the program could hang after closing a tool window. On the Mac, the right mouse button now opens the menu of the main window.
 - **Fixed:** Log lines that contradicted each other (DLC, PlayGo, asset pack check) are now right. Handbook, FAQ and guides are corrected in all languages in about 20 places.
 - **New:** If an edit of an image or package with Dump Forge was interrupted, Dump Forge no longer converts it. PKG / FPKG and tasks 5 and 6 now ask whether Dump Forge should restore the file. Before, the message only pointed to Dump Forge.
+- **New:** The batch conversion asks this question before the run, once per file, and restores right after Yes. After No it skips the file and builds the others.
+- **New:** The question comes on every route that builds something from an image – also without Dump Forge (image to image or folder) – and before all other questions. PKG / FPKG reads the file again after the restore.
+- **New:** After No a single run ends as cancelled, not as an error. A result that is already in the target then stays, and “Delete the source after success” also applies after the restore.
 - **Fixed:** If a game folder holds links (junctions) or other entries that cannot be converted, the message shown when the source is read now lists those entries too. Before, it ended after the colon.
 
 ---

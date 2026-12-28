@@ -282,7 +282,8 @@ class Ps5PkgFenster:
                          "gelesen": [], "lesen_laeuft": 0, "scan": [], "bericht": [], "nachlauf": [],
                          "groesse": [], "groesse_zaehler": {},
                          "zaehlt": {},                 # Pfad -> Marke des Zaehlers, der gerade gilt (ein neuer ersetzt den alten)
-                         "verworfen": set()}           # Pfade, die aus der Liste genommen wurden: ihr Zaehlen endet
+                         "verworfen": set(),           # Pfade, die aus der Liste genommen wurden: ihr Zaehlen endet
+                         "wiederhergestellt": {}}      # Pfad -> Zeit, zu der sein Wiederherstellen endete (``_lesen_starten``)
         self._abbruch = False
         self._schliesst = False
         self._wandert = False                      # Schrittbalken im unbestimmten Modus (_balken_wandern)
@@ -1586,6 +1587,7 @@ class Ps5PkgFenster:
         forge_exe = self._werkzeug_forge()
         popen_extra = self._popen_extra()
         arbeit = self._arbeitsordner()
+        beginn = time.monotonic()
         with self._sperre:
             self._z["lesen_laeuft"] += 1
             self._z["verworfen"].difference_update(pfade)      # wieder in der Liste (AKTUALISIEREN, dasselbe Spiel noch einmal)
@@ -1618,7 +1620,15 @@ class Ps5PkgFenster:
                 # Ist das Fenster schon zu, uebernimmt niemand mehr das Ergebnis - auch nicht die Cover-Ordner, die das Lesen eben
                 # angelegt hat (``ps5conv_pkgcover_*``); sie blieben bis zur Startpflege liegen (Vor-Release-Pruefung 14.12.2026).
                 # Geprueft unter der Sperre, unter der auch ``_bei_zerstoerung`` die noch nicht uebernommenen Ergebnisse raeumt.
+                # Was zu lesen begonnen wurde, bevor das Wiederherstellen einer Quelle zu Ende war (AKTUALISIEREN oder dieselbe Quelle
+                # noch einmal gewaehlt, waehrend der Auftrag lief), kann den halb geaenderten Stand zeigen und gilt nicht: Der Auftrag
+                # liest die Quelle an seinem Ende selbst neu (``_wiederhergestelltes_uebernehmen``, zweites Gegenlesen 28.12.2026).
+                marken = self._z.get("wiederhergestellt") or {}
+                ueberholt = [i for i in fertig if marken.get(i.pfad, 0.0) > beginn]
+                if ueberholt:
+                    fertig = [i for i in fertig if marken.get(i.pfad, 0.0) <= beginn]
                 verwaist = [i.arbeit for i in fertig if getattr(i, "arbeit", "")] if self._schliesst else []
+                verwaist += [i.arbeit for i in ueberholt if getattr(i, "arbeit", "")]
                 if not self._schliesst:
                     self._z["gelesen"].append((fertig, waehlen))
                 self._z["lesen_laeuft"] -= 1
@@ -2710,6 +2720,16 @@ class Ps5PkgFenster:
             self._fehler(self.t("ps5pkg.err_no_tool_forge"))
             return
         self._beim_start = []                   # Zeilen eines frueher abgebrochenen Starts gelten nicht mehr
+        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``): So lehnt Forge sie ab, und
+        # bis zum 28.12.2026 verwies die Meldung dazu nur auf Dump Forge selbst. Jetzt fragt das Fenster und laesst Forge wiederherstellen -
+        # als eigenen Auftrag vor allem anderen: Was das Fenster ueber die Quelle weiss (Name, Groesse, was ihr fehlt), stammt vom halb
+        # geaenderten Abbild (gemessen 28.12.2026: ``inspect`` nennt dort Dateien, die es nach dem Wiederherstellen nicht mehr gibt). Der
+        # Auftrag liest die Quelle danach neu und ruft diesen Bau noch einmal (``_job_beendet``) - mit allen Rueckfragen am neuen Stand.
+        if forge.aendern_unterbrochen(info.pfad):
+            if self._wiederherstellen_fragen(info):
+                arbeit = self._arbeitsordner()
+                self._job_starten("wiederherstellen", lambda i, _ziel, _art: self._lauf_wiederherstellen(i, abbild, arbeit), info, ziel)
+            return
         # Ein gepacktes Spiel (LZ4 oder zstd) laeuft als FPKG nur entpackt (mit Kraken Mount): Dump Forge entpackt die Packs, waehrend
         # es das Paket schreibt - wie in seinem Reiter "Pack", Aktion "Unpack", Ziel .pkg (Nutzerwunsch 18.11.2026).
         entpacken = "" if abbild else self._gepackt_verfahren(info)
@@ -2727,11 +2747,6 @@ class Ps5PkgFenster:
         # mehr als die gepackte Quelle gross ist.
         faktor = ENTPACKT_FAKTOR if abbild else FORGE_PLATZ_FAKTOR_ENTPACKT if entpacken else FORGE_PLATZ_FAKTOR
         if not self._platz_reicht(ziel, int(info.groesse * faktor), nachfragen=True):
-            return
-        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``): So lehnt Forge sie ab, und
-        # bis zum 28.12.2026 verwies die Meldung dazu nur auf Dump Forge selbst. Jetzt fragt das Fenster und laesst Forge wiederherstellen.
-        wiederherstellen = forge.aendern_unterbrochen(info.pfad)
-        if wiederherstellen and not self._wiederherstellen_fragen(info):
             return
         if not abbild and not self._emulatoren_fragen(info):
             return
@@ -2754,7 +2769,7 @@ class Ps5PkgFenster:
         self._staging.append(temp)
         self._bau = {"temp": temp, "forge": True, "format": abbild or "pkg", "name": name,
                      "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get()),
-                     "sony_metadaten": sony_metadaten, "wiederherstellen": wiederherstellen}
+                     "sony_metadaten": sony_metadaten}
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
 
     def _wiederherstellen_fragen(self, info: "wz.PaketInfo") -> bool:
@@ -2762,7 +2777,7 @@ class Ps5PkgFenster:
 
         Neben der Quelle liegt dann ``<Name>.forge-undo`` (:func:`forge.aendern_unterbrochen`), und Forge wandelt sie nicht um, bis
         das Protokoll abgeschlossen ist. Wiederherstellen aendert die Quelle (macht das halbe Aendern rueckgaengig) - deshalb nur nach
-        Ja. Die Arbeit macht der Bau (:meth:`_lauf_bauen_forge`, ``bau["wiederherstellen"]``), mit zwei Zeilen im Protokoll.
+        Ja. Die Arbeit macht ein eigener Auftrag vor dem Bau (:meth:`_lauf_wiederherstellen`), mit zwei Zeilen im Protokoll.
 
         Returns:
             ``True`` bei Ja. Bei Nein startet nichts, und das Protokoll sagt, warum.
@@ -2774,6 +2789,43 @@ class Ps5PkgFenster:
             return True
         self._protokoll(self.t("ps5pkg.forge_unterbrochen_log_nein", name=name))
         return False
+
+    def _lauf_wiederherstellen(self, info: "wz.PaketInfo", abbild: str, arbeit: str) -> None:
+        """Arbeitsfaden: Dump Forge macht das unterbrochene Aendern der Quelle rueckgaengig, danach wird sie neu gelesen.
+
+        Beide Schritte stehen im Protokoll - an der Quelle aendert sich nichts still. Das Ende traegt die neu gelesene Quelle (``neu``)
+        und das Ziel des Baus, um den es ging (``abbild``: leer = Paket); ``_job_beendet`` uebernimmt sie und ruft den Bau noch einmal.
+        ABBRECHEN beendet Forge; das Protokoll neben der Quelle bleibt dann meist liegen, und der naechste Start fragt wieder. War
+        Forge schon fertig (das Protokoll ist weg), traegt das Ende ``neu_lesen``: Die Quelle wird neu gelesen, gebaut wird nicht.
+        """
+        try:
+            exe = self._werkzeug_forge()
+            extra = self._popen_extra()
+            forge.wiederherstellen(exe, info.pfad, abbruch=lambda: self._abbruch, popen_extra=extra)
+            self._melden(self.t("ps5pkg.forge_wiederhergestellt_log", name=os.path.basename(os.path.normpath(info.pfad))))
+            # Neu lesen wie ``_lesen_starten``: ein Abbild mit Dump Forge, ein Paket mit ffpfsc-pkg-tool. Bis zum Gegenlesen am
+            # 28.12.2026 las hier immer Dump Forge - ein Paket (Weg Paket -> Abbild) stand danach als Abbild in der Liste.
+            if forge.abbild_art(info.pfad):
+                neu = forge.lesen(exe, info.pfad, arbeit, abbruch=lambda: self._abbruch, popen_extra=extra)
+            else:
+                neu = wz.lesen(self._werkzeug(), info.pfad, arbeit, passcode=self._passcode(), popen_extra=extra)
+            ende = {"ok": True, "neu": neu, "abbild": abbild}
+        except wz.Fehler as exc:
+            ende = self._ende_bei_fehler(exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Abbild wiederherstellen")
+            ende = {"ok": False, "text": "%s: %s" % (type(exc).__name__, exc)}
+        if "neu" not in ende and not forge.aendern_unterbrochen(info.pfad):
+            # Das Protokoll ist weg: Die Quelle ist wiederhergestellt, auch wenn der Auftrag danach abgebrochen wurde oder das
+            # Neu-Lesen scheiterte. Was das Fenster ueber sie weiss, gilt nicht mehr - ``_job_beendet`` laesst sie neu lesen.
+            ende["neu_lesen"] = True
+        with self._sperre:
+            # Ist das Fenster schon zu, uebernimmt niemand mehr die neu gelesene Quelle - auch nicht ihren Cover-Ordner
+            # (``ps5conv_pkgcover_*``, wie in ``_lesen_starten``).
+            neu = ende.get("neu")
+            verwaist = [neu.arbeit] if neu is not None and getattr(neu, "arbeit", "") and self._schliesst else []
+            self._z["fertig"] = ende
+        self._cover_ordner_entfernen(verwaist)
 
     def _forge_abbild_name(self, info: "wz.PaketInfo", abbild: str) -> str:
         """Der Name des Abbilds, das Dump Forge aus diesem Paket schreibt: wie bei den Aufgaben 1 bis 6 (``{name}`` = Spieltitel ohne
@@ -3199,8 +3251,9 @@ class Ps5PkgFenster:
         return "%d:%02d:%02d" % (h, m, s) if h else "%d:%02d" % (m, s)
 
     def _werkzeug_name(self, art: str, info: "wz.PaketInfo") -> str:
-        """Welches Werkzeug den Auftrag ausfuehrt, wie der Anwender es kennt: Dump Forge baut, LibProsperoPkg liest, prueft und entpackt."""
-        return "Dump Forge" if art in ("bauen", "abbild") else "LibProsperoPkg"
+        """Welches Werkzeug den Auftrag ausfuehrt, wie der Anwender es kennt: Dump Forge baut (und stellt ein Abbild nach einem
+        unterbrochenen Aendern wieder her), LibProsperoPkg liest, prueft und entpackt."""
+        return "Dump Forge" if art in ("bauen", "abbild", "wiederherstellen") else "LibProsperoPkg"
 
     #: Ab so vielen Sekunden ohne neue Meldung sagt die Seite, dass nichts Neues kam (und dass das bei grossen Dateien normal ist).
     STILLE_AB = 20.0
@@ -3361,13 +3414,6 @@ class Ps5PkgFenster:
             abbild = str(bau.get("format") or "pkg")
             name = str(bau.get("name") or "") or self._forge_dateiname(info)
             kraken = str(self._einstellung(opt.FORGE_KRAKEN, opt.STANDARD[opt.FORGE_KRAKEN]))
-            if bau.get("wiederherstellen"):
-                # Nach Ja in ``_wiederherstellen_fragen``: erst das unterbrochene Aendern der Quelle rueckgaengig machen lassen, sonst
-                # lehnt Forge sie ab. Beide Zeilen stehen im Protokoll - an der Quelle aendert sich nichts still.
-                quellname = os.path.basename(os.path.normpath(info.pfad))
-                self._melden(self.t("ps5pkg.forge_wiederherstellen_log", name=quellname))
-                forge.wiederherstellen(self._werkzeug_forge(), info.pfad, abbruch=lambda: self._abbruch, popen_extra=self._popen_extra())
-                self._melden(self.t("ps5pkg.forge_wiederhergestellt_log", name=quellname))
             if abbild == "pkg":
                 grund = self.g._ps4_kennung_grund(info.pfad)      # vor dem langen Bau; wie Aufgabe 5 und 6
                 if grund:
@@ -3511,13 +3557,16 @@ class Ps5PkgFenster:
         self.datei_var.set("")
         text = {"pruefen": "ps5pkg.job_checking", "extrahieren": "ps5pkg.job_extracting",
                 "umwandeln": "ps5pkg.job_extracting_for", "bauen": "ps5pkg.job_building",
-                "abbild": "ps5pkg.job_abbild", "konsole": "ps5pkg.job_console"}[art]
+                "abbild": "ps5pkg.job_abbild", "konsole": "ps5pkg.job_console",
+                "wiederherstellen": "ps5pkg.job_wiederherstellen"}[art]
         self.auftrag_var.set(self.t(text, name=anzeigename(info)))
         # Auch die Statuszeile sagt, dass gearbeitet wird - sie stand bisher waehrend des ganzen Laufs auf "Bereit."
         self._status(self.t(text, name=anzeigename(info)))
-        if art == "pruefen":
+        if art in ("pruefen", "wiederherstellen"):          # beide melden keinen Fortschritt: der Balken wandert
             self._balken_wandern(True)
-        self._protokoll(self.t("ps5pkg.log_start_" + art, name=os.path.basename(info.pfad)))
+        # Das Wiederherstellen nennt im Protokoll die Datei und was mit ihr geschieht - dieselbe Zeile wie in den Aufgaben 5 und 6.
+        self._protokoll(self.t("ps5pkg.forge_wiederherstellen_log", name=os.path.basename(os.path.normpath(info.pfad)))
+                        if art == "wiederherstellen" else self.t("ps5pkg.log_start_" + art, name=os.path.basename(info.pfad)))
         # Womit gearbeitet wird (Nutzerwunsch 17.11.2026): das Protokoll nennt das Werkzeug.
         if art in ("bauen", "abbild"):
             self._protokoll(self.t("ps5pkg.log_bauer", name=self._werkzeug_name(art, info)))
@@ -3918,12 +3967,49 @@ class Ps5PkgFenster:
         if self.groesse_var.get() != groesse:
             self.groesse_var.set(groesse)
 
+    def _wiederhergestelltes_uebernehmen(self, alt: "wz.PaketInfo", ende: dict) -> dict:
+        """Hauptfaden, am Ende des Auftrags "wiederherstellen": Was das Fenster ueber die Quelle wusste, galt dem halb geaenderten Abbild.
+
+        Ist sie wiederhergestellt, ersetzt die neu gelesene Quelle (``neu``) die alte in Liste und Anzeige - auch wenn der Auftrag
+        danach abgebrochen wurde. Liess sie sich im Auftrag nicht mehr lesen (``neu_lesen``: Abbruch, Lesefehler), liest das Fenster
+        sie wie nach AKTUALISIEREN neu: Sonst baute der naechste STARTEN ohne Frage mit dem alten Stand (Gegenlesen 28.12.2026). Bis
+        sie gelesen ist, gilt sie als gewaehlt, aber noch nicht eingelesen (``_wahl_offen``): STARTEN wartet und baut auch dann nicht
+        mit dem alten Objekt, wenn das Lesen wieder scheitert (zweites Gegenlesen 28.12.2026). Ein nach der Namensvorlage gemerkter
+        Ergebnisname der Quelle gilt ebenfalls nicht mehr, und ein Lesen, das vor diesem Augenblick begann, auch nicht.
+
+        Returns:
+            Das Ende des Auftrags. Nach ABBRECHEN ist es ein Abbruch, auch wenn der Auftrag gerade noch fertig wurde: Dann folgt kein Bau.
+        """
+        neu = ende.get("neu")
+        if neu is not None or ende.get("neu_lesen"):
+            schluessel = os.path.normcase(os.path.abspath(alt.pfad))
+            gemerkt = getattr(self, "_ergebnis_namen", None)
+            if isinstance(gemerkt, dict):
+                for eintrag in [k for k in gemerkt if k[0] == schluessel]:
+                    del gemerkt[eintrag]
+            with self._sperre:
+                self._z.setdefault("wiederhergestellt", {})[alt.pfad] = time.monotonic()
+                # Aus der Liste genommen (Optionen)? Der Pfad zaehlt, nicht das Objekt: Nach AKTUALISIEREN waehrend des Auftrags
+                # steht dort ein anderes oder noch keins.
+                entfernt = alt.pfad in self._z["verworfen"]
+            if neu is not None:
+                self._gelesen_uebernehmen([neu], neu.pfad)
+            elif not entfernt:
+                if self.aktuell is alt and not self._wahl_offen:
+                    self._wahl_offen = alt.pfad
+                self._lesen_starten([alt.pfad])
+        if self._abbruch and ende.get("ok") and not ende.get("abgebrochen"):
+            ende = dict(ende, abgebrochen=True, text=self.t("ps4pkg.status_cancelled"))
+        return ende
+
     def _job_beendet(self, ende: dict) -> None:
         job, self._job = self._job, None
         art = job["art"]
         self._balken_wandern(False)
         self._status(self.t("ps5pkg.status_idle"))
         self.lebt_var.set("")
+        if art == "wiederherstellen":
+            ende = self._wiederhergestelltes_uebernehmen(job["info"], ende)
         if ende.get("nichts") or ende.get("abgebrochen"):
             # Der Anwender hat bei der Rueckfrage verzichtet oder abgebrochen: kein Fehlschlag. Ein abgebrochener Lauf
             # zeigt 0 % (nicht den Stand beim Abbruch) - fertig ist nichts.
@@ -3945,6 +4031,18 @@ class Ps5PkgFenster:
                 self._staging.remove(behalten)       # dort liegt das fertige Paket (``_paket_behalten``): nicht mit wegraeumen
             self._lauf_reste_wegraeumen(job)
             self._knoepfe_pruefen()
+            return
+        if art == "wiederherstellen":
+            # Die Quelle ist wiederhergestellt und neu gelesen (``_lauf_wiederherstellen``): Das neue Objekt ersetzt das alte in der Liste
+            # und in der Anzeige. Danach der Bau, um den es ging - mit Name, Platz und allen Rueckfragen am wiederhergestellten Abbild.
+            neu = ende["neu"]                     # in Liste und Anzeige schon uebernommen (``_wiederhergestelltes_uebernehmen``)
+            self.auftrag_var.set("")
+            self._anzeige_setzen(0, 0)
+            self._knoepfe_pruefen()
+            # Nur wenn diese Quelle noch gewaehlt ist und das Quellfeld keine andere nennt (``_wahl_offen``: Dort steht schon eine
+            # neue Quelle, die noch gelesen wird - STARTEN wiese das ab, Gegenlesen 28.12.2026). Sonst baut STARTEN, nicht dieser Auftrag.
+            if self.aktuell is neu and not self._wahl_offen:
+                self._forge_bauen_starten(neu, job["ziel"], str(ende.get("abbild") or ""))
             return
         if art == "bauen":
             self._staging_raeumen()
@@ -4351,6 +4449,11 @@ class Ps5PkgFenster:
         with self._sperre:
             liegen_geblieben = [i.arbeit for fertig, _waehlen in self._z["gelesen"] for i in fertig if getattr(i, "arbeit", "")]
             self._z["gelesen"] = []
+            # Ebenso die neu gelesene Quelle eines fertigen Auftrags "wiederherstellen", den der Takt nicht mehr abgeholt hat.
+            ende = self._z.get("fertig")
+            neu = ende.get("neu") if isinstance(ende, dict) else None
+            if neu is not None and getattr(neu, "arbeit", ""):
+                liegen_geblieben.append(neu.arbeit)
         self._cover_ordner_entfernen(list(self._cover_ordner) + liegen_geblieben)
         if getattr(self.g, FENSTER_ATTRIBUT, None) is self:
             setattr(self.g, FENSTER_ATTRIBUT, None)

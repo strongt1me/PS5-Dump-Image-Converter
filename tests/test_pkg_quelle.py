@@ -193,7 +193,8 @@ class LesenTests(_Tmp):
                 self.assertTrue(name.endswith(" [PPSA01234]"), "die Kennung bleibt ganz")
         self.assertEqual("Kurz", pkg_quelle.stamm_kuerzen("Kurz", "ffpfsc"))
         self.assertEqual("Paket", pkg_quelle.anzeigename("", "", ""))
-        self.assertEqual("datei [PPSA00001]", pkg_quelle.anzeigename("", "PPSA00001", r"C:\x\datei.pkg"))
+        # Der Pfad in der Schreibweise dieser Plattform: ``C:\\x\\datei.pkg`` ist unter Linux ein einziger Dateiname.
+        self.assertEqual("datei [PPSA00001]", pkg_quelle.anzeigename("", "PPSA00001", os.path.join("ordner", "datei.pkg")))
 
     def test_einzelne_surrogate_im_namen(self) -> None:
         """Gesamtpruefung 28.11.2026: ``"\\udc80"`` aus einer kaputten param.json warf UnicodeEncodeError."""
@@ -374,7 +375,12 @@ class EinbindungTests(_Tmp):
     def test_zielliste_nach_plattform(self) -> None:
         ps4 = str(ps4_paket(self.t / "ps4.pkg"))
         ps5 = str(ps5_paket(self.t / "ps5.pkg"))
-        self.assertEqual(("folder", "ffpfsc", "exfat"), self.app._get_target_options("universal_convert", ps4))
+        # Den Dump-Ordner eines PS4-Pakets entpackt OrbisPkgTool, und das gibt es nur fuer Windows (x64): Beide Faelle gelten
+        # auf jeder Plattform (bis zum 28.12.2026 pruefte der Test nur den des Rechners und scheiterte unter Linux).
+        with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=True):
+            self.assertEqual(("folder", "ffpfsc", "exfat"), self.app._get_target_options("universal_convert", ps4))
+        with mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=False):
+            self.assertEqual(("ffpfsc", "exfat"), self.app._get_target_options("universal_convert", ps4))
         self.assertEqual(("folder", "ffpfsc", "ffpfs", "exfat", "ffpkg"),
                          self.app._get_target_options("universal_convert", ps5))
         ordner = self.t / "Spiel"
@@ -986,7 +992,9 @@ class SchleifenTests(_Tmp):
         basis = ps4_paket(self.t / "b.pkg")
         zielordner = self.t / "ziel" / self.app._batch_zielname(str(basis), "folder")
         upd = ps4_paket(zielordner / "u.pkg", kategorie="gp", app_ver="01.02")
-        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"):
+        # Mit OrbisPkgTool: Ohne es wird das Ziel "Dump-Ordner" schon vorher abgelehnt (Linux, macOS) - mit einem anderen Grund.
+        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"), \
+                mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=True):
             ok, ergebnisse = self._lauf([basis, upd])
         self.assertFalse(ok)
         self.assertEqual([], self.gesehen, "nichts gebaut")
@@ -998,7 +1006,8 @@ class SchleifenTests(_Tmp):
         neu = ps4_paket(self.t / "neu.pkg", app_ver="01.01")
         zielordner = self.t / "ziel" / self.app._batch_zielname(str(neu), "folder")
         alt = ps4_paket(zielordner / "alt.pkg", app_ver="01.00")
-        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"):
+        with mock.patch.object(self.app, "_get_selected_target_type", return_value="folder"), \
+                mock.patch("ps5_validator.utils.orbispkg.verfuegbar", return_value=True):
             ok, _ergebnisse = self._lauf([neu, alt])
         self.assertFalse(ok)
         self.assertEqual([], self.gesehen)

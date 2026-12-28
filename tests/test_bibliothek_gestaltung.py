@@ -477,10 +477,17 @@ class SeitenTests(unittest.TestCase):
                 self.assertEqual("disabled", str(knoepfe[name].cget("state")), "Nichts gewaehlt: nichts zu tun.")
             zustand["details"](self.eintraege[0])
             _WURZEL.update_idletasks()
+            # Was die Zeile zeigen will, gilt ueberall. Gesetzt (``place``) ist ein Knopf erst, wenn die Zeile eine Breite hat - und
+            # unter X11 hat ein verborgenes Fenster keine (gemessen in WSL am 28.12.2026: 1 Pixel, der Test scheiterte dort).
+            zeile = knoepfe["info"].master
+            will = {str(kind["w"]): kind["zeigen"] for kind in zeile._kinder}
             for name in ("kopieren", "verschieben", "konvertieren", "pfad"):
                 self.assertEqual("normal", str(knoepfe[name].cget("state")), name)
-                self.assertEqual("place", knoepfe[name].winfo_manager(), name)
+                self.assertTrue(will[str(knoepfe[name])], name)
+                if zeile.winfo_width() > 1:
+                    self.assertEqual("place", knoepfe[name].winfo_manager(), name)
             for name in ("holen", "beenden"):
+                self.assertFalse(will[str(knoepfe[name])], name + ": gibt es nur fuer ein Spiel der Konsole.")
                 self.assertEqual("", knoepfe[name].winfo_manager(), name + ": gibt es nur fuer ein Spiel der Konsole.")
         finally:
             zustand["ansicht_waehlen"]("kacheln")

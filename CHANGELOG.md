@@ -53,6 +53,9 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** Linux und macOS: Nach dem Schließen eines Werkzeugfensters konnte das Programm hängen bleiben. Auf dem Mac öffnet die rechte Maustaste jetzt das Menü des Hauptfensters.
 - **Behoben:** Zeilen im Protokoll, die sich widersprachen (DLC, PlayGo, Prüfung des Asset-Packs), stimmen jetzt. Handbuch, FAQ und Anleitungen sind in allen Sprachen an rund 20 Stellen berichtigt.
 - **Neu:** Wurde das Ändern eines Abbilds oder Pakets mit Dump Forge unterbrochen, wandelt Dump Forge es nicht mehr um. PKG / FPKG und die Aufgaben 5 und 6 fragen jetzt, ob Dump Forge die Datei wiederherstellen soll. Vorher verwies die Meldung nur auf Dump Forge.
+- **Neu:** Die Sammelkonvertierung stellt diese Frage vor dem Lauf, je Datei einmal, und stellt nach Ja gleich wieder her. Nach Nein überspringt sie die Datei und baut die übrigen.
+- **Neu:** Die Frage kommt auf jedem Weg, der aus einem Abbild etwas baut – auch ohne Dump Forge (Abbild zu Abbild oder Ordner) – und vor allen übrigen Rückfragen. PKG / FPKG liest die Datei nach dem Wiederherstellen neu.
+- **Neu:** Nach „Nein“ endet ein einzelner Lauf als Abbruch, nicht als Fehler. Ein Ergebnis, das schon im Ziel liegt, bleibt dann liegen, und „Quelle nach Erfolg löschen“ gilt auch nach dem Wiederherstellen.
 - **Behoben:** Enthält ein Spielordner Verknüpfungen (Junctions) oder andere Einträge, die sich nicht umwandeln lassen, nennt die Meldung beim Lesen der Quelle jetzt auch diese Einträge. Vorher endete sie nach dem Doppelpunkt.
 
 ---
