@@ -52,12 +52,18 @@ class Ergebnis:
     gesichert: list[str] = field(default_factory=list)
 
 
-def ist_ausfuehrbar(name: str) -> bool:
-    """Ob die Datei nach ihrem Namen ein Programm sein kann (``.bin`` nur als ``eboot*``)."""
-    klein = os.path.basename(name).lower()
+def ist_ausfuehrbar(rel: str) -> bool:
+    """Ob die Datei nach ihrem Pfad im Spiel ein Programm sein kann; ob sie eines ist, sagt erst der Kopf (:func:`ist_unsigniert`).
+
+    ``.bin`` zaehlt als ``eboot*`` ueberall und im Spielstamm mit jedem Namen: Uncharted Legacy of Thieves startet ``tllr-boot.bin``
+    neben der ``eboot.bin``. Sie blieb unsigniert, und das Protokoll meldete "0 Fehler" (Gesamtpruefung 28.12.2026; dieselbe Regel wie
+    ps5-dump-forge, ``core/src/fself.rs``). Im Unterordner sind ``.bin`` Datendateien.
+    """
+    pfad = rel.replace("\\", "/").lower()
+    ordner, _trenner, klein = pfad.rpartition("/")
     if klein.endswith(ENDUNGEN):
         return True
-    return klein.endswith(".bin") and klein.startswith("eboot")
+    return klein.endswith(".bin") and (not ordner or klein.startswith("eboot"))
 
 
 def ist_unsigniert(kopf: bytes) -> bool:
@@ -112,9 +118,9 @@ def unsignierte_finden(ordner: str, abbruch: Callable[[], bool] = lambda: False,
         for name in sorted(dateien):
             if len(gefunden) >= MAX_PROGRAMME:
                 return gefunden
-            if not ist_ausfuehrbar(name):
-                continue
             voll = os.path.join(pfad, name)
+            if not ist_ausfuehrbar(os.path.relpath(voll, wurzel)):
+                continue
             try:
                 if os.path.islink(voll) or os.path.getsize(voll) < GROESSE_MIN:
                     continue
@@ -155,21 +161,20 @@ def signieren(ordner: str, pfade: list[str], *, sicherung: bool = False,
             fortschritt(nummer, gesamt, rel)
         voll = os.path.normpath(os.path.join(wurzel, *rel.split("/")))
         if os.path.commonpath([wurzel, voll]) != wurzel:
-            ergebnis.fehler.append((rel, "Pfad liegt ausserhalb des Ordners"))
+            ergebnis.fehler.append((rel, ps5_backport.fehler_meldung(ps5_backport.BackportFehler.aus("pfad_ausserhalb"))))
             continue
         zwischen = voll + _ZWISCHEN
         try:
             groesse = os.path.getsize(voll)
             if groesse > GROESSE_MAX:
-                ergebnis.fehler.append((rel, "zu gross zum Signieren (%d Byte)" % groesse))
-                continue
+                raise ps5_backport.BackportFehler.aus("signieren_zu_gross", ist=groesse)
             with open(voll, "rb") as fh:
                 daten = fh.read()
             if not ist_unsigniert(daten[:0x12]):
                 continue          # inzwischen schon ein SELF (oder kein ELF mehr): nichts zu tun
             signiert = ps5_backport.elf_signieren(daten)
             if signiert[:4] not in SELF_KENNUNGEN:
-                raise ps5_backport.BackportFehler("Ergebnis hat keine SELF-Kennung.")
+                raise ps5_backport.BackportFehler.aus("ergebnis_ohne_kennung")
             with open(zwischen, "wb") as aus:
                 aus.write(signiert)
                 aus.flush()
@@ -184,7 +189,7 @@ def signieren(ordner: str, pfade: list[str], *, sicherung: bool = False,
             file_io.datei_ersetzen(zwischen, voll)       # auch auf eine schreibgeschuetzte eboot.bin (stille-2, 03.12.2026)
             ergebnis.signiert.append(rel)
         except (OSError, ps5_backport.BackportFehler, MemoryError) as exc:
-            ergebnis.fehler.append((rel, str(exc) or exc.__class__.__name__))
+            ergebnis.fehler.append((rel, ps5_backport.fehler_meldung(exc)))
             try:
                 if os.path.exists(zwischen):
                     os.remove(zwischen)

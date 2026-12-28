@@ -121,6 +121,7 @@ class _ScheinSeite:
     _pkg_in = F._pkg_in
     _ist_quelldatei = staticmethod(F.__dict__["_ist_quelldatei"].__func__)
     _gelesen_uebernehmen = F._gelesen_uebernehmen
+    _wahl_offen = F._wahl_offen
     _bibliothek_aktualisieren = F._bibliothek_aktualisieren
 
     def __init__(self) -> None:
@@ -198,7 +199,7 @@ class PaketlisteDoppeltTests(_Ordner):
                 s._pakete_hinzufuegen(list(abgelegt), waehlen=True)
                 pfade, bekannt, waehlen = s.gestartet[0]
                 self.assertEqual(erwartet, pfade, "jeder Ort einmal, in der Reihenfolge des ersten Vorkommens")
-                self.assertEqual((False, erwartet[0], erwartet[0]), (bekannt, waehlen, s._wahl_pfad))
+                self.assertEqual((False, erwartet[0], erwartet[0]), (bekannt, waehlen, s._wahl_offen))
         s = _ScheinSeite()                                    # schon in der Liste: wie bisher wird nur das erste neu gelesen
         s.pakete = [wz.PaketInfo(pfad=self.a), wz.PaketInfo(pfad=self.b)]
         s._pakete_hinzufuegen([self.ordner, self.a], waehlen=True)

@@ -101,12 +101,14 @@ class VorgabenTests(unittest.TestCase):
         cls.anleitungen = _anleitungen()
         cls.eigene = dict(APP.PS5ConverterGUI._SHADOWMOUNT_DEFAULTS)
 
-    def setUp(self):
+    def _braucht_anleitung(self):
+        """Nur, wo wirklich verglichen wird: In ``setUp`` fielen bis 28.12.2026 auch die Tests mit festen Werten aus."""
         if not self.anleitungen:
             self.skipTest("Keine ShadowMount+-Anleitung im Referenzordner")
 
     def test_es_liegen_ueberhaupt_anleitungen_vor(self):
         """Ohne diese Zusicherung waere die Datei ein Scheinriese."""
+        self._braucht_anleitung()
         self.assertGreaterEqual(len(self.anleitungen), 3)
         irgendeine = _vorgaben(self.anleitungen[0][1])
         self.assertIn("lvd_ufs_sector_size", irgendeine,
@@ -114,6 +116,7 @@ class VorgabenTests(unittest.TestCase):
                       "hat sich ihre Schreibweise geaendert?")
 
     def test_jede_eigene_zahl_steht_in_einer_anleitung(self):
+        self._braucht_anleitung()
         abweichend: list[str] = []
         for schluessel in self.ZU_PRUEFEN:
             eigen = self.eigene.get(schluessel)

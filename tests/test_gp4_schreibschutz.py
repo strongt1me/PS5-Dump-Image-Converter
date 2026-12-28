@@ -188,7 +188,7 @@ class HauptmodulTests(unittest.TestCase):
         import PS5ImageConverter_Pro_FINAL_revised as APP
         protokoll: list = []
         gui = types.SimpleNamespace(
-            _backport_eigene=lambda: None, _append_to_log=protokoll.append,
+            _backport_eigene=lambda: None, _append_to_log=protokoll.append, _kennung_fehler_text=str,
             _t=lambda schluessel, **w: schluessel + repr(sorted((k, str(v)) for k, v in w.items())))
         fehlerliste: list = []
         with mock.patch.object(bp, "param_json_anpassen", side_effect=PermissionError("gesperrt")):

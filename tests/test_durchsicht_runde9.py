@@ -477,10 +477,13 @@ class FensterTests(_FadenTest):
     def _autoloader(self):
         auftraege: list = []
         self._ersetzen(self.app, "_ps5_ip", lambda default="": "")
+        self._ersetzen(self.app, "_save_setting", lambda *_a, **_k: None)
         self._ersetzen(self.app, "_autoloader_auftrag",
-                       lambda _win, _stand, _arbeit, fertig=None: auftraege.append(fertig))
+                       lambda _win, _stand, _arbeit, fertig=None, **_k: auftraege.append(fertig))
         fenster = _neues_fenster(self.app._show_autoloader)
         self._schliessen_nachher(fenster)
+        # Seit 28.12.2026 gilt die Adresse im Feld; ohne eine meldet sich jeder Knopf, statt etwas zu tun.
+        next(w for w in _alle(fenster) if isinstance(w, tk.Entry)).insert(0, "konsole.test")
         feld = next(w for w in _alle(fenster) if isinstance(w, tk.Text))
         holen = _knopf(fenster, self.app._t("autoloader.action_load"))
         return auftraege, feld, holen

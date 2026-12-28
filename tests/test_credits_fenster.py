@@ -235,10 +235,16 @@ class BannerTests(_MitFenster):
 
     def test_rechte_kante_ist_die_der_karte(self) -> None:
         """Meldung 21.10.2026: Das Banner ragte rechts ueber die Karte (QUELLE usw.) hinaus."""
-        self.root.update()
+        self.root.geometry("1260x700+-4000+100")
+        self.root.deiconify()
+        self.addCleanup(self.root.withdraw)
+        self.ruhen(0.3)
         karte = self.app.path_card
-        if not (karte.winfo_ismapped() and karte.winfo_width() > 1):
-            self.skipTest("Karte nicht sichtbar")
+        self.assertGreater(karte.winfo_width(), 1, "Ohne ausgelegte Karte misst der Test nichts.")
+        # Ausserhalb des Bildschirms zeichnet Windows die Rollflaeche nicht - die Karte ist ausgelegt, gilt aber nicht als sichtbar.
+        sichtbar = mock.patch.object(karte, "winfo_ismapped", return_value=True)
+        sichtbar.start()
+        self.addCleanup(sichtbar.stop)
         leiste = self.app._main_titlebar
         self.assertEqual(karte.winfo_rootx() + karte.winfo_width(), self.app._banner_rechte_kante(leiste))
         with mock.patch.object(karte, "winfo_ismapped", return_value=False):

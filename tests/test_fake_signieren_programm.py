@@ -67,6 +67,7 @@ class _App:
     # --- die echten Methoden ---
     _integration_fake_signieren = G._integration_fake_signieren
     _fake_vor_dem_lauf_klaeren = G._fake_vor_dem_lauf_klaeren
+    _fmt_bytes = staticmethod(G._fmt_bytes)
 
 
 class _Spiel(unittest.TestCase):

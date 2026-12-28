@@ -46,8 +46,32 @@ _SICHERER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _FASSUNG_RE = re.compile(r"/(f_[0-9A-Fa-f]{16,})/")
 
 
+#: Warum eine Adresse abgelehnt wird: Kennung -> deutscher Satz fuer ``str(exc)``. Das Downloads-Fenster bildet den Satz ueber
+#: ``konsole_ftp.fehler_text`` aus ``ftp.fehler.<kennung>`` (bis 28.12.2026 stand er in jeder Sprache deutsch da).
+SAETZE = {
+    "dl_keine_adresse": "Das ist keine http(s)-Adresse.",
+    "dl_host": "Unerwarteter Host: {host}. Erwartet wird {richtig}.",
+    "dl_keine_pkg": "Die Adresse endet nicht auf eine .pkg-Datei.",
+    "dl_dateiname": "Der Dateiname in der Adresse enthält unzulässige Zeichen.",
+    "dl_content_id": "Im Dateinamen steckt keine auswertbare Content-ID.",
+}
+
+
 class DownloadAdresseUngueltig(ValueError):
-    """Die Adresse gehoert nicht zu einem PS5-Update-Paket."""
+    """Die Adresse gehoert nicht zu einem PS5-Update-Paket (``art``/``werte`` wie bei ``konsole_ftp.FtpFehler``)."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "DownloadAdresseUngueltig":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
 
 
 def parse_pkg_url(url: str) -> dict[str, str]:
@@ -67,26 +91,22 @@ def parse_pkg_url(url: str) -> dict[str, str]:
     text = str(url or "").strip().strip('"').strip("'")
     zerlegt = urlparse(text)
     if zerlegt.scheme.lower() not in ("http", "https") or not zerlegt.netloc:
-        raise DownloadAdresseUngueltig("Das ist keine http(s)-Adresse.")
+        raise DownloadAdresseUngueltig.aus("dl_keine_adresse")
     # Jede Pruefung mit eigener Meldung, damit beim Einfuegen klar wird, woran
     # es lag - "endet nicht auf .pkg" bei einer fremden Domain waere irrefuehrend.
     host = zerlegt.netloc.split("@")[-1].split(":")[0].lower()
     if host not in ERLAUBTE_HOSTS:
-        raise DownloadAdresseUngueltig(
-            f"Unerwarteter Host: {host}. Erwartet wird {ERLAUBTE_HOSTS[0]}."
-        )
+        raise DownloadAdresseUngueltig.aus("dl_host", host=host, richtig=ERLAUBTE_HOSTS[0])
     dateiname = zerlegt.path.rsplit("/", 1)[-1]
     if not dateiname.lower().endswith(".pkg"):
-        raise DownloadAdresseUngueltig("Die Adresse endet nicht auf eine .pkg-Datei.")
+        raise DownloadAdresseUngueltig.aus("dl_keine_pkg")
     # Der Name wird spaeter Teil des Zielpfads (zielpfad): Ein Rueckstrich oder ".." darin fuehrte unter Windows aus dem
     # Ordner "PS5 Spiele Updates" heraus (Gesamtpruefung 23.11.2026). Sonys Namen bestehen nur aus Buchstaben, Ziffern, - und _.
     if (not _SICHERER_NAME.fullmatch(dateiname)) or dateiname.startswith("."):
-        raise DownloadAdresseUngueltig("Der Dateiname in der Adresse enthält unzulässige Zeichen.")
+        raise DownloadAdresseUngueltig.aus("dl_dateiname")
     inhalt = _CONTENT_ID_RE.search(dateiname)
     if not inhalt:
-        raise DownloadAdresseUngueltig(
-            "Im Dateinamen steckt keine auswertbare Content-ID."
-        )
+        raise DownloadAdresseUngueltig.aus("dl_content_id")
     return {
         "url": text,
         "host": host,

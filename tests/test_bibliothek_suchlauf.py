@@ -567,9 +567,13 @@ class SuchlaufSeiteTests(unittest.TestCase):
 
     def test_ein_fehler_beim_zeigen_der_konsolenergebnisse_schliesst_das_fenster(self) -> None:
         gemeldet: list = []
+
+        def _bilder(*_a, **k) -> None:
+            if k.get("fortschritt") is not None:        # ohne Anzeige: das Leeren der Liste beim Wechsel, noch kein Ergebnis
+                raise RuntimeError("Raster kaputt")
+
         with mock.patch.object(self.app, "_bibliothek_ps5_scannen", lambda *a, **k: ([], "")), \
-                mock.patch.object(self.app, "_bibliothek_ps5_bilder_nachladen",
-                                  side_effect=RuntimeError("Raster kaputt")), \
+                mock.patch.object(self.app, "_bibliothek_ps5_bilder_nachladen", side_effect=_bilder), \
                 mock.patch.object(_WURZEL, "report_callback_exception", lambda *a: gemeldet.append(a)):
             self.zustand["quelle"].set("ps5")
             self.zustand["quelle_gewechselt"]()
@@ -736,13 +740,14 @@ class SuchlaufSeiteTests(unittest.TestCase):
             self.zustand["quelle"].set("ps5")
             self.zustand["quelle_gewechselt"]()
             anzeige = _Attrappe.alle[-1]
-            self.assertTrue(self._warten(lambda: bool(lader)))
+            # Der erste Aufruf (ohne Anzeige) leert nur die Liste beim Wechsel zur PS5.
+            self.assertTrue(self._warten(lambda: any(lade is not None for lade in lader)))
         self.assertEqual(("konsole", "ablagen", "angaben", "kennungen", "installiert", "bilder", "einbauten"),
                          anzeige.phasen.namen)
         self.assertEqual("library.scan_hinweis_ps5", anzeige.kw["hinweis"])
         self.assertEqual(anzeige.melden, empfangen["fortschritt"])
         self.assertTrue(callable(empfangen["abbruch"]))
-        self.assertIs(anzeige, lader[0])
+        self.assertEqual([anzeige], [lade for lade in lader if lade is not None])
         self.zustand["quelle"].set("pc")
         self.zustand["quelle_gewechselt"]()
 

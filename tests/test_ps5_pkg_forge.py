@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import gc
 import os
-import shutil
 import sys
 import tempfile
 import threading
@@ -155,7 +154,8 @@ class _ForgeBasis(unittest.TestCase):
         werkzeug = "werkzeug" if os.path.isdir(pfad) else ""
         with mock.patch.object(fz.Ps5PkgFenster, "_werkzeug", return_value=werkzeug):
             self.f._pakete_hinzufuegen([pfad], waehlen=True)
-        self.assertTrue(basis._warten(lambda: self.f.aktuell is not None and self.f.aktuell.pfad == pfad))
+        # Auch ``_wahl_offen``: Dieselbe Quelle noch einmal gewaehlt ist erst gewaehlt, wenn sie neu gelesen ist (28.12.2026).
+        self.assertTrue(basis._warten(lambda: self.f.aktuell is not None and self.f.aktuell.pfad == pfad and not self.f._wahl_offen))
         if warten:
             self.assertTrue(basis._warten(lambda: not self.f._pruefung_laeuft(self.f.aktuell) and not self.f._pruefung_war, 20),
                             "die Pruefung der Karte wurde nicht fertig (und der Takt hat STARTEN noch nicht freigegeben)")
@@ -273,7 +273,9 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(b"pkg", Path(self.ziel, name).read_bytes())
         self.assertEqual(_de("ps5pkg.job_done_build", datei=name), f.auftrag_var.get())
         log = f.protokoll.get("1.0", "end")
-        self.assertIn("package: content id X, about 1 MiB", log, "Forges Protokollzeilen kommen im Fenster an")
+        self.assertIn(_de("ps5pkg.forge_paket_cid", cid="X", groesse="1 MiB"), log,
+                      "Forges Protokollzeilen kommen im Fenster an - seit 28.12.2026 in der Sprache des Programms")
+        self.assertNotIn("package: content id", log)
         self.assertIn("[OK] Dump Forge: 2 Prüfungen bestanden", log)
         self.assertIn("Stichproben", log)
         self.assertIn(_de("ps5pkg.forge_note"), log, "der Konsolenhinweis nennt Dump Forge")
@@ -292,6 +294,8 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertGreater(log.rindex(warnung), log.index("[OK] Dump Forge: 2 Prüfungen bestanden"), "die Wiederholung steht nach dem Ergebnis")
         self.assertIn("hinweis", self.f.protokoll.tag_names(self.f.protokoll.search(warnung, "end", backwards=True)),
                       "in der Warnfarbe")
+        paket = next(os.path.join(self.ziel, n) for n in os.listdir(self.ziel) if n.endswith(".pkg"))
+        self.assertEqual("ergebnis_warnung", self.app._quelle_loeschen_sperre("quelle", paket), "mit Warnung bleibt die Quelle")
 
     def test_ein_ps4_paket_wird_vor_dem_ablegen_nachsigniert_und_die_warnung_steht_am_ende(self) -> None:
         """Dump Forge bis 0.7.2 signierte PS4-Programme nicht (25.12.2026) - derselbe Schritt wie in Aufgabe 5 und 6."""
@@ -346,6 +350,8 @@ class ForgeFensterTests(_ForgeBasis):
         with self._attrappe():
             self._starten_und_warten()
         self.assertNotIn("⚠ PlayGo", self.f.protokoll.get("1.0", "end"))
+        paket = next(os.path.join(self.ziel, n) for n in os.listdir(self.ziel) if n.endswith(".pkg"))
+        self.assertEqual("", self.app._quelle_loeschen_sperre("quelle", paket))
 
     def test_die_optionen_kommen_bei_forge_an(self) -> None:
         for schluessel, wert in ((opt.FORGE_KRAKEN, "smallest"), (opt.FORGE_VOLL_PRUEFEN, True),
@@ -482,27 +488,42 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(b"neu", Path(behalten).read_bytes() if behalten else b"", "das fertige Paket ist nicht verloren (18.11.2026)")
         self.assertIn(_de("ps5pkg.paket_behalten", pfad=behalten), self.f.protokoll.get("1.0", "end"), "und das Protokoll nennt seinen Platz")
 
-    def _ersetzen_ueber_kopie(self, kopie_scheitert: bool) -> str:
-        """``os.replace`` von der Arbeitsdatei geht nicht (anderes Laufwerk); ersetzt wird ueber eine Kopie neben dem Ziel."""
+    def _ersetzen_ueber_kopie(self, kopie_scheitert: bool, abbruch_nach_block: bool = False) -> str:
+        """``os.replace`` von der Arbeitsdatei geht nicht (anderes Laufwerk); ersetzt wird ueber eine Kopie neben dem Ziel.
+
+        Die Kopie laeuft seit 28.12.2026 in Bloecken (``file_io.datei_kopieren_abbrechbar``), hier mit einem Byte je Block.
+        ``abbruch_nach_block``: ABBRECHEN kommt, als der erste Block kopiert ist.
+        """
         name = "Testspiel.pkg"
         Path(self.ziel, name).write_bytes(b"alt")
         self._laden(self._abbild())
         self.f.ueberschreiben_var.set(True)
-        echt_replace, echt_copy2 = os.replace, shutil.copy2
+        echt_replace, echt_kopie = os.replace, fz.file_io.datei_kopieren_abbrechbar
+        self.kopierte_bloecke: list = []
+        self.kopie_anzeige: list = []
 
         def replace(quelle, ziel, *a, **k):
             if os.path.basename(str(quelle)) == name and os.path.basename(str(ziel)) == name:
                 raise OSError(18, "anderes Laufwerk")
             return echt_replace(quelle, ziel, *a, **k)
 
-        def copy2(quelle, ziel, *a, **k):
+        def kopie(quelle, ziel, *, abbruch, fortschritt=None):
             if str(ziel).endswith(".ps5conv_neu") and kopie_scheitert:
                 Path(ziel).write_bytes(b"halb")
                 raise OSError(28, "Platte voll")
-            return echt_copy2(quelle, ziel, *a, **k)
+
+            def weiter(kopiert, gesamt):
+                self.kopierte_bloecke.append(kopiert)
+                if abbruch_nach_block:
+                    self.f._abbruch = True
+                if fortschritt is not None:
+                    fortschritt(kopiert, gesamt)
+                    self.kopie_anzeige.append((round(self.f._z["prozent"]), self.f._z["gesamt"], self.f._z["schritt_text"]))
+            return echt_kopie(quelle, ziel, abbruch=abbruch, fortschritt=weiter)
 
         with self._attrappe(schreibt=b"neu"), mock.patch.object(os, "replace", side_effect=replace), \
-                mock.patch.object(shutil, "copy2", side_effect=copy2):
+                mock.patch.object(fz.file_io, "KOPIE_BLOCK", 1), \
+                mock.patch.object(fz.file_io, "datei_kopieren_abbrechbar", side_effect=kopie):
             self._starten_und_warten()
         return name
 
@@ -518,6 +539,31 @@ class ForgeFensterTests(_ForgeBasis):
         name = self._ersetzen_ueber_kopie(kopie_scheitert=False)
         self.assertEqual(b"neu", Path(self.ziel, name).read_bytes())
         self.assertEqual([name], os.listdir(self.ziel))
+        self.assertEqual([1, 2, 3], self.kopierte_bloecke, "in Bloecken, mit Meldung nach jedem")
+
+    def test_die_kopie_ist_ein_eigener_schritt_in_der_anzeige(self) -> None:
+        """Vorher lief sie unter Forges Stufe "Abschliessen": Beide Balken fielen von 100 % auf 0 zurueck (Pruefung 28.12.2026)."""
+        self._ersetzen_ueber_kopie(kopie_scheitert=False)
+        schritt = _de("ps5pkg.step_ablegen")
+        self.assertNotEqual(schritt, _de("ps5pkg.forge_stage_finalize"))
+        self.assertEqual([(33, 99.0, schritt), (67, 99.0, schritt), (100, 99.0, schritt)], self.kopie_anzeige,
+                         "der Schrittbalken zaehlt die Kopie, der Gesamtbalken wartet kurz vor dem Ende")
+        self.assertEqual((100.0, 100.0), (self.f._z["prozent"], self.f._z["gesamt"]), "100 %, wenn die Datei im Ziel liegt")
+
+    def test_ohne_kopie_steht_die_anzeige_am_ende_auf_100(self) -> None:
+        self._laden(self._abbild())
+        with self._attrappe(schreibt=b"neu"):
+            self._starten_und_warten()
+        self.assertEqual((100.0, 100.0), (self.f._z["prozent"], self.f._z["gesamt"]))
+        self.assertEqual((100, 100), (int(self.f.balken["value"]), int(self.f.balken_gesamt["value"])))
+
+    def test_abbrechen_waehrend_der_kopie_neben_das_ziel_wirkt(self) -> None:
+        """Bis zum 28.12.2026 kopierte ``shutil.copy2`` am Stueck: ABBRECHEN wirkte erst danach, und der Lauf endete als Erfolg."""
+        name = self._ersetzen_ueber_kopie(kopie_scheitert=False, abbruch_nach_block=True)
+        self.assertEqual([1], self.kopierte_bloecke, "nach dem ersten Block war Schluss")
+        self.assertEqual(_de("ps4pkg.status_cancelled"), self.f.auftrag_var.get())
+        self.assertEqual(b"alt", Path(self.ziel, name).read_bytes(), "die alte Datei ist unberuehrt")
+        self.assertEqual([name], os.listdir(self.ziel), "weder die halbe Kopie noch das fertige Paket bleiben liegen")
 
     def test_ein_nicht_entfernbarer_kopierrest_steht_im_log(self) -> None:
         """Haelt ein Virenscanner die halbe Kopie fest, bleibt sie liegen - dann soll wenigstens im Log stehen, welche Datei es ist."""
@@ -676,7 +722,10 @@ class ForgeFensterTests(_ForgeBasis):
         self.assertEqual(_de("ps5pkg.job_done_build", datei=name), f.auftrag_var.get())
         log = f.protokoll.get("1.0", "end")
         self.assertIn("[OK] Dump Forge:", log)
-        self.assertIn("fpkg: verifying", log, "Forges eigene Protokollzeilen kommen durch das Fenster an")
+        self.assertIn(_de("ps5pkg.forge_paket_pruefen"), log,
+                      "Forges eigene Protokollzeilen kommen durch das Fenster an - seit 28.12.2026 in der Sprache des Programms")
+        englisch = [z for z in log.splitlines() if z.lstrip().startswith(("fpkg: ", "fself: ", "warning: ", "metadata: ", "source: "))]
+        self.assertEqual([], englisch, "keine Zeile Forges bleibt in diesem Lauf englisch")
 
     # ---------------- Emulatoren (DLC EMU, PlayGo) ----------------
     _DLC = dict(dlc_vorhanden=True, dlc_emuliert=False, dlc_merkmal="addcont0")
@@ -2694,6 +2743,13 @@ class NachErfolgTests(_ForgeBasis):
         self._loeschen_und_warten(ergebnis, {"quelle": quelle, "stempel": stempel})
         self.assertTrue(os.path.isdir(quelle), "wer die Quelle waehrend des Laufs aendert, behaelt sie")
         self.assertIn(self.app._t("quelle_loeschen.grund.geaendert"), self._protokoll_text())
+
+    def test_mit_warnung_zum_ergebnis_bleibt_die_quelle(self) -> None:
+        quelle, ergebnis, stempel = self._quelle_und_ergebnis()
+        self.app._ergebnis_warnung_merken(ergebnis, True)
+        self._loeschen_und_warten(ergebnis, {"quelle": quelle, "stempel": stempel})
+        self.assertTrue(os.path.isdir(quelle))
+        self.assertIn(self.app._t("quelle_loeschen.grund.ergebnis_warnung"), self._protokoll_text())
 
     def test_ein_fehler_beim_loeschen_ist_kein_absturz(self) -> None:
         quelle, ergebnis, stempel = self._quelle_und_ergebnis()

@@ -241,9 +241,12 @@ class PlaygoZeilenTests(unittest.TestCase):
                         self.assertIn(teil.lower(), satz.lower())
 
     def test_ein_unbekannter_grund_bleibt_wie_forge_ihn_schreibt(self) -> None:
-        zeile = "fpkg: PlayGo: the game's own layout is not kept (scenario 1 names chunk 9 of 4); building the generated layout"
-        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_eigen_nicht", grund="scenario 1 names chunk 9 of 4"),
-                         fc.zeile_verstaendlich(zeile, self._t("de")))
+        zeile = "fpkg: PlayGo: the game's own layout is not kept (%s); building the generated layout"
+        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_eigen_nicht", grund="a reason Forge added later"),
+                         fc.zeile_verstaendlich(zeile % "a reason Forge added later", self._t("de")))
+        # Bis 28.12.2026 stand hier "scenario 1 names chunk 9 of 4" als unbekannter Grund - er steht in Forges playgo.rs und ist uebersetzt.
+        self.assertEqual(self._t("de")("ps5pkg.forge_playgo_eigen_nicht", grund="Szenario 1 nennt Chunk 9 von 4"),
+                         fc.zeile_verstaendlich(zeile % "scenario 1 names chunk 9 of 4", self._t("de")))
 
     def test_die_warnung_nach_dem_bau(self) -> None:
         self.assertEqual("", fc.playgo_warnung(fc.ForgeBau(pfad="x.pkg"), self._t("de")))
@@ -845,6 +848,35 @@ class EchteBefehlszeileTests(unittest.TestCase):
                 self.assertEqual(not fehlt, not abweichend, abweichend)
                 if not fehlt:
                     self.assertFalse(fc.quellfakten_lesen(_EXE, erg.pfad).paket_ein_chunk, "das Paket als Quelle")
+
+    def test_mit_der_chunk_tabelle_allein_bekommt_das_paket_die_chunk_zahl_des_spiels(self) -> None:
+        """Gesamtpruefung 28.12.2026 (belassener Punkt "PlayGo-Datei ohne Hash-Tabelle"): Forge 0.7.3 legt dann eine eigene Aufteilung
+        an, und die Frage nach Sonys Tabelle kommt nicht. Gemessen: Das Paket traegt die Chunk-Zahl aus der ``playgo-chunk.dat`` des
+        Spiels (4), obwohl kein Dateiname einen Chunk nennt - der Mangel, den Sonys Tabelle behebt (ein Chunk statt mehrerer), tritt
+        hier nicht auf. Die Tabellen liefert ein Paket aus einem Testspiel mit Unreal-Paks."""
+        vorlage = Path(self._spiel_mit_chunk_ids("SpielNurChunkTabelleVorlage", 1000))
+        (vorlage / "sce_sys" / "playgo-chunkdefs.xml").unlink()
+        paks = vorlage / "Game" / "Content" / "Paks"
+        paks.mkdir(parents=True)
+        for name, kib in (("pakchunk0-ps5.pak", 300), ("pakchunk1-ps5.pak", 200), ("pakchunk3-ps5.ucas", 200)):
+            (paks / name).write_bytes(_feste_bytes(kib * 1024, name))
+        tabellen = self._playgo_tabellen(fc.bauen(_EXE, str(vorlage), str(self.aus / "nur_chunk_vorlage.pkg")).pfad)
+        self.assertEqual(4, int.from_bytes(tabellen["playgo-chunk.dat"][0x0A:0x0C], "little"), "die Tabelle des Spiels nennt 4 Chunks")
+        for kurz, dabei in (("c", ("playgo-chunk.dat",)), ("cf", ("playgo-chunk.dat", "playgo-ficm.dat"))):
+            with self.subTest(tabellen=dabei):
+                spiel = Path(self._spiel_mit_chunk_ids("SpielNurChunkTabelle_" + kurz, 1000))
+                (spiel / "sce_sys" / "playgo-chunkdefs.xml").unlink()
+                for nr in range(4):
+                    (spiel / ("teil%d.bin" % nr)).write_bytes(_feste_bytes(200 * 1024, "%s:teil%d" % (kurz, nr)))
+                for name in dabei:
+                    (spiel / "sce_sys" / name).write_bytes(tabellen[name])
+                self.assertFalse(fc.quellfakten_lesen(_EXE, str(spiel)).paket_ein_chunk, "keine Frage nach Sonys Tabelle")
+                zeilen: list[str] = []
+                erg = fc.bauen(_EXE, str(spiel), str(self.aus / ("nur_chunk_%s.pkg" % kurz)), zeile=zeilen.append)
+                gruende = [t.group("grund") for t in (fc.PLAYGO_EIGEN_NICHT.match(z.strip()) for z in zeilen) if t]
+                self.assertEqual(["one of its three playgo .dat tables is missing"], gruende, zeilen)
+                self.assertEqual({4}, self._chunks_im_paket(erg.pfad), "die Zahl aus der Tabelle des Spiels, nicht 1")
+                self.assertIsNone(erg.playgo_zu_wenig)
 
     def test_sieht_forge_nur_die_huelle_gilt_nur_das_selbst_gelesene_sdk(self) -> None:
         """Gegenpruefung 17.12.2026: Ein ``.ffpfs`` mit eingepacktem exFAT zeigt Forge nur als eine Datei. Der Bericht sagte dann zu AMPR

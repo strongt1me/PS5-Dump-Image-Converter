@@ -179,6 +179,41 @@ def ordner_plattform(ordner: str) -> "tuple[str | None, str]":
     return None, "sce_sys ohne param.json und param.sfo"
 
 
+def quelle_ist_ps4(pfad: str) -> bool:
+    """Ist die Quelle - Spielordner, Abbild oder Paket - ein PS4-Spiel? Im Zweifel ``False``; wirft nie.
+
+    AMPR EMU, PlayGo-Stub, DLC EMU und BACKPORT sind PS5-Bibliotheken, und Dump Forge lehnt ``--remove-backport`` und
+    ``--restore-metadata`` bei einem PS4-Spiel ab. Bis zum 28.12.2026 fragte das Programm danach nur bei einem PS4-**Paket**; ein daraus
+    entpackter Ordner oder ein Abbild bekam die PS5-Bibliotheken eingebaut (jedes Paket traegt ``sce_sys/playgo-chunk.dat``, also kam
+    auch noch die Frage nach PlayGo, mit "Ja" vorbelegt; Gesamtpruefung, gemessen).
+
+    Ein Ordner wie :func:`ordner_plattform`. Ein Abbild nach denselben Regeln: ``param.sfo`` ohne ``param.json`` ist PS4; liegt beides
+    darin, entscheiden das SDK der ``eboot.bin`` und die Title-ID.
+    """
+    pfad = str(pfad or "")
+    try:
+        if os.path.isdir(pfad):
+            return ordner_plattform(pfad)[0] == PS4
+        if not os.path.isfile(pfad):
+            return False
+        if pfad.lower().endswith(".pkg"):
+            return paket_plattform(pfad)[0] == PS4
+        if not ist_abbild(pfad):
+            return False
+        from ps5_validator.utils import ampr_assetpakete, programm_sdk, ps4_werkzeug
+        dateien = programm_sdk.sce_sys_dateien_in_abbild(pfad, ("param.sfo", "param.json"))
+        if "param.sfo" not in dateien:
+            return False
+        aus_sfo = ps4_werkzeug.plattform(ampr_assetpakete.title_id_aus_sfo_bytes(dateien["param.sfo"]))
+        if "param.json" not in dateien:
+            return aus_sfo != PS5
+        if programm_sdk.eboot_sdk(pfad):
+            return False                    # nennt ein PS5-SDK
+        return (ps4_werkzeug.plattform(ampr_assetpakete.title_id_aus_param_json_bytes(dateien["param.json"])) or aus_sfo) == PS4
+    except Exception:  # noqa: BLE001 - eine Auskunft, kein Hindernis fuer den Lauf
+        return False
+
+
 def erkennen(pfade: "list[str] | str") -> Erkennung:
     """Entscheidet fuer die gewaehlte Quelle (eine oder mehrere Dateien, oder ein Ordner), welcher Bereich sie bekommt."""
     if isinstance(pfade, str):

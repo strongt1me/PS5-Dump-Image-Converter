@@ -315,7 +315,9 @@ class QuelltextTests(unittest.TestCase):
     def test_arbeit_laeuft_nicht_im_oberflaechen_thread(self):
         # Eine FTP-Verbindung zu einer abwesenden Konsole braucht Sekunden.
         # Im Tk-Thread waere das Fenster so lange eingefroren.
-        self.assertIn("threading.Thread(target=_lauf, daemon=True).start()", self.quelle)
+        stelle = self.quelle.find("def _autoloader_auftrag")
+        ende = self.quelle.find("def _autoloader_ordner_sichern")
+        self.assertIn("threading.Thread(target=_lauf, daemon=True", self.quelle[stelle:ende])
 
     def test_verbindung_wird_immer_geschlossen(self):
         stelle = self.quelle.find("def _autoloader_auftrag")
@@ -327,7 +329,7 @@ class QuelltextTests(unittest.TestCase):
         # Beides ueberschreibt oder entfernt auf der Konsole - ohne Rueckfrage
         # waere ein Fehlklick nicht zu widerrufen.
         stelle = self.quelle.find("def _show_autoloader")
-        block = self.quelle[stelle:stelle + 20000]
+        block = self.quelle[stelle:self.quelle.find("\n    def ", stelle + 10)]
         for schluessel in ("autoloader.delete_message", "autoloader.restore_message"):
             self.assertIn(schluessel, block, schluessel)
         self.assertGreaterEqual(block.count('default="no"'), 2)

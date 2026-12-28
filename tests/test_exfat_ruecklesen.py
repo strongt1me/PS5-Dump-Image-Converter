@@ -349,7 +349,7 @@ class VerdrahtungTests(unittest.TestCase):
                                    ("verify.inhalt_groesse", ("n", "beispiele")),
                                    ("verify.inhalt_inhalt", ("n", "beispiele")),
                                    ("verify.inhalt_ok", ("dateien", "stichprobe", "mb")),
-                                   ("log.exfat_ruecklesen_ok", ("v0",)),
+                                   ("log.exfat_ruecklesen_ok", ("v0", "format")),
                                    ("log.ruecklesen_uebersprungen", ("v0",)),
                                    ("verify.inhalt_quelle_unlesbar", ("n",))):
             for sprache in SUPPORTED_LANGUAGES:

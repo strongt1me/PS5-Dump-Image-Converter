@@ -844,13 +844,15 @@ class BauenTests(unittest.TestCase):
         self.assertTrue(s._ampr_zstdpakete_bauen(self.spiel, self.index, {"variant": "ng"}), s.text())
         self.assertIn("ampr_zstd.pruefung_stichprobe", s.text())
         self.assertNotIn("ampr_zstd.pruefung_voll", s.text())
-        self.assertIn("ampr_pack.geprueft", s.text())
+        # Der Satz lautet "jeder Block stimmt Byte fuer Byte" - nach einer Stichprobe ist er falsch (Gesamtpruefung 28.12.2026).
+        self.assertNotIn("ampr_pack.geprueft", s.text())
 
     def test_mit_schalter_wird_vollstaendig_geprueft(self) -> None:
         s = _Stub()
         s.einstellungen = {"ampr_voll_pruefen": True}
         self.assertTrue(s._ampr_zstdpakete_bauen(self.spiel, self.index, {"variant": "ng"}), s.text())
         self.assertIn("ampr_zstd.pruefung_voll", s.text())
+        self.assertIn("ampr_pack.geprueft", s.text())
         self.assertNotIn("ampr_zstd.pruefung_stichprobe", s.text())
 
     def test_der_schalter_liest_auch_text_aus_einer_handgeschriebenen_einstellung(self) -> None:

@@ -31,6 +31,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog
+from typing import Callable
 
 from PIL import Image, ImageTk
 
@@ -150,6 +151,8 @@ class PkgFpkgSeite:
         #: Die Quellfelder der Bereiche (je eines in der Karte jedes Bereichs), nach Kennung.
         self._quellsaetze: "dict[str, dict]" = {}
         self.quelle_var = tk.StringVar(value="")
+        #: Der Text im Feld, der zuletzt uebernommen wurde (:meth:`quelle_abgleichen`).
+        self._quelle_gilt = ""
         #: Die Zeile unter dem Feld zeigt nur, was die Wahl ergeben hat (erkannt, Fehler). Der Hinweis "hierher ziehen
         #: oder waehlen" steht wie bei den Aufgaben 1 bis 6 grau im leeren Feld selbst (``Hinweisfeld``, 11.11.2026).
         self._hinweis_text = ""
@@ -604,13 +607,44 @@ class PkgFpkgSeite:
         if pfade:
             self.quelle_waehlen(pfade)
 
+    def _pfade_im_feld(self) -> "list[str]":
+        return [os.path.normpath(p.strip().strip('"')) for p in self.quelle_var.get().split(os.pathsep) if p.strip()]
+
     def _quelle_eingegeben(self) -> None:
         """Ein von Hand getippter oder eingefuegter Pfad (mehrere mit ``os.pathsep`` getrennt)."""
-        pfade = [os.path.normpath(p.strip().strip('"')) for p in self.quelle_var.get().split(os.pathsep) if p.strip()]
+        pfade = self._pfade_im_feld()
         if pfade:
             self.quelle_waehlen(pfade)
 
-    def _hinweis_setzen(self, text: str, fehler: bool = False) -> None:
+    def quelle_abgleichen(self) -> bool:
+        """Vor STARTEN: Gilt, was im Quellfeld steht?
+
+        Ein getippter Pfad gilt sonst erst mit der Eingabetaste. Ohne sie wandelte STARTEN das vorige Paket um, waehrend im Feld schon
+        das naechste stand (Gesamtpruefung 28.12.2026). Steht etwas anderes im Feld, wird es jetzt uebernommen; gestartet wird erst
+        beim naechsten Druck - bis dahin ist es eingelesen und zu sehen.
+        """
+        if self.quelle_var.get().strip() == self._quelle_gilt:
+            return True
+        pfade = self._pfade_im_feld()
+        if not pfade:
+            text = self.t("pkg_fpkg_seite.feld_leer")
+            self._hinweis_setzen(text, fehler=True, neu=lambda: self.t("pkg_fpkg_seite.feld_leer"))
+            self._meldung_in_bereich(text)
+        elif self.quelle_waehlen(pfade).plattform is not None:
+            self._meldung_in_bereich(self.t("pkg_fpkg_seite.neue_quelle"))
+        return False
+
+    def _quelle_aus_liste(self, pfad: str) -> None:
+        """In der Paketliste angeklickt (oder in den Optionen entfernt, dann das naechste): Das Quellfeld zeigt dasselbe Paket."""
+        if self.unterseite != UNTERSEITE_FPKG:
+            return                                    # die Optionen des PS5-Bereichs blieben offen, das Feld zeigt laengst eine PS4-Quelle
+        self._quelle_gilt = pfad
+        self.quelle_var.set(pfad)
+        if not pfad:
+            self._hinweis_setzen("")
+
+    def _hinweis_setzen(self, text: str, fehler: bool = False, neu: "Callable[[], str] | None" = None) -> None:
+        """``neu`` bildet den Text beim Sprachwechsel noch einmal (er ist zusammengesetzt, ``umbeschriften`` kennt ihn nicht)."""
         c = self.c
         self._hinweis_text = text
         self._hinweis_farbe = c.get("fg_error", "#ff6b6b") if fehler else c["fg_secondary"]
@@ -618,6 +652,7 @@ class PkgFpkgSeite:
             try:
                 label = satz["hinweis"]
                 label.configure(text=self._hinweis_text, fg=self._hinweis_farbe)
+                label._neu_beschriften = None if neu is None else (lambda: self._hinweis_setzen(neu(), fehler, neu))
                 # Leer: keine leere Zeile unter dem Feld stehen lassen.
                 if self._hinweis_text and not label.winfo_manager():
                     label.pack(fill="x", pady=(5, 0))
@@ -649,19 +684,27 @@ class PkgFpkgSeite:
         self.erkennung = erg
         if erg.plattform is None:
             ordner = any(os.path.isdir(p) for p in pfade)
-            grund = t("pkg_fpkg_seite.reason_nothing" if ordner else "pkg_fpkg_seite.reason_magic")
-            meldung = t("pkg_fpkg_seite.invalid", grund=grund)
-            self._hinweis_setzen(meldung, fehler=True)
+
+            def unbekannt() -> str:
+                grund = t("pkg_fpkg_seite.reason_nothing" if ordner else "pkg_fpkg_seite.reason_magic")
+                return t("pkg_fpkg_seite.invalid", grund=grund)
+
+            meldung = unbekannt()
+            self._hinweis_setzen(meldung, fehler=True, neu=unbekannt)
             self._meldung_in_bereich(meldung)
             return erg
-        self.quelle_var.set(os.pathsep.join(pfade))
+        self._quelle_gilt = os.pathsep.join(pfade)
+        self.quelle_var.set(self._quelle_gilt)
         self._gewaehlt = True
-        if erg.gemischt:
-            text = t("pkg_fpkg_seite.mixed", ps4=erg.anzahl_ps4, ps5=erg.anzahl_ps5)
-        else:
+
+        def erkannt() -> str:
+            if erg.gemischt:
+                return t("pkg_fpkg_seite.mixed", ps4=erg.anzahl_ps4, ps5=erg.anzahl_ps5)
             kennung = UNTERSEITE_PKG if erg.plattform == pkg_plattform.PS4 else UNTERSEITE_FPKG
-            text = t("pkg_fpkg_seite.detected", art=self._bereich_text(kennung), grund=erg.grund)
-        self._hinweis_setzen(text)
+            return t("pkg_fpkg_seite.detected", art=self._bereich_text(kennung), grund=erg.grund)
+
+        text = erkannt()
+        self._hinweis_setzen(text, neu=erkannt)
         if erg.plattform == pkg_plattform.PS4:
             fenster = self.pkg_zeigen()
             fenster.quelle_von_seite(erg.art, pfade)
@@ -790,8 +833,10 @@ class PkgFpkgSeite:
                                        **self._bauer(UNTERSEITE_PKG))
         kam_von_fpkg = self.unterseite == UNTERSEITE_FPKG
         self._aktiv = fenster
+        fenster.vor_start = self.quelle_abgleichen
         if vorgabe:
             self._gewaehlt = True
+            self._quelle_gilt = vorgabe.strip()
             self.quelle_var.set(vorgabe)
         geaendert = fenster.rest_zeigen(self._gewaehlt)
         self._umschalten(UNTERSEITE_PKG, fenster.win)
@@ -862,6 +907,7 @@ class PkgFpkgSeite:
         fenster = ps5_pkg_fenster.oeffnen(self.g, h.UI_SCHRIFT, h.MONO_SCHRIFT, h.pt, vorgabe, master=self.bereich,
                                         **self._bauer(UNTERSEITE_FPKG))
         self._aktiv = fenster
+        fenster.vor_start, fenster.aus_liste_gewaehlt = self.quelle_abgleichen, self._quelle_aus_liste
         if vorgabe:
             self._gewaehlt = True
         geaendert = fenster.rest_zeigen(self._gewaehlt)

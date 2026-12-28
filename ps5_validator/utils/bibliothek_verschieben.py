@@ -42,6 +42,7 @@ MELDUNGEN: dict[str, str] = {
     "ziel_fehlt": "Den Zielordner gibt es nicht: {pfad}",
     "schon_dort": "Das Spiel liegt schon in diesem Ordner.",
     "ziel_in_quelle": "Der Zielordner liegt im Spielordner selbst.",
+    "ziel_ist_spiel": "Der Zielordner gehört zu einem anderen Spiel: {pfad}",
     "ziel_gibt_es": "Am Ziel gibt es schon etwas mit diesem Namen: {pfad}",
     "verknuepfung_drin": "Im Spielordner liegt eine Verknüpfung, die sich nicht sicher kopieren lässt: {pfad}",
     "platz": "Am Ziel ist zu wenig Platz: gebraucht werden {noetig}, frei sind {frei}.",
@@ -118,6 +119,20 @@ def _in(wurzel: str, relativ: str) -> str:
     return _lang(os.path.join(wurzel, relativ) if relativ else wurzel)
 
 
+def _spiel_um(ordner: str) -> str:
+    """Der Spielordner, in dem ``ordner`` liegt oder der er selbst ist - sonst ``""``.
+
+    Dort hinein verschoben wuerde das Spiel Teil des anderen: Die Bibliothek sucht in einem Spielordner nicht weiter, und wer das
+    andere packt oder loescht, trifft beide (Gesamtpruefung 28.12.2026). Die Wurzel eines Laufwerks zaehlt nicht.
+    """
+    ort = os.path.abspath(ordner)
+    while os.path.dirname(ort) != ort:
+        if bibliothek._ist_dump_ordner(ort):
+            return ort
+        ort = os.path.dirname(ort)
+    return ""
+
+
 def ziel_pruefen(quelle: str, zielordner: str, *, in_gebrauch: "Callable[[str], bool] | None" = None) -> str:
     """Der kuenftige Pfad des Spiels - oder :class:`Fehler`, wenn es nicht dorthin kann. Aendert nichts."""
     quelle = os.path.abspath(quelle)
@@ -137,6 +152,9 @@ def ziel_pruefen(quelle: str, zielordner: str, *, in_gebrauch: "Callable[[str], 
         raise Fehler("schon_dort")
     if os.path.isdir(quelle) and pfadvergleich.liegt_in(zielordner, quelle):
         raise Fehler("ziel_in_quelle")
+    fremd = _spiel_um(zielordner)
+    if fremd:
+        raise Fehler("ziel_ist_spiel", pfad=fremd)
     ziel = os.path.join(os.path.abspath(zielordner), os.path.basename(quelle))
     if os.path.lexists(ziel):
         raise Fehler("ziel_gibt_es", pfad=ziel)
@@ -414,7 +432,16 @@ def beigabe_mitnehmen(quelle: str, ziel: str) -> str:
         if os.path.lexists(neu):
             return alt
         if not umbenennen(alt, neu):
-            shutil.copy2(alt, neu)
+            try:
+                shutil.copy2(alt, neu)
+            except OSError:
+                # Platte voll oder Laufwerk weg: Das Original bleibt, die angefangene Kopie nicht - sie galt sonst beim Packen als
+                # das Profil des Spiels (Gesamtpruefung 28.12.2026).
+                try:
+                    file_io.datei_entfernen(neu)
+                except OSError:
+                    pass
+                raise
             file_io.datei_entfernen(alt)
     except OSError as exc:
         log.warning("Verschieben: Packprofil %s bleibt zurueck (%s)", alt, exc)

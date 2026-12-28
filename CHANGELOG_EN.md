@@ -12,7 +12,48 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Updated:** Dump Forge now signs the unsigned programs of a PS4 game while building. The PS4 package no longer has to be written a second time for this. The program still checks the finished package.
 - **New:** The log says in the program's language whether a package keeps the game's own PlayGo layout and, if not, why.
 - **Changed:** If Dump Forge refuses a PS4 folder because its `param.sfo` names an update, the program explains the reason in its own language instead of only in English.
+- **Changed:** Dump Forge's other messages now appear in the program's language too: log lines, verification steps, errors and notes on a source, including the refusal of a PS4 package with non-ASCII file names. Only wordings the program does not know yet stay in English.
 - **Updated:** Kraken Mount 0.6.3 → 0.6.4: recognises PS4 games without a `CUSA` id too, “Cancel” also works on waiting installs, it no longer gets stuck when the PS5 installer does not answer, and copes with rest mode.
+- **Updated:** LibProsperoPkg 2.6.0 → 3.0.0, the tool behind “Read PS4 & PS5 PKG”. The display stays the same. Your own `LibProsperoPkg.dll` in the `libs` folder must now be version 3.0.0, otherwise the program uses the bundled one.
+- **Updated:** kstuff-ng-p2k 1.05.2 → 1.06.1: one file for firmware 1.00 to 14.42, it picks the matching mode itself.
+- **Updated:** ps5debug-NG 1.3.4 → 1.3.5 (according to the author no more console reboots with purchased PS5 games on firmware 14.42), Prospero Manager 1.2.1 → 1.2.2 and CheatRunner 0.18.1 → 0.18.2 (both now up to firmware 14.42).
+- **Updated:** garlic-savemgr 2.0.8 → 2.0.12: backups to GarlicSaves, search for community saves, interface in 16 languages. garlic-worker 1.7.13 → 1.7.15.
+- **Updated:** ps5upload 14.0.10 → 14.0.14: transfers continue after connection trouble, an interrupted dump to a drive on the PS5 is resumed.
+- **Updated:** NeoEnabler 0.8.0 → 0.8.1 (firmware 14.42; according to the author it needs its own ps-patch-system there, which is not included).
+- **Fixed:** PKG / FPKG: START could convert the previous package although the source field already showed another one (typed in, not read yet or unreadable). Now only what is in the field is started.
+- **Fixed:** “Delete the source after success” no longer deletes an archive that holds more games or files that were not converted. The source also stays if the program itself warns that the package will not run like this.
+- **Fixed:** Umlauts and Japanese characters in file names now arrive correctly in `.ffpkg` images and when unpacking PS5 packages. Before, the names were garbled despite a success message. If the target format cannot hold them, the program says so before the start.
+- **Fixed:** Autoloader: a newly typed PS5 address applies at once. Before, “Fetch”, “Write” and “Delete” could still reach the previous console or work from its file list. The questions before “Delete” and “Restore” now name the console.
+- **Fixed:** If a transfer from the PS5 ends too early, the shortened file no longer counts as complete and replaces no good backup (library, autoloader). The Y2JB updater no longer leaves half a file behind either.
+- **Fixed:** “Shut down after success” and the restart after changing display or design no longer cut off running work (PKG / FPKG, asset pack, PS4 unpacker, archives, recording).
+- **Fixed:** After a visit to the AMPR EMU Manager, START in CONVERT started the wrong task, and a source chosen in the library with “Convert” could disappear from the field.
+- **Fixed:** PS4 games: the program offers neither PlayGo nor Sony's PlayGo table, which do not exist there. The option to leave out the backport libraries no longer makes building a PS4 package fail.
+- **Fixed:** Fake signing missed a second start file in the game folder, for example in “Uncharted: Legacy of Thieves”.
+- **Fixed:** The template for the output name also works if the source is an image. For the target `.pkg`, title ID and version stay in the name even with long titles.
+- **Fixed:** Settings: archive passwords and output names pasted with the right mouse button are saved.
+- **Fixed:** Buttons 4 to 8 in CONSOLE: if a running service once does not answer at once, the program no longer sends the payload a second time.
+- **Fixed:** “Install app directly”: fields changed after “Check” apply. Before, the old address was installed.
+- **Fixed:** Library: “Refresh” reads a replaced image again, and a PS4 package that was locked at the first reading is no longer missing for good.
+- **Fixed:** Library: a game that is being processed can no longer be renamed or moved, not even with “Undo”. The program refuses to move a game into the folder of another game.
+- **Fixed:** Library with PS5: “Close game” reports success only once the game is closed. With two copies of a game only the running one shows “running”, and after cancelling the search no “Connecting …” stays behind.
+- **Fixed:** Command line: `--temp` also applies to unpacking an archive. `--ampr-action ampr_assetpack` also puts in the AMPR library that reads the asset pack; before, it was missing despite the success message.
+- **Fixed:** Task 8 recognises an `.ffpkg` that is cut off at the end.
+- **Fixed:** “Cancel” also works while a finished package or image is being copied to the target (PKG / FPKG, tasks 1 to 6), and the display keeps moving. Before, the copy ran to the end first.
+- **Fixed:** When unpacking an `.ffpkg` with umlauts or Japanese characters in the file names, the files keep the date from the image. Before, they carried the time of unpacking.
+- **Changed:** One part of a split archive (`game.7z.001`, `game.zip.001`) is refused as a source with the reason: extract it with 7-Zip first, then choose the game folder. Before, the message only said “not a folder” or “Not an archive”.
+- **Fixed:** “Delete source after success” deletes every part of a multi-part RAR archive; before, the other parts were left behind. A later part chosen as the source is refused with a pointer to the first part.
+- **Changed:** Task 5: if a folder holds nothing but archives, the message says why. The task takes archives only when they are chosen as the source themselves.
+- **Fixed:** If the old PS4 unpacker is still running, the program asks before it quits instead of cancelling it without a question.
+- **Changed:** All designs are easier to read: text stands out from its background by at least 4.5:1 (before: 2:1), also in the views for colour vision deficiency. Only “success” reaches about 4:1 for achromatopsia in two dark designs.
+- **New:** The diagnostics window points out that its report names folders of this computer including the user name, and the PS5's address. Check it before passing it on.
+- **Changed:** The space check is more accurate: archives by their unpacked size, and no working copies that do not exist. The program refuses a target inside the game folder before the start.
+- **Changed:** Security: the program starts Windows commands and Python only by their fixed path, never a file of the same name next to the EXE. Orbit Play starts without admin rights.
+- **Fixed:** Many error messages were German in every language (downloads, archives, “Install app directly”, signing, pre-check). They now appear in the chosen language.
+- **Fixed:** CONSOLE in a small window: button 13 was not or only half visible. After changing the design or the colour vision setting, the open page stays highlighted.
+- **Fixed:** Linux and macOS: the program could hang after closing a tool window. On the Mac, the right mouse button now opens the menu of the main window.
+- **Fixed:** Log lines that contradicted each other (DLC, PlayGo, asset pack check) are now right. Handbook, FAQ and guides are corrected in all languages in about 20 places.
+- **New:** If an edit of an image or package with Dump Forge was interrupted, Dump Forge no longer converts it. PKG / FPKG and tasks 5 and 6 now ask whether Dump Forge should restore the file. Before, the message only pointed to Dump Forge.
+- **Fixed:** If a game folder holds links (junctions) or other entries that cannot be converted, the message shown when the source is read now lists those entries too. Before, it ended after the colon.
 
 ---
 

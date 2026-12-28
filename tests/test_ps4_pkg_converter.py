@@ -554,7 +554,7 @@ class NachpruefungTests(unittest.TestCase):
         self.assertNotIn("NP-BINDUNG", handbuch)
 
     def test_alle_texte_sind_uebersetzt(self) -> None:
-        for schluessel in ("ps4pkg.runtime_note", "ps4pkg.check_running",
+        for schluessel in ("ps4pkg.runtime_note",
                            "ps4pkg.check_files", "ps4pkg.check_missing",
                            "ps4pkg.check_complete", "ps4pkg.check_ps4_title",
                            "ps4pkg.check_failed"):
@@ -618,7 +618,7 @@ class KonsolenerkennungTests(unittest.TestCase):
 
     def test_die_texte_sind_zweisprachig(self) -> None:
         for schluessel in ("ps4pkg.col_plattform", "ps4pkg.platform_unknown",
-                           "ps4pkg.is_ps5_title", "ps4pkg.platform_unclear"):
+                           "ps4pkg.is_ps5_title"):
             with self.subTest(schluessel=schluessel):
                 self.assertIn(schluessel, STRINGS)
                 for sprache in ("de", "en"):

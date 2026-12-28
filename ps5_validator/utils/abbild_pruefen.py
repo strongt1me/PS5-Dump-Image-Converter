@@ -44,10 +44,31 @@ from ps5_validator.utils import pkg_plattform
 from ps5_validator.utils import pkg_quelle
 from ps5_validator.utils import ps4pkg_bibliothek
 from ps5_validator.utils.archiv_quelle import ENDUNGEN as _ARCHIV_ENDUNGEN
+from ps5_validator.utils.archiv_quelle import ist_teilarchiv as _ist_teilarchiv
+from ps5_validator.utils.archiv_quelle import rar_erster_teil as _rar_erster_teil
 from ps5_validator.utils.nahtstellen import Textquelle, schluessel_zeigen
 from ps5_validator.utils.plattform import ist_administrator, prozess_flags
 
 logger = logging.getLogger("PS5Converter.utils.abbild_pruefen")
+
+
+def _archive_im_ordner(ordner: str) -> "tuple[str, int]":
+    """``(erster Teil eines geteilten Archivs, Zahl der Archive)`` unmittelbar in ``ordner``.
+
+    Fuer die Meldung, warum ein Ordner in Aufgabe 5 nichts hergibt: Archive nimmt sie nur einzeln gewaehlt, nicht aus einem Ordner.
+    """
+    try:
+        namen = sorted(os.listdir(ordner), key=str.lower)
+    except OSError:
+        return "", 0
+    geteilt, zahl = "", 0
+    for name in namen:
+        voll = os.path.join(ordner, name)
+        if _ist_teilarchiv(voll):
+            geteilt = geteilt or name
+        elif name.lower().endswith(_ARCHIV_ENDUNGEN) and os.path.isfile(voll):
+            zahl += 1
+    return geteilt, zahl
 
 
 def pfad_mit_geprueften_nutzdaten(aufruf: list[str]) -> str | None:
@@ -635,6 +656,15 @@ class Pruefstand:
         """
         was = self._WAS_ERWARTET.get(mode, "")
 
+        # Ein Teil eines geteilten Archivs (spiel.7z.001) in den Aufgaben, die Archive annehmen: der Grund statt nur "kein Ordner".
+        if mode in ("pack_folder", "batch_convert") and _ist_teilarchiv(path):
+            return self._t("srccheck.teilarchiv", name=os.path.basename(path))
+        # Ein spaeteres Band eines mehrteiligen RAR (spiel.part2.rar, spiel.r00): 7-Zip liest das Archiv nur vom ersten aus.
+        if mode in ("pack_folder", "batch_convert") and os.path.isfile(path):
+            erster = _rar_erster_teil(path)
+            if erster:
+                return self._t("srccheck.rar_folgeteil", name=os.path.basename(path), erster=os.path.basename(erster))
+
         # Die Aufgaben, die genau einen Typ verlangen: Ordner oder Datei mit
         # bestimmter Endung. Frueher stand jeder dieser Zweige einzeln da.
         if mode == "pack_folder":
@@ -691,6 +721,12 @@ class Pruefstand:
                     return ""
                 if self._sammel_ordner_inhalt(path):
                     return ""
+                # Liegen nur Archive darin, den Grund nennen statt "nichts davon" (Gesamtpruefung 28.12.2026).
+                geteilt, archive = _archive_im_ordner(path)
+                if geteilt:
+                    return self._t("srccheck.teilarchiv", name=geteilt)
+                if archive:
+                    return self._t("srccheck.folder_only_archives", n=archive, path=path)
                 return self._t("srccheck.nothing_in_folder",
                                what=self._t("srccheck.what.batch_folder"),
                                path=path)

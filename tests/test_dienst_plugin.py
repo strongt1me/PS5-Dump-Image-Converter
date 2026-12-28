@@ -8,6 +8,7 @@ Kein Test spricht mit einer echten Konsole: FTP und Ports sind nachgebildet.
 """
 from __future__ import annotations
 
+import ftplib
 import sys
 import tkinter as tk
 import unittest
@@ -35,7 +36,7 @@ class _FTP:
 
     def cwd(self, pfad):
         if pfad not in self.ordner:
-            raise OSError("550 no such directory")
+            raise ftplib.error_perm("550 no such directory")
         self.befehle.append("CWD " + pfad)
 
     def mkd(self, pfad):
@@ -44,7 +45,7 @@ class _FTP:
 
     def size(self, pfad):
         if pfad not in self.dateien:
-            raise OSError("550 no such file")
+            raise ftplib.error_perm("550 no such file")
         return self.dateien[pfad]
 
     def storbinary(self, befehl, fh):

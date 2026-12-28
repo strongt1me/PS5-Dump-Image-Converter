@@ -287,7 +287,7 @@ def einsatzordner(werkzeugordner: str, arbeitsordner: str,
 #: Woran im Ausgabetext zu erkennen ist, dass .NET die Bibliothek nicht
 #: laedt. Am 23.09.2026 gemessen: Eine LibProsperoPkg **1.2.0.0** (fuer
 #: .NET 9) im Ordner liess ``prosperopkg`` mit genau dieser Meldung
-#: abbrechen - unsere Huelle ist gegen 2.6.0.0 gebunden. Ohne diese
+#: abbrechen - unsere Huelle ist gegen 3.0.0.0 gebunden. Ohne diese
 #: Pruefung wuerde eine unpassende Datei den ganzen PKG-Weg lahmlegen,
 #: und der Anwender saehe nur einen .NET-Fehler.
 LADEFEHLER = ("Could not load file or assembly",

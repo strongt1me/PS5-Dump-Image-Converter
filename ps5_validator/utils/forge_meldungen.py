@@ -1,0 +1,604 @@
+"""Dump Forges englische Meldungen in der Sprache des Programms.
+
+Dump Forge schreibt seine Protokollzeilen, Fehlertexte und Befunde englisch. Dieses Modul kennt die Wortlaute, die Dump Forge 0.7.3
+an Testspielen schrieb (20 Messreihen am 28.12.2026: Ordner, Abbilder und Pakete, PS5 und PS4, mit Absicht kaputte Quellen), dazu
+Wortlaute aus Forges Quelltext, die sich mit den Testspielen nicht ausloesen liessen, und gibt sie mit den Texten ``ps5pkg.forge_*``
+wieder. Was es nicht kennt, bleibt, wie Forge es schreibt - nichts wird verschluckt.
+
+Die Tabellen sind Daten: ``(Muster, Textschluessel, Gruppe mit dem Grund, Gruende)``. Trifft ein Muster, fuellen seine Gruppen die
+Platzhalter des Texts; steht in der genannten Gruppe einer der bekannten Gruende, tritt dessen Text an ihre Stelle, sonst bleibt dort
+Forges Wortlaut. Die Reihenfolge zaehlt: Das erste Muster gilt, der Auffang fuer ``check: ...`` steht deshalb zuletzt. Seine Gruende
+sind die Pruefschritte eines Pakets (``fpkg verify: cnt body digest``) und die Pruefpunkte eines Abbilds; ein Schritt, den die
+Tabelle nicht kennt, bleibt englisch.
+
+Zwei Dinge gehen ueber das einfache Einsetzen hinaus:
+
+* Ein Grund kann selbst wieder einen Grund derselben Tabelle enthalten - eine Quelle in einer Quelle (``<Ordner> with zstd packs
+  unpacked``), ein Pruefpunkt im Pruefpunkt (``inner image geometry: ...``). Solche Gruppen heissen ``innere...`` und werden mit
+  derselben Tabelle uebersetzt (:func:`_grund`).
+* Bei den Saetzen in :data:`AUFZAEHLUNG` ist der Grund eine Liste (``a, b, c``); jeder Teil wird fuer sich uebersetzt.
+
+Gruende, die nicht gemessen, sondern als ganzer Text aus der Befehlszeile oder aus Forges Quelltext gelesen sind, stehen in
+:data:`NUR_GELESEN`.
+"""
+from __future__ import annotations
+
+import functools
+import re
+from typing import Callable
+
+#: Forge schreibt dieselben Zeilen zur AMPR-Laufzeit unter drei Marken - je nachdem, ob es Packs entpackt, anlegt oder keine anfasst.
+_MARKE = r"^(?:AMPR|zstd|LZ4): "
+#: Der Name des Pruefpunkts zur ``ampr_emu.index`` (Vorabpruefung); dahinter steht Forges Urteil.
+_INDEX = r"^ampr_emu\.index for a libSceAmpr title"
+
+_SIGN_GRUENDE = (
+    (r"^segment (?P<nr>\d+) runs past the end of the file$", "ps5pkg.forge_sign_grund_segment"),
+    (r"^program headers past the end of the file$", "ps5pkg.forge_sign_grund_kopftabelle"),
+    (r"^unsupported header entry size$", "ps5pkg.forge_sign_grund_eintragsgroesse"),
+    (r"^not an x86-64 ELF version 1$", "ps5pkg.forge_sign_grund_kein_x86"),
+    (r"^not a 64-bit little-endian ELF$", "ps5pkg.forge_sign_grund_kein_64bit"),
+    (r"^not a whole PS5 or PS4 ELF header$", "ps5pkg.forge_sign_grund_kopf_unvollstaendig"),
+)
+_PLAYGO_GRUENDE = (
+    (r"^one of its three playgo \.dat tables is missing$", "ps5pkg.playgo_grund_tabelle"),
+    (r"^its file map places (?P<n>\d+)% of the game's bytes, not 90%$", "ps5pkg.playgo_grund_anteil"),
+    (r"^an Unreal pak names chunk (?P<chunk>\d+) of (?P<von>\d+)$", "ps5pkg.playgo_grund_pak_chunk"),
+    (r"^(?:playgo-ficm\.dat puts every file in chunk 0|every file is in chunk 0)$", "ps5pkg.playgo_grund_ein_chunk"),
+    (r"^playgo-chunk\.dat is not a PS5 chunk table$", "ps5pkg.playgo_grund_keine_tabelle"),
+    (r"^playgo-hash-table\.dat is damaged$", "ps5pkg.playgo_grund_hash_kaputt"),
+    (r"^playgo-ficm\.dat does not match playgo-hash-table\.dat$", "ps5pkg.playgo_grund_passt_nicht"),
+    (r"^the build is not Kraken-compressed$", "ps5pkg.playgo_grund_ohne_kraken"),
+    (r"^an update keeps its base's layout$", "ps5pkg.playgo_grund_update"),
+    (r"^playgo-hash-table\.dat's hashes are not strictly increasing$", "ps5pkg.playgo_grund_hash_reihenfolge"),
+    (r"^playgo-chunk\.dat's size field is not its length$", "ps5pkg.playgo_grund_laenge"),
+    (r"^playgo-scenario\.json is over (?P<grenze>\d+ \w+)$", "ps5pkg.playgo_grund_szenario_gross"),
+    (r"^its chunk records and labels overlap$", "ps5pkg.playgo_grund_ueberlappt"),
+    (r"^its chunk or scenario records do not match their counts$", "ps5pkg.playgo_grund_anzahl"),
+    (r"^no chunk names a language$", "ps5pkg.playgo_grund_keine_sprache"),
+    (r"^it declares (?P<n>\d+) chunks$", "ps5pkg.playgo_grund_chunkzahl"),
+    (r"^it declares (?P<szenarien>\d+) scenarios, default (?P<vorgabe>\d+)$", "ps5pkg.playgo_grund_szenariozahl"),
+    (r"^it declares (?P<szenarien>\d+) scenarios and has no playgo-scenario\.json$", "ps5pkg.playgo_grund_ohne_szenariodatei"),
+    (r"^table (?P<nr>\d+) is outside the file$", "ps5pkg.playgo_grund_tabelle_ausserhalb"),
+    (r"^scenario (?P<nr>\d+)'s chunk list is not in the table$", "ps5pkg.playgo_grund_szenario_liste"),
+    (r"^scenario (?P<nr>\d+) names chunk (?P<chunk>\d+) of (?P<von>\d+)$", "ps5pkg.playgo_grund_szenario_chunk"),
+    (r"^scenario (?P<nr>\d+) names a chunk twice$", "ps5pkg.playgo_grund_szenario_doppelt"),
+    (r"^playgo-ficm\.dat names chunk (?P<chunk>\d+) of (?P<von>\d+)$", "ps5pkg.playgo_grund_ficm_chunk"),
+    (r"^the game's files name (?P<n>\d+) chunks of (?P<von>\d+)$", "ps5pkg.playgo_grund_dateien_chunks"),
+)
+_PFS_GRUENDE = (
+    (r"^version/magic$", "ps5pkg.forge_pfs_grund_kennung"),
+    (r"^too short$", "ps5pkg.forge_pfs_grund_zu_kurz"),
+)
+_PAKET_GRUENDE = (
+    (r"^no \\x7FFIH magic at offset 0$", "ps5pkg.forge_paket_grund_kennung"),
+    (r"^(?P<n>\d+) bytes, shorter than a package header$", "ps5pkg.forge_paket_grund_zu_kurz"),
+    (r"^this is a PS4 package \(\\x7FCNT at offset 0\)$", "ps5pkg.forge_paket_grund_ps4"),
+)
+_NAME_GRUENDE = (
+    (r"^non-ASCII name \(PFS images hold ASCII names only\)$", "ps5pkg.forge_name_grund_nicht_ascii"),
+    (r"^empty name$", "ps5pkg.forge_name_grund_leer"),
+    (r"^'/' in a name$", "ps5pkg.forge_name_grund_schraegstrich"),
+    (r"^control character in name$", "ps5pkg.forge_name_grund_steuerzeichen"),
+    (r"^name longer than (?P<grenze>\d+) bytes$", "ps5pkg.forge_name_grund_zu_lang"),
+    (r"^'\.' or '\.\.' as a name$", "ps5pkg.forge_name_grund_punkt"),
+)
+_AMPR_ALT = (
+    (r"^the game's runtime$", "ps5pkg.forge_ampr_alt_spiel"),
+    (r"^the game's ampr_emu (?P<fassung>\S+)$", "ps5pkg.forge_ampr_alt_spiel_fassung"),
+    (r"^ampr-emu-ng (?P<fassung>\S+)$", "ps5pkg.forge_ampr_alt_ng"),
+    (r"^the tracing runtime$", "ps5pkg.forge_ampr_alt_mitschnitt"),
+    (r"^an ampr-emu-ng naming no version$", "ps5pkg.forge_ampr_alt_ohne_fassung"),
+)
+#: Wie Forge eine Quelle beschreibt. Die Huellen (entpackte Packs, Aenderungen, ein DLC daraus) stehen vor den Grundformen, weil
+#: deren Muster sonst den Zusatz in den Pfad zoegen; was in der Huelle steckt (``innere``), wird wieder hier nachgeschlagen.
+_QUELLART = (
+    (r"^(?P<innere>.+) with zstd packs unpacked$", "ps5pkg.forge_quellart_zstd_entpackt"),
+    (r"^(?P<innere>.+) with LZ4 packs unpacked \((?P<n>\d+) packed files in (?P<baende>\d+) volumes\)$", "ps5pkg.forge_quellart_lz4_entpackt"),
+    (r"^(?P<innere>.+) as LZ4 packs \((?P<baende>\d+) volumes, made on demand\)$", "ps5pkg.forge_quellart_lz4_gepackt"),
+    (r"^(?P<innere>.+) with (?P<n>\d+) edits$", "ps5pkg.forge_quellart_geaendert"),
+    (r"^DLC (?P<kennung>\S+) of (?P<innere>.+)$", "ps5pkg.forge_quellart_dlc"),
+    (r"^folder (?P<pfad>.+) \((?P<dateien>\d+) files, (?P<leer>\d+) empty dirs\)$", "ps5pkg.forge_quellart_ordner"),
+    (r"^fpkg (?P<pfad>.+) \((?P<cid>[^()]+)\)$", "ps5pkg.forge_quellart_paket"),
+    (r"^exfat (?P<pfad>.+) \((?P<kib>\d+) KiB clusters, (?P<n>\d+) clusters\)$", "ps5pkg.forge_quellart_exfat"),
+    (r"^ffpkg (?P<pfad>.+) \(UFS2, (?P<kib>\d+) KiB blocks, (?P<n>\d+) files\)$", "ps5pkg.forge_quellart_ufs2"),
+    (r"^(?P<pfad>.+) \((?P<innen>[^()]+\.\w+)\) \(UFS2, (?P<kib>\d+) KiB blocks, (?P<n>\d+) files\)$", "ps5pkg.forge_quellart_ffpfsc"),
+    (r"^PFS image (?P<pfad>.+)$", "ps5pkg.forge_quellart_pfs"),
+    (r"^PS4 package: pkg (?P<pfad>.+) \(PFS, (?P<kib>\d+) KiB blocks, (?P<n>\d+) files\)$", "ps5pkg.forge_quellart_ps4_paket"),
+    (r"^file (?P<pfad>.+)$", "ps5pkg.forge_quellart_datei"),
+)
+_WEGLASSEN_GRUENDE = (
+    (r"^generated by packaging; a stale copy$", "ps5pkg.forge_weglassen_grund_erzeugt"),
+    (r"^runtime settings the game wrote$", "ps5pkg.forge_weglassen_grund_einstellungen"),
+    (r"^reserved/SDK-generated directory$", "ps5pkg.forge_weglassen_grund_reserviert"),
+    (r"^build-project file$", "ps5pkg.forge_weglassen_grund_projekt"),
+    (r"^a dumper's entitlement record$", "ps5pkg.forge_weglassen_grund_berechtigung"),
+    (r"^decryption sidecar from an extraction$", "ps5pkg.forge_weglassen_grund_entschluesselung"),
+    (r"^build-project scenario sidecar$", "ps5pkg.forge_weglassen_grund_szenario"),
+    (r"^Unreal Saved folder left by a run$", "ps5pkg.forge_weglassen_grund_unreal_saved"),
+    (r"^Unreal runtime config written by a run$", "ps5pkg.forge_weglassen_grund_unreal_einstellungen"),
+)
+#: Was Forge an einem Programm repariert hat - mehrere Teile stehen mit Komma hintereinander (:data:`AUFZAEHLUNG`).
+_REPARIEREN_GRUENDE = (
+    (r"^older signature rewritten to the PS5 one$", "ps5pkg.forge_reparieren_grund_signatur"),
+    (r"^version records realigned \(\+(?P<n>\d+) bytes at (?P<stelle>0x[0-9a-fA-F]+)\)$", "ps5pkg.forge_reparieren_grund_versionen"),
+)
+#: Die Dateien, die beim Paketbau entstanden sind statt aus der Quelle zu kommen (``check: source hashes: ...; made by the build:``).
+_BAU_ENTSTANDEN = (
+    (r"^(?P<pfad>.+) \(rewritten\)$", "ps5pkg.forge_bau_umgeschrieben"),
+    (r"^(?P<pfad>.+) \(repaired\)$", "ps5pkg.forge_bau_repariert"),
+    (r"^(?P<pfad>.+) \(generated\)$", "ps5pkg.forge_bau_erzeugt"),
+)
+#: Die Pruefschritte nach dem Bau eines Pakets (``check: fpkg verify: <Name> <Einzelheit>``, rund 36 Zeilen je Paket). Forge schreibt
+#: sie nur nach bestandener Pruefung - ein gescheiterter Schritt kommt als Fehler. Alle Formen sind gemessen; FIH ist der Paketkopf,
+#: CNT der Container dahinter, "outer" das aeussere Abbild, SI der Anhang am Ende der Datei.
+_PV = r"^fpkg verify: "
+_PAKET_PRUEFSCHRITTE = (
+    (_PV + r"fih debug image signed byte (?P<byte>0x[0-9a-fA-F]+)$", "ps5pkg.forge_pv_fih_debug"),
+    (_PV + r"fih format version 3 (?P<n>\d+)$", "ps5pkg.forge_pv_fih_version"),
+    (_PV + r"cnt package digest$", "ps5pkg.forge_pv_cnt_paket"),
+    (_PV + r"cnt digest-table digest$", "ps5pkg.forge_pv_cnt_tabelle"),
+    (_PV + r"cnt header rollup digest$", "ps5pkg.forge_pv_cnt_kopf"),
+    (_PV + r"cnt second rollup digest$", "ps5pkg.forge_pv_cnt_zweite"),
+    (_PV + r"cnt body digest$", "ps5pkg.forge_pv_cnt_rumpf"),
+    (_PV + r"cnt finalized-image digest$", "ps5pkg.forge_pv_cnt_fih"),
+    (_PV + r"cnt descriptor pairs$", "ps5pkg.forge_pv_cnt_deskriptor"),
+    (_PV + r"cnt image-key digest$", "ps5pkg.forge_pv_cnt_schluessel"),
+    (_PV + r"cnt imagedigs digest$", "ps5pkg.forge_pv_cnt_imagedigs"),
+    (_PV + r"cnt entry (?P<id>0x[0-9a-fA-F]+) digest Match$", "ps5pkg.forge_pv_cnt_eintrag_stimmt"),
+    (_PV + r"cnt entry (?P<id>0x[0-9a-fA-F]+) digest SelfSlotZero$", "ps5pkg.forge_pv_cnt_eintrag_selbst"),
+    (_PV + r"param\.json digest in GeneralDigests$", "ps5pkg.forge_pv_param_general"),
+    (_PV + r"cnt general digest content$", "ps5pkg.forge_pv_general_inhalt"),
+    (_PV + r"cnt general digest game$", "ps5pkg.forge_pv_general_spiel"),
+    (_PV + r"cnt general digest header$", "ps5pkg.forge_pv_general_kopf"),
+    (_PV + r"cnt general digest system$", "ps5pkg.forge_pv_general_system"),
+    (_PV + r"cnt general digest playgo$", "ps5pkg.forge_pv_general_playgo"),
+    (_PV + r"cnt general digest param$", "ps5pkg.forge_pv_general_param"),
+    (_PV + r"cnt general digest target$", "ps5pkg.forge_pv_general_ziel"),
+    (_PV + r"outer superblock is where the header says block (?P<nr>\d+)$", "ps5pkg.forge_pv_superblock_ort"),
+    (_PV + r"outer superblock ICV$", "ps5pkg.forge_pv_superblock_icv"),
+    (_PV + r"outer inode table digest$", "ps5pkg.forge_pv_inodetabelle"),
+    (_PV + r"outer inode (?P<nr>\d+) block signatures (?P<n>\d+) block\(s\)$", "ps5pkg.forge_pv_inode_signaturen"),
+    (_PV + r"outer blocks (?:match|decrypt to) their imagedigs entry (?P<schlecht>\d+) of (?P<n>\d+) sampled failed \((?P<bloecke>\d+"
+     r") blocks, seed (?P<seed>\d+), policy (?P<regel>\d+)\)$", "ps5pkg.forge_pv_bloecke_stichprobe"),
+    (_PV + r"outer blocks (?:match|decrypt to) their imagedigs entry (?P<schlecht>\d+) of (?P<n>\d+) failed$", "ps5pkg.forge_pv_bloecke_alle"),
+    (_PV + r"outer uroot holds pfs_image\.dat and naps_pkg_layout\.dat (?P<liste>.+)$", "ps5pkg.forge_pv_uroot"),
+    (_PV + r"outer flat-path table hashes the uroot names (?P<n>\d+) name\(s\), (?P<eintraege>\d+) table entries$", "ps5pkg.forge_pv_flt"),
+    (_PV + r"si playgo-chunk\.crc (?P<n>\d+) bytes$", "ps5pkg.forge_pv_si_crc"),
+)
+#: Was Forge nach dem Schreiben eines Abbilds prueft (``check: ...``); in einer ``.ffpfsc`` dasselbe noch einmal fuer das Abbild darin.
+_PRUEFPUNKTE = _PAKET_PRUEFSCHRITTE + (
+    (r"^inner image (?P<innere>.+)$", "ps5pkg.forge_pruefpunkt_inneres"),
+    (r"^geometry: raw volume at byte 0, (?P<sektor>\d+) B sectors, (?P<kib>\d+) KiB clusters$", "ps5pkg.forge_pruefpunkt_geometrie_exfat"),
+    (r"^geometry: UFS2 at byte 0, (?P<kib>\d+) KiB blocks and fragments, (?P<bloecke>\d+) blocks = file length, (?P<gruppen>\d+) group"
+     r"s of (?P<je>\d+)$", "ps5pkg.forge_pruefpunkt_geometrie_ufs2"),
+    (r"^geometry: PFS v2 at byte 0, mode (?P<modus>0x[0-9a-fA-F]+), (?P<kib>\d+) KiB blocks, (?P<bloecke>\d+) blocks = (?P<n>\d+) byt"
+     r"es, (?P<inodes>\d+) inodes$", "ps5pkg.forge_pruefpunkt_geometrie_pfs"),
+    (r"^last group: (?P<bloecke>\d+) blocks, more than its (?P<meta>\d+) metadata blocks$", "ps5pkg.forge_pruefpunkt_letzte_gruppe"),
+    (r"^root directory: mode (?P<modus>[0-7]+)$", "ps5pkg.forge_pruefpunkt_stammordner"),
+    (r"^container: (?P<datei>.+), (?P<n>\d+) bytes in (?P<bloecke>\d+) PFSC blocks \((?P<komprimiert>\d+) compressed\), stored in (?P<"
+     r"gespeichert>\d+) bytes \((?P<prozent>\d+)%\)$", "ps5pkg.forge_pruefpunkt_container"),
+)
+#: Punkte der Vorabpruefung, die erfuellt sind (``readiness [ok] <Name>: <Einzelheit>``).
+_PUNKT = (
+    (r"^eboot\.bin present: the title module is the package root's eboot\.bin$", "ps5pkg.forge_punkt_eboot"),
+    (r"^param\.json present: a PS5 title uses param\.json, not param\.sfo$", "ps5pkg.forge_punkt_param"),
+    (r"^no param\.sfo: a param\.sfo makes the launch path treat the title as PS4$", "ps5pkg.forge_punkt_keine_sfo"),
+    (r"^content id: (?P<cid>.+) \((?P<n>\d+) chars\)$", "ps5pkg.forge_punkt_cid"),
+    (r"^icon0\.png and icon0\.dds present: both are carried as container entries$", "ps5pkg.forge_punkt_icon"),
+    (r"^sce_sys/about/right\.sprx present: the rights module a debug package ships$", "ps5pkg.forge_punkt_right"),
+    (r"^eboot\.bin module magic: PS4 SELF wrapper \((?P<bytes>\[[^\]]*\])\)$", "ps5pkg.forge_punkt_kennung_ps4"),
+    (r"^eboot\.bin module magic: PS5 SELF wrapper \((?P<bytes>\[[^\]]*\])\)$", "ps5pkg.forge_punkt_kennung_ps5"),
+    (r"^eboot\.bin module magic: raw ELF \((?P<bytes>\[[^\]]*\])\)$", "ps5pkg.forge_punkt_kennung_elf"),
+    (r'^drm: applicationDrmType is rewritten to "standard" in the package; a free or upgradable value makes the console'
+     r" lock the title$", "ps5pkg.forge_punkt_drm"),
+    (_INDEX + r": eboot\.bin imports libSceAmpr; the package or image will carry an ampr_emu\.index generated from its files \(the fol"
+     r"der has none\)$", "ps5pkg.forge_punkt_ampr_index"),
+    (_INDEX + r": the game's ampr_emu\.index matches its LZ4 packs record by record \((?P<n>\d+) files\)$", "ps5pkg.forge_punkt_ampr_index_lz4"),
+    (_INDEX + r": eboot\.bin imports libSceAmpr and the folder's ampr_emu\.index matches its (?P<n>\d+) files$",
+     "ps5pkg.forge_punkt_ampr_index_passt"),
+    (r"^module names match eboot\.bin: eboot\.bin loads these in another letter case; a game folder or \.ffpkg built here takes the eb"
+     r"oot's spelling, the source is left as it is: (?P<liste>.+)$", "ps5pkg.forge_punkt_modulnamen"),
+)
+#: Punkte der Vorabpruefung, die nicht erfuellt sind (``readiness [warning] not met: <Name> (<Einzelheit>)``). Zur ``ampr_emu.index``
+#: haengt Forge an sein Urteil, was mit der Datei weiter geschieht (``innere``), und nennt eine Beispieldatei (``innere2``); beide
+#: Saetze stehen am Ende dieser Tabelle.
+_PUNKT_2 = (
+    (r"^icon0\.png and icon0\.dds present \(both are carried as container entries\)$", "ps5pkg.forge_punkt_icon"),
+    (r"^sce_sys/about/right\.sprx present \(the rights module a debug package ships\)$", "ps5pkg.forge_punkt_right"),
+    (r"^eboot\.bin present \(the title module is the package root's eboot\.bin\)$", "ps5pkg.forge_punkt_eboot"),
+    (r"^param\.json present \(a PS5 title uses param\.json, not param\.sfo\)$", "ps5pkg.forge_punkt_param"),
+    (r"^no param\.sfo \(a param\.sfo makes the launch path treat the title as PS4\)$", "ps5pkg.forge_punkt_keine_sfo"),
+    (r"^content id \(no contentId in sce_sys/param\.json\)$", "ps5pkg.forge_punkt_cid_fehlt"),
+    (r"^content id \((?P<cid>.+) \((?P<n>\d+) chars\)\)$", "ps5pkg.forge_punkt_cid"),
+    (r"^eboot\.bin module magic \(unknown \((?P<bytes>\[[^\]]*\])\)\)$", "ps5pkg.forge_punkt_kennung_unbekannt"),
+    (r"^eboot\.bin module magic \(genuine SELF \((?P<bytes>\[[^\]]*\])\)\)$", "ps5pkg.forge_punkt_kennung_echt"),
+    (_INDEX + r" \(the game is in (?P<art>\S+) asset packs and has no ampr_emu\.index: the AMPR runtime finds a packed file only throu"
+     r"gh its record there, so none would be served from anything that keeps the packs\)$", "ps5pkg.forge_punkt_ampr_index_fehlt_packs"),
+    (_INDEX + r" \(the folder's ampr_emu\.index could not be read: (?P<innere>.+)\)$", "ps5pkg.forge_punkt_ampr_index_nicht_lesbar"),
+    (_INDEX + r" \(the folder's ampr_emu\.index is not a readable AMPRIDX3 index: (?P<innere>.+)\)$", "ps5pkg.forge_punkt_ampr_index_kein_index"),
+    (_INDEX + r" \(the folder's ampr_emu\.index is stale \((?P<fehlend>\d+) listed missing, (?P<unbekannt>\d+) unlisted, (?P<groessen>"
+     r"\d+) sizes differ; (?P<innere2>.+?)\): (?P<innere>.+)\)$", "ps5pkg.forge_punkt_ampr_index_veraltet"),
+    (_INDEX + r" \((?P<grund>.+); (?P<innere>(?:it goes as it is into|a package, image or folder made from it) .+)\)$",
+     "ps5pkg.forge_punkt_ampr_index_beanstandet"),
+    (r"^it goes as it is into a package, image or folder that keeps the packs; unpacking the asset packs or making new zstd packs writ"
+     r"es a fresh one, and so does Rebuild AMPR index$", "ps5pkg.forge_index_folge_zstd"),
+    (r"^it goes as it is into a package, image or folder that keeps the packs; unpacking the asset packs writes a fresh one$",
+     "ps5pkg.forge_index_folge_packs"),
+    (r"^a package, image or folder made from it carries one generated from its files$", "ps5pkg.forge_index_folge_neu"),
+    (r"^(?P<pfad>.+) is listed but missing$", "ps5pkg.forge_index_beispiel_fehlt"),
+    (r"^(?P<pfad>.+) is listed at (?P<soll>\d+) bytes, (?P<ist>\d+) on disk$", "ps5pkg.forge_index_beispiel_groesse"),
+    (r"^(?P<pfad>.+) is not listed$", "ps5pkg.forge_index_beispiel_unbekannt"),
+)
+_KATEGORIE = (
+    (r"^base game$", "ps5pkg.forge_kategorie_spiel"),
+    (r"^app$", "ps5pkg.forge_kategorie_app"),
+)
+_SPRACHEN_GRUENDE = (
+    (r"^the game declares no PlayGo languages, so all of them; choose one under Game language to declare only that one$", "ps5pkg.forge_sprachen_grund_keine"),
+    (r"^as the game's own (?P<datei>playgo-\S+) declares them$", "ps5pkg.forge_sprachen_grund_datei"),
+    (r"^as chosen for this package$", "ps5pkg.forge_sprachen_grund_gewaehlt"),
+)
+#: Warum Forge eine Datei nicht ins Abbild aufnimmt (``edit --add``, Vorabpruefung).
+_AENDERN_GRUENDE = (
+    (r"^(?P<pfad>.+) does not exist$", "ps5pkg.forge_aendern_grund_fehlt"),
+    (r"^(?P<pfad>.+) already exists$", "ps5pkg.forge_aendern_grund_vorhanden"),
+    (r"^(?P<pfad>.+) is not in the game$", "ps5pkg.forge_aendern_grund_nicht_im_spiel"),
+    (r"^(?P<pfad>.+) is a link \(not followed\)$", "ps5pkg.forge_aendern_grund_verknuepfung"),
+    (r"^(?P<pfad>.+) is not a file or folder$", "ps5pkg.forge_aendern_grund_keine_datei"),
+    (r"^(?P<pfad>.+) is inside the game folder$", "ps5pkg.forge_aendern_grund_im_spielordner"),
+    (r"^(?P<pfad>.+) is a folder$", "ps5pkg.forge_aendern_grund_ordner"),
+    (r"^(?P<pfad>.+): name is not valid UTF-8$", "ps5pkg.forge_aendern_grund_utf8"),
+)
+
+#: Warum Forge das Protokoll einer unterbrochenen Aenderung nicht abschliessen kann (``ps5-dump-forge-patch``, ``restore``). Die
+#: ersten drei gemessen am 28.12.2026 (eine fremde Datei, das Protokoll eines Abbilds anderer Laenge, ein gekipptes Byte); die
+#: Wortlaute des vierten sind aus Forges Quelltext gelesen (sie verlangen ein Protokoll mit gueltiger Pruefsumme und falschem Inhalt).
+_JOURNAL_GRUENDE = (
+    (r"^(?P<pfad>.+): not an undo journal; it is kept$", "ps5pkg.forge_journal_grund_keins"),
+    (r"^(?P<pfad>.+): it was written for an image of another length; it is kept$", "ps5pkg.forge_journal_grund_andere_laenge"),
+    (r"^the undo journal (?P<pfad>.+) is damaged; the image may be part-edited: keep both files$",
+     "ps5pkg.forge_journal_grund_beschaedigt"),
+    (r"^(?P<pfad>.+): (?:an entry runs past its end(?: or the image's)?|bytes left after its last entry); it is kept$",
+     "ps5pkg.forge_journal_grund_unstimmig"),
+)
+
+#: Protokollzeilen (``log``-Ereignisse von ``convert`` und ``edit``).
+ZEILEN = (
+    (r"^fself: can't sign (?P<datei>.+?): (?P<grund>.+); left as it is$", "ps5pkg.forge_nicht_signierbar", "grund", _SIGN_GRUENDE),
+    (r"^fself: (?P<datei>\S+): (?P<n>\d+) records set to the signed sizes$", "ps5pkg.forge_index_signierte_groessen", "", ()),
+    (r"^(?:\w+: )?PlayGo: the game's own layout is not kept \((?P<grund>.+)\); building the generated layout$",
+     "ps5pkg.forge_playgo_eigen_nicht", "grund", _PLAYGO_GRUENDE),
+    (r"^title id (?P<tid>\S+) differs from the content id's (?P<aus_cid>\S+): the packaged param\.json names (?P<neu>\S"
+     r"+)$",
+     "ps5pkg.forge_titleid_weicht_ab", "", ()),
+    (r'^fpkg: warning: content id "(?P<wert>.+)" does not follow the PS5 pattern \((?P<vorlage>\S+) and (?P<n>\d+) capi'
+     r"tal letters or digits\)$",
+     "ps5pkg.forge_cid_muster_warnung", "", ()),
+    (r"^fpkg: warning: (?P<pfad>.+) is not an 8-bit (?P<art>\w+) PNG, as the console expects$", "ps5pkg.forge_png_warnung", "", ()),
+    (r"^fpkg: warning: (?P<pfad>.+) is not a plain UCP container \(sealed or damaged\)$", "ps5pkg.forge_ucp_warnung", "", ()),
+    (_MARKE + r"(?P<datei>\S+) does not read \(damaged\): (?P<grund>.+)$", "ps5pkg.forge_ampr_index_kaputt", "", ()),
+    (_MARKE + r"(?P<datei>\S+) does not list exactly the files written \(stale\)$", "ps5pkg.forge_ampr_index_veraltet", "", ()),
+    (r"^no eboot\.bin: packaged as additional content \(DLC\) or an update$", "ps5pkg.forge_ohne_eboot", "", ()),
+    (_MARKE + r"leaving out (?P<pfad>.+): a \.pkg carries no AMPR runtime, the console's loader provides it$",
+     "ps5pkg.forge_ampr_laufzeit_raus", "", ()),
+    (_MARKE + r"no AMPR runtime goes into a \.pkg: the console's loader provides it$", "ps5pkg.forge_ampr_keine_laufzeit", "", ()),
+    (_MARKE + r"leaving out (?P<pfad>[^:()]+)$", "ps5pkg.forge_ampr_datei_raus", "", ()),
+    (_MARKE + r"installing ampr-emu-ng (?P<fassung>\S+) at (?P<pfad>\S+)$", "ps5pkg.forge_ampr_einsetzen", "", ()),
+    (_MARKE + r"replacing (?P<alt>.+) at (?P<pfad>\S+) with the bundled ampr-emu-ng (?P<neu>\S+)$", "ps5pkg.forge_ampr_ersetzen", "alt", _AMPR_ALT),
+    (_MARKE + r"keeping the game's ampr-emu-ng(?P<fassung> \S+)? at (?P<pfad>\S+) \(the bundled one is (?P<neu>\S+)\)$",
+     "ps5pkg.forge_ampr_behalten_ng", "", ()),
+    (_MARKE + r"keeping the game's ampr_emu(?P<fassung> \S+)? at (?P<pfad>\S+) \(replace_ampr_emu is off\)$",
+     "ps5pkg.forge_ampr_behalten_alt", "", ()),
+    (r"^(?:zstd|LZ4): eboot\.bin does not import libSceAmpr; injecting ampr-emu-ng$", "ps5pkg.forge_ampr_einschleusen", "", ()),
+    (_MARKE + r"no (?P<datei>\S+) yet$", "ps5pkg.forge_ampr_noch_kein_index", "", ()),
+    (_MARKE + r"writing a new (?P<datei>\S+) for (?P<n>\d+) files \(the edits change them\)$", "ps5pkg.forge_ampr_index_neu_edit", "", ()),
+    (_MARKE + r"writing a new (?P<datei>\S+) for (?P<n>\d+) files$", "ps5pkg.forge_ampr_index_neu", "", ()),
+    (_MARKE + r"keeping (?P<datei>\S+) as it is: it must match the packs$", "ps5pkg.forge_ampr_index_bleibt_packs", "", ()),
+    (_MARKE + r"keeping (?P<datei>\S+), it lists exactly these files$", "ps5pkg.forge_ampr_index_bleibt", "", ()),
+    (_MARKE + r"keeping (?P<datei>\S+), it lists exactly the edited files$", "ps5pkg.forge_ampr_index_bleibt_edit", "", ()),
+    (r"^remove backport: leaving out (?P<pfad>.+)$", "ps5pkg.forge_backport_raus", "", ()),
+    (r"^remove backport: keeping emulators (?P<liste>.+)$", "ps5pkg.forge_backport_emulatoren", "", ()),
+    (r"^remove backport: nothing to remove, no backport library in fakelib$", "ps5pkg.forge_backport_nichts", "", ()),
+    (r"^(?P<art>zstd|LZ4): a \.pkg carries no packs: unpacking the game's (?P=art) packs$", "ps5pkg.forge_packs_entpacken", "", ()),
+    (r"^zstd: (?P<quelle>.+) with zstd packs unpacked$", "ps5pkg.forge_zstd_entpackt", "quelle", _QUELLART),
+    (r"^LZ4: (?P<quelle>.+) with LZ4 packs unpacked \((?P<n>\d+) packed files in (?P<baende>\d+) volumes\)$",
+     "ps5pkg.forge_lz4_entpackt", "quelle", _QUELLART),
+    (r"^unpack LZ4: nothing to unpack, the source holds no LZ4 packs$", "ps5pkg.forge_lz4_nichts", "", ()),
+    (r"^fpkg: leaving out (?P<pfad>\S+): ampr-emu-ng builds its own$", "ps5pkg.forge_weglassen_index", "", ()),
+    (r"^fpkg: leaving out (?P<pfad>.+?) \((?P<grund>[^()]+)\)$", "ps5pkg.forge_weglassen", "grund", _WEGLASSEN_GRUENDE),
+    (r"^fpkg: left out (?P<n>\d+) generated or stale file\(s\)$", "ps5pkg.forge_weggelassen_anzahl", "", ()),
+    (r"^fpkg: keeping (?P<pfad>.+?) \(not a known stub\)$", "ps5pkg.forge_behalten_kein_stub", "", ()),
+    (r"^fpkg: repairing (?P<pfad>.+?): (?P<grund>.+)$", "ps5pkg.forge_reparieren", "grund", _REPARIEREN_GRUENDE),
+    (r"^readiness \[ok\] source: (?P<quelle>.+): (?P<dateien>\d+) files, (?P<gib>[\d.]+) GiB$",
+     "ps5pkg.forge_bereit_quelle", "quelle", _QUELLART),
+    (r"^readiness \[ok\] (?P<punkt>.+)$", "ps5pkg.forge_bereit_ok", "punkt", _PUNKT),
+    (r"^readiness \[warning\] not met: (?P<punkt>.+)$", "ps5pkg.forge_bereit_warnung", "punkt", _PUNKT_2),
+    (r"^source: (?P<quelle>.+)$", "ps5pkg.forge_quelle", "quelle", _QUELLART),
+    (r"^title id: (?P<tid>\S+)$", "ps5pkg.forge_titleid", "", ()),
+    (r"^(?:check: )?console: installing needs (?P<was>.+)$", "ps5pkg.forge_konsole_braucht", "", ()),
+    (r"^category: (?P<art>.+)$", "ps5pkg.forge_kategorie", "art", _KATEGORIE),
+    (r"^firmware: the package requires system software (?P<fw>.+)$", "ps5pkg.forge_firmware", "", ()),
+    (r"^firmware: param\.json names no requiredSystemSoftwareVersion$", "ps5pkg.forge_firmware_fehlt", "", ()),
+    (r"^metadata: a \.pkg writes PlayGo tables of its own; it takes the languages of Sony's playgo-chunk\.dat$",
+     "ps5pkg.forge_metadaten_playgo_eigen", "", ()),
+    (r"^PS4 package: read back (?P<n>\d+) files: match$", "ps5pkg.forge_ps4_zurueckgelesen", "", ()),
+    (r"^PS4 package: blanked malformed (?P<felder>.+) in param\.sfo$", "ps5pkg.forge_ps4_sfo_geleert", "", ()),
+    (r"^PS4 package: (?P<cid>\S{36})$", "ps5pkg.forge_ps4_paket_cid", "", ()),
+    (r"^fpkg: size check: (?P<gib>[\d.]+) GiB uncompressed, (?P<grenze>[\d.]+) GiB the most PS5 firmware (?P<fw>\S+) op"
+     r"ens$",
+     "ps5pkg.forge_groessenpruefung", "", ()),
+    (r"^fpkg: size class: attributePub=(?P<klasse>\d+) \(estimate (?P<gib>[\d.]+) GiB, (?P<dateien>\d+) files\)$",
+     "ps5pkg.forge_groessenklasse", "", ()),
+    (r"^fpkg: languages: all (?P<n>\d+) \((?P<vorgabe>[\w-]+) by default; (?P<grund>.+)\)$", "ps5pkg.forge_sprachen", "grund", _SPRACHEN_GRUENDE),
+    (r"^fpkg: planning (?P<quelle>.+)$", "ps5pkg.forge_paket_planen", "quelle", _QUELLART),
+    (r"^package: content id (?P<cid>\S+), about (?P<groesse>.+)$", "ps5pkg.forge_paket_cid", "", ()),
+    (r"^fpkg: compressing the image$", "ps5pkg.forge_paket_komprimieren", "", ()),
+    (r"^fpkg: writing the image$", "ps5pkg.forge_paket_abbild_schreiben", "", ()),
+    (r"^fpkg: writing the layout$", "ps5pkg.forge_paket_layout_schreiben", "", ()),
+    (r"^fpkg: writing the header$", "ps5pkg.forge_paket_kopf_schreiben", "", ()),
+    (r"^fpkg: writing the container$", "ps5pkg.forge_paket_container_schreiben", "", ()),
+    (r"^fpkg: writing the install metadata$", "ps5pkg.forge_paket_installationsdaten", "", ()),
+    (r"^fpkg: verifying$", "ps5pkg.forge_paket_pruefen", "", ()),
+    (r"^fpkg: done$", "ps5pkg.forge_paket_fertig", "", ()),
+    (r"^fpkg: verifying \(fast: sampled blocks, seed (?P<seed>\d+), policy (?P<regel>\d+)\)$", "ps5pkg.forge_paket_pruefen_schnell", "", ()),
+    (r"^hashing (?P<n>\d+) files not read whole, front to back, during the write$", "ps5pkg.forge_pruefsummen_beim_schreiben", "", ()),
+    (r"^verify: fast, (?P<geprueft>\d+) bytes of (?P<gesamt>\d+) bytes in (?P<proben>\d+) samples \(seed (?P<seed>\d+)"
+     r"\), policy (?P<regel>\d+)$",
+     "ps5pkg.forge_pruefung_schnell_bytes", "", ()),
+    (r"^verify: fast, (?P<geprueft>[\d.]+ [KMGT]iB) of (?P<gesamt>[\d.]+ [KMGT]iB) in (?P<proben>\d+) samples \(seed (?"
+     r"P<seed>\d+)\), policy (?P<regel>\d+)$",
+     "ps5pkg.forge_pruefung_schnell", "", ()),
+    (r"^verify: full, (?P<geprueft>\d+) bytes of (?P<gesamt>\d+) bytes$", "ps5pkg.forge_pruefung_voll_bytes", "", ()),
+    (r"^verify: full, (?P<geprueft>[\d.]+ [KMGT]iB) of (?P<gesamt>[\d.]+ [KMGT]iB)$", "ps5pkg.forge_pruefung_voll", "", ()),
+    (r"^wrote (?P<art>exFAT|UFS2|PFS) image: (?P<n>\d+) bytes, (?P<dateien>\d+) files, (?P<ordner>\d+) dirs$",
+     "ps5pkg.forge_abbild_geschrieben", "", ()),
+    (r"^\.ffpfsc: zlib level (?P<stufe>\d+) of 0–9 \((?P<bibliothek>[^()]+)\), (?P<kib>\d+) KiB blocks, a block kept co"
+     r"mpressed when it saves at least (?P<prozent>\d+)%, (?P<kerne>\d+) compression threads$",
+     "ps5pkg.forge_ffpfsc_vorgaben", "", ()),
+    (r"^wrote \.ffpfsc: (?P<n>\d+) bytes holding (?P<innen>\S+) \((?P<art>\w+) image: (?P<innen_bytes>\d+) bytes, (?P<d"
+     r"ateien>\d+) files, (?P<ordner>\d+) dirs\); (?P<komprimiert>\d+) of (?P<bloecke>\d+) blocks compressed, (?P<unkom"
+     r"primiert>\d+) raw; stored (?P<prozent>[\d.]+)% of (?P<von>\d+) bytes; (?P<tempo>[\d.]+ \w+/s) of image at zlib l"
+     r"evel (?P<stufe>\d+)$",
+     "ps5pkg.forge_ffpfsc_geschrieben", "", ()),
+    (r"^edit: (?P<aenderungen>\d+) changes, (?P<schreiben>\d+) writes \((?P<live>\d+) over live metadata, a (?P<journal"
+     r">\d+) byte undo journal\)$",
+     "ps5pkg.forge_edit", "", ()),
+    (r"^rebuild: writing an edited copy beside (?P<pfad>.+) \(about the image's size of free space\); it replaces the s"
+     r"ource only once it verifies$",
+     "ps5pkg.forge_neu_schreiben", "", ()),
+    (r"^(?:\w+: )?an earlier edit of this image was interrupted: its undo journal restored the image$",
+     "ps5pkg.forge_edit_wiederhergestellt", "", ()),
+    (r"^(?:\w+: )?an earlier edit of this image was interrupted before it changed anything: its incomplete undo journal"
+     r" was deleted$",
+     "ps5pkg.forge_edit_protokoll_geloescht", "", ()),
+    (r"^check: package: (?P<n>\d+) bytes, content id (?P<cid>\S+)$", "ps5pkg.forge_check_paket", "", ()),
+    (r"^check: source hashes: (?P<gleich>\d+) of (?P<alle>\d+) packaged files are the source's bytes \((?P<kopf>\d+) as"
+     r" container entries\); made by the build: (?P<liste>.+) and (?P<mehr>\d+) more$",
+     "ps5pkg.forge_check_quellhashes_bau_mehr", "liste", _BAU_ENTSTANDEN),
+    (r"^check: source hashes: (?P<gleich>\d+) of (?P<alle>\d+) packaged files are the source's bytes \((?P<kopf>\d+) as"
+     r" container entries\); made by the build: (?P<liste>.+)$",
+     "ps5pkg.forge_check_quellhashes_bau", "liste", _BAU_ENTSTANDEN),
+    (r"^check: source hashes: (?P<gleich>\d+) of (?P<alle>\d+) packaged files are the source's bytes \((?P<kopf>\d+) as"
+     r" container entries\)$",
+     "ps5pkg.forge_check_quellhashes", "", ()),
+    (r"^check: reader: (?P<quelle>.+)$", "ps5pkg.forge_check_leser", "quelle", _QUELLART),
+    (r"^check: manifest: (?P<n>\d+) files, same paths as the source$", "ps5pkg.forge_check_dateiliste", "", ()),
+    (r"^check: empty dirs: (?P<n>\d+) match$", "ps5pkg.forge_check_leere_ordner", "", ()),
+    (r"^check: sizes: (?P<n>\d+) bytes in (?P<dateien>\d+) files match$", "ps5pkg.forge_check_groessen", "", ()),
+    (r"^check: blake3: (?P<proben>\d+) samples, (?P<geprueft>\d+) of (?P<gesamt>\d+) bytes in (?P<dateien>\d+) files, m"
+     r"atch the source \(fast, seed (?P<seed>\d+), policy (?P<regel>\d+)\)$",
+     "ps5pkg.forge_check_blake3_schnell", "", ()),
+    (r"^check: blake3: (?P<dateien>\d+) files match the source$", "ps5pkg.forge_check_blake3_voll", "", ()),
+    (r"^check: image size: (?P<n>\d+) bytes, (?P<kib>\d+) KiB aligned$", "ps5pkg.forge_check_abbildgroesse", "", ()),
+    (r"^check: (?P<was>.+)$", "ps5pkg.forge_check", "was", _PRUEFPUNKTE),
+)
+#: Befunde von ``inspect`` (Seite PKG / FPKG, beim Lesen einer Quelle).
+BEFUNDE = (
+    (r"^already (?P<sektor>\d+)-byte sectors \+ (?P<kib>\d+) KiB clusters; conversion only rewrites it$", "ps5pkg.forge_befund_exfat_passt", "", ()),
+    (r"^geometry differs from the SMP fast path \((?P<sektor>\d+) B sectors, (?P<kib>\d+) KiB clusters\); converting to"
+     r" \.exfat rebuilds it$",
+     "ps5pkg.forge_befund_exfat_geometrie", "", ()),
+    (r"^the image size is not a multiple of (?P<kib>\d+) KiB$", "ps5pkg.forge_befund_groesse_kein_vielfaches", "", ()),
+    (r"^the volume does not start at byte 0 \(partitioned\); SMP needs a raw image$", "ps5pkg.forge_befund_partitioniert", "", ()),
+    (r"^sce_sys/param\.json is missing$", "ps5pkg.forge_vorab_param_fehlt", "", ()),
+    (r"^sce_sys/param\.json is not valid JSON$", "ps5pkg.forge_vorab_param_kein_json", "", ()),
+    (r"^sce_sys/param\.json has no usable titleId, and none follows from its contentId$", "ps5pkg.forge_vorab_param_ohne_titleid", "", ()),
+    (r"^eboot\.bin is missing at the game root$", "ps5pkg.forge_vorab_eboot_fehlt", "", ()),
+)
+#: Fehlertexte aus einer Zeile.
+FEHLER = (
+    (r"^(?:\w+: )?(?:writing the PS4 package: )?a PS4 package can only hold names in plain ASCII, and this game has the"
+     r" folder (?P<name>.+)$",
+     "ps5pkg.forge_ps4_ascii_ordner", "", ()),
+    (r"^(?:\w+: )?(?:writing the PS4 package: )?a PS4 package can only hold names in plain ASCII, and this game has the"
+     r" file (?P<name>.+)$",
+     "ps5pkg.forge_ps4_ascii_datei", "", ()),
+    (r'^(?:\w+: )?(?:preparing the package: )?content id "(?P<wert>.+)" has characters a content id never has \(only le'
+     r"tters, digits, - and _\)$",
+     "ps5pkg.forge_cid_zeichen", "", ()),
+    (r"^(?:\w+: )?this game holds both zstd and LZ4 packs, and a \.pkg carries none: unpack it into a folder first \(--"
+     r"zstd-unpack, then --lz4-unpack\)$",
+     "ps5pkg.forge_beide_packs", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+) is neither a folder nor a supported image \((?P<abbilder>[^()]+)\) or archive \((?P<arch"
+     r"ive>[^()]+)\)$",
+     "ps5pkg.forge_keine_quelle", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?): (?:(?P=pfad): )?the image holds no exFAT volume \(raw, MBR or GPT\)$", "ps5pkg.forge_kein_exfat", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?): (?:ffpkg (?P=pfad): )?not a UFS2 image: magic at offset (?P<stelle>\d+) was (?P<ist>0x"
+     r"[0-9a-fA-F]+), expected (?P<soll>0x[0-9a-fA-F]+)$",
+     "ps5pkg.forge_kein_ufs2", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+): not a PFS image \((?P<grund>[^()]+)\)$", "ps5pkg.forge_kein_pfs", "grund", _PFS_GRUENDE),
+    (r"^(?:\w+: )?(?P<pfad>.+?): (?:(?P=pfad): )?the image is smaller than one sector$", "ps5pkg.forge_abbild_zu_klein", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+): not a PS5 package: (?P<grund>.+)$", "ps5pkg.forge_kein_ps5_paket", "grund", _PAKET_GRUENDE),
+    (r"^(?:\w+: )?(?P<pfad>.+): read of (?P<n>\d+) bytes at (?P<ab>0x[0-9a-fA-F]+) past end (?P<ende>0x[0-9a-fA-F]+)$",
+     "ps5pkg.forge_lesen_ueber_ende", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+): an earlier edit of this image was interrupted: open it in Edit to restore it(?: first)?"
+     r"$",
+     "ps5pkg.forge_edit_unterbrochen", "", ()),
+    (r"^(?:\w+: )?(?P<pfad>.+?): an earlier edit's undo journal could not be settled: (?P<grund>.+)$",
+     "ps5pkg.forge_edit_nicht_abschliessbar", "grund", _JOURNAL_GRUENDE),
+    (r"^(?:\w+: )?opening (?P<pfad>.+) to edit it: (?P<grund>.+)$", "ps5pkg.forge_oeffnen_zum_aendern", "", ()),
+    (r"^(?:\w+: )?output folder (?P<pfad>.+?): (?P<grund>.+)$", "ps5pkg.forge_ausgabeordner", "", ()),
+)
+#: Erste Zeile eines mehrzeiligen Fehlers.
+FEHLER_KOPF = (
+    (r"^(?:\w+: )?preflight failed:\s*$", "ps5pkg.forge_vorab_kopf", "", ()),
+)
+#: Jede weitere Zeile eines mehrzeiligen Fehlers, ohne ihre Einrueckung.
+FEHLER_FOLGE = (
+    (r"^sce_sys/param\.json is missing$", "ps5pkg.forge_vorab_param_fehlt", "", ()),
+    (r"^sce_sys/param\.json is not valid JSON$", "ps5pkg.forge_vorab_param_kein_json", "", ()),
+    (r"^sce_sys/param\.json is (?P<n>\d+) bytes, too big to be one$", "ps5pkg.forge_vorab_param_zu_gross", "", ()),
+    (r"^sce_sys/param\.json has no usable titleId, and none follows from its contentId$", "ps5pkg.forge_vorab_param_ohne_titleid", "", ()),
+    (r"^content id: no contentId in sce_sys/param\.json: a package needs a (?P<soll>\d+)-character contentId in sce_sys"
+     r"/param\.json$",
+     "ps5pkg.forge_vorab_cid_fehlt", "", ()),
+    (r"^content id: (?P<wert>.+) \((?P<n>\d+) chars\): a package needs a (?P<soll>\d+)-character contentId in sce_sys/p"
+     r"aram\.json$",
+     "ps5pkg.forge_vorab_cid_laenge", "", ()),
+    (r"^eboot\.bin is missing at the game root$", "ps5pkg.forge_vorab_eboot_fehlt", "", ()),
+    (r"^additional content \(no eboot\.bin\) can only be packaged as fpkg or written to a folder$", "ps5pkg.forge_vorab_zusatzinhalt", "", ()),
+    (r"^a PS4 game needs an eboot\.bin in its root$", "ps5pkg.forge_vorab_ps4_eboot", "", ()),
+    (r"^a PS4 add-on's files go into a folder only$", "ps5pkg.forge_vorab_ps4_zusatz", "", ()),
+    (r"^the game's param\.sfo has no usable CONTENT_ID \((?P<soll>\d+) characters, like (?P<beispiel>[^()]+)\), which a"
+     r" package is named and keyed by$",
+     "ps5pkg.forge_vorab_ps4_cid", "", ()),
+    (r"^sce_sys/param\.json applicationCategoryType is (?P<wert>\S+): only a base game \((?P<spiel>\d+)\) or an app \(("
+     r"?P<app>\d+)\) can be packaged; patches and DLC are not supported yet$",
+     "ps5pkg.forge_vorab_kategorie", "", ()),
+    (r"^zstd unpack: the source holds no zstd packs \(ampr_zstd\.index\)$", "ps5pkg.forge_vorab_zstd_keine_packs", "", ()),
+    (r"^add (?P<von>.+) as (?P<nach>\S+): (?P=von) does not exist$", "ps5pkg.forge_vorab_hinzu_fehlt", "", ()),
+    (r"^add (?P<von>.+) as (?P<nach>\S+): (?P<grund>.+)$", "ps5pkg.forge_vorab_hinzu", "grund", _AENDERN_GRUENDE),
+    (r"^delete (?P<pfad>.+): (?P=pfad) is not in the game$", "ps5pkg.forge_vorab_loeschen_fehlt", "", ()),
+    (r"^(?P<pfad>.+) is inside the source folder (?P<quelle>.+)$", "ps5pkg.forge_vorab_ziel_in_quellordner", "", ()),
+    (r"^(?P<pfad>.+) is inside the source (?P<quelle>.+)$", "ps5pkg.forge_vorab_ziel_in_quelle", "", ()),
+    (r"^not enough space in (?P<ordner>.+): about (?P<noetig>\d+) MiB needed, (?P<frei>\d+) MiB free \(space a delete just freed may s"
+     r"till be being freed; try again in a minute\)$",
+     "ps5pkg.forge_vorab_platz_warten", "", ()),
+    (r"^not enough space in (?P<ordner>.+): about (?P<noetig>\d+) MiB needed, (?P<frei>\d+) MiB free$", "ps5pkg.forge_vorab_platz", "", ()),
+    (r"^(?P<ordner>.+) is FAT32, which cannot hold a file over 4 GiB \((?P<n>\d+) bytes needed\)$", "ps5pkg.forge_vorab_fat32", "", ()),
+    (r"^(?P<ordner>.+) \((?P<dateisystem>[^()]+)\) cannot hold a file over (?P<grenze>\d+ \w+) \((?P<n>\d+) bytes needed\)$",
+     "ps5pkg.forge_vorab_dateigrenze", "", ()),
+    # Nur das Ziel selbst: "rename a to b: b already exists" (einen Schalter, den das Programm nicht setzt) bleibt, wie Forge es schreibt.
+    (r"^(?!(?:add|delete|rename|new folder) )(?P<pfad>.+) already exists$", "ps5pkg.forge_vorab_ziel_vorhanden", "", ()),
+    (r"^(?P<datei>.+) is (?P<n>\d+) bytes long without its \.ffpfsc: ShadowMountPlus fails to mount a \.ffpfsc whose na"
+     r"me is over (?P<grenze>\d+) bytes \(UTF-8, extension excluded\), as its mount point would pass the PS5's (?P<ps5>"
+     r"\d+)-byte limit$",
+     "ps5pkg.forge_vorab_name_zu_lang_ffpfsc", "", ()),
+    (r"^(?P<datei>.+) is (?P<n>\d+) bytes long without its (?P<endung>\.\w+): output names are at most (?P<grenze>\d+) "
+     r"bytes \(UTF-8, extension excluded\)$",
+     "ps5pkg.forge_vorab_name_zu_lang", "", ()),
+    (r"^(?P<pfad>.+) must end in (?P<endung>\.\w+): the extension picks the mount driver$", "ps5pkg.forge_vorab_endung", "", ()),
+    (r"^(?:[\w ]+: )?(?P<n>\d+) name problem\(s\) keep this tree out of an? (?P<art>PFS|exFAT) image:$", "ps5pkg.forge_vorab_namen_kopf", "", ()),
+    (r"^(?P<pfad>.+): (?P<grund>non-ASCII name \(PFS images hold ASCII names only\)|empty name|'/' in a name|control ch"
+     r"aracter in name|name longer than \d+ bytes|'\.' or '\.\.' as a name)$",
+     "ps5pkg.forge_vorab_namen_zeile", "grund", _NAME_GRUENDE),
+)
+#: Saetze, deren Grund eine Aufzaehlung ist (``a, b, c``): Jeder Teil wird fuer sich uebersetzt, ein unbekannter bleibt stehen.
+AUFZAEHLUNG = frozenset({
+    "ps5pkg.forge_reparieren", "ps5pkg.forge_check_quellhashes_bau", "ps5pkg.forge_check_quellhashes_bau_mehr",
+})
+#: Gruende, deren Wortlaut nur aus der Befehlszeile oder aus Forges Quelltext gelesen ist (mit den Testspielen nicht auszuloesen).
+NUR_GELESEN = (
+    "ps5pkg.forge_sign_grund_kopf_unvollstaendig", "ps5pkg.playgo_grund_ohne_kraken", "ps5pkg.playgo_grund_update",
+    "ps5pkg.playgo_grund_hash_reihenfolge", "ps5pkg.playgo_grund_laenge", "ps5pkg.playgo_grund_szenario_gross",
+    "ps5pkg.playgo_grund_ueberlappt", "ps5pkg.playgo_grund_anzahl", "ps5pkg.playgo_grund_keine_sprache",
+    "ps5pkg.forge_pfs_grund_zu_kurz", "ps5pkg.forge_paket_grund_ps4", "ps5pkg.forge_name_grund_leer",
+    "ps5pkg.forge_name_grund_schraegstrich", "ps5pkg.forge_name_grund_steuerzeichen", "ps5pkg.forge_name_grund_zu_lang",
+    "ps5pkg.forge_name_grund_punkt", "ps5pkg.forge_ampr_alt_mitschnitt", "ps5pkg.forge_ampr_alt_ohne_fassung",
+    "ps5pkg.forge_weglassen_grund_entschluesselung", "ps5pkg.forge_weglassen_grund_szenario", "ps5pkg.forge_sprachen_grund_gewaehlt",
+    # Aus Forges Quelltext (0.7.3), nach dem Gegenlesen vom 28.12.2026:
+    "ps5pkg.playgo_grund_chunkzahl", "ps5pkg.playgo_grund_szenariozahl", "ps5pkg.playgo_grund_ohne_szenariodatei",
+    "ps5pkg.playgo_grund_tabelle_ausserhalb", "ps5pkg.playgo_grund_szenario_liste", "ps5pkg.playgo_grund_szenario_chunk",
+    "ps5pkg.playgo_grund_szenario_doppelt", "ps5pkg.playgo_grund_ficm_chunk", "ps5pkg.playgo_grund_dateien_chunks",
+    "ps5pkg.forge_ampr_alt_spiel_fassung", "ps5pkg.forge_quellart_lz4_gepackt", "ps5pkg.forge_quellart_geaendert",
+    "ps5pkg.forge_quellart_dlc", "ps5pkg.forge_quellart_datei", "ps5pkg.forge_weglassen_grund_unreal_saved",
+    "ps5pkg.forge_weglassen_grund_unreal_einstellungen", "ps5pkg.forge_reparieren_grund_versionen",
+    "ps5pkg.forge_punkt_kennung_echt", "ps5pkg.forge_punkt_modulnamen", "ps5pkg.forge_punkt_ampr_index_lz4",
+    "ps5pkg.forge_punkt_ampr_index_passt", "ps5pkg.forge_punkt_ampr_index_fehlt_packs", "ps5pkg.forge_punkt_ampr_index_nicht_lesbar",
+    "ps5pkg.forge_punkt_ampr_index_kein_index", "ps5pkg.forge_punkt_ampr_index_veraltet", "ps5pkg.forge_punkt_ampr_index_beanstandet",
+    "ps5pkg.forge_index_folge_zstd", "ps5pkg.forge_index_folge_packs", "ps5pkg.forge_index_folge_neu",
+    "ps5pkg.forge_index_beispiel_fehlt", "ps5pkg.forge_index_beispiel_groesse", "ps5pkg.forge_index_beispiel_unbekannt",
+    "ps5pkg.forge_aendern_grund_fehlt", "ps5pkg.forge_aendern_grund_vorhanden", "ps5pkg.forge_aendern_grund_nicht_im_spiel",
+    "ps5pkg.forge_aendern_grund_verknuepfung", "ps5pkg.forge_aendern_grund_keine_datei", "ps5pkg.forge_aendern_grund_im_spielordner",
+    "ps5pkg.forge_aendern_grund_ordner", "ps5pkg.forge_aendern_grund_utf8",
+    # Nebenbefunde vom 28.12.2026 (ein Protokoll mit gueltiger Pruefsumme und falschem Inhalt laesst sich nicht herstellen):
+    "ps5pkg.forge_journal_grund_unstimmig",
+)
+#: So tief folgt :func:`_grund` einem Grund im Grund (eine ``.ffpfsc`` mit entpackten Packs und Aenderungen kommt auf drei).
+_TIEFE = 5
+
+
+@functools.lru_cache(maxsize=None)
+def _tabelle(name: str) -> tuple:
+    """Die Tabelle mit fertigen Mustern - erst beim ersten Gebrauch uebersetzt (rund 360 Muster)."""
+    return tuple((re.compile(muster), schluessel, gruppe, tuple((re.compile(m), s) for m, s in gruende))
+                 for muster, schluessel, gruppe, gruende in globals()[name])
+
+
+def _grund(wert: str, gruende: tuple, t: "Callable[..., str]", tiefe: int = 0) -> str:
+    """``wert`` als einer der ``gruende`` in der Sprache von ``t``; trifft keiner, bleibt ``wert``, wie Forge ihn schreibt.
+
+    Steht im Grund wieder einer derselben Tabelle (Gruppen ``innere...``), wird er ebenso uebersetzt.
+    """
+    for muster, schluessel in gruende:
+        treffer = muster.match(wert)
+        if treffer is None:
+            continue
+        teile = {k: "" if v is None else v for k, v in treffer.groupdict().items()}
+        if tiefe < _TIEFE:
+            for gruppe in teile:
+                if gruppe.startswith("innere") and teile[gruppe]:
+                    teile[gruppe] = _grund(teile[gruppe], gruende, t, tiefe + 1)
+        return t(schluessel, **teile)
+    return wert
+
+
+def _satz(name: str, text: str, t: "Callable[..., str]") -> "str | None":
+    """``text`` nach der Tabelle ``name`` in der Sprache von ``t`` - ``None``, wenn kein Muster trifft."""
+    roh = str(text).strip()
+    for muster, schluessel, gruppe, gruende in _tabelle(name):
+        treffer = muster.match(roh)
+        if treffer is None:
+            continue
+        werte = {k: "" if v is None else v for k, v in treffer.groupdict().items()}
+        if schluessel in AUFZAEHLUNG:
+            # Immer teilen: "a (repaired), b (rewritten)" traefe sonst als Ganzes das Muster des letzten Teils.
+            werte[gruppe] = ", ".join(_grund(teil, gruende, t) for teil in werte[gruppe].split(", "))
+        elif gruende:
+            werte[gruppe] = _grund(werte[gruppe], gruende, t)
+        return t(schluessel, **werte)
+    return None
+
+
+def zeile(text: str, t: "Callable[..., str]") -> "str | None":
+    """Eine Protokollzeile von Dump Forge in der Sprache von ``t`` - ``None``, wenn der Wortlaut nicht bekannt ist."""
+    return _satz("ZEILEN", text, t)
+
+
+def befund(text: str, t: "Callable[..., str]") -> str:
+    """Ein Befund von ``inspect`` in der Sprache von ``t``; ein unbekannter bleibt, wie er ist."""
+    satz = _satz("BEFUNDE", text, t)
+    return str(text) if satz is None else satz
+
+
+def fehler(text: str, t: "Callable[..., str]") -> str:
+    """Forges Fehlertext in der Sprache von ``t``; ein unbekannter bleibt, wie er ist.
+
+    Ein mehrzeiliger Fehler hat einen Kopf (``preflight failed:``) und je Ursache eine eingerueckte Zeile. Nur unter einem bekannten
+    Kopf werden die Folgezeilen uebersetzt; eine unbekannte Folgezeile bleibt stehen.
+    """
+    zeilen = str(text).strip().splitlines()
+    if not zeilen:
+        return text
+    if len(zeilen) == 1:
+        satz = _satz("FEHLER", zeilen[0], t)
+        return text if satz is None else satz
+    kopf = _satz("FEHLER_KOPF", zeilen[0], t)
+    if kopf is None:
+        return text
+    erg = [kopf]
+    for folge in zeilen[1:]:
+        satz = _satz("FEHLER_FOLGE", folge, t)
+        erg.append(folge if satz is None else folge[:len(folge) - len(folge.lstrip())] + satz)
+    return "\n".join(erg)

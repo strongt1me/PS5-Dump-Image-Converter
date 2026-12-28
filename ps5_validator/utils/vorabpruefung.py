@@ -13,6 +13,8 @@ eine Art, eine Schwere und die betroffenen Pfade; der Aufrufer macht Texte darau
 Schwere: ``fehler`` nur dort, wo der Schreiber des Zielformats es nachweislich nicht kann (exFAT: Nicht-ASCII-Namen und
 Verknuepfungen lehnt ``mkpfs.exfat_writer`` ab, ein Name mit ``:`` oder ``?`` ist in exFAT nicht zulaessig, zwei Namen,
 die sich nur in der Schreibung unterscheiden, sind dort derselbe). Alles andere ist ``warnung``: Der Anwender entscheidet.
+Dateien mit Nicht-ASCII-Namen beenden auch den Bau von .ffpfs/.ffpfsc (``mkpfs.pfs``); .ffpkg nimmt sie als UTF-8. Bis zur
+Gesamtpruefung vom 28.12.2026 stand beides als Warnung da: Der eine Lauf scheiterte nach dem "Weiter", der andere hatte nichts.
 """
 from __future__ import annotations
 
@@ -140,8 +142,11 @@ def quellbefunde(a: Abtastung, zielformat: str) -> list[Befund]:
     alle = [rel for rel, _ in a.dateien] + list(a.ordner)
     befunde: list[Befund | None] = []
 
-    befunde.append(_befund("nicht_ascii", "fehler" if exfat else "warnung",
-                           (p for p in alle if not p.isascii()), format=zielformat))
+    if zielformat != "ffpkg":
+        # Ein leerer Ordner allein beendet nur den exFAT-Bau; ein PFS laesst ihn weg.
+        dateien_betroffen = any(not rel.isascii() for rel, _ in a.dateien)
+        befunde.append(_befund("nicht_ascii", "fehler" if exfat or dateien_betroffen else "warnung",
+                               (p for p in alle if not p.isascii()), format=zielformat))
     if exfat:
         befunde.append(_befund("verweis", "fehler", a.verweise))
         befunde.append(_befund(

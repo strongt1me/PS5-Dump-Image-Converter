@@ -107,8 +107,11 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
     """
     if gui._vorgang_laeuft_noch():
         return False
+    # Knopf "9. AMPR EMU Manager" stellt ``current_mode`` um: Gemeint ist dann die Aufgabe, die in UMWANDELN gilt.
+    im_manager = str(gui.current_mode.get()) == "ampr_manager"
     vorher = {
-        "modus": str(gui.current_mode.get()),
+        "modus": (str(getattr(gui, "_aufgabe_vor_amprmgr", "") or "pack_folder") if im_manager
+                  else str(gui.current_mode.get())),
         "quelle": gui.source_path.get(),
         "ziel": gui.dest_path.get(),
         "format": gui.target_format.get(),
@@ -119,8 +122,22 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
         "sammel": list(getattr(gui, "_batch_sources", []) or []),
     }
 
+    def _seite_wieder_zeigen(manager_offen: bool) -> None:
+        """Aufgabe 7 hat eine eigene Seite, der AMPR EMU Manager eine der Ansicht KONSOLE - beide verlor das Bearbeiten bis zur
+        Gesamtpruefung vom 28.12.2026: Gewaehlt war Aufgabe 7, zu sehen der Hauptbereich; STARTEN rief den AMPR EMU Manager auf."""
+        konsole = getattr(gui, "_ansicht", "umwandeln") == "konsole"
+        if vorher["modus"] == "pkg_fpkg":
+            if konsole:
+                gui._pkg_seite_vor_konsole = True     # ``_ansicht_setzen`` zeigt sie bei der Rueckkehr
+            else:
+                gui._show_pkg_fpkg_seite()
+        if konsole and manager_offen:
+            gui._aufgabe_vor_amprmgr = vorher["modus"]
+            gui.current_mode.set("ampr_manager")
+
     def _zuruecksetzen() -> None:
         try:
+            manager_offen = im_manager or str(gui.current_mode.get()) == "ampr_manager"
             gui._set_mode_from_sidebar(vorher["modus"])
             gui.source_path.set(vorher["quelle"])
             gui.dest_path.set(vorher["ziel"])
@@ -132,6 +149,7 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
                                                             vorher["quelle"]))
             else:
                 gui.target_format.set(vorher["format"])
+            _seite_wieder_zeigen(manager_offen)
         except Exception as exc:  # noqa: BLE001 - die Oberflaeche darf an einer Wiederherstellung nicht scheitern
             logger.debug("Oberflaeche nicht wiederhergestellt: %s", exc)
 
@@ -252,8 +270,10 @@ class BearbeitenFenster:
         fuss.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         fuss.grid_columnconfigure(0, weight=1)
         self.zaehler_var = tk.StringVar()
-        tk.Label(fuss, textvariable=self.zaehler_var, font=(self.F, self.pt(9)), bg=c["bg_main"],
-                 fg=c["fg_secondary"], anchor="w").grid(row=0, column=0, sticky="w")
+        zaehler = tk.Label(fuss, textvariable=self.zaehler_var, font=(self.F, self.pt(9)), bg=c["bg_main"],
+                           fg=c["fg_secondary"], anchor="w")
+        zaehler.grid(row=0, column=0, sticky="w")
+        zaehler._neu_beschriften = self._zaehler_zeigen          # Sprachwechsel bei offenem Fenster
         tk.Label(fuss, text=self.t("bearbeiten.format_label"), font=(self.F, self.pt(9)), bg=c["bg_main"],
                  fg=c["fg_primary"]).grid(row=0, column=1, padx=(8, 6))
         self.format_var = tk.StringVar()
@@ -287,7 +307,10 @@ class BearbeitenFenster:
         self.entpacken_knopf.config(state="normal" if frei else "disabled")
         self.direkt_knopf.config(state="normal" if frei else "disabled")
         self.waehlen_knopf.config(state="normal" if frei else "disabled")
-        if direkt:
+        self._zaehler_zeigen()
+
+    def _zaehler_zeigen(self) -> None:
+        if self.direkt is not None:
             n, offen = self.direkt_offen, self.direkt_offen
         else:
             n, offen = self.protokoll.anzahl(), self.protokoll.anzahl() - self.gespeichert_bei

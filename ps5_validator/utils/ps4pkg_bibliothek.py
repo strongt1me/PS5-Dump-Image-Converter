@@ -91,6 +91,8 @@ class PkgEintrag:
     echtheit: str = ECHT_FAKE
     paketgroesse: int = 0
     sfo: dict = field(default_factory=dict)
+    #: Die Datei liess sich gerade nicht lesen (gesperrt, Laufwerk weg) - das sagt nichts ueber das Paket und wird nicht gemerkt.
+    voruebergehend: bool = False
 
     @property
     def datei(self) -> str:
@@ -324,6 +326,7 @@ def lese_paket(pfad: str) -> PkgEintrag:
         eintrag.lesbar = True
     except (OSError, ValueError, struct.error) as fehler:
         eintrag.fehler = str(fehler)
+        eintrag.voruebergehend = isinstance(fehler, OSError)
     return eintrag
 
 
@@ -412,7 +415,9 @@ class Zwischenspeicher:
     sein. Ein geaendertes Paket (andere Groesse oder Zeit) wird neu gelesen.
     """
 
-    FASSUNG = 1
+    #: 2 seit dem 28.12.2026: Bis dahin merkte sich der Speicher auch Lesefehler; ein Paket, das einmal gesperrt war, blieb bei jedem
+    #: weiteren Einlesen "nicht lesbar" (Gesamtpruefung). Alte Dateien gelten deshalb nicht mehr.
+    FASSUNG = 2
 
     def __init__(self, pfad: str = "") -> None:
         self.pfad = pfad
@@ -450,6 +455,8 @@ class Zwischenspeicher:
             return None
 
     def merken(self, eintrag: PkgEintrag) -> None:
+        if eintrag.voruebergehend:
+            return
         self._daten[self._schluessel(eintrag.pfad)] = {
             "groesse": eintrag.groesse, "geaendert": eintrag.geaendert,
             "eintrag": asdict(eintrag)}

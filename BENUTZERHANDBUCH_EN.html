@@ -511,9 +511,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>Features</em>; the file view opens <code>.pkg</code> and <code>.elf</code> files even without them.
   BFpilot is by ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>); bundled is the unmodified
   release 0.5.2 (source code under the MIT license, finished file under GPL-3.0-or-later). According to the author's notes
-  it also works with SMB, FTP and WebDAV shares, reads NTFS drives and resumes interrupted transfers. According to the author's notes, its page only opens via the console's IP address or a short name such as <code>ps5</code>; with names such as <code>ps5.fritz.box</code> it asks for the IP address. <strong>This path is untested on the console:</strong>
-  The procedure (send payload, open page) matches that of the other buttons and has
-  only been tested against simulations. Note from the page itself: Anyone who writes directly into a
+  it also works with SMB, FTP and WebDAV shares, reads NTFS drives and resumes interrupted transfers. According to the author's notes, its page only opens via the console's IP address or a short name such as <code>ps5</code>; with names such as <code>ps5.fritz.box</code> it asks for the IP address. <strong>Checked on the console (December 26, 2026, firmware 12.00):</strong> sending and opening the page work; the individual functions of the page have not been checked. Note from the page itself: Anyone who writes directly into a
   folder scanned by ShadowMount+ while ShadowMount+ is running can
   trigger a kernel panic.</p>
   <p>Try the transfer with a small file first: How the console's
@@ -561,10 +559,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   itself (for its own browser, via the tile on the home screen); from the PC it can only be reached once
   the setting that allows other devices on the network is switched on in Minion's settings and ps5upload
   has been reloaded afterwards. After that the page has no password and is open to everyone on the same
-  network &ndash; switch the setting off again after use. Ports and web interfaces of the eight services
-  added on October 2, 2026 (CheatRunner through ps5debug-NG), of AnyPad PS5 and of DPI&nbsp;v2
-  come from their authors' descriptions and have not yet been
-  measured on the console (exception: zftpd, whose ports were measured on the console on October 29, 2026). AnyPad PS5 (bundled: 0.9.5-beta) makes Bluetooth controllers
+  network &ndash; switch the setting off again after use. Start, port and web interface of the services were checked on the console on December 26, 2026 (firmware 12.00), except for DPI v2 and Home Hider: their details come from the authors' descriptions. AnyPad PS5 (bundled: 0.9.5-beta) makes Bluetooth controllers
   usable on the PS5; games see them as a DualSense. According to the author, confirmed
   on a real PS5 are DualShock&nbsp;4&nbsp;v2, 8BitDo SF30 Pro (Switch mode) and
   GameSir G7 SE; Xbox, Switch Pro and other controllers are supported
@@ -591,18 +586,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   kernel log: Either klogsrv (port&nbsp;3232) is running, or no other payload reads <code>/dev/klog</code> &ndash;
   otherwise the games do not start. According to the author, it runs on any firmware with fake PKG support (tested on 13.20;
   below 6.00 it registers each game individually); several drives connected at the same time
-  can slow down the console's interface. The port and web interface come from the
-  author's description and have not yet been measured on the console.
-  NeoEnabler (gasb07, bundled: 0.8.0) starts PS4 games on the PS5 in PS4 Pro mode, according to the author up to
+  can slow down the console's interface.
+  NeoEnabler (gasb07, bundled: 0.8.1) starts PS4 games on the PS5 in PS4 Pro mode, according to the author up to
   native 4K, but only for the games it brings patches for. It requires <strong>ps-patch-system</strong>:
   Load it first after every start of the console and then send NeoEnabler (to the
   ELF loader). At startup, NeoEnabler loads its game patches from the author's project on GitHub and enters them into
   the files of ps-patch-system; before that, it backs these up under <code>/data/neo-enabler/xml-backup</code>. On
   its web interface (port&nbsp;8765, no login, so not on a network you do not control; on the console also in the
-  <em>Media</em> row) you choose the patch per game. The 8 GiB mode (<em>8GB Mode</em>) that some patches need is, according to the messages of NeoEnabler 0.8.0,
+  <em>Media</em> row) you choose the patch per game. The 8 GiB mode (<em>8GB Mode</em>) that some patches need is, according to the messages of NeoEnabler 0.8.1,
   intended only for firmware 13.20 and 13.60 (10.01, 12.02, 12.20, 12.70 and 13.00 experimental) and requires a validated
-  launch hook for the memory; it is off by default. The port and web interface come from the
-  author's description and have not yet been measured on the console.
+  launch hook for the memory; it is off by default.
   Since 3&nbsp;December 2026, further payloads from itsPLK's mirror are included; four of them have a row of their own.
   Disk Space Analyzer (port&nbsp;8833) shows what uses how much storage and uninstalls games, updates and add-ons; from a PC
   it only shows its page once <em>Remote Management</em> is turned on in its settings on the console (off by default).
@@ -610,11 +603,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   engine &ndash; while it runs, LiveShell is shown as running too. PrefBar (port&nbsp;8998) shows FPS, temperatures and clocks
   on top of games; its page has no login, so not on a network you do not control. ps-patch-system (port&nbsp;23900) applies
   XML game patches and is the tool NeoEnabler requires; the bundled file is its PS5 loader
-  <code>ps-patch-system_48007192576.elf</code> (the number is the author's build number; the author gives no version). Two
-  ports are each shared by two payloads: on 9100, ps5-exporter can answer instead of PS5 Cleanup, on 7777 the WelcomeHub
-  Activator instead of SMPlusGui &ndash; the page recognizes both by their answer and then does not show the row as running.
-  The ports and web interfaces of the new services come from the authors' descriptions and files and have not yet been
-  measured on the console.
+  <code>ps-patch-system_48007192576.elf</code> (the number is the author's build number; the author gives no version). Four ports are each shared by two payloads: on 9100, ps5-exporter can answer instead of PS5 Cleanup, on 7777 the WelcomeHub Activator instead of SMPlusGui, on 8888 the web interface of zftpd instead of the web file manager, and on 8090 PS5-Tools (not included) instead of Home Hider – the page recognizes them by their answer and then does not show the row as running.
   According to the author, you update CheatRunner (port&nbsp;9999) in this
   order, <strong>before</strong> you send the new version: First,
   on the console, delete everything in <code>/data/cheatrunner</code> except the folders
@@ -934,8 +923,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p><strong>What the app on the console contributes.</strong> Which game is running and
   some marks (such as DLC or an unfinished installation) come from the app <em>PS5 Cooling &amp; System
-  Center</em> on the console (port&nbsp;8086), and it also closes the game. Version
-  2.17.3 is included with the program. If it does not answer, these marks and
+  Center</em> on the console (port&nbsp;8086), and it also closes the game. Version 2.17.6 is included with the program. If it does not answer, these marks and
   <em>Close game</em> are missing; everything else works without it. Starting, moving,
   deleting, mounting and unmounting on the console are done in the app itself
   (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
@@ -1295,7 +1283,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Packages as source and as target</span>
     <p><strong>A package as source:</strong> Task 6 takes exactly the chosen package. A PS5 package (FPKG) becomes a dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> (not <code>.pkg</code>), a PS4 package a dump folder (Windows only), <code>.ffpfsc</code> or <code>.exFAT</code> – the TARGET FORMAT list only shows what works. For a PS4 game with updates, choose base and updates together in Task 5 (or on the PKG page of Task 7). The info box and the sidebar show title, ID and cover from the package header. For an image from a package, COMPRESSION (PFS), WORKERS and VERIFY apply as for any other source. How Task 5 converts a package and what does not work (retail packages, DLC, updates alone) is described in Section 9.</p>
     <p><strong>A package as target (<code>.pkg</code>):</strong> From a PS5 game folder or an image (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> builds a PS5 debug package (FPKG) – the same build as on the FPKG page of Task 7, with the same settings: as soon as <code>.pkg</code> is chosen, the row shows COMPRESSION (PKG), WORKERS and VERIFY for the package. A backport that is already in the game goes into the package by itself; it can be left out only in the options of Task 7 (section 12.2). A packed game (LZ4 or zstd) is unpacked by Dump Forge in the process. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes are hidden here (a package takes no integration), and Dump Forge puts no AMPR runtime into the package – on the console, Kraken Mount provides it; both are noted in the log. If you want an integration in the package, first create a dump folder with the integration (Task 1) and build the package from it.</p>
-    <p>A PS4 game does not become a PS5 package. In Task 5 all sources become packages one after another; two sources with the same name result in only one package, the second is skipped.</p>
+    <p>From a PS4 game (game folder or image) Dump Forge builds a PS4 package (fake PKG) in the same way, not a PS5 package. In Task 5 all sources become packages one after another; two sources with the same name result in only one package, the second is skipped.</p>
   </div>
 
   <div class="kasten">
@@ -2422,7 +2410,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Button</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><strong>DIAGNOSTICS</strong></td><td>Creates a diagnostic report (version, system, last log lines) to share when there are problems. Credentials are redacted automatically. At the very top is a verdict on how the window is displayed: labels that are too tight, clipped controls, visibly upscaled background images (measured by the fine detail the upscaling costs, not by file size alone), display scaling, memory and response time. Since v1.9.90 there is also an <em>Operation check</em> with an <em>Overall</em> verdict: it reports errors in the log, missing programs and .NET, leftover work folders, partial files and mounted drives (OSFMount/UFS2) together with the command to unmount them, orphaned tool processes and deviations in the Python packages. Notes do not count as a defect; warnings and errors do.</td></tr>
+      <tr><td><strong>DIAGNOSTICS</strong></td><td>Creates a diagnostic report (version, system, last log lines) to share when there are problems. Credentials are redacted automatically. Folders of this computer including the user name and the address of the PS5 do appear in the report; the window points this out – look through it before you pass it on. At the very top is a verdict on how the window is displayed: labels that are too tight, clipped controls, visibly upscaled background images (measured by the fine detail the upscaling costs, not by file size alone), display scaling, memory and response time. Since v1.9.90 there is also an <em>Operation check</em> with an <em>Overall</em> verdict: it reports errors in the log, missing programs and .NET, leftover work folders, partial files and mounted drives (OSFMount/UFS2) together with the command to unmount them, orphaned tool processes and deviations in the Python packages. Notes do not count as a defect; warnings and errors do.</td></tr>
       <tr><td><strong>KLOG</strong></td><td>Shows the kernel log of a network-connected PS5 live – read-only, default port 3232.</td></tr>
       <tr><td><strong>MORE TOOLS</strong></td><td>Drop-down menu with the additional tools (among others): <strong>SHADOWMOUNT+</strong> (configuration editor for the ShadowMount+ payload, load and write via FTP), <strong>AMPR INDEX</strong> (window <em>AMPR Index Builder</em>), <strong>PKG MERGER</strong> (merges split <code>.pkg</code> files back into a single file; a running set can be cancelled, and the partially written file is removed in that case), <strong>PARAM/MANIFEST</strong> (editor for <code>sce_sys/param.json</code> and <code>manifest.json</code>), <strong>SELF Inspector</strong> (14.1), <strong>ELF &rarr; EBOOT.BIN</strong> (14.13), <strong>EDIT IMAGE</strong> (14.14), <strong>Devices on the network</strong> (14.15), <strong>Rename dump</strong> (14.2), <strong>Install app directly</strong> (14.4), <strong>DOWNLOADS</strong> (14.5), <strong>BACKPORT</strong> (14.6), <strong>ps5_autoloader</strong> (14.8) and <strong>Send unjail</strong> (14.11). PS4 and PS5 packages (reading, unpacking, building, downloading updates, sending to the console) have no longer been here since October 12, 2026, but under <a href="#k7pkg">Task 7 &ndash; PKG / FPKG</a>; the AMPR trace assistant has been the button <em>10.&nbsp;AMPR trace</em> in the CONSOLE view since October 14, 2026. The tool <em>Asset pack check / unpack</em> (11.4) is opened by the button <em>11. Asset Pack</em> in the CONSOLE view.</td></tr>
       <tr><td><strong>FILEZILLA</strong></td><td>Starts your FileZilla installation for exchanging files with the PS5. The program looks for where FileZilla is installed by itself – see <a href="#k14">Section 14.7</a>. Also reachable with <strong>Ctrl+Shift+T</strong>.</td></tr>

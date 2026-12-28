@@ -321,13 +321,20 @@ class VerdrahtungTests(unittest.TestCase):
                       "werkzeug_finden muss den Umweg nehmen")
 
     def test_ohne_eigene_bleibt_der_pfad_der_mitgelieferte(self):
+        """Die Suche nach eigenen Bibliotheken wird auf einen leeren Ordner gelenkt.
+
+        Bis zum 28.12.2026 uebersprang sich der Test, sobald im Projekt eine eigene Bibliothek lag - auf dem Entwicklungsrechner
+        also immer, und der Normalfall "nichts in libs" blieb ungeprueft.
+        """
+        from unittest import mock
         from ps5_validator.utils import prosperopkg
-        pfad = prosperopkg.werkzeug_finden()
+        with tempfile.TemporaryDirectory() as leer, mock.patch.object(eb, "ordner_finden", return_value=leer):
+            self.assertEqual({}, eb.gefundene())
+            pfad = prosperopkg.werkzeug_finden()
         if not pfad:
             self.skipTest("Werkzeug nicht mitgeliefert")
-        if eb.gefundene():
-            self.skipTest("im Projekt liegt gerade eine eigene Bibliothek")
         self.assertIn(prosperopkg.WERKZEUGORDNER, pfad)
+        self.assertNotIn(eb.KOPIE_NAME, pfad)
 
     def test_diagnose_meldet_den_zustand(self):
         """Der Bericht muss sagen, mit welcher Bibliothek gebaut wurde.

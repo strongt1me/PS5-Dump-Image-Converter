@@ -257,8 +257,10 @@ class HauptmodulTests(unittest.TestCase):
         alt = app.is_running
         app.is_running = True
         self.addCleanup(setattr, app, "is_running", alt)
+        self.status: list[str] = []
         with mock.patch.object(app, "_forge_befehlszeile", return_value="forge"), \
-                mock.patch.object(app, "progress_engine"), \
+                mock.patch.object(app, "progress_engine") as self.engine, \
+                mock.patch.object(app, "_set_status", side_effect=self.status.append), \
                 mock.patch.object(app, "_append_to_log", side_effect=zeilen.append), \
                 mock.patch.object(fc, "bauen", side_effect=bauen), \
                 mock.patch.object(app, "_forge_ng_nachsetzen", side_effect=ng):
@@ -286,6 +288,61 @@ class HauptmodulTests(unittest.TestCase):
         warnung = _de("ps5pkg.forge_playgo_zu_wenig", spiel=6, paket=1) + "\n"
         self.assertEqual(warnung, zeilen[-1], "die letzte Zeile nach dem Ergebnis")
         self.assertTrue(warnung.startswith("⚠"))
+        self.assertEqual("ergebnis_warnung", self.app._quelle_loeschen_sperre("quelle", str(self.t / "ziel" / "Spiel.pkg")),
+                         "mit Warnung bleibt die Quelle")
+
+    def _ueber_kopie(self, abbruch_nach_block: bool) -> "tuple[bool, list]":
+        """``os.replace`` aus dem Arbeitsordner geht nicht (anderes Laufwerk): Das Paket wird neben das Ziel kopiert, ein Byte je Block."""
+        from ps5_validator.utils import file_io
+        echt_replace, echt_kopie = os.replace, file_io.datei_kopieren_abbrechbar
+        bloecke: list = []
+
+        def replace(quelle, nach, *a, **k):
+            if os.path.basename(str(quelle)) == os.path.basename(str(nach)) == "Spiel.pkg":
+                raise OSError(18, "anderes Laufwerk")
+            return echt_replace(quelle, nach, *a, **k)
+
+        def kopie(quelle, nach, *, abbruch, fortschritt=None):
+            def weiter(kopiert, gesamt):
+                bloecke.append(kopiert)
+                if abbruch_nach_block:
+                    self.app.is_running = False             # "Abbrechen" kommt, als der erste Block kopiert ist
+                if fortschritt is not None:
+                    fortschritt(kopiert, gesamt)
+            return echt_kopie(quelle, nach, abbruch=abbruch, fortschritt=weiter)
+
+        with mock.patch.object(os, "replace", side_effect=replace), mock.patch.object(file_io, "KOPIE_BLOCK", 1), \
+                mock.patch.object(file_io, "datei_kopieren_abbrechbar", side_effect=kopie):
+            ok, _, _ = self._umwandeln("pkg")
+        return ok, bloecke
+
+    def test_ueber_eine_kopie_neben_das_ziel(self) -> None:
+        ok, bloecke = self._ueber_kopie(abbruch_nach_block=False)
+        self.assertTrue(ok)
+        self.assertEqual(list(range(1, len(b"abbild") + 1)), bloecke)
+        self.assertEqual(["Spiel.pkg"], os.listdir(self.t / "ziel"))
+        self.assertEqual(b"abbild", (self.t / "ziel" / "Spiel.pkg").read_bytes())
+
+    def test_die_kopie_ist_ein_eigener_teilschritt_mit_eigener_uhr(self) -> None:
+        """Vorher lief sie unter Forges Stufe "Abschliessen": Die Restzeit rechnete ab dem Beginn des ganzen Baus, und die Statuszeile
+        nannte Dump Forge, waehrend das Programm kopierte (Pruefung 28.12.2026)."""
+        ok, _ = self._ueber_kopie(abbruch_nach_block=False)
+        self.assertTrue(ok)
+        beginn = mock.call.teilschritt(_de("pkgquelle.schritt_ablegen", ziel="Spiel.pkg"))
+        aufrufe = self.engine.mock_calls
+        self.assertIn(beginn, aufrufe)
+        staende = [a for a in aufrufe if a[0] == "teilschritt_stand"]
+        self.assertEqual([mock.call.teilschritt_stand(float(n), 6.0) for n in range(1, 7)], staende, "Bytes der Kopie")
+        self.assertLess(aufrufe.index(beginn), aufrufe.index(staende[0]), "der Teilschritt beginnt vor dem ersten Stand")
+        self.assertEqual([_de("pkgquelle.status_ablegen", ziel="Spiel.pkg", prozent=p) for p in (16, 33, 50, 66, 83, 100)], self.status)
+        self.assertFalse([z for z in self.status if "Dump Forge" in z])
+
+    def test_abbrechen_waehrend_der_kopie_neben_das_ziel_legt_nichts_ab(self) -> None:
+        """Bis zum 28.12.2026 kopierte ``shutil.copy2`` am Stueck - "Abbrechen" wirkte bei einem grossen Paket erst nach Minuten."""
+        ok, bloecke = self._ueber_kopie(abbruch_nach_block=True)
+        self.assertFalse(ok)
+        self.assertEqual([1], bloecke, "nach dem ersten Block war Schluss")
+        self.assertEqual([], os.listdir(self.t / "ziel"), "weder das Paket noch die halbe Kopie")
 
     def test_ohne_playgo_warnung_keine_zeile(self) -> None:
         ok, _, zeilen = self._umwandeln("pkg")

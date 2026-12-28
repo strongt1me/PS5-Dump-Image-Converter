@@ -465,19 +465,23 @@ class Y2jbZweiZeilenTests(unittest.TestCase):
                            zurueck="550 Permission denied.")
         self.voll = self.app._t("y2jbupdater.status_upload_failed", fehler=lang)
         self.addCleanup(lambda: [v.set(self.app._t("y2jbupdater.status_keine_datei")) for v in self.zeilen])
-        for variable in self.zeilen:
-            variable.set(self.voll)
-        self.ruhen(1.8)
+        # Bei 100 % passte der Text ganz hinein, und beide Tests massen nichts: verlaengern, bis gekuerzt wird (28.12.2026).
+        for _versuch in range(6):
+            for variable in self.zeilen:
+                variable.set(self.voll)
+            self.ruhen(1.2)
+            if str(self.labels[0].cget("text")) != self.voll:
+                break
+            self.voll += " " + lang
 
     def test_beide_zeilen_gleich_weit_gekuerzt(self) -> None:
         angezeigt = [str(label.cget("text")) for label in self.labels]
-        if all(a == self.voll for a in angezeigt):
-            self.skipTest("hier passt der volle Text - nichts zu kuerzen")
+        self.assertNotIn(self.voll, angezeigt, "Ohne Kuerzung misst der Test nichts.")
         self.assertEqual(angezeigt[0], angezeigt[1])
 
     def test_nach_dem_vergroessern_geht_der_volle_text_vor_den_hinweisen(self) -> None:
-        if any(h.winfo_ismapped() for h in self.hinweise) or str(self.labels[0].cget("text")) == self.voll:
-            self.skipTest("Ausgangslage ohne Kuerzung")
+        self.assertFalse(any(h.winfo_ismapped() for h in self.hinweise) or str(self.labels[0].cget("text")) == self.voll,
+                         "Ausgangslage ohne Kuerzung")
         gemerkt = [label._anzeige_var.get() for label in self.labels]
         for label in self.labels:
             label._anzeige_var.set(self.voll)

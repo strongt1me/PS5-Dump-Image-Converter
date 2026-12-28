@@ -14,8 +14,10 @@ Quelle, Fassung und Pruefsummen in ``Dump-Forge-CLI/README.md``). Forge schreibt
 ueber :func:`ps5_validator.utils.ps5_pkg_werkzeug.laufen` an (gleiche Abbruch-, Fenster- und Aufraeumregeln wie bei
 den anderen Werkzeugen).
 
-Das Modul kennt keine Oberflaeche und keine Sprachtexte: Der Fortschritt geht als ``(Prozent, Stufe)`` an das Fenster,
-das die Stufe uebersetzt; Protokollzeilen Forges bleiben in Forges Englisch (so steht dasselbe im Forge-Fenster).
+Das Modul kennt keine Oberflaeche: Der Fortschritt geht als ``(Prozent, Stufe)`` an das Fenster, das die Stufe uebersetzt.
+Forges englische Protokollzeilen, Fehlertexte und Befunde gibt es seit 28.12.2026 in der Sprache des Programms - das Fenster ruft
+dafuer :func:`zeile_verstaendlich`, :func:`fehler_verstaendlich` und :func:`befund_verstaendlich` (Tabellen in
+:mod:`forge_meldungen`); ein Wortlaut, den die Tabellen nicht kennen, bleibt, wie Forge ihn schreibt.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
+from . import forge_meldungen
 from . import konsole_ftp
 from . import param_check
 from . import playgo_paketbau
@@ -37,7 +40,7 @@ from . import programm_sdk
 from . import ps5_pkg_werkzeug as wz
 from .plattform import temp_ordner_anlegen
 #: Die Abbildformate, die Forge als Quelle liest, nach Endung (klein) - der Wert ist Forges eigener Formatname.
-from .pkg_plattform import ENDUNGEN_ABBILD
+from .pkg_plattform import ENDUNGEN_ABBILD, quelle_ist_ps4
 
 #: Ordner im Projekt (und im Bau), darin je Plattform ein Unterordner.
 ORDNER = "Dump-Forge-CLI"
@@ -69,17 +72,17 @@ PLAYGO_ZU_WENIG = re.compile(r"^(?:\w+: )?warning: the game uses (?P<spiel>\d+) 
 #: ``playgo-hash-table.dat`` und ``playgo-ficm.dat`` mit und ordnet die Dateiliste mindestens 90 % der Daten zu, behaelt das Paket Chunks,
 #: Sprachen und Szenarien des Spiels samt der Zuordnung jeder Datei; sonst legt Forge wie bisher eine eigene Aufteilung an und nennt den
 #: Grund. Gemessen 28.12.2026 an einem Testspiel mit 4 Chunks: 0.7.2 verwarf die Tabellen, 0.7.3 behaelt sie.
+#: Fehlen dem Dump nur Hash-Tabelle oder Dateiliste, traegt das Paket trotzdem die Chunk-Zahl aus ``playgo-chunk.dat`` (gemessen am selben
+#: Tag: 4, obwohl kein Dateiname einen Chunk nennt) - nur die Zuordnung Datei -> Chunk legt Forge dann selbst an. Der Mangel, den Sonys
+#: Tabelle behebt (ein Chunk statt mehrerer, :func:`_paket_nur_ein_chunk`), tritt dort nicht auf; die Frage danach gilt nur dem Dump ganz
+#: ohne Tabelle. Ob ein Spiel an der Konsole auf Forges Zuordnung anders reagiert als auf die eigene, ist nicht gemessen.
 PLAYGO_EIGEN = re.compile(r"^(?:\w+: )?PlayGo: keeping the game's own layout: (?P<n>\d+) chunks, (?P<szenarien>\d+) scenarios; "
                           r"(?P<da>\d+) of (?P<alle>\d+) files placed from playgo-ficm\.dat$")
 PLAYGO_EIGEN_NICHT = re.compile(r"^(?:\w+: )?PlayGo: the game's own layout is not kept \((?P<grund>.+)\); building the generated layout$")
 PLAYGO_OHNE_ZUORDNUNG = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) file\(s\) not in the game's file map went to chunk 0: (?P<liste>.+)$")
 PLAYGO_LEER = re.compile(r"^(?:\w+: )?PlayGo: (?P<n>\d+) chunk\(s\) hold no data in this dump and stay empty: (?P<liste>.+)$")
-#: Die haeufigen Gruende dafuer; ein anderer (beschaedigte Tabelle) bleibt, wie Forge ihn schreibt.
-_PLAYGO_GRUENDE = (
-    (re.compile(r"^one of its three playgo \.dat tables is missing$"), "ps5pkg.playgo_grund_tabelle"),
-    (re.compile(r"^its file map places (?P<n>\d+)% of the game's bytes, not 90%$"), "ps5pkg.playgo_grund_anteil"),
-    (re.compile(r"^every file is in chunk 0$"), "ps5pkg.playgo_grund_ein_chunk"),
-)
+#: Die Gruende dafuer stehen seit 28.12.2026 in ``forge_meldungen`` (gemessen etwa "playgo-ficm.dat puts every file in chunk 0",
+#: "playgo-hash-table.dat is damaged"); ein unbekannter bleibt, wie Forge ihn schreibt.
 
 #: Forge signiert unsignierte Programme selbst - bei PS5-Spielen seit 0.5.4, bei PS4-Spielen seit 0.7.3 - und laesst beim PS4-Paket die
 #: Kopien eines Dumpers weg (``convert.rs``). Bis 0.7.2 tat und meldete das bei PS4 das Programm (:mod:`ps4_paket_signieren`).
@@ -202,7 +205,8 @@ def inspect_daten(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None
     Raises:
         wz.Fehler: die Befehlszeile laesst sich nicht starten, liest die Quelle nicht oder antwortet nicht mit JSON.
     """
-    rc, aus = wz.laufen(werkzeug, [*vorspann, "inspect", pfad, "--json"], abbruch=abbruch, popen_extra=popen_extra)
+    rc, aus = wz.laufen(werkzeug, [*vorspann, "inspect", pfad, "--json"], abbruch=abbruch, popen_extra=popen_extra,
+                        einzug=True)                 # die Folgezeilen eines Fehlers sind nur am Einzug zu erkennen
     if rc == -1:
         raise wz.Fehler("abgebrochen")
     if rc != 0:
@@ -335,6 +339,10 @@ class QuellFakten:
     #: Ein Paket dieses Spiels bekaeme von Dump Forge nur einen PlayGo-Chunk: keine PlayGo-Tabelle, keine Chunk-IDs, kein Unreal-Pak
     #: ab ``pakchunk1`` (:data:`PLAYGO_TABELLEN`). ``False`` auch, wenn Forge keine Dateiliste liefert - dann ist es nicht zu sagen.
     paket_ein_chunk: bool = False
+    #: Die Datei, in der das Spiel Chunk-IDs nennt, ohne eigene Tabelle (``playgo-chunkdefs.xml``, ``titlechunks.json``), sonst ``""``.
+    chunk_angaben: str = ""
+    #: Die Quelle ist ein PS4-Spiel: AMPR EMU, PlayGo, DLC EMU und BACKPORT gelten dafuer nicht (``pkg_plattform.quelle_ist_ps4``).
+    ps4: bool = False
     #: Die Angaben der ``param.json``: ``sdkVersion`` und ``requiredSystemSoftwareVersion`` (Forge: ``"7.00"``, ``"9.60"``) - nicht das SDK
     #: der Programme (das steht in ``eboot_sdk``, ``module_sdk``, ``backport_firmware``).
     sdk: str = ""
@@ -466,7 +474,7 @@ class QuellFakten:
         """
         ist = _teile(konsole)
         verlangt = self.verlangt_fuer(konsole)
-        return bool(not self.backport_vorhanden and ist and ist[0] > 0 and verlangt and verlangt > ist)
+        return bool(not self.ps4 and not self.backport_vorhanden and ist and ist[0] > 0 and verlangt and verlangt > ist)
 
     def param_firmware_hinweis(self, konsole: str) -> bool:
         """Die ``param.json`` nennt eine hoehere Firmware als die Konsole hat, die Programme verlangen sie aber nicht.
@@ -518,12 +526,12 @@ class QuellFakten:
     @property
     def dlc_fehlt(self) -> bool:
         """Zusatzinhalte im Spiel, aber nichts meldet sie an der Konsole."""
-        return self.dlc_vorhanden and not self.dlc_emuliert
+        return self.dlc_vorhanden and not self.dlc_emuliert and not self.ps4
 
     @property
     def playgo_fehlt(self) -> bool:
         """Das Spiel erklaert PlayGo-Inhalte, und der PlayGo-Stub liegt nicht darin."""
-        return bool(self.playgo_merkmal) and "playgo" not in self.emulatoren
+        return bool(self.playgo_merkmal) and "playgo" not in self.emulatoren and not self.ps4
 
 
 def _teile(text) -> "tuple[int, int] | None":
@@ -560,6 +568,13 @@ def _paket_nur_ein_chunk(pfade) -> bool:
     return True
 
 
+def _chunk_angaben_in(pfade) -> str:
+    """Die Datei, in der das Spiel Chunk-IDs nennt, wenn es keine eigene Tabelle hat (:data:`PLAYGO_TABELLEN`), sonst ``""``."""
+    relativ = {re.sub(r"^(?:\./|/)+", "", str(p or "").replace("\\", "/")).lower() for p in pfade}
+    tabelle, *angaben = PLAYGO_TABELLEN
+    return "" if tabelle in relativ else next((a for a in angaben if a in relativ), "")
+
+
 def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
     """Die Fakten aus Forges ``inspect``-Antwort.
 
@@ -589,7 +604,10 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
         playgo = playgo_paketbau.befund(str(pfad), playgo.merkmal)
         if playgo.tabelle_zaehlt_nicht:
             chunk_pfade = [p for p in pfade if p.replace("\\", "/").rsplit("/", 1)[-1].lower() != playgo_paketbau.TABELLE]
+    ps4 = bool(pfad) and quelle_ist_ps4(str(pfad))
     return QuellFakten(
+        ps4=ps4,
+        chunk_angaben=_chunk_angaben_in(chunk_pfade),
         ampr_importiert=lz4.get("imports_ampr") is True,
         ampr_fehlt=braucht_ampr(daten),
         gepackt=gepackt,
@@ -604,7 +622,7 @@ def quellfakten(daten: dict, pfad: "str | None" = None) -> QuellFakten:
         dlc_merkmal=str((dlcs[0].get("folder") or dlcs[0].get("content_id") or "") if dlcs else ""),
         playgo_merkmal=playgo.merkmal,
         playgo_nur_paketbau=playgo.nur_paketbau,
-        paket_ein_chunk=_paket_nur_ein_chunk(chunk_pfade),
+        paket_ein_chunk=_paket_nur_ein_chunk(chunk_pfade) and not ps4,
         sdk=str(daten.get("sdk") or ""),
         firmware=str(daten.get("firmware") or ""),
         backport_vorhanden=bool(daten.get("backport")),
@@ -815,15 +833,27 @@ def convert_argumente(quelle: str, ziel: str, *, kraken: str = "fast", voll_prue
 
 
 def _fehlertext(ausgabe: str) -> str:
-    """Der Fehlersatz aus der Ausgabe: Forges ``failed: ...``/``ps5-dump-forge: ...``-Zeile, sonst die letzten Zeilen."""
-    zeilen = [z.strip() for z in str(ausgabe).splitlines() if z.strip() and not z.lstrip().startswith(_EREIGNIS_ANFANG)]
-    for z in reversed(zeilen):
-        if z.startswith("ps5-dump-forge: failed:"):
-            return z.split("failed:", 1)[1].strip()
-    for z in reversed(zeilen):
-        if z.startswith("ps5-dump-forge:"):
-            return z.split(":", 1)[1].strip()
-    return " | ".join(zeilen[-3:]) or EIGENE_SAETZE["ohne_text"]
+    """Der Fehlersatz aus der Ausgabe: Forges ``failed: ...``/``ps5-dump-forge: ...``-Zeile samt Folgezeilen, sonst die letzten Zeilen.
+
+    Ein Fehler ueber mehrere Zeilen (``... holds entries that cannot be converted:`` und je Eintrag eine eingerueckte Zeile,
+    ``preflight failed:`` und je Ursache eine) kommt ganz zurueck. Bis zum 28.12.2026 blieb nur die erste Zeile: Beim Lesen einer
+    Quelle (``inspect``) stand dann "enthaelt Eintraege, die sich nicht umwandeln lassen:" im Fenster, und die Liste fehlte (gemessen
+    an einem Spielordner mit Junction). Folgezeilen sind nur die eingerueckten direkt dahinter - was sonst folgt, gehoert nicht dazu
+    (nach einem falschen Schalter etwa Forges Hilfetext). Den Einzug liefert ``wz.laufen`` nur mit ``einzug=True``.
+    """
+    zeilen = [z.rstrip() for z in str(ausgabe).splitlines() if z.strip() and not z.lstrip().startswith(_EREIGNIS_ANFANG)]
+    for anfang in ("ps5-dump-forge: failed:", "ps5-dump-forge:"):
+        for nr in range(len(zeilen) - 1, -1, -1):
+            kopf = zeilen[nr].lstrip()
+            if not kopf.startswith(anfang):
+                continue
+            satz = [kopf[len(anfang):].strip()]
+            for folge in zeilen[nr + 1:]:
+                if folge[:1] not in (" ", "\t"):
+                    break
+                satz.append(folge)
+            return "\n".join(satz)
+    return " | ".join(z.strip() for z in zeilen[-3:]) or EIGENE_SAETZE["ohne_text"]
 
 
 #: Die eigenen Saetze dieses Moduls - (Kennung -> deutscher Klartext fuer Protokolldatei und Ausnahme). Uebersetzt werden sie im Fenster
@@ -836,6 +866,7 @@ EIGENE_SAETZE = {
     "ng_nicht_drin": "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng {fassung}",
     "ps4_nicht_drin": "Dump Forge meldet Erfolg, im Paket steht aber noch die alte Datei {datei}",
     "weitere_zeilen": "... und {n} weitere Zeilen dieser Art",
+    "protokoll_bleibt": "Dump Forge meldet Erfolg, aber {pfad} liegt noch neben dem Abbild",
 }
 
 
@@ -887,15 +918,51 @@ def _eigener_satz(text: str, t: "Callable[..., str]") -> "str | None":
 def zeile_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     """Eine Protokollzeile von :func:`bauen`/:func:`ng_einsetzen` in der Sprache von ``t``.
 
-    Forges eigene Zeilen bleiben, wie sie sind - ausser denen zu den PlayGo-Chunks (:data:`PLAYGO_CHUNKS` und folgende) und zum Signieren
-    (:data:`SIGNIERT`, :data:`DUMPER_KOPIEN`).
+    Forges eigene Zeilen kommen in der Sprache von ``t``, soweit ihr Wortlaut bekannt ist: die zu den PlayGo-Chunks
+    (:data:`PLAYGO_CHUNKS` und folgende), zum Signieren (:data:`SIGNIERT`, :data:`DUMPER_KOPIEN`) und zu Sonys Metadaten
+    (:data:`METADATEN_NICHT` und folgende) hier, alle uebrigen ueber die Tabelle in :mod:`forge_meldungen`. Eine unbekannte Zeile
+    bleibt, wie sie ist.
     """
     satz = _eigener_satz(text, t)
     if satz is None:
         satz = _playgo_satz(text, t)
     if satz is None:
         satz = _signatur_satz(text, t)
+    if satz is None:
+        satz = _metadaten_zeile(text, t)
+    if satz is None:
+        satz = forge_meldungen.zeile(text, t)
     return text if satz is None else satz
+
+
+def befund_verstaendlich(text: str, t: "Callable[..., str]") -> str:
+    """Ein Befund aus ``inspect`` (``PaketInfo.befunde``) in der Sprache von ``t``; ein unbekannter bleibt, wie Forge ihn schreibt."""
+    return forge_meldungen.befund(text, t)
+
+
+#: Die Zeilen zu ``--restore-metadata`` im gemessenen Wortlaut (0.6.4 bis 0.7.3) - enger als :data:`METADATEN_GEHOLT` und
+#: :data:`METADATEN_GLEICH`, die nur das Ergebnis lesen: Uebersetzt wird, was genau so geschrieben ist.
+_METADATEN_GEHOLT_GENAU = re.compile(r"^(?:\w+: )?metadata: the output gets Sony's (?P<n>\d+) files? "
+                                     r"\((?P<neu>\d+) added, (?P<ersetzt>\d+) replaced\): (?P<namen>.+)$")
+_METADATEN_GLEICH_GENAU = re.compile(r"^(?:\w+: )?metadata: nothing to restore: the game's files match Sony's$")
+
+
+def _metadaten_zeile(text: str, t: "Callable[..., str]") -> "str | None":
+    """Forges Zeile zu Sonys Metadaten in der Sprache von ``t`` - ``None``, wenn ``text`` keine ist oder anders lautet als gemessen.
+
+    Bis 28.12.2026 stand sie englisch im Protokoll, und erst nach dem Bau folgte :func:`metadaten_satz`. Den Grund fuer "nicht geholt"
+    uebersetzt :func:`metadaten_grund_text`; ein unbekannter bleibt in der Klammer, wie Forge ihn schreibt.
+    """
+    roh = str(text).strip()
+    treffer = METADATEN_NICHT.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_metadaten_nicht", grund=metadaten_grund_text(treffer.group("grund"), t))
+    treffer = _METADATEN_GEHOLT_GENAU.match(roh)
+    if treffer:
+        return t("ps5pkg.forge_metadaten_geholt", **treffer.groupdict())
+    if _METADATEN_GLEICH_GENAU.match(roh):
+        return t("ps5pkg.forge_metadaten_gleich")
+    return None
 
 
 def _signatur_satz(text: str, t: "Callable[..., str]") -> "str | None":
@@ -921,13 +988,8 @@ def _playgo_satz(text: str, t: "Callable[..., str]") -> "str | None":
         return t("ps5pkg.forge_playgo_chunks", n=treffer.group("n"))
     treffer = PLAYGO_EIGEN_NICHT.match(roh)
     if treffer:
-        grund = treffer.group("grund")
-        for muster, schluessel in _PLAYGO_GRUENDE:
-            bekannt = muster.match(grund)
-            if bekannt:
-                grund = t(schluessel, **bekannt.groupdict())
-                break
-        return t("ps5pkg.forge_playgo_eigen_nicht", grund=grund)
+        # Satz und Gruende stehen in der Tabelle; der Rueckfall gilt nur, falls sie den Satz einmal nicht mehr fuehrt.
+        return forge_meldungen.zeile(roh, t) or t("ps5pkg.forge_playgo_eigen_nicht", grund=treffer.group("grund"))
     for muster, schluessel in ((PLAYGO_EIGEN, "ps5pkg.forge_playgo_eigen"), (PLAYGO_LEER, "ps5pkg.forge_playgo_leer"),
                                (PLAYGO_OHNE_ZUORDNUNG, "ps5pkg.forge_playgo_ohne_zuordnung")):
         treffer = muster.match(roh)
@@ -1003,8 +1065,9 @@ SCAN_ARTEN = {
 
 
 def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
-    """Forges Fehlertext in der Sprache des Fensters, wenn er die bekannte Liste "Eintraege, die sich nicht umwandeln lassen" ist oder die
-    Absage an ein PS4-Update (:data:`PS4_UPDATE_ALLEIN`).
+    """Forges Fehlertext in der Sprache des Fensters: die Liste "Eintraege, die sich nicht umwandeln lassen", die Absage an ein
+    PS4-Update (:data:`PS4_UPDATE_ALLEIN`) und seit 28.12.2026 jeder Fehler, dessen Wortlaut :mod:`forge_meldungen` kennt (etwa die
+    Absage an Namen ausserhalb von ASCII im PS4-Paket und die Ursachen unter ``preflight failed:``).
 
     Jeder andere Text kommt unveraendert zurueck, ebenso eine Zeile mit einer Art, die Forge neu eingefuehrt hat. ``t`` ist die
     Uebersetzungsfunktion des Fensters (``t(schluessel, **werte)``).
@@ -1017,7 +1080,7 @@ def fehler_verstaendlich(text: str, t: "Callable[..., str]") -> str:
     zeilen = str(text).splitlines()
     kopf = SCAN_KOPF.match(zeilen[0].strip()) if zeilen else None
     if kopf is None:
-        return text
+        return forge_meldungen.fehler(text, t)
     erg = [t("ps5pkg.forge_scan_kopf", ordner=kopf.group("ordner"))]
     for zeile in zeilen[1:]:
         art, trenner, rest = zeile.strip().partition(": ")
@@ -1148,6 +1211,10 @@ def bauen(werkzeug: str, quelle: str, ziel: str, *, kraken: str = "fast", voll_p
         wz.Fehler: Forge scheitert (mit seinem Text), liefert kein Ergebnis oder die Ausgabedatei fehlt; ``abgebrochen``
             beim Abbruch (``wz.laufen`` beendet den Prozess samt Kindern; das Fenster raeumt die ``.part`` danach weg).
     """
+    if (backport_entfernen or sony_metadaten) and quelle_ist_ps4(quelle):
+        # Forge lehnt beide Schalter bei einem PS4-Spiel ab ("a PS4 game takes no ... backport ..."): Die gespeicherte Wahl
+        # "Backport-Bibliotheken weglassen" liess jedes PS4-Paket scheitern (Gesamtpruefung 28.12.2026).
+        backport_entfernen = sony_metadaten = False
     argumente = [*vorspann, *convert_argumente(quelle, ziel, kraken=kraken, voll_pruefen=voll_pruefen,
                                                backport_entfernen=backport_entfernen, kerne=kerne, format=format,
                                                stufe=stufe, entpacken=entpacken, sony_metadaten=sony_metadaten)]
@@ -1164,7 +1231,7 @@ def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Ze
                 popen_extra: "dict | None") -> ForgeBau:
     """Startet Forge mit ``argumente`` (``convert`` oder ``edit``: beide melden sich mit demselben Ereignisstrom) und liest das Ergebnis."""
     strom = _Strom(zeile, fortschritt)
-    rc, aus = wz.laufen(werkzeug, argumente, zeile=strom.jede, abbruch=abbruch, popen_extra=popen_extra)
+    rc, aus = wz.laufen(werkzeug, argumente, zeile=strom.jede, abbruch=abbruch, popen_extra=popen_extra, einzug=True)
     if rc == -1:
         raise wz.Fehler("abgebrochen")
     strom.rest_melden()
@@ -1279,6 +1346,62 @@ def aendern(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Zeile 
         wz.Fehler: ``abgebrochen`` oder Forges Fehlermeldung.
     """
     return _ausfuehren(werkzeug, argumente, ziel, zeile=zeile, fortschritt=fortschritt, abbruch=abbruch, popen_extra=popen_extra)
+
+
+#: Forges Protokoll zum Rueckgaengigmachen einer Aenderung an Ort und Stelle (``edit`` ohne ``--rebuild``): ``<Abbild>.forge-undo``
+#: neben dem Abbild (``ps5-dump-forge-patch``, ``journal_path``). Wird ``edit`` hart beendet, bleibt es liegen - und solange es da
+#: liegt, lehnt Forge ``convert`` fuer diese Datei ab ("an earlier edit of this image was interrupted: open it in Edit to restore it
+#: first"; gemessen 28.12.2026 an Forge 0.7.3 mit ``.exfat``, ``.ffpkg``, ``.ffpfsc`` und ``.pkg``, auch mit einer fremden Datei
+#: dieses Namens). ``inspect`` liest ein solches Abbild ohne Fehler und ohne Befund (nur das Feld ``interrupted_edit`` sagt es).
+JOURNAL_ENDUNG = ".forge-undo"
+#: Nur bei diesen Endungen setzt Forge die Sperre (``Kind::of``: Abbilder und Pakete). Einen Ordner oder ein Archiv aendert es nie an
+#: Ort und Stelle - eine gleichnamige Datei daneben stoert dort nicht, und ``edit --check`` raeumt sie auch nicht weg.
+_JOURNAL_FUER = (".exfat", ".ffpkg", ".ufs2", ".ffpfs", ".ffpfsc", ".pkg")
+#: ``edit`` verlangt eine Aenderung; mit ``--check`` wird dieser Ordner nie angelegt (:func:`wiederherstellen`).
+_PROBE_ORDNER = "ps5conv_wiederherstellen"
+
+
+def aendern_unterbrochen(pfad: str) -> bool:
+    """Liegt neben dieser Datei Forges Protokoll einer unterbrochenen Aenderung (:data:`JOURNAL_ENDUNG`)?
+
+    Dasselbe Merkmal, an dem Forge die Datei ablehnt (``refuse_interrupted_edit``) - ohne einen Aufruf der Befehlszeile. Ein
+    Spielordner oder Archiv hat keines (:data:`_JOURNAL_FUER`).
+    """
+    try:
+        return (str(pfad).lower().endswith(_JOURNAL_FUER) and os.path.isfile(pfad)
+                and os.path.lexists(str(pfad) + JOURNAL_ENDUNG))
+    except (OSError, ValueError):
+        return False
+
+
+def wiederherstellen(werkzeug: str, abbild: str, *, abbruch: "_Abbruch | None" = None, popen_extra: "dict | None" = None,
+                     vorspann: "tuple[str, ...]" = ()) -> None:
+    """Laesst Forge ein Abbild nach einer unterbrochenen Aenderung wiederherstellen (das Protokoll daneben abschliessen).
+
+    Forge schliesst das Protokoll ab, bevor es ein Abbild zum Aendern oeffnet - auch bei ``edit --check``, das selbst nichts aendert
+    ("an interrupted edit's undo journal beside the image is settled first"). Gemessen am 28.12.2026 an Forge 0.7.3: nach 14 hart
+    beendeten Aenderungen an ``.exfat`` und ``.ffpkg`` war das Protokoll danach weg und der Inhalt Datei fuer Datei der des unberuehrten
+    Abbilds; ein Abbild ohne Protokoll bleibt Byte fuer Byte gleich. Der Ordnername hinter ``--mkdir`` spielt keine Rolle (gemessen
+    auch mit einem, den es im Abbild schon gibt).
+
+    Das aendert die Quelle des Anwenders: Wer das aufruft, hat vorher gefragt (Fenster "7. PKG / FPKG" und Aufgaben 5/6). Die Frage
+    warnt auch vor einem Aendern, das in Dump Forge gerade noch laeuft: Forge sperrt das Abbild dabei nicht (es oeffnet es zum Lesen und
+    Schreiben ohne Ausschluss), und sein Protokoll liegt dann ebenso daneben.
+
+    Raises:
+        wz.Fehler: ``abgebrochen``; Forges Meldung, wenn es das Protokoll nicht auswerten kann (es bleibt dann liegen und das Abbild
+            unberuehrt - gemessen mit einer fremden Datei, dem Protokoll eines anderen Abbilds und einem beschaedigten); oder
+            :data:`EIGENE_SAETZE` ``protokoll_bleibt``, wenn es ohne Meldung liegen blieb.
+    """
+    rc, aus = wz.laufen(werkzeug, [*vorspann, "edit", abbild, "--mkdir", _PROBE_ORDNER, "--check"], abbruch=abbruch,
+                        popen_extra=popen_extra)
+    if rc == -1:
+        raise wz.Fehler("abgebrochen")
+    if not aendern_unterbrochen(abbild):
+        return                                       # der Rueckgabewert zaehlt nicht: ``--check`` meldet auch eigene Befunde mit 1
+    # Forges Befund steht hinter "ps5-dump-forge:" (stderr); daneben liegt auf stdout der Bericht von ``--check`` (mehrzeiliges JSON).
+    befunde = [z.split(":", 1)[1].strip() for z in str(aus).splitlines() if z.startswith("ps5-dump-forge:")]
+    raise wz.Fehler("\n".join(befunde) or EIGENE_SAETZE["protokoll_bleibt"].format(pfad=str(abbild) + JOURNAL_ENDUNG))
 
 
 def ng_einsetzen(werkzeug: str, abbild: str, laufzeit: str, neueste: str, *, zeile: "_Zeile | None" = None,

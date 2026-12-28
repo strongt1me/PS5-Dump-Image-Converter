@@ -61,7 +61,7 @@ def pfad_im_ordner(wurzel: str, rel: str) -> str:
     Die zweite Sicherung neben :func:`_ist_unzulaessig` fuer jeden, der Dateien des Baums in einen Ordner schreibt.
     """
     if _ist_unzulaessig(rel):
-        raise BaumFehler("Unzulaessiger Pfad im Archiv: %s" % rel)
+        raise BaumFehler.aus("baum_zip_pfad", pfad=rel)
     basis = os.path.normpath(os.path.abspath(wurzel))
     voll = os.path.normpath(os.path.join(basis, *[t for t in rel.split("/") if t]))
     try:
@@ -69,7 +69,7 @@ def pfad_im_ordner(wurzel: str, rel: str) -> str:
     except ValueError:                                      # anderes Laufwerk
         innen = False
     if not innen:
-        raise BaumFehler("Unzulaessiger Pfad im Archiv: %s" % rel)
+        raise BaumFehler.aus("baum_zip_pfad", pfad=rel)
     return voll
 
 
@@ -103,7 +103,7 @@ class ZipBaum(_Baum):
                  ignoriert: "Callable[[str], bool] | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
-            raise BaumFehler("kein Archiv: %s" % self.pfad)
+            raise BaumFehler.aus("baum_kein_archiv", pfad=self.pfad)
         self._ignoriert = ignoriert
         # Mit Angabe nur dieses Passwort: ein falsches des Anwenders soll nicht still durch ein bekanntes ersetzt werden.
         if passwort:
@@ -140,7 +140,7 @@ class ZipBaum(_Baum):
             try:
                 griff = zipfile.ZipFile(self.pfad)
             except (zipfile.BadZipFile, OSError, NotImplementedError, ValueError) as exc:       # NotImplementedError: "version needed" ueber 6.3 (F-5); ValueError: Name nicht UTF-8
-                raise BaumFehler("Kein lesbares ZIP-Archiv: %s" % exc) from exc
+                raise BaumFehler.aus("baum_zip_unlesbar", grund=exc) from exc
             self._lokal.zip = griff
             with self._sperre:
                 self._griffe.append(griff)
@@ -153,7 +153,7 @@ class ZipBaum(_Baum):
         if not verschluesselt:
             return
         if any(i.compress_type == 99 for i in verschluesselt):
-            raise BaumFehler("Das Archiv ist AES-verschluesselt; das kann der Lesebaum nicht (7-Zip entpackt es)")
+            raise BaumFehler.aus("baum_zip_aes")
         kleiner = [i for i in verschluesselt if i.file_size <= _PROBE_BYTES]
         probe = min(kleiner or verschluesselt, key=lambda i: i.file_size)
         for kandidat in self._kandidaten:
@@ -172,7 +172,7 @@ class ZipBaum(_Baum):
             self._pwd = pwd
             self.passwort = kandidat
             return
-        raise aq.PasswortFehler("Das Archiv ist verschluesselt und kein bekanntes Passwort passt")
+        raise aq.PasswortFehler.aus("archiv_passwort")
 
     def dateien(self) -> "list[BaumDatei]":
         if self._dateien is not None:
@@ -182,16 +182,16 @@ class ZipBaum(_Baum):
         namen = [i.filename for i in infos if not i.is_dir()]
         for name in (i.filename for i in infos):
             if _ist_unzulaessig(name):
-                raise BaumFehler("Unzulaessiger Pfad im Archiv: %s" % name)
+                raise BaumFehler.aus("baum_zip_pfad", pfad=name)
         wurzel = spielwurzel_aus_namen(namen)
         if wurzel is None:
-            raise BaumFehler("Im Archiv liegt kein Spiel (sce_sys/param.json fehlt)")
+            raise BaumFehler.aus("baum_zip_kein_spiel")
         self.wurzel = wurzel
         vorne = wurzel + "/" if wurzel else ""
         im_spiel = [i for i in infos if i.filename.startswith(vorne) and i.filename != vorne]
         for info in im_spiel:
             if not info.is_dir() and info.compress_type not in _VERFAHREN and info.compress_type != 99:
-                raise BaumFehler("Packverfahren %d im Archiv wird nicht unterstuetzt: %s" % (info.compress_type, info.filename))
+                raise BaumFehler.aus("baum_zip_verfahren", nummer=info.compress_type, datei=info.filename)
         self._passwort_finden(zf, [i for i in im_spiel])
 
         gefunden: "list[BaumDatei]" = []
@@ -212,7 +212,7 @@ class ZipBaum(_Baum):
                 self.uebersprungen.append(rel)             # ein Verweis im Archiv: nicht ins Spiel, aber nicht verschweigen
                 continue
             if rel in sichtbar:
-                raise BaumFehler("Der Pfad steht zweimal im Archiv: %s" % rel)
+                raise BaumFehler.aus("baum_zip_doppelt", pfad=rel)
             sichtbar.add(rel)
             gefunden.append(BaumDatei(rel, info.file_size, self._leser_fuer(info)))
         # Verzeichnisse mit Dateien darin ergeben sich aus den Pfaden; hier zaehlen auch die leeren (eigene Eintraege im Archiv).
@@ -233,11 +233,11 @@ class ZipBaum(_Baum):
                             return
                         yield daten
             except zipfile.BadZipFile as exc:
-                raise BaumFehler("%s ist im Archiv beschaedigt: %s" % (info.filename, exc)) from exc
+                raise BaumFehler.aus("baum_zip_beschaedigt", datei=info.filename, grund=exc) from exc
             except (RuntimeError, NotImplementedError, EOFError, OSError, zlib.error, lzma.LZMAError, ValueError, aq._ZstdFehler) as exc:
                 # zlib.error/LZMAError: beschaedigte oder falsch entschluesselte Daten - als BaumFehler, den jeder Aufrufer kennt.
                 # OSError: ein beschaedigter BZip2-Strom wirft ``OSError("Invalid data stream")`` ohne Dateinamen (Runde 4, F5).
-                raise BaumFehler("%s laesst sich im Archiv nicht lesen: %s" % (info.filename, exc)) from exc
+                raise BaumFehler.aus("baum_zip_datei", datei=info.filename, grund=exc) from exc
         return lesen
 
     def ordner(self) -> "list[str]":

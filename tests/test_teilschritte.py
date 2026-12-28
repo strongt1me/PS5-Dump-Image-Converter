@@ -161,7 +161,10 @@ class ProgrammTests(unittest.TestCase):
         quelle = (PROJEKT / "PS5ImageConverter_Pro_FINAL_revised.py").read_text(encoding="utf-8")
         # 2 ffpkg-Pruefungen (Staging und Ziel) + 2 Aufrufe im zstd-Packweg (packen und pruefen, seit 05.11.2026)
         # + 1 im Strom (``abbild_strom.abbild_liste`` fuer .ffpfs und .ffpkg, Stufe 3)
-        self.assertEqual(5, quelle.count("abbruch=lambda: not self.is_running, fortschritt="))
+        # + 1 beim Ablegen eines fertigen Pakets (``file_io.datei_kopieren_abbrechbar``, seit 28.12.2026 in Bloecken und abbrechbar)
+        self.assertEqual(6, quelle.count("abbruch=lambda: not self.is_running, fortschritt="))
+        self.assertIn("file_io.datei_kopieren_abbrechbar(erg.pfad, zwischen, abbruch=lambda: not self.is_running, fortschritt=kopie_stand)",
+                      quelle)
         for schluessel in ("progress.teil.dateizahl", "progress.teil.pruefsumme_staging",
                            "progress.teil.uebertragen", "progress.teil.pruefsumme_ziel"):
             self.assertIn('self._teil_melden("teilschritt", self._t("%s"))' % schluessel, quelle)

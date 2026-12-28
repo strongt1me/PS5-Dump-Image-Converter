@@ -586,10 +586,8 @@ class Metadatenleser:
                     raise ValueError("param.json enthaelt kein Objekt")
                 json_meta = self._meta_from_param_json_payload(data)
                 # Ein PS4-Spiel traegt neben der param.sfo eine knappe param.json (sie braucht es zum Starten): Dann
-                # kommen Fassung, Firmware, Kategorie und Region aus der param.sfo, die Datei fuellt nur Luecken
-                # (Gegenpruefung 01.12.2026, B-2; die Content-ID kennt dieser Weg nicht - ``_meta_aus_sfo`` liefert sie
-                # nicht, wie schon beim reinen param.sfo-Rueckfall). Ein PS5-Spiel hat keine param.sfo - dort aendert
-                # sich nichts.
+                # kommen Fassung, Firmware, Kategorie, Region und Content-ID aus der param.sfo, die Datei fuellt nur Luecken
+                # (Gegenpruefung 01.12.2026, B-2). Ein PS5-Spiel hat keine param.sfo - dort aendert sich nichts.
                 sfo_neben = os.path.join(os.path.dirname(json_path), "param.sfo")
                 if os.path.isfile(sfo_neben):
                     try:

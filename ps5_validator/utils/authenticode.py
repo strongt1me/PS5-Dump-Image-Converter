@@ -11,6 +11,7 @@ Umgebungsvariable (nicht in den Befehlstext eingesetzt - keine Maskierungsfragen
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 
@@ -49,6 +50,42 @@ def powershell() -> str:
         return ""
     pfad = os.path.join(wurzel, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
     return pfad if os.path.isfile(pfad) else ""
+
+
+def systembefehl(name: str) -> str:
+    """Der feste Pfad eines Windows-Befehls: ``taskkill`` -> ``C:\\Windows\\System32\\taskkill.exe``. Ohne Windows der blosse Name.
+
+    Windows sucht einen blossen Namen zuerst neben der eigenen EXE und im Arbeitsordner. Eine ``taskkill.exe`` im Download-Ordner
+    waere so mit den Adminrechten des Programms gelaufen (Gesamtpruefung 28.12.2026, am Quelltext nachgestellt).
+    """
+    wurzel = windows_ordner()
+    if not wurzel:
+        return name
+    datei = name if name.lower().endswith(".exe") else name + ".exe"
+    return os.path.join(wurzel, datei) if datei.lower() == "explorer.exe" else os.path.join(wurzel, "System32", datei)
+
+
+def im_suchpfad(name: str) -> str:
+    """Wie ``shutil.which``, aber unter Windows nie aus dem Arbeitsordner und nie von neben der EXE ("" ohne Treffer).
+
+    ``which`` sieht unter Windows zuerst im Arbeitsordner nach. Das ist beim Doppelklick der Ordner der EXE, meist "Downloads", und das
+    Gefundene liefe mit den Adminrechten des Programms (Gesamtpruefung 28.12.2026).
+    """
+    gefunden = shutil.which(name) or ""
+    if sys.platform != "win32" or not gefunden:
+        return gefunden
+    tabu = {os.path.normcase(os.path.abspath(os.getcwd()))}
+    if getattr(sys, "frozen", False):
+        tabu.add(os.path.normcase(os.path.dirname(os.path.abspath(sys.executable))))
+    if os.path.normcase(os.path.dirname(os.path.abspath(gefunden))) not in tabu:
+        return gefunden
+    for ort in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isabs(ort) and os.path.normcase(os.path.abspath(ort)) not in tabu:
+            # Mit ".exe" fuer Python 3.11: Bei einem vollen Pfad haengt ``which`` die Endung erst ab 3.12 selbst an.
+            gefunden = shutil.which(os.path.join(ort, name)) or shutil.which(os.path.join(ort, name + ".exe")) or ""
+            if gefunden:
+                return gefunden
+    return ""
 
 
 def pruefen(pfad: str) -> "tuple[str, str]":

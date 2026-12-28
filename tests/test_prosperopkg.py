@@ -144,7 +144,7 @@ class AuslieferungTests(unittest.TestCase):
         # Im Befehlsblock nachsehen, nicht im Fliesstext: Die Erklaerung
         # darunter nennt den Schalter ebenfalls, und eine Suche ueber die
         # ganze Datei bliebe gruen, wenn er aus dem Befehl verschwaende.
-        anfang = text.index("dotnet build")
+        anfang = text.index("dotnet publish")
         block = text[anfang:text.index("```", anfang)]
         self.assertIn("-p:DebugType=none", block,
                       "Der Neubaubefehl legt wieder .pdb an.")
@@ -253,8 +253,8 @@ class ProzessAblageTests(unittest.TestCase):
 class FassungsangabeTests(unittest.TestCase):
     """Welche LibProsperoPkg eingebaut ist, muss ablesbar sein.
 
-    Der Ordner heisst weiterhin ``ProsperoPkg-2.5``, enthaelt seit v1.9.21
-    aber **LibProsperoPkg 2.6.0** - die Zahl im Namen ist als Versionsangabe
+    Der Ordner heisst weiterhin ``ProsperoPkg-2.5``, enthaelt aber
+    eine neuere LibProsperoPkg (``fassung.json``) - die Zahl im Namen ist als Versionsangabe
     also irrefuehrend. An der fertigen Programmdatei war das bis zum
     16.09.2026 ueberhaupt nicht abzulesen: Im Diagnosebericht standen MkPFS,
     UFS2Tool, AMPR EMU und ein Dutzend Bibliotheken - nur ausgerechnet die,

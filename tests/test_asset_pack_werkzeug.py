@@ -603,7 +603,7 @@ class MeldungenTests(unittest.TestCase):
     """Alle neuen Texte gibt es auf Deutsch und Englisch, mit gleichen Platzhaltern."""
 
     NEU = [k for k in STRINGS if k.startswith(("assetpack_tool.", "settings_dialog.lz4_"))
-           or k in ("titlebar.asset_pack", "ampr_pack.stufe_hc", "ampr_pack.stufe_schnell",
+           or k in ("konsole.btn_assetpack", "ampr_pack.stufe_hc", "ampr_pack.stufe_schnell",
                     "ampr_pack.leere_zurueck", "ampr_pack.kein_manifest",
                     "ampr_pack.crc_fehlt", "ampr_pack.baender_fehlen",
                     "ampr_pack.entpacken_unvollstaendig", "ampr_pack.ziel_nicht_leer",

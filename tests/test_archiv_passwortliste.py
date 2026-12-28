@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -77,7 +76,8 @@ class ModulTests(unittest.TestCase):
         return archiv
 
     def entpacken(self, archiv: Path, ziel: Path, **kw) -> str:
-        return archiv_quelle.entpacken(str(archiv), str(ziel), wurzeln=[str(PROJEKT)], popen_extra={"creationflags": 0x08000000}, **kw)
+        return archiv_quelle.entpacken(str(archiv), str(ziel), wurzeln=[str(PROJEKT)],
+                                       popen_extra={"creationflags": 0x08000000 if sys.platform == "win32" else 0}, **kw)
 
     def test_die_liste_des_anwenders_wird_nach_den_bekannten_probiert(self) -> None:
         with tempfile.TemporaryDirectory() as t:
@@ -130,6 +130,16 @@ class DialogTests(_MitApp):
             self._sammle(kind, art, treffer)
         return treffer
 
+    def _sammle_ab(self, widgets, art):
+        """Das erste Widget der Art ``art`` unter ``widgets`` (samt ihren Kindern)."""
+        for w in widgets:
+            if w.__class__.__name__ == art:
+                return w
+            tiefer = self._sammle(w, art)
+            if tiefer:
+                return tiefer[0]
+        self.fail("kein %s gefunden" % art)
+
     def test_der_abschnitt_speichert_die_getippte_liste(self) -> None:
         self.app._show_settings_dialog()
         dlg = [k for k in _WURZEL.winfo_children() if isinstance(k, tk.Toplevel) and k.winfo_exists()][-1]
@@ -138,17 +148,11 @@ class DialogTests(_MitApp):
         texte = [str(w.cget("text")) for w in self._sammle(dlg, "Label")]
         self.assertIn("ARCHIV-PASSWÖRTER", texte)
         self.assertTrue(any("pippo" in x for x in texte), "der Hinweis nennt die bekannten Passwoerter")
-        leer = [e for e in self._sammle(dlg, "Entry") if e.get() == ""]
-        eingabe = None
-        for kandidat in leer:
-            skript = kandidat.bind("<KeyRelease>")
-            if skript:
-                eingabe = kandidat
-                break
-        self.assertIsNotNone(eingabe, "ein leeres Feld mit Tastenbehandlung")
-        eingabe.insert(0, " eins , zwei,,eins, drei ")
-        behandler = re.search(r"\[(\S+) ", eingabe.bind("<KeyRelease>")).group(1)
-        dlg.tk.call(behandler, "x")
+        titel = next(w for w in self._sammle(dlg, "Label") if str(w.cget("text")) == "ARCHIV-PASSWÖRTER")
+        danach = titel.master.winfo_children()
+        eingabe = self._sammle_ab(danach[danach.index(titel):], "Entry")
+        self.assertEqual("", eingabe.get())
+        eingabe.insert(0, " eins , zwei,,eins, drei ")          # ohne Tastendruck, wie beim Einfuegen mit der Maus
         dlg.update()
         gespeichert = json.loads(Path(self.konfig).read_text(encoding="utf-8"))
         self.assertEqual(["eins", "zwei", "drei"], gespeichert.get("archiv_passwoerter"))

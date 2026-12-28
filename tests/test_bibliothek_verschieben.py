@@ -268,6 +268,46 @@ class KopieTests(_Ordner):
         self.assertEqual(["PPSA01234"], os.listdir(self.von), "Das Original hat seinen Namen wieder.")
         self.assertEqual(DATEIEN, self._inhalt(self.ziel))
 
+    def _alte_ablage_unlesbar(self, *, auch_festgehalten: bool = False):
+        """Nach dem Umbenennen ist das Original nicht mehr lesbar (Laufwerk weg) - auf Wunsch auch nicht mehr zurueckzubenennen."""
+        echt_messen, echt_rename = bv.messen, os.rename
+
+        def _messen(pfad, **k):
+            if bibliothek.ZWISCHENNAME_ALT in pfad:
+                raise OSError("Laufwerk weg")
+            return echt_messen(pfad, **k)
+
+        def _rename(a, b):
+            if auch_festgehalten and bibliothek.ZWISCHENNAME_ALT in a:
+                raise PermissionError(13, "gesperrt")
+            return echt_rename(a, b)
+
+        with mock.patch.object(bv, "messen", _messen), mock.patch.object(bv.os, "rename", _rename):
+            return self._los()
+
+    def test_laesst_sich_das_original_nicht_nachpruefen_bleibt_es(self) -> None:
+        ergebnis = self._alte_ablage_unlesbar()
+        self.assertEqual((self.ziel, self.spiel, "geaendert"), (ergebnis.ziel, ergebnis.rest, ergebnis.kennung))
+        self.assertEqual(DATEIEN, self._inhalt(self.spiel))
+
+    def test_bekommt_das_original_seinen_namen_nicht_zurueck_wird_sein_ort_genannt(self) -> None:
+        ergebnis = self._alte_ablage_unlesbar(auch_festgehalten=True)
+        self.assertIn(bibliothek.ZWISCHENNAME_ALT, ergebnis.rest)
+        self.assertEqual(DATEIEN, self._inhalt(ergebnis.rest))
+
+    def test_ein_packprofil_das_nicht_mitkommt_wird_genannt_und_liegt_nicht_halb_am_ziel(self) -> None:
+        profil = self.spiel + bibliothek.PROFIL_ANHANG
+        Path(profil).write_text("x = 1\n", encoding="utf-8")
+
+        def _voll(_quelle, neu):
+            Path(neu).write_text("x", encoding="utf-8")
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with mock.patch.object(bv, "umbenennen", return_value=False), mock.patch.object(bv.shutil, "copy2", side_effect=_voll):
+            self.assertEqual(profil, bv.beigabe_mitnehmen(self.spiel, self.ziel))
+        self.assertEqual("x = 1\n", Path(profil).read_text(encoding="utf-8"))
+        self.assertFalse(os.path.lexists(self.ziel + bibliothek.PROFIL_ANHANG))
+
     def test_abbrechen_nach_der_letzten_datei_gilt_noch(self) -> None:
         lage = {"stop": False}
 

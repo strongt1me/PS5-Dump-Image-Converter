@@ -31,6 +31,8 @@ import uuid
 from collections.abc import Callable, MutableMapping
 from typing import Any
 
+from .authenticode import systembefehl
+
 logger = logging.getLogger("PS5Converter.plattform")
 
 # ---------------------------------------------------------------------------
@@ -702,7 +704,7 @@ def im_dateimanager_zeigen(pfad: str) -> bool:
         if IST_WINDOWS:
             # Das Komma gehoert zum Schalter, nicht zum Pfad - Explorer erwartet
             # exakt diese Schreibweise.
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(ziel)])
+            subprocess.Popen([systembefehl("explorer"), "/select,", os.path.normpath(ziel)])
             return True
         if IST_MACOS:
             subprocess.Popen(["open", "-R", ziel])
@@ -882,7 +884,7 @@ def herunterfahren(texte: "dict[str, str] | None" = None) -> tuple[bool, str]:
     if IST_WINDOWS:
         # ``/f`` beendet auch fremde Programme ohne Rueckfrage - genau das ist
         # gewuenscht, damit der Rechner unbeaufsichtigt ausgeht.
-        befehle: tuple[list[str], ...] = (["shutdown.exe", "/s", "/t", "0", "/f"],)
+        befehle: tuple[list[str], ...] = ([systembefehl("shutdown"), "/s", "/t", "0", "/f"],)
     elif IST_MACOS:
         befehle = (
             ["osascript", "-e", 'tell application "System Events" to shut down'],

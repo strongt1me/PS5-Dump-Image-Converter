@@ -25,11 +25,12 @@ NEUE = {"graphit": "Ruhig Graphit", "mitternacht": "Mitternachtsblau", "klar": "
 
 #: SHA-256 von ``json.dumps(palette, sort_keys=True)`` je altem Design, gemessen am 15.10.2026. Aendert jemand mit
 #: Absicht eine dieser Paletten, wird die Summe hier nachgezogen - ohne Absicht faellt sie auf.
+#: Nachgezogen am 28.12.2026: Schrift- und Knopffarben fuer den Kontrast 4,5:1 (``tests/test_gp7_kontrast.py``).
 ALTE_PALETTEN = {
-    "futuristisch": "6eaff161419b0ca245a6330e5f7fb467226d09ef546cfd1ee8b8b47e20a56cb2",
-    "dunkel": "bb572fcce994c4ddd26f1f747c51d8b497afb424f1875fdd94aac222201d719e",
-    "hell": "777eb08207512fc2517a93e88fadfc0d9ed07901abc3ded7f8cdc8f6ae7bca25",
-    "metallisch": "288cb8e086b115f064ccb1001cd54a0e7de205c88621d93cf236cfc7605564ba",
+    "futuristisch": "f18c580f38d892436777da62819ca180e46477aaccb3e3edefa5c5e719726d86",
+    "dunkel": "055ad66eeceb756953c699af3525e1933d00ebdd0b5b2741d6bb2737dc8cf1d6",
+    "hell": "e7fdd42c8dd8213b0d082e996513df160f58557b77c3ff151adef0c99c2fbd8d",
+    "metallisch": "0d15b5729ca0d5d64d7368ac8fb5def4a57a5b21b4cf229dbfd6f98c5e0638ca",
 }
 
 

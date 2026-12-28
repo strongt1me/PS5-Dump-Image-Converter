@@ -634,7 +634,8 @@ class FensterTests(unittest.TestCase):
         self.assertEqual("PPSA00001", f.ergebnis_var["title_id"].get())
         self.assertTrue(f.ergebnis_var["size"].get().startswith("ca. "))
         beschriftet = [w.cget("text") for w in _alle_kinder(f.win) if isinstance(w, tk.Label)]
-        self.assertFalse([t for t in beschriftet if t.startswith(STRINGS["ps5pkg.res_title_id"]["de"])],
+        # "Titel-ID" war die Beschriftung des Chips (ps5pkg.res_title_id, am 28.12.2026 mit den uebrigen res_* entfernt).
+        self.assertFalse([t for t in beschriftet if t.startswith("Titel-ID")],
                          "Keine Chips mit Titel-ID, Inhalt, Groesse, Freier Platz mehr.")
 
     def test_die_zeile_zielformat_steht_direkt_unter_der_quelle_vor_dem_zielordner(self) -> None:
@@ -2079,14 +2080,13 @@ class TexteTests(unittest.TestCase):
         # Vorsaetze mit Unterstrich am Ende (``ps5pkg.col_`` ...) werden unten mit ihren Endungen eingesetzt.
         schluessel = {s for s in re.findall(r'"(ps5pkg\.[a-z_0-9]+)"', quelle) if not s.endswith("_")}
         schluessel |= {"ps5pkg.col_" + s for s in ("titel", "title_id", "quelle", "groesse", "version")}
-        schluessel |= {"ps5pkg.res_" + s for s in ("output", "title_id", "content", "size", "free")}
         schluessel |= {"ps5pkg.prop_" + s for s in ("title", "source", "size", "title_id", "content_id", "concept", "version",
                                                       "master", "firmware", "sdk", "category", "drm", "badge", "language")}
         schluessel |= {"ps5pkg.log_start_" + s for s in ("pruefen", "extrahieren", "umwandeln", "bauen", "konsole")}
         fehlend = sorted(s for s in schluessel if s not in STRINGS)
         self.assertEqual([], fehlend)
         gleich_erlaubt = {"ps5pkg.window_title", "ps5pkg.src_debug_short", "ps5pkg.lib_title",
-                          "ps5pkg.card_cover", "ps5pkg.col_version", "ps5pkg.prop_title_id", "ps5pkg.start_button",
+                          "ps5pkg.card_cover", "ps5pkg.col_version", "ps5pkg.prop_title_id",
                           "ps5pkg.meta_method", "ps5pkg.btn_update"}
         for s in sorted(schluessel):
             with self.subTest(schluessel=s):

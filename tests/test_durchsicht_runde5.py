@@ -190,14 +190,14 @@ class StartaufraeumenTests(unittest.TestCase):
     def test_nur_osfmount_fasst_fremde_laufwerke_nicht_an(self) -> None:
         frei, befehle = self._aushaengen(nur_osfmount=True)
         frei.assert_not_called()
-        self.assertFalse([b for b in befehle if b and b[0] == "mountvol"])
+        self.assertFalse([b for b in befehle if b and "mountvol" in b[0].lower()])
         self.assertIn(["osfmount.com", "-d", "-m", "X:"], befehle)
 
     def test_ohne_die_sperre_bleibt_der_volle_weg(self) -> None:
         """Gegenrichtung: das eigene, aktive Abbild wird weiter ganz geloest."""
         frei, befehle = self._aushaengen(nur_osfmount=False)
         frei.assert_called_once_with("X")
-        self.assertTrue([b for b in befehle if b and b[0] == "mountvol"])
+        self.assertTrue([b for b in befehle if b and b[0] == APP.authenticode.systembefehl("mountvol")])
 
     def test_das_startaufraeumen_setzt_die_sperre_ueberall(self) -> None:
         aufrufe = [k for k in ast.walk(_methode("_cleanup_stale_osfmounts"))

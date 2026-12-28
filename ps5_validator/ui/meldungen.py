@@ -22,7 +22,7 @@ import tkinter as tk
 from collections.abc import Iterator
 from tkinter import filedialog, messagebox
 
-from ps5_validator.utils import fenster_vorn
+from ps5_validator.utils import bibliothek_zeichnen, fenster_vorn
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,9 @@ class Meldung:
         oben.pack(fill="x")
         kreis = tk.Canvas(oben, width=pt(30), height=pt(30), bg=c["bg_main"], highlightthickness=0, bd=0)
         rand = 2
-        farbe = c.get(rolle, c["fg_accent"])
+        # "error_btn" faerbt sonst eine Flaeche: als Zeichen auf dem Fenstergrund so weit aufgehellt/abgedunkelt,
+        # dass es lesbar bleibt (das dunklere Knopfrot kam auf dunklem Grund nur auf rund 3:1).
+        farbe = bibliothek_zeichnen.lesbare_farbe(c.get(rolle, c["fg_accent"]), c["bg_main"])
         kreis.create_oval(rand, rand, pt(30) - rand, pt(30) - rand, outline=farbe, width=2)
         kreis.create_text(pt(30) // 2, pt(30) // 2, text=zeichen, fill=farbe, font=(UI_SCHRIFT, pt(13), "bold"))
         kreis.pack(side="left", anchor="n", padx=(0, 14))

@@ -569,6 +569,12 @@ class VorlagenWerdenGefuettertTests(unittest.TestCase):
         # app_install. Bis 02.10.2026 auch prosperopkg.pruefen, .bauen und
         # .homebrew_bauen - die gingen mit "PKG bauen".
         ("pruefen", 1),
+        # 28.12.2026 (gp7 H3): der Bericht zur Deeplink-Kachel, das Senden des Payloads und das Lesen eines PS5-Pakets.
+        ("deeplink_pruefen", 1),
+        ("payload_finden", 1),
+        ("payload_senden", 1),
+        ("antwort_beurteilen", 1),
+        ("paket_lesen", 1),
         # 2 seit 01.12.2026: _log_param_befund und _ps4_kenndateien_pruefen (param.sfo eines PS4-Spiels)
         ("zusammenfassung", 2),    # param_check.Befund
         ("herunterfahren", 1),     # ueber _system_herunterfahren
@@ -675,6 +681,10 @@ class VorlagenHabenSchluesselTests(unittest.TestCase):
         ("ps5_validator.utils.werkzeug_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.ampr_updates", "SAETZE", "ftp.fehler."),
         ("ps5_validator.utils.sdk_werkzeuge", "SAETZE", "ftp.fehler."),
+        # 28.12.2026 (gp7 H2/H4): abgelehnte Downloads, Archive als Quelle und die Lesebaeume.
+        ("ps5_validator.utils.ps5_downloads", "SAETZE", "ftp.fehler."),
+        ("ps5_validator.utils.archiv_quelle", "SAETZE", "ftp.fehler."),
+        ("ps5_validator.utils.spielbaum", "SAETZE", "ftp.fehler."),
         # 23.12.2026: die Saetze der Bibliothek zum PS5 Cooling & System Center (Marken, Fehler).
         ("ps5_validator.utils.cooling_center", "MELDUNGEN", "library.app."),
         # 25.12.2026: warum sich ein Spiel nicht verschieben laesst.

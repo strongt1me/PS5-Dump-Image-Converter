@@ -176,7 +176,7 @@ class MountvolTests(unittest.TestCase):
         gui = _gui()
 
         def _lauf(befehl, **_k):
-            erfolg = befehl and befehl[0] == "mountvol"
+            erfolg = befehl and befehl[0] == APP.authenticode.systembefehl("mountvol")
             return types.SimpleNamespace(returncode=0 if erfolg else 1)
 
         with mock.patch.object(APP.sys, "platform", "win32"), \

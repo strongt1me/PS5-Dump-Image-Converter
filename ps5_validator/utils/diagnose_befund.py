@@ -555,8 +555,8 @@ class Diagnosebericht:
         # dasselbe Muster wie bei UFS2Tool eine Handbreit weiter oben.
         #
         # Warum das ueberhaupt in den Bericht gehoert: Der Ordner heisst
-        # weiterhin "ProsperoPkg-2.5", enthaelt seit v1.9.21 aber
-        # LibProsperoPkg 2.6.0. Die Zahl im Namen ist als Versionsangabe also
+        # weiterhin "ProsperoPkg-2.5", enthaelt aber eine neuere
+        # LibProsperoPkg. Die Zahl im Namen ist als Versionsangabe also
         # irrefuehrend - und an der fertigen Programmdatei liess sich die
         # wirkliche Fassung bis dahin ueberhaupt nicht ablesen.
         try:

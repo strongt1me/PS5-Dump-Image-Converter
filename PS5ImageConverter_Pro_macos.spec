@@ -134,8 +134,9 @@ if os.path.isdir(_helloworld):
 _siebenzip = os.path.join(_here, '7-Zip-26.06')
 if os.path.isdir(os.path.join(_siebenzip, 'macos-arm64')):
     # Seit 26.06 je Architektur ein Paket; beide Ordner kommen mit, archiv_quelle waehlt nach platform.machine().
-    for _arch in ('macos-arm64', 'macos-x64'):
-        _datas.append((os.path.join(_siebenzip, _arch), '7-Zip-26.06/' + _arch))
+    # Nicht ``_arch``: So heisst oben die Architektur dieses Baus, der Ordner in dist/ hiess sonst immer "..._macos_macos-x64".
+    for _siebenzip_arch in ('macos-arm64', 'macos-x64'):
+        _datas.append((os.path.join(_siebenzip, _siebenzip_arch), '7-Zip-26.06/' + _siebenzip_arch))
     _datas.append((os.path.join(_siebenzip, 'License.txt'), '7-Zip-26.06'))
 
 # ffpfsc-pkg-tool fuer „PS5 PKG Dump & Image Converter“ (seit v1.9.71; GPL-3.0-or-later, Quelle und

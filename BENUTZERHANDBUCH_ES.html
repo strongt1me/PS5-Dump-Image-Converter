@@ -512,9 +512,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <em>Features</em>; la vista de archivos abre los <code>.pkg</code> y <code>.elf</code> también sin ellas.
   BFpilot es de ItsBlurf (<code>github.com/ItsBlurf/BFpilot</code>); se incluye la versión
   0.5.2 publicada por el autor, sin modificar (código fuente con licencia MIT, archivo final con GPL-3.0-or-later). Según las notas del autor,
-  también trabaja con recursos compartidos SMB, FTP y WebDAV, lee unidades NTFS y reanuda transferencias interrumpidas. Según las notas del autor, su página solo se abre mediante la dirección IP de la consola o un nombre corto como <code>ps5</code>; con nombres como <code>ps5.fritz.box</code> pide la dirección IP. <strong>En la consola este camino no está comprobado:</strong>
-  el procedimiento (enviar el payload, abrir la página) equivale al de los demás botones y
-  solo se ha probado con simulaciones. Aviso de la propia página: quien escriba directamente en una
+  también trabaja con recursos compartidos SMB, FTP y WebDAV, lee unidades NTFS y reanuda transferencias interrumpidas. Según las notas del autor, su página solo se abre mediante la dirección IP de la consola o un nombre corto como <code>ps5</code>; con nombres como <code>ps5.fritz.box</code> pide la dirección IP. <strong>Comprobado en la consola (26/12/2026, firmware 12.00):</strong> el envío y la apertura de la página funcionan; las funciones concretas de la página no se han comprobado. Aviso de la propia página: quien escriba directamente en una
   carpeta explorada por ShadowMount+ mientras ShadowMount+ se esté ejecutando puede provocar
   un kernel panic.</p>
   <p>Conviene probar la transferencia primero con un archivo pequeño: no se ha comprobado de forma general cómo se comporta el
@@ -562,10 +560,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   (para su propio navegador, mediante el icono de la pantalla de inicio); desde el PC solo es accesible cuando
   en los ajustes de Minion está activada la opción que permite otros dispositivos de la red y ps5upload se ha
   vuelto a cargar después. A partir de entonces la página no tiene contraseña y está abierta a todos los de la
-  misma red &ndash; desactive la opción después de usarla. Los puertos y las interfaces web de los ocho servicios añadidos el 2 de octubre de 2026
-  (de CheatRunner a ps5debug-NG), de AnyPad PS5 y de DPI&nbsp;v2
-  proceden de las descripciones de sus autores y todavía no se han
-  medido en la consola (excepción: zftpd, cuyos puertos se midieron en la consola el 29/10/2026). AnyPad PS5 (incluido: 0.9.5-beta) permite usar mandos Bluetooth
+  misma red &ndash; desactive la opción después de usarla. El inicio, el puerto y la interfaz web de los servicios se comprobaron en la consola el 26/12/2026 (firmware 12.00), excepto DPI v2 y Home Hider: sus datos proceden de las descripciones de los autores. AnyPad PS5 (incluido: 0.9.5-beta) permite usar mandos Bluetooth
   en la PS5; los juegos los ven como DualSense. Según el autor, están confirmados en una PS5 real
   DualShock&nbsp;4&nbsp;v2, 8BitDo SF30 Pro (modo Switch) y
   GameSir G7 SE; los mandos de Xbox, Switch Pro y otros son compatibles,
@@ -592,16 +587,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   registro del kernel: o bien se ejecuta klogsrv (puerto&nbsp;3232), o bien ningún otro payload lee <code>/dev/klog</code> &ndash;
   de lo contrario los juegos no arrancan. Según el autor, funciona en cualquier firmware con compatibilidad con PKG falsos (probado en 13.20;
   en 6.00 registra cada juego por separado); varias unidades conectadas
-  a la vez pueden ralentizar la interfaz de la consola. El puerto y la interfaz web proceden de la
-  descripción del autor y todavía no se han medido en la consola.
-  NeoEnabler (gasb07, incluido: 0.8.0) inicia juegos de PS4 en la PS5 en modo PS4 Pro, según el autor hasta
+  a la vez pueden ralentizar la interfaz de la consola.
+  NeoEnabler (gasb07, incluido: 0.8.1) inicia juegos de PS4 en la PS5 en modo PS4 Pro, según el autor hasta
   4K nativo, pero solo para los juegos para los que incluye parches. Requiere <strong>ps-patch-system</strong>:
   cargarlo primero después de cada arranque de la consola y enviar después NeoEnabler (al
   ELF-Loader). Al iniciarse, NeoEnabler descarga sus parches de juegos del proyecto del autor en GitHub y los registra en
   los archivos de ps-patch-system; antes los respalda en <code>/data/neo-enabler/xml-backup</code>. En
   su interfaz web (puerto&nbsp;8765, sin autenticación, por tanto no en una red ajena; en la consola también en la
-  fila <em>Multimedia</em>) se elige el parche para cada juego. El modo de 8 GiB (<em>8GB Mode</em>), que necesitan algunos parches, según los mensajes de NeoEnabler 0.8.0 solo está previsto en el firmware 13.20 y 13.60 (10.01, 12.02, 12.20, 12.70 y 13.00, experimentales) y requiere un launch hook validado para la memoria; de fábrica está desactivado. El puerto y la interfaz web proceden de la
-  descripción del autor y todavía no se han medido en la consola.
+  fila <em>Multimedia</em>) se elige el parche para cada juego. El modo de 8 GiB (<em>8GB Mode</em>), que necesitan algunos parches, según los mensajes de NeoEnabler 0.8.1 solo está previsto en el firmware 13.20 y 13.60 (10.01, 12.02, 12.20, 12.70 y 13.00, experimentales) y requiere un launch hook validado para la memoria; de fábrica está desactivado.
   Desde el 3&nbsp;de diciembre de 2026 se incluyen más payloads del espejo de itsPLK; cuatro de ellos tienen fila propia.
   Disk Space Analyzer (puerto&nbsp;8833) muestra qué ocupa cuánto espacio y desinstala juegos, actualizaciones y
   complementos; desde el PC solo muestra su página cuando en la consola está activado <em>Remote Management</em> en sus
@@ -610,10 +603,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   (puerto&nbsp;8998) muestra FPS, temperaturas y frecuencias sobre los juegos; su página no tiene inicio de sesión, por tanto
   no en una red ajena. ps-patch-system (puerto&nbsp;23900) aplica parches XML de juegos y es la herramienta que requiere
   NeoEnabler; se incluye su cargador para PS5 <code>ps-patch-system_48007192576.elf</code> (el número es el número de
-  compilación del autor, que no indica versión). Dos puertos los comparten dos payloads cada uno: en el 9100 puede responder
-  ps5-exporter en lugar de PS5 Cleanup, en el 7777 el WelcomeHub Activator en lugar de SMPlusGui &ndash; la página reconoce
-  ambos por su respuesta y entonces no muestra la fila como en ejecución. Los puertos y las interfaces web de los nuevos
-  servicios proceden de las descripciones y archivos de los autores y todavía no se han medido en la consola.
+  compilación del autor, que no indica versión). Cuatro puertos los comparten dos payloads cada uno: en el 9100 puede responder ps5-exporter en lugar de PS5 Cleanup, en el 7777 el WelcomeHub Activator en lugar de SMPlusGui, en el 8888 la interfaz web de zftpd en lugar del gestor de archivos web y en el 8090 PS5-Tools (no incluido) en lugar de Home Hider – la página los reconoce por su respuesta y entonces no muestra la fila como en ejecución.
   CheatRunner (puerto&nbsp;9999) se actualiza, según el autor, en este
   orden, <strong>antes</strong> de enviar la nueva versión: primero,
   en la consola, eliminar todo en <code>/data/cheatrunner</code> excepto las carpetas
@@ -930,8 +920,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p><strong>Lo que aporta la app en la consola.</strong> Qué juego se está ejecutando y
   algunas marcas (como DLC o una instalación sin terminar) los indica la app <em>PS5 Cooling &amp; System
-  Center</em> en la consola (puerto&nbsp;8086), que también cierra el juego. La versión
-  2.17.3 se incluye con el programa. Si no responde, faltan esas marcas y
+  Center</em> en la consola (puerto&nbsp;8086), que también cierra el juego. La versión 2.17.6 se incluye con el programa. Si no responde, faltan esas marcas y
   <em>Cerrar juego</em>; todo lo demás funciona sin ella. Iniciar, mover, eliminar,
   montar y desmontar en la consola se hace en la propia app
   (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
@@ -1291,7 +1280,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Paquetes como origen y como destino</span>
     <p><strong>Un paquete como origen:</strong> la tarea 6 toma exactamente el paquete elegido. Un paquete PS5 (FPKG) se convierte en carpeta de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code> (no en <code>.pkg</code>), un paquete PS4 en carpeta de dump (solo en Windows), <code>.ffpfsc</code> o <code>.exFAT</code>; la lista FORMATO DE DESTINO solo muestra lo que es posible. Para un juego de PS4 con actualizaciones, elija juntas la base y las actualizaciones en la tarea 5 (o en la página PKG de la tarea 7). El cuadro de información y la barra lateral muestran título, ID y portada desde la cabecera del paquete. Para una imagen a partir de un paquete se aplican COMPRESIÓN (PFS), WORKERS y VERIFICACIÓN como con cualquier otro origen. Cómo convierte la tarea 5 un paquete y qué no funciona (paquetes de venta, DLC, actualizaciones solas) se explica en el apartado 9.</p>
     <p><strong>Un paquete como destino (<code>.pkg</code>):</strong> a partir de una carpeta de juego de PS5 o de una imagen (<code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code>, <code>.ffpkg</code>), <strong>Dump Forge</strong> crea un paquete debug de PS5 (FPKG): la misma creación que en la página FPKG de la tarea 7, con los mismos ajustes: en cuanto se elige <code>.pkg</code>, la fila muestra COMPRESIÓN (PKG), WORKERS y VERIFICACIÓN para el paquete. Un backport que ya está en el juego pasa por sí solo al paquete; solo se puede omitir en las opciones de la tarea 7 (sección 12.2). Un juego empaquetado (LZ4 o zstd) lo desempaqueta Dump Forge en el proceso. Las casillas AMPR EMU, PlayGo, DLC EMU y BACKPORT están ocultas aquí (un paquete no admite la integración), y Dump Forge no incluye ningún entorno AMPR en el paquete: en la consola lo proporciona Kraken Mount; ambas cosas constan en el registro. Si desea una integración en el paquete, cree primero una carpeta de dump con la integración (tarea 1) y cree el paquete a partir de ella.</p>
-    <p>Un juego de PS4 no se convierte en un paquete PS5. En la tarea 5 todos los orígenes se convierten en paquetes uno tras otro; dos orígenes con el mismo nombre dan un solo paquete y el segundo se omite.</p>
+    <p>A partir de un juego de PS4 (carpeta de juego o imagen), Dump Forge crea del mismo modo un paquete PS4 (fake PKG), no un paquete PS5. En la tarea 5 todos los orígenes se convierten en paquetes uno tras otro; dos orígenes con el mismo nombre dan un solo paquete y el segundo se omite.</p>
   </div>
 
   <div class="kasten">
@@ -2407,7 +2396,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <table>
     <thead><tr><th>Botón</th><th>Qué hace</th></tr></thead>
     <tbody>
-      <tr><td><strong>DIAGNÓSTICO</strong></td><td>Crea un informe de diagnóstico (versión, sistema, últimas líneas del registro) para compartir en caso de problemas. Las credenciales se ocultan automáticamente. Arriba del todo figura un veredicto sobre la presentación de la ventana: etiquetas demasiado estrechas, elementos de control cortados, imágenes de fondo visiblemente ampliadas (medido según lo que la ampliación cuesta en detalle fino, no solo según el tamaño del archivo), escala de pantalla, memoria y tiempo de respuesta. Desde v1.9.90 hay además una <em>comprobación de funcionamiento</em> con un veredicto <em>global</em>: informa de errores en el registro, programas y .NET que faltan, carpetas de trabajo y archivos parciales que han quedado, unidades montadas (OSFMount/UFS2) con el comando para desmontarlas, procesos de herramientas huérfanos y discrepancias en los paquetes de Python. Los avisos no cuentan como defecto; las advertencias y los errores, sí.</td></tr>
+      <tr><td><strong>DIAGNÓSTICO</strong></td><td>Crea un informe de diagnóstico (versión, sistema, últimas líneas del registro) para compartir en caso de problemas. Las credenciales se ocultan automáticamente. En cambio, el informe sí indica carpetas de este equipo, con el nombre de usuario, y la dirección de la PS5; la ventana lo advierte: conviene revisarlo antes de compartirlo. Arriba del todo figura un veredicto sobre la presentación de la ventana: etiquetas demasiado estrechas, elementos de control cortados, imágenes de fondo visiblemente ampliadas (medido según lo que la ampliación cuesta en detalle fino, no solo según el tamaño del archivo), escala de pantalla, memoria y tiempo de respuesta. Desde v1.9.90 hay además una <em>comprobación de funcionamiento</em> con un veredicto <em>global</em>: informa de errores en el registro, programas y .NET que faltan, carpetas de trabajo y archivos parciales que han quedado, unidades montadas (OSFMount/UFS2) con el comando para desmontarlas, procesos de herramientas huérfanos y discrepancias en los paquetes de Python. Los avisos no cuentan como defecto; las advertencias y los errores, sí.</td></tr>
       <tr><td><strong>KLOG</strong></td><td>Muestra en directo el registro del kernel de una PS5 conectada por red; es solo lectura, puerto predeterminado 3232.</td></tr>
       <tr><td><strong>MÁS HERRAMIENTAS</strong></td><td>Menú desplegable con las herramientas adicionales (entre otras): <strong>SHADOWMOUNT+</strong> (editor de configuración del payload ShadowMount+, que se carga y se escribe por FTP), <strong>ÍNDICE AMPR</strong> (ventana <em>Generador de índice AMPR</em>), <strong>PKG MERGER</strong> (vuelve a unir en un solo archivo los archivos <code>.pkg</code> divididos; un conjunto en curso puede cancelarse, el archivo iniciado se elimina), <strong>PARAM/MANIFEST</strong> (editor de <code>sce_sys/param.json</code> y <code>manifest.json</code>), <strong>Inspector SELF</strong> (14.1), <strong>ELF &rarr; EBOOT.BIN</strong> (14.13), <strong>EDITAR IMAGEN</strong> (14.14), <strong>Dispositivos en la red</strong> (14.15), <strong>Renombrar dump</strong> (14.2), <strong>Instalar app directamente</strong> (14.4), <strong>DESCARGAS</strong> (14.5), <strong>BACKPORT</strong> (14.6), <strong>ps5_autoloader</strong> (14.8) y <strong>Enviar unjail</strong> (14.11). Los paquetes de PS4 y PS5 (leer, desempaquetar, construir, descargar actualizaciones, enviar a la consola) ya no están aquí desde el 12.10.2026, sino en <a href="#k7pkg">Tarea 7 &ndash; PKG / FPKG</a>; el asistente de captura AMPR está desde el 14.10.2026 como botón <em>10.&nbsp;Captura AMPR</em> en la vista CONSOLA. La herramienta <em>Comprobar / descomprimir asset pack</em> (11.4) la abre el botón <em>11. Asset Pack</em> en la vista CONSOLA.</td></tr>
       <tr><td><strong>FILEZILLA</strong></td><td>Inicia su instalación de FileZilla para el intercambio de archivos con la PS5. El programa busca por sí mismo dónde está FileZilla; véase <a href="#k14">apartado 14.7</a>. También se accede con <strong>Ctrl+Mayús+T</strong>.</td></tr>

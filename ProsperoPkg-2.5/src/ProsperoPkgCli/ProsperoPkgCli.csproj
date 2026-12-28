@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Kommandozeilen-Huelle um LibProsperoPkg 2.5.
+    Kommandozeilen-Huelle um LibProsperoPkg 3.0.0.
 
     Der Pfad zur Bibliothek steht als Eigenschaft, damit der Bau nicht an
     einem festen Ordner haengt. Wo die Quellen liegen und wie neu gebaut
@@ -20,9 +20,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(LibProsperoPkgProject)' == ''">
-    <LibProsperoPkgProject>$(USERPROFILE)\Documents\GitHub PS5 Dump &amp; Image Converter\PS5 SDK usw\LibProsperoPKG-2.5\LibProsperoPKG-2.5\src\LibProsperoPkg\LibProsperoPkg.csproj</LibProsperoPkgProject>
-  </PropertyGroup>
+  <Target Name="QuelleAngeben" BeforeTargets="CollectPackageReferences;Restore;Build" Condition="'$(LibProsperoPkgProject)' == ''">
+    <Error Text="-p:LibProsperoPkgProject=&lt;Pfad zu LibProsperoPkg.csproj&gt; fehlt, siehe UPSTREAM.md." />
+  </Target>
 
   <ItemGroup>
     <ProjectReference Include="$(LibProsperoPkgProject)" />

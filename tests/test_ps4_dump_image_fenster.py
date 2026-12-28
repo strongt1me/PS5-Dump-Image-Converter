@@ -89,10 +89,11 @@ class Ps5UpdateTests(unittest.TestCase):
         faden.assert_not_called()
         f.g._show_info_box.assert_called_once()
 
-    def test_texte_sind_zweisprachig_und_nennen_den_grund(self) -> None:
-        text = STRINGS["ps4ota.update_ps5_hinweis"]
-        self.assertNotEqual(text["de"], text["en"])
-        self.assertIn("PS5", text["en"])
+    def test_der_alte_hinweis_fuer_ps5_titel_ist_weg(self) -> None:
+        """Seit dem Online-Fenster fuer beide Plattformen wird er nicht mehr gezeigt; der Text ist am 28.12.2026 entfernt."""
+        self.assertNotIn("ps4ota.update_ps5_hinweis", STRINGS)
+        quelle = Path(fenster_modul.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("update_ps5_hinweis", quelle)
 
 
 class ArbeitsbasisTests(unittest.TestCase):

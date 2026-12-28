@@ -129,7 +129,8 @@ def _fragen(pfad: str, nutzlast: dict | None = None, *,
             fehler.code, ": " + grund if grund else ""))
     except urllib.error.URLError as fehler:
         return Antwort(False, {}, "nicht erreichbar (%s)" % (fehler.reason,))
-    except OSError as fehler:
+    except (OSError, ValueError) as fehler:
+        # ValueError: ein Rechnername, den es nicht geben kann ("ps5..local" - UnicodeEncodeError aus dem Netzmodul).
         return Antwort(False, {}, "nicht erreichbar (%s)" % (fehler,))
     except http.client.HTTPException as fehler:
         # Unlesbare Statuszeile oder abgerissene Antwort: kein OSError, aber auch kein Grund zu werfen.

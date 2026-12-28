@@ -52,9 +52,10 @@ def _plattform_als(system: str):
     Bewusst ueber ``spec_from_file_location`` statt ``importlib.reload``: Ein
     reload traegt das umgebogene Modul in ``sys.modules`` ein, und jeder
     spaetere Test - auch in einer anderen Datei desselben Laufs - saehe dann
-    ein Modul, das sich fuer macOS haelt.
+    ein Modul, das sich fuer macOS haelt. Der Name traegt das Paket mit: Seit dem 28.12.2026 holt das Modul die Pfade der
+    Windows-Befehle aus dem Nachbarmodul ``authenticode``.
     """
-    ladeplan = importlib.util.spec_from_file_location(f"plattform_test_{system}", PLATTFORM_DATEI)
+    ladeplan = importlib.util.spec_from_file_location(f"ps5_validator.utils.plattform_test_{system}", PLATTFORM_DATEI)
     assert ladeplan is not None and ladeplan.loader is not None
     modul = importlib.util.module_from_spec(ladeplan)
     with mock.patch.object(sys, "platform", system):

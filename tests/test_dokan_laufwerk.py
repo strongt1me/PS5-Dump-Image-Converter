@@ -154,7 +154,7 @@ class AushaengenTests(unittest.TestCase):
                 mock.patch.object(dl.time, "sleep", lambda _s: None), \
                 mock.patch.object(dl.time, "monotonic", side_effect=[0.0, 0.0, 99.0, 99.0, 99.0]):
             self.assertFalse(dl.aushaengen("W:", None, warte_s=1.0))
-        self.assertEqual(aufrufe, [["mountvol", "W:\\", "/D"]])
+        self.assertEqual(aufrufe, [[dl.systembefehl("mountvol"), "W:\\", "/D"]])
 
     def test_ein_haengender_prozess_wird_hart_beendet_und_haelt_nicht_auf(self):
         class Stur(_Prozess):

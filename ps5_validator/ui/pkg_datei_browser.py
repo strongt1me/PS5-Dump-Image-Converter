@@ -51,7 +51,8 @@ def _baum_aus_eintraegen(eintraege: list[dict]) -> dict:
         pfad = e.get("path", "").rstrip("/")
         if not pfad:
             continue
-        knoten[pfad] = {"name": pfad.rsplit("/", 1)[-1], "type": e.get("type", "file"),
+        # Der Schluessel bleibt, wie das Werkzeug ihn nennt (so will es ihn beim Entpacken zurueck); gezeigt wird der echte Name.
+        knoten[pfad] = {"name": wz.name_richtigstellen(pfad.rsplit("/", 1)[-1]), "type": e.get("type", "file"),
                         "size": int(e.get("size") or 0), "kinder": []}
         fuer_elter.add(pfad)
 
@@ -61,7 +62,7 @@ def _baum_aus_eintraegen(eintraege: list[dict]) -> dict:
         for tiefe in range(1, len(teile)):
             elter = "/".join(teile[:tiefe])
             if elter and elter not in knoten:
-                knoten[elter] = {"name": elter.rsplit("/", 1)[-1], "type": "dir", "size": 0, "kinder": []}
+                knoten[elter] = {"name": wz.name_richtigstellen(elter.rsplit("/", 1)[-1]), "type": "dir", "size": 0, "kinder": []}
 
     # Eltern-Kind-Beziehungen aufbauen
     for pfad in knoten:
@@ -312,9 +313,13 @@ class PkgDateiBrowser:
 
     def _extrahieren_arbeit(self, pfade: list[str], ziel: str) -> None:
         try:
-            wz.mitglieder_extrahieren(self._werkzeug, self._paket, ziel, pfade, passcode=self._passcode,
-                                      arbeitsordner=self._g._arbeitsordner())
-            self._q.put(("extract_ok", ziel))
+            geblieben = wz.mitglieder_extrahieren(self._werkzeug, self._paket, ziel, pfade, passcode=self._passcode,
+                                                  arbeitsordner=self._g._arbeitsordner())
+            if geblieben:
+                self._q.put(("extract_fehler", self._g.t("pkgquelle.namen_geblieben", n=len(geblieben),
+                                                         beispiele=", ".join(geblieben[:3]))))
+            else:
+                self._q.put(("extract_ok", ziel))
         except wz.Fehler as exc:
             self._q.put(("extract_fehler", ftp.fehler_text(exc, self._g.t)))
         except Exception as exc:  # noqa: BLE001

@@ -338,7 +338,7 @@ class PruefenTests(unittest.TestCase):
         ordner = _app_ordner(self.tmp, eboot=False)
         _fake_self(os.path.join(ordner, "eboot.bin"), verschluesselt=True)
         _a, fehler, _h = app_install.pruefen(ordner)
-        self.assertTrue(any("verschluesselte Segmente" in f for f in fehler),
+        self.assertTrue(any("verschlüsselte Segmente" in f for f in fehler),
                         fehler)
 
     def test_echte_sony_autoritaet_blockiert(self):
@@ -346,7 +346,7 @@ class PruefenTests(unittest.TestCase):
         _fake_self(os.path.join(ordner, "eboot.bin"),
                    authority_id=0x4500000000000001)
         _a, fehler, _h = app_install.pruefen(ordner)
-        self.assertTrue(any("Sony-Autoritaet" in f for f in fehler), fehler)
+        self.assertTrue(any("Sony-Autorität" in f for f in fehler), fehler)
 
     def test_fake_autoritaet_geht_durch_und_heisst_nicht_unbekannt(self):
         # 0x31 ist die Kategorie, die auch libSceAmpr traegt - das Modul, das

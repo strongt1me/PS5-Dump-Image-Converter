@@ -7,8 +7,7 @@ Lizenz auf das ganze Programm durch. Ueber die Prozessgrenze bleibt die
 Trennung sauber - denselben Weg gehen ``mkpfs`` und ``UFS2Tool`` schon.
 Einzelheiten stehen in ``ProsperoPkg-2.5/UPSTREAM.md``.
 
-Das Programm nutzt nur noch ``read`` ("PS4 & PS5 PKG lesen"). Die
-Bauwege (``build``, ``homebrew``, ``inspect``) hat die Huelle weiter, aber
+Das Programm nutzt nur ``read`` ("PS4 & PS5 PKG lesen").
 "PKG bauen" ist seit dem 02.10.2026 ausgebaut: Die gebauten Pakete
 installierten sich, starteten auf der Konsole aber nicht (CE-100096-6).
 
@@ -141,6 +140,10 @@ def werkzeug_finden() -> str:
 MELDUNGEN: dict[str, str] = {
     'nicht_gefunden':
         'prosperopkg wurde nicht gefunden (erwartet in {ordner}/{plattform}/).',
+    'zeitgrenze':
+        'prosperopkg hat die Zeitgrenze von {sekunden} s überschritten.',
+    'lesen_gescheitert':
+        'prosperopkg read endete mit {code}: {ausgabe}',
 }
 
 
@@ -222,9 +225,7 @@ def _laufen_lassen(argumente: list[str],
         finally:
             wecker.cancel()
         if abgelaufen.is_set():
-            raise ProsperoFehler(
-                "prosperopkg hat die Zeitgrenze von %.0f s ueberschritten."
-                % zeitgrenze)
+            raise ProsperoFehler(_satz(texte, "zeitgrenze", sekunden="%.0f" % zeitgrenze))
     return (lauf.returncode, zeilen)
 
 
@@ -241,7 +242,8 @@ KEINE_PKG = "NOT_A_PS5_PKG"
 
 
 def paket_lesen(datei: str,
-                melden: Callable[[str], None] | None = None) -> dict[str, Any]:
+                melden: Callable[[str], None] | None = None,
+                texte: "dict[str, str] | None" = None) -> dict[str, Any]:
     """Liest den aeusseren Container einer PS5-PKG-Datei.
 
     Das eigene Entpackwerk des Programms kommt an PS5-Pakete nicht heran -
@@ -249,22 +251,14 @@ def paket_lesen(datei: str,
     ohnehin bei; bis v1.9.2 bot die Huelle davon nur ``build`` an.
 
     **Gelesen wird nur der aeussere Container.** Kopf, Content-ID und die
-    Eintragstabelle. Die eingebettete PFS ist verschluesselt; die Eintraege
+    Eintragstabelle. Die eingebettete PFS bleibt ungelesen; die Eintraege
     sind die des Pakets (``param.json``, ``playgo-chunk.dat``, Bilder), nicht
     die des Spielinhalts.
-
-    **Korrektur vom 14.09.2026.** Hier stand, zum Entschluesseln braeuchte es
-    Schluessel, "die hier niemand hat". Fuer Debug-Pakete stimmt das nicht:
-    Sie sind mit dem Passcode verschluesselt, bei selbst gebauten Paketen 32
-    Nullen. Die eingebettete LibProsperoPkg 2.5 scheitert trotzdem - am
-    eigenen 221-MB-Paket bricht ``ProsperoPackageExtractor.ListFiles`` mit
-    dem Passcode ab ("Stream length must be non-negative and less than
-    2^31 - 1 - origin"). Eine Dateiliste gaebe es erst mit einer neueren
-    Fassung der Bibliothek.
 
     Args:
         datei: Die ``.pkg``-Datei.
         melden: Bekommt jede Ausgabezeile, sobald sie anfaellt.
+        texte: Uebersetzte Fassung von :data:`MELDUNGEN`.
 
     Returns:
         ``{"ist_pkg": bool, "typ": str, "kopf": {...}, "eintraege": [...],
@@ -279,7 +273,7 @@ def paket_lesen(datei: str,
         ProsperoFehler: Das Werkzeug fehlt oder bricht unerwartet ab.
     """
     code, zeilen = _laufen_lassen(["read", "--source", datei], melden,
-                                  zeitgrenze=300.0)
+                                  zeitgrenze=300.0, texte=texte)
     ergebnis = _ergebniszeile(zeilen)
 
     # Rueckgabewert 3 hat zwei Bedeutungen: "keine PS5-PKG" ist eine
@@ -289,9 +283,7 @@ def paket_lesen(datei: str,
         return {"ist_pkg": False, "typ": "", "kopf": {}, "eintraege": [],
                 "unvollstaendig": 0, "zeilen": zeilen}
     if code != 0:
-        raise ProsperoFehler(
-            "prosperopkg read endete mit %d: %s"
-            % (code, " | ".join(zeilen[-3:])))
+        raise ProsperoFehler(_satz(texte, "lesen_gescheitert", code=code, ausgabe=" | ".join(zeilen[-3:])))
 
     kopf: dict = {}
     eintraege: list = []

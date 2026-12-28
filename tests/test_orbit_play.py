@@ -836,9 +836,15 @@ class SeiteTests(unittest.TestCase):
     def test_senden_zeigt_den_hinweis_auf_die_app_der_ps5_und_den_code(self) -> None:
         ftp = _FtpAttrappe({op.VERTRAUENSCODE_PFAD: b"604218\n"})
         aus = kd.Uebersicht(adresse="192.0.2.7", staende=[kd.Stand(kd.dienst(op.DIENST), laeuft=False)])
+
+        def _gesendet(*_a, ergebnis=None, **_k) -> bool:
+            if ergebnis is not None:
+                ergebnis["gesendet"] = True             # wie das Original: Die Datei ist angekommen
+            return True
+
         with mock.patch.object(kd, "pruefen", return_value=aus), \
                 mock.patch.object(self.app, "_konsole_elfldr_sicherstellen", side_effect=lambda ip, u, t, melden=None: u), \
-                mock.patch.object(self.app, "_konsole_dienst_starten", return_value=True) as starten, \
+                mock.patch.object(self.app, "_konsole_dienst_starten", side_effect=_gesendet) as starten, \
                 mock.patch.object(self.app, "_konsole_ftp_bereit", return_value=True), \
                 mock.patch.object(self.app, "_ampr_ftp_connect", return_value=ftp) as verbinden, \
                 mock.patch.object(APP.messagebox, "showinfo") as hinweis:
@@ -1042,6 +1048,32 @@ class SeiteTests(unittest.TestCase):
         return abrufe, _urlopen
 
     @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
+    def test_das_setup_liegt_in_einem_eigenen_ordner_der_danach_weg_ist(self) -> None:
+        """Gesamtpruefung 28.12.2026: Es lag unter festem Namen in %TEMP% und startete von dort mit Administratorrechten."""
+        fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
+        angebot = next(a for a in op.angebote() if a.art == "setup")
+        name = angebot.datei(fassung)
+        _abrufe, urlopen = self._laden_mit({name: b"MZ"}, _release_json(fassung, {name: b"MZ"}), angebot.schluessel)
+        gestartet: list = []
+
+        def _run(befehl, **_k):
+            gestartet.append((befehl[0], Path(befehl[0]).read_bytes()))
+            return mock.Mock(returncode=5)                  # abgebrochen: danach wird nichts gesucht oder gestartet
+
+        with tempfile.TemporaryDirectory() as ziel, tempfile.TemporaryDirectory() as ablage, \
+                mock.patch.object(op, "zielordner", return_value=ziel), \
+                mock.patch.object(op, "download_ordner", return_value=ablage), \
+                mock.patch.object(APP.urllib.request, "urlopen", side_effect=urlopen), \
+                mock.patch.object(self.app, "_save_setting"), \
+                mock.patch.object(APP.subprocess, "run", side_effect=_run):
+            self._knopf("orbitplay.angebot_" + angebot.schluessel)._command()
+            self.assertTrue(_warten(lambda: bool(gestartet) and not os.path.exists(os.path.dirname(gestartet[0][0]))),
+                            "Der Ordner des Setups blieb liegen.")
+        pfad, inhalt = gestartet[0]
+        self.assertEqual((name, b"MZ"), (os.path.basename(pfad), inhalt))
+        self.assertTrue(os.path.basename(os.path.dirname(pfad)).startswith("ps5conv_setup_"), pfad)
+
+    @unittest.skipUnless(os.name == "nt", "die Windows-Eintraege gibt es nur unter Windows")
     def test_portabel_laden_prueft_entpackt_merkt_und_startet(self) -> None:
         fassung = op.fassung_aus_datei(self.app._konsole_payload_datei(op.MUSTER))
         name = "OrbitPlay-%s-windows-x64.zip" % fassung
@@ -1147,7 +1179,8 @@ class SeiteTests(unittest.TestCase):
                 weiter.set()
             erwartet = self.app._t("orbitplay.status_setup_abgebrochen", code=2)
             self.assertTrue(_warten(lambda: erwartet in self._texte()), self._texte())
-            self.assertEqual([[os.path.join(ablage, name)]], aufrufe, "genau einmal das Setup")
+            self.assertEqual([name], [os.path.basename(befehl[0]) for befehl in aufrufe], "genau einmal das Setup")
+            self.assertFalse(os.path.exists(os.path.dirname(aufrufe[0][0])), "der eigene Ordner des Setups ist danach weg")
             startfile.assert_not_called()
             speichern.assert_not_called()
             self.assertEqual([], os.listdir(ablage))

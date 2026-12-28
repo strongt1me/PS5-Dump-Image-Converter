@@ -1095,6 +1095,7 @@ class SuchFeld(RundeKarte):
                                bd=0, padx=0, anchor="w", cursor="xterm")
         self._platz.bind("<Button-1>", self._platzhalter_klick)
         spur_bis_zerstoert(self, variable, self._platzhalter_nachziehen)
+        self.eingabe.bind("<Configure>", self._platzhalter_einpassen, add="+")
         self.eingabe.bind("<FocusIn>", self._platzhalter_nachziehen, add="+")
         self.eingabe.bind("<FocusOut>", self._platzhalter_nachziehen, add="+")
         self._platzhalter_nachziehen()
@@ -1114,12 +1115,19 @@ class SuchFeld(RundeKarte):
         except tk.TclError:
             pass
 
-    def beschriften(self, platzhalter: str) -> None:
-        self._platzhalter_text = platzhalter
+    def _platzhalter_einpassen(self, _e: Any = None) -> None:
+        """Ein schmales Feld schnitt den Hinweis mitten im Buchstaben ab (Gesamtpruefung 28.12.2026: 1260 Pixel, es und fr)."""
         try:
-            self._platz.configure(text=platzhalter)
+            breite = self.eingabe.winfo_width()
+            text = _passend(self._z, "eingabe", self._platzhalter_text, breite) if breite > 1 else self._platzhalter_text
+            if str(self._platz.cget("text")) != text:
+                self._platz.configure(text=text)
         except tk.TclError:
             pass
+
+    def beschriften(self, platzhalter: str) -> None:
+        self._platzhalter_text = platzhalter
+        self._platzhalter_einpassen()
 
     def neu_faerben(self) -> None:
         super().neu_faerben()
@@ -1537,7 +1545,7 @@ class KartenRaster:
 
     def _chips_zeichnen(self, karte: Karte, tag: str) -> None:
         z, m, a = self._z, self._masse, self._auf
-        c, p = self.flaeche, z.palette
+        c = self.flaeche
         for alt in karte.chip_ids:
             c.delete(alt)
         karte.chip_ids = []
@@ -1674,9 +1682,20 @@ class KartenRaster:
                 self._poster_neu(karte, fenster)
 
     def _rollt(self, erste: str, letzte: str) -> None:
-        """Rueckruf der Zeichenflaeche bei jeder Rollung: Balken nachziehen, Titelbilder nachladen."""
+        """Rueckruf der Zeichenflaeche bei jeder Rollung: Balken nachziehen, Titelbilder nachladen, ``bei_rollen`` rufen.
+
+        Hier kommt jedes Rollen an, auch das Mausrad unter Linux (Knopf 4/5) und der Balken; am ``<MouseWheel>`` allein blieb das
+        Infofenster der Bibliothek ueber fremden Karten stehen (Gesamtpruefung 28.12.2026). Gerufen wird nur, wenn sich die Lage
+        aendert - der Rueckruf kommt auch, wenn die Flaeche neu gezeichnet wird.
+        """
         self.balken.set(erste, letzte)
         self._posters_nachziehen()
+        lage = self.flaeche.canvasy(0)
+        if lage != getattr(self, "_rolllage", 0.0):
+            self._rolllage = lage
+            rufen = getattr(self, "bei_rollen", None)
+            if rufen is not None:
+                rufen()
 
     def aktualisieren(self, eintrag: dict) -> None:
         """Zeichnet Chips und Knoepfe einer Karte neu (Einbauten sind da, Zustand hat sich geaendert)."""

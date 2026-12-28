@@ -57,11 +57,37 @@ FS_FLAGS_UPDATED = 0x80
 FS_44INODEFMT = 2
 SCHAETZ_BYTES_JE_EINTRAG = 24
 STANDARD_INODES_JE_GRUPPE = 2048
-MAX_NAME = 255
+MAX_NAME = 255                     # Bytes, nicht Zeichen: d_namlen ist ein Byte
+
+
+#: Kennung -> deutscher Satz fuer ``str(exc)``; die Oberflaeche nimmt ``ftp.fehler.<kennung>`` (``konsole_ftp.fehler_text``). Nur, was an
+#: den Dateien des Anwenders liegen kann - falsche Parameter und Rechenfehler des Plans behalten ihren festen Satz.
+SAETZE = {
+    "ufs2_pfad": "Unbrauchbarer Pfad: {pfad}",
+    "ufs2_name_utf8": "Name laesst sich nicht als UTF-8 schreiben: {pfad}",
+    "ufs2_name_lang": "Unbrauchbarer Pfad (Name ueber {n} Bytes): {pfad}",
+    "ufs2_datei_und_ordner": "Datei und Verzeichnis zugleich: {pfad}",
+    "ufs2_doppelt": "Pfad doppelt oder zugleich Datei und Verzeichnis: {pfad}",
+    "ufs2_laenger": "{datei} ist laenger als gemeldet ({soll} Bytes)",
+    "ufs2_kuerzer": "{datei} ist kuerzer als gemeldet ({ist} von {soll} Bytes)",
+}
 
 
 class Ufs2SchreibFehler(ValueError):
     """Aus der Liste laesst sich kein UFS2-Abbild bauen (Name, Parameter, zu wenig Platz)."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "Ufs2SchreibFehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -198,18 +224,24 @@ class _Knoten:
 def _baum_bauen(eintraege: "Iterable[tuple[str, int, Oeffner]]", ordner: Iterable[str]) -> _Knoten:
     """Der Verzeichnisbaum aus ``(Pfad, Groesse, Oeffner)``; ``ordner`` nennt Verzeichnisse, die es auch ohne Datei darin geben soll.
 
-    Abgelehnt statt stillschweigend geaendert: Nicht-ASCII-Namen, leere und ``.``/``..``-Namen, Rueckstriche, Namen ueber 255 Zeichen,
-    doppelte Pfade und ein Name als Datei und als Verzeichnis. (Ein Unterschied nur in der Schreibung ist in UFS2 erlaubt.)
+    Abgelehnt statt stillschweigend geaendert: leere und ``.``/``..``-Namen, Rueckstriche, Namen ueber 255 Bytes (UTF-8), Namen ohne
+    UTF-8-Form, doppelte Pfade und ein Name als Datei und als Verzeichnis. (Ein Unterschied nur in der Schreibung ist in UFS2 erlaubt.)
+
+    Namen ausserhalb von ASCII stehen als UTF-8 im Verzeichnis, wie FreeBSD sie anlegt. ``UFS2Tool newfs`` schreibt dort ``?`` - bis zur
+    Gesamtpruefung vom 28.12.2026 lehnte der Schreiber solche Namen deshalb ab, und der Rueckfall auf UFS2Tool baute genau dieses Abbild.
     """
     wurzel = _Knoten("", True)
 
     def _pruefen(pfad: str) -> list[str]:
         teile = pfad.split("/")
         for t in teile:
-            if t in ("", ".", "..") or "\\" in t or any(ord(c) < 32 for c in t) or len(t) > MAX_NAME:
-                raise Ufs2SchreibFehler("Unbrauchbarer Pfad: %r" % pfad)
-            if not t.isascii():
-                raise Ufs2SchreibFehler("Nicht-ASCII-Name im Pfad (UFS2Tool legt nur ASCII an): %r" % pfad)
+            if t in ("", ".", "..") or "\\" in t or any(ord(c) < 32 for c in t):
+                raise Ufs2SchreibFehler.aus("ufs2_pfad", pfad=repr(pfad))
+            # U+FFFD setzt ein Leser ein, wo er einen Namen nicht entziffern konnte - der echte Name ist dann schon verloren.
+            if "\ufffd" in t or any(0xD800 <= ord(c) <= 0xDFFF for c in t):
+                raise Ufs2SchreibFehler.aus("ufs2_name_utf8", pfad=repr(pfad))
+            if len(t.encode("utf-8")) > MAX_NAME:
+                raise Ufs2SchreibFehler.aus("ufs2_name_lang", n=MAX_NAME, pfad=pfad)
         return teile
 
     def _ordner(teile: list[str]) -> _Knoten:
@@ -220,7 +252,7 @@ def _baum_bauen(eintraege: "Iterable[tuple[str, int, Oeffner]]", ordner: Iterabl
                 kind = _Knoten(teil, True, rel="/".join(teile[:i + 1]))
                 knoten.kinder[teil] = kind
             elif not kind.ordner:
-                raise Ufs2SchreibFehler("%r ist Datei und Verzeichnis zugleich" % "/".join(teile[:i + 1]))
+                raise Ufs2SchreibFehler.aus("ufs2_datei_und_ordner", pfad="/".join(teile[:i + 1]))
             knoten = kind
         return knoten
 
@@ -228,7 +260,7 @@ def _baum_bauen(eintraege: "Iterable[tuple[str, int, Oeffner]]", ordner: Iterabl
         teile = _pruefen(pfad)
         eltern = _ordner(teile[:-1])
         if teile[-1] in eltern.kinder:
-            raise Ufs2SchreibFehler("Pfad doppelt oder zugleich Datei und Verzeichnis: %r" % pfad)
+            raise Ufs2SchreibFehler.aus("ufs2_doppelt", pfad=pfad)
         if groesse < 0:
             raise Ufs2SchreibFehler("Negative Groesse: %r" % pfad)
         eltern.kinder[teile[-1]] = _Knoten(teile[-1], False, int(groesse), oeffner, pfad)
@@ -251,7 +283,7 @@ def _reclen(namenslaenge: int) -> int:
     return (8 + namenslaenge + 1 + 3) & ~3
 
 
-def _verzeichnisbloecke_noetig(eintraege: "list[tuple[str, int, int]]", bs: int) -> int:
+def _verzeichnisbloecke_noetig(eintraege: "list[tuple[bytes, int, int]]", bs: int) -> int:
     """``CalculateDirBlocksNeeded``: wie viele Bloecke die Eintraege samt ``.`` und ``..`` brauchen."""
     alle = [(1, _reclen(1), 8 + 1 + 1), (2, _reclen(2), 8 + 2 + 1)]
     for name, _ino, _typ in eintraege:
@@ -289,15 +321,15 @@ def _verzeichnisbloecke_noetig(eintraege: "list[tuple[str, int, int]]", bs: int)
     return max(1, bloecke)
 
 
-def _eintrag(block: bytearray, pos: int, ino: int, reclen: int, typ: int, name: str) -> None:
+def _eintrag(block: bytearray, pos: int, ino: int, reclen: int, typ: int, name: bytes) -> None:
     struct.pack_into("<IHBB", block, pos, ino, reclen, typ, len(name))
     if name:
-        block[pos + 8:pos + 8 + len(name)] = name.encode("ascii")
+        block[pos + 8:pos + 8 + len(name)] = name
 
 
-def _verzeichnisbloecke(eigener: int, eltern: int, eintraege: "list[tuple[str, int, int]]", bs: int, anzahl: int) -> "list[bytes]":
+def _verzeichnisbloecke(eigener: int, eltern: int, eintraege: "list[tuple[bytes, int, int]]", bs: int, anzahl: int) -> "list[bytes]":
     """``WriteDirBlocks``: die Bytes der Verzeichnisbloecke."""
-    alle = [(eigener, DT_DIR, "."), (eltern, DT_DIR, "..")] + [(ino, typ, name) for name, ino, typ in eintraege]
+    alle = [(eigener, DT_DIR, b"."), (eltern, DT_DIR, b"..")] + [(ino, typ, name) for name, ino, typ in eintraege]
     idx = 0
     ergebnis: list[bytes] = []
     for _b in range(anzahl):
@@ -313,7 +345,7 @@ def _verzeichnisbloecke(eigener: int, eltern: int, eintraege: "list[tuple[str, i
             if min_groesse > rest:
                 if pos + rest >= bs:
                     break
-                _eintrag(block, pos, 0, rest, 0, "")
+                _eintrag(block, pos, 0, rest, 0, b"")
                 pos += rest
                 rest = DIRBLKSIZ
             if pos + min_groesse > bs:
@@ -338,10 +370,10 @@ def _verzeichnisbloecke(eigener: int, eltern: int, eintraege: "list[tuple[str, i
             raise Ufs2SchreibFehler("Verzeichnisblock ohne Eintrag (Fehler in der Blockzahl)")
         if pos % DIRBLKSIZ != 0:
             rest = DIRBLKSIZ - pos % DIRBLKSIZ
-            _eintrag(block, pos, 0, rest, 0, "")
+            _eintrag(block, pos, 0, rest, 0, b"")
             pos += rest
         while pos + DIRBLKSIZ <= bs:
-            _eintrag(block, pos, 0, DIRBLKSIZ, 0, "")
+            _eintrag(block, pos, 0, DIRBLKSIZ, 0, b"")
             pos += DIRBLKSIZ
         ergebnis.append(bytes(block))
     if idx < len(alle):
@@ -449,7 +481,7 @@ def _datei_schreiben(out, bs: int, fs: int, fpb: int, bloecke: "array", oeffner:
             ansicht = memoryview(stueck)
             laenge = len(ansicht)
             if pos + laenge > groesse:
-                raise Ufs2SchreibFehler("%s ist laenger als gemeldet (%d Bytes)" % (pfad, groesse))
+                raise Ufs2SchreibFehler.aus("ufs2_laenger", datei=pfad, soll=groesse)
             vorn = 0
             while vorn < laenge:
                 blk, im_block = divmod(pos, bs)
@@ -468,7 +500,7 @@ def _datei_schreiben(out, bs: int, fs: int, fpb: int, bloecke: "array", oeffner:
         if callable(schliessen):
             schliessen()
     if pos != groesse:
-        raise Ufs2SchreibFehler("%s ist kuerzer als gemeldet (%d von %d Bytes)" % (pfad, pos, groesse))
+        raise Ufs2SchreibFehler.aus("ufs2_kuerzer", datei=pfad, ist=pos, soll=groesse)
 
 
 def groesse_schaetzen(wurzel: _Knoten, bs: int) -> "tuple[int, int, int]":
@@ -792,7 +824,7 @@ class _Planer:
         return z
 
     # -- Durchlauf (ProcessDirectoryContents) -----------------------------------------------------------------------------------
-    def _verarbeiten(self, knoten: _Knoten, eintraege: "list[tuple[str, int, int]]", tiefe: int) -> None:
+    def _verarbeiten(self, knoten: _Knoten, eintraege: "list[tuple[bytes, int, int]]", tiefe: int) -> None:
         g = self.g
         for kind in _sortiert(knoten):
             if self.abbruch():
@@ -823,7 +855,7 @@ class _Planer:
                     ordner=True, nlink=2 + unter_ordner, bs=g.bs, groesse=groesse,
                     blocks=_inode_bloecke_512(groesse, g.bs, g.fs, zuteilung.meta_bloecke), zeit=self.zeit_inodes,
                     zuteilung=zuteilung, tiefe=tiefe + 1))
-                eintraege.append((kind.name, ino, DT_DIR))
+                eintraege.append((kind.name.encode("utf-8"), ino, DT_DIR))
                 self.verzeichnisse += 1
                 gruppe = ino // g.ipg
                 if gruppe < len(self.verz_je_gruppe):
@@ -850,7 +882,7 @@ class _Planer:
                     ordner=False, nlink=1, bs=g.bs, groesse=kind.groesse,
                     blocks=_inode_bloecke_512(kind.groesse, g.bs, g.fs, zuteilung.meta_bloecke), zeit=self.zeit_inodes,
                     zuteilung=zuteilung))
-                eintraege.append((kind.name, ino, DT_REG))
+                eintraege.append((kind.name.encode("utf-8"), ino, DT_REG))
                 self.dateien_belegt += 1
                 self.dateiliste.append((kind.rel, kind.groesse, kind.oeffner, zuteilung.daten))
 

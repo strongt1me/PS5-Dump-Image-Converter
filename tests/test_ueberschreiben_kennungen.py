@@ -32,7 +32,6 @@ import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 
 SCHLUESSEL = {
     "ueberschreiben.kennung_anders": {"alt", "neu"},
-    "ueberschreiben.kennung_anders_abbild": {"alt", "neu"},
     "ueberschreiben.kennung_gleich": {"kennung"},
     "ueberschreiben.kennung_unbekannt": {"neu"},
 }
@@ -280,17 +279,15 @@ class FragenTests(_Tmp):
         gui._batch_ueberschreiben_klaeren(self.quellen[0], str(self.ziel), "exfat")
         self.assertEqual([True], self.vorbelegt)
 
-    def test_ein_abbild_als_quelle_bekommt_keinen_rat_zur_vorlage(self) -> None:
-        """Die Vorlage fuer den Ausgabenamen liest ein Abbild nicht (``_ausgabe_stamm``): dort nur "anderer Zielordner"."""
+    def test_jede_quelle_bekommt_den_rat_zur_vorlage(self) -> None:
+        """Die Vorlage fuer den Ausgabenamen liest seit dem 28.12.2026 auch ein Abbild (``_angaben_der_quelle``)."""
         gui = self._gui()
-        abbild_text, anders = gui._ueberschreib_kennungen(str(self.t / "c.ffpfsc"), str(self.ziel / "C.exfat"))
-        self.assertTrue(anders)
-        self.assertIn("kennung_anders_abbild|alt=PPSA01111,neu=PPSA07777", abbild_text)
-        for quelle in (self.quellen[1], str(self.t)):
+        for quelle in (str(self.t / "c.ffpfsc"), self.quellen[1], str(self.t)):
             with self.subTest(quelle=quelle):
                 with mock.patch.object(gui, "_title_id_der_datei", side_effect=["PPSA07777", "PPSA01111"]):
-                    text, _ = gui._ueberschreib_kennungen(quelle, str(self.ziel / "C.exfat"))
-                self.assertIn("kennung_anders|alt=PPSA01111,neu=PPSA07777", text, "Paket und Ordner behalten den Rat")
+                    text, anders = gui._ueberschreib_kennungen(quelle, str(self.ziel / "C.exfat"))
+                self.assertTrue(anders)
+                self.assertIn("kennung_anders|alt=PPSA01111,neu=PPSA07777", text)
 
     def test_einzellauf_nennt_die_kennungen(self) -> None:
         with io.open(APP.__file__, "rb") as fh:

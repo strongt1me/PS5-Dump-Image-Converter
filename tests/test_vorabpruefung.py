@@ -121,11 +121,12 @@ class QuellbefundeTests(unittest.TestCase):
         self.assertEqual([], vp.quellbefunde(a, "folder"))
         self.assertEqual([], vp.quellbefunde(a, "pkg"))
 
-    def test_nicht_ascii_ist_bei_exfat_ein_fehler_sonst_eine_warnung(self):
+    def test_eine_nicht_ascii_datei_ist_ein_fehler_nur_ffpkg_nimmt_sie(self):
+        """Gesamtpruefung 28.12.2026: .ffpfs/.ffpfsc bekamen nur eine Warnung, und der Bau scheiterte danach."""
         a = _abtastung(["data/Café.bin"])
-        self.assertEqual("fehler", _arten(vp.quellbefunde(a, "exfat"))["nicht_ascii"])
-        for fmt in ("ffpkg", "ffpfs", "ffpfsc"):
-            self.assertEqual("warnung", _arten(vp.quellbefunde(a, fmt))["nicht_ascii"], fmt)
+        for fmt in ("exfat", "ffpfs", "ffpfsc"):
+            self.assertEqual("fehler", _arten(vp.quellbefunde(a, fmt))["nicht_ascii"], fmt)
+        self.assertEqual({}, _arten(vp.quellbefunde(a, "ffpkg")))
 
     def test_ein_nicht_ascii_ordner_zaehlt_mit(self):
         b = vp.quellbefunde(_abtastung(["x.bin"], ["Ünter"]), "exfat")
@@ -262,11 +263,9 @@ class VerdrahtungTests(unittest.TestCase):
         self.assertTrue(any("Café.bin" in z for z in self.log), self.log)
         self.assertTrue(any("vorab_liste_kopf" in z for z in self.log))
 
-    def test_bei_ffpkg_ist_derselbe_befund_eine_warnung(self):
+    def test_bei_ffpkg_gibt_es_diesen_befund_nicht(self):
         (self.q / "Café.bin").write_bytes(b"c")
-        fehler, warnungen = self._lauf(fmt="ffpkg")
-        self.assertEqual([], fehler)
-        self.assertEqual(1, len(warnungen))
+        self.assertEqual(([], []), self._lauf(fmt="ffpkg"))
 
     def test_alle_befunde_kommen_zugleich(self):
         (self.q / "Café.bin").write_bytes(b"c")

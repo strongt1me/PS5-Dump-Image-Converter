@@ -571,16 +571,21 @@ class SeitenQuelltextTests(unittest.TestCase):
 
     def test_alle_knoepfe_der_seite_sind_kompakt(self) -> None:
         """Mit dem normalen Knopf (Polsterung 18/11) passte die Seite nicht in 700 px."""
+        gefunden = 0
         for knoten in ast.walk(_methode("_render_library_window")):
+            # ``ttk.Button`` und das Fenster-Kit ``self._pw.Button`` - seit 06.10.2026 gibt es dort nur noch dieses, und der Test
+            # fand bis 28.12.2026 keinen einzigen Knopf.
             if not (isinstance(knoten, ast.Call) and isinstance(knoten.func, ast.Attribute)
                     and knoten.func.attr == "Button"
-                    and getattr(knoten.func.value, "id", "") == "ttk"):
+                    and (getattr(knoten.func.value, "id", "") == "ttk" or getattr(knoten.func.value, "attr", "") == "_pw")):
                 continue
+            gefunden += 1
             stil = next((w.value for w in knoten.keywords if w.arg == "style"), None)
             with self.subTest(zeile=knoten.lineno):
                 self.assertIsNotNone(stil, "ttk.Button ohne kompakten Stil")
                 if isinstance(stil, ast.Constant):
                     self.assertIn(stil.value, ("Klein.TButton", "KleinAccent.TButton"))
+        self.assertGreater(gefunden, 0, "Kein Knopf gefunden - die Pruefung greift nicht.")
 
     def test_statuszeilen_passen_zu_ihren_texten(self) -> None:
         """_status(...) umgeht die Platzhalterpruefung von test_i18n."""

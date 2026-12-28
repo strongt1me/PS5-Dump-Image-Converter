@@ -40,7 +40,7 @@ import struct
 import zlib
 from typing import Any, NamedTuple
 
-from ps5_validator.utils import file_io
+from ps5_validator.utils import file_io, konsole_ftp
 
 # --------------------------------------------------------------------------
 # Dateikennungen
@@ -254,7 +254,21 @@ FAKELIB_ORDNERNAMEN = (FAKELIB_ORDNER, FAKELIB2_ORDNER)
 
 
 class BackportFehler(Exception):
-    """Eine Datei liess sich nicht verarbeiten."""
+    """Eine Datei liess sich nicht verarbeiten (``art``/``werte`` wie bei ``konsole_ftp.FtpFehler``, Saetze in :data:`MELDUNGEN`)."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``backportmod.<art>`` - dieselben Schluessel wie ``texte``.
+    KENNUNG_UEBERSETZBAR = True
+    KENNUNG_PRAEFIX = "backportmod."
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "BackportFehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`MELDUNGEN` als Text."""
+        return cls(MELDUNGEN[art].format(**werte), art=art, werte=werte)
 
 
 class SdkNichtGefunden(BackportFehler):
@@ -471,7 +485,7 @@ def sdk_paar(firmware: int) -> tuple[int, int]:
     try:
         return SDK_PAARE[int(firmware)]
     except (KeyError, TypeError, ValueError):
-        raise BackportFehler(f"Unbekannte Firmware: {firmware}") from None
+        raise BackportFehler.aus("firmware_unbekannt", firmware=firmware) from None
 
 
 class EigeneWerte(NamedTuple):
@@ -518,12 +532,12 @@ def sdk_wert_lesen(text: str, name: str = "SDK") -> "int | None":
     treffer = _SDK_TEXT.fullmatch(roh)
     wert = int(treffer.group(1), 16) if treffer else 0
     if not wert:
-        raise BackportFehler(f"{name}: '{roh}' ist keine SDK-Zahl (erwartet: acht Hexziffern, z. B. 0x04000031)")
+        raise BackportFehler.aus("sdk_zahl", feld=name, wert=roh)
     return wert
 
 
-def firmware_version_lesen(text: str, name: str = "Firmware") -> "int | None":
-    """Liest eine Firmwareversion wie ``4.50`` oder ``10.01`` als BCD-Wort (``0x0450``, ``0x1001``).
+def firmware_version_lesen(text: str) -> "int | None":
+    """Liest die verlangte Firmwareversion wie ``4.50`` oder ``10.01`` als BCD-Wort (``0x0450``, ``0x1001``).
 
     Returns:
         Das Wort, oder ``None`` bei leerem Text.
@@ -536,7 +550,7 @@ def firmware_version_lesen(text: str, name: str = "Firmware") -> "int | None":
         return None
     treffer = _FW_TEXT.fullmatch(roh)
     if not treffer:
-        raise BackportFehler(f"{name}: '{roh}' ist keine Firmwareversion (erwartet: z. B. 4.50)")
+        raise BackportFehler.aus("firmware_form", wert=roh)
     return (int(treffer.group(1).zfill(2), 16) << 8) | int(treffer.group(2), 16)
 
 
@@ -553,7 +567,7 @@ def ziel_werte(firmware: int, eigene: "EigeneWerte | None" = None) -> ZielWerte:
         eigen_ps4 = sdk_wert_lesen(eigene.ps4_sdk, "PS4-SDK")
         ps5 = ps5 if eigen_ps5 is None else eigen_ps5
         ps4 = ps4 if eigen_ps4 is None else eigen_ps4
-        verlangt = firmware_version_lesen(eigene.verlangt_fw, "Verlangte Firmware")
+        verlangt = firmware_version_lesen(eigene.verlangt_fw)
     return ZielWerte(ps5, ps4, verlangt)
 
 
@@ -607,7 +621,7 @@ def sdk_lesen(elf: bytes) -> tuple[int, int]:
     """
     offset = _param_segment_finden(elf)
     if offset < 0:
-        raise SdkNichtGefunden("Kein Modulkopf mit SDK-Angabe gefunden.")
+        raise SdkNichtGefunden.aus("sdk_kopf_fehlt")
     ps4 = struct.unpack_from("<I", elf, offset + PARAM_PS4_SDK_OFFSET)[0]
     ps5 = struct.unpack_from("<I", elf, offset + PARAM_PS5_SDK_OFFSET)[0]
     return ps5, ps4
@@ -624,7 +638,7 @@ def sdk_setzen(elf: bytes, ziel_ps5: int, ziel_ps4: int) -> tuple[bytes, int, in
     """
     offset = _param_segment_finden(elf)
     if offset < 0:
-        raise SdkNichtGefunden("Kein Modulkopf mit SDK-Angabe gefunden.")
+        raise SdkNichtGefunden.aus("sdk_kopf_fehlt")
     puffer = bytearray(elf)
     alt_ps4 = struct.unpack_from("<I", puffer, offset + PARAM_PS4_SDK_OFFSET)[0]
     alt_ps5 = struct.unpack_from("<I", puffer, offset + PARAM_PS5_SDK_OFFSET)[0]
@@ -687,10 +701,10 @@ def self_zu_elf(daten: bytes) -> bytes:
         BackportFehler: Kein SELF oder kein eingebettetes ELF auffindbar.
     """
     if len(daten) < 0x20:
-        raise BackportFehler("Datei zu kurz für einen SELF-Container.")
+        raise BackportFehler.aus("self_zu_kurz")
     kennung = struct.unpack_from("<I", daten, 0)[0]
     if kennung not in (MAGIC_SELF_A, MAGIC_SELF_B):
-        raise BackportFehler("Keine SELF-Kennung am Dateianfang.")
+        raise BackportFehler.aus("self_kennung_fehlt")
 
     anzahl_eintraege = struct.unpack_from("<H", daten, 0x18)[0]
 
@@ -702,25 +716,25 @@ def self_zu_elf(daten: bytes) -> bytes:
             elf_offset = i
             break
     if elf_offset < 0:
-        raise BackportFehler("Kein eingebettetes ELF im SELF-Container gefunden.")
+        raise BackportFehler.aus("self_ohne_elf")
 
     # 2) Programmkopftabelle des eingebetteten ELF auswerten.
     if elf_offset + E_PHNUM_OFFSET + 2 > len(daten):
         # Der ELF-Kopf selbst ist abgeschnitten. Bis zum 22.12.2026 kam hier ein roher ``struct.error`` heraus, den kein
         # Aufrufer erwartet (Gesamtpruefung 22.12.2026, gemessen: 53 Abschnittlaengen eines fSELF).
-        raise BackportFehler("Eingebettetes ELF ist abgeschnitten.")
+        raise BackportFehler.aus("self_elf_abgeschnitten")
     e_phoff = struct.unpack_from("<Q", daten, elf_offset + E_PHOFF_OFFSET)[0]
     e_phentsize = struct.unpack_from("<H", daten, elf_offset + 0x36)[0]
     e_phnum = struct.unpack_from("<H", daten, elf_offset + E_PHNUM_OFFSET)[0]
     pht = elf_offset + e_phoff
     if e_phentsize == 0 or e_phnum == 0:
-        raise BackportFehler("Eingebettetes ELF hat keine Programmkopftabelle.")
+        raise BackportFehler.aus("self_elf_ohne_tabelle")
 
     def kopf(i: int) -> tuple[int, int, int]:
         """(Typ, Offset, Dateigroesse) des i-ten Programmkopfeintrags."""
         basis = pht + i * e_phentsize
         if basis + PHDR_SIZE > len(daten):
-            raise BackportFehler("Programmkopftabelle reicht über das Dateiende hinaus.")
+            raise BackportFehler.aus("tabelle_zu_lang")
         typ = struct.unpack_from("<I", daten, basis)[0]
         offset = struct.unpack_from("<Q", daten, basis + 0x08)[0]
         filesz = struct.unpack_from("<Q", daten, basis + 0x20)[0]
@@ -741,7 +755,7 @@ def self_zu_elf(daten: bytes) -> bytes:
             letzte_groesse = filesz
     gesamt = letztes_offset + letzte_groesse
     if gesamt <= 0 or gesamt > (1 << 34) or gesamt > SELF_ELF_FAKTOR * len(daten) + SELF_ELF_ZUSCHLAG:
-        raise BackportFehler(f"Unglaubwürdige ELF-Größe: {gesamt}")
+        raise BackportFehler.aus("elf_groesse", ist=gesamt)
 
     ausgabe = bytearray(gesamt)
 
@@ -835,7 +849,7 @@ class _ElfKopf:
          self.ei_osabi, self.ei_abiversion, self.ei_pad) = struct.unpack_from(
             ELF_HEADER_FMT, daten, 0)
         if self.magic != b"\x7fELF":
-            raise BackportFehler("Keine ELF-Kennung.")
+            raise BackportFehler.aus("elf_kennung_fehlt")
         (self.type, self.machine, self.version, self.entry, self.phoff,
          self.shoff, self.flags, self.ehsize, self.phentsize, self.phnum,
          self.shentsize, self.shnum, self.shstridx) = struct.unpack_from(
@@ -864,10 +878,10 @@ def elf_signieren(elf: bytes, *, paid: int = PAID_STANDARD,
         BackportFehler: Kein brauchbares ELF.
     """
     if len(elf) < 64:
-        raise BackportFehler("Datei zu kurz für ein ELF.")
+        raise BackportFehler.aus("elf_zu_kurz")
     kopf = _ElfKopf(elf)
     if kopf.phentsize == 0 or kopf.phnum == 0:
-        raise BackportFehler("ELF ohne Programmkopftabelle lässt sich nicht signieren.")
+        raise BackportFehler.aus("elf_ohne_tabelle")
     # Abschnittskoepfe werden nicht uebernommen (wie im Original).
     kopf.shnum = 0
 
@@ -878,7 +892,7 @@ def elf_signieren(elf: bytes, *, paid: int = PAID_STANDARD,
     for i in range(kopf.phnum):
         basis = kopf.phoff + i * kopf.phentsize
         if basis + PHDR_SIZE > len(elf):
-            raise BackportFehler("Programmkopftabelle reicht über das Dateiende hinaus.")
+            raise BackportFehler.aus("tabelle_zu_lang")
         typ, flags, offset, vaddr, paddr, filesz, memsz, align = struct.unpack_from(
             PHDR_FMT, elf, basis)
         programm_koepfe.append({
@@ -887,7 +901,7 @@ def elf_signieren(elf: bytes, *, paid: int = PAID_STANDARD,
         })
         if filesz > 0:
             if offset + filesz > len(elf):
-                raise BackportFehler(f"Segment {i} reicht über das Dateiende hinaus.")
+                raise BackportFehler.aus("segment_zu_lang", nummer=i)
             segmente.append(elf[offset:offset + filesz])
         else:
             segmente.append(b"")
@@ -912,7 +926,7 @@ def elf_signieren(elf: bytes, *, paid: int = PAID_STANDARD,
         lauf += 2
 
     if not eintraege:
-        raise BackportFehler("ELF enthält kein signierbares Segment.")
+        raise BackportFehler.aus("elf_ohne_segment")
 
     anzahl = len(eintraege)
     flags = 0x2 | ((2 & FLAGS_SEGMENT_SIGNED_MASK) << FLAGS_SEGMENT_SIGNED_SHIFT)
@@ -1117,6 +1131,51 @@ MELDUNGEN: dict[str, str] = {
         ', Spielvorgaben-Größe an {anzahl} Stellen an die Firmware angepasst',
     'presets_unklar':
         ', Spielvorgaben-Größe an {anzahl} Stellen nicht eindeutig – unverändert',
+    # Seit 28.12.2026: die Saetze von BackportFehler (``art``) - bis dahin standen sie in jeder Sprache deutsch in der
+    # Ergebnisspalte, im Protokoll und im Fenster "ELF zu eboot.bin". ``ist`` ist eine Groesse in Bytes.
+    'sdk_kopf_fehlt':
+        'Kein Modulkopf mit SDK-Angabe gefunden.',
+    'firmware_unbekannt':
+        'Unbekannte Firmware: {firmware}',
+    'firmware_form':
+        "Verlangte Firmware: '{wert}' ist keine Firmwareversion (erwartet: z. B. 4.50)",
+    'sdk_zahl':
+        "{feld}: '{wert}' ist keine SDK-Zahl (erwartet: acht Hexziffern, z. B. 0x04000031)",
+    'self_zu_kurz':
+        'Datei zu kurz für einen SELF-Container.',
+    'self_kennung_fehlt':
+        'Keine SELF-Kennung am Dateianfang.',
+    'self_ohne_elf':
+        'Kein eingebettetes ELF im SELF-Container gefunden.',
+    'self_elf_abgeschnitten':
+        'Eingebettetes ELF ist abgeschnitten.',
+    'self_elf_ohne_tabelle':
+        'Eingebettetes ELF hat keine Programmkopftabelle.',
+    'tabelle_zu_lang':
+        'Programmkopftabelle reicht über das Dateiende hinaus.',
+    'elf_groesse':
+        'Unglaubwürdige ELF-Größe: {ist}',
+    'elf_kennung_fehlt':
+        'Keine ELF-Kennung.',
+    'elf_zu_kurz':
+        'Datei zu kurz für ein ELF.',
+    'elf_ohne_tabelle':
+        'ELF ohne Programmkopftabelle lässt sich nicht signieren.',
+    'elf_ohne_segment':
+        'ELF enthält kein signierbares Segment.',
+    'segment_zu_lang':
+        'Segment {nummer} reicht über das Dateiende hinaus.',
+    'titel_id':
+        'Ungültige Title-ID: {title_id}',
+    'ausgabe_im_spiel':
+        'Der Ausgabeordner liegt im Spielordner.',
+    # Beim Signieren im Ordner (fake_signieren) und im PS4-Paket (ps4_paket_signieren).
+    'signieren_zu_gross':
+        'zu groß zum Signieren ({ist} Byte)',
+    'pfad_ausserhalb':
+        'Pfad liegt außerhalb des Ordners',
+    'ergebnis_ohne_kennung':
+        'Ergebnis hat keine SELF-Kennung.',
 }
 
 
@@ -1127,6 +1186,17 @@ def _satz(texte: "dict[str, str] | None", kennung: str, **werte) -> str:
         return vorlage.format(**werte)
     except (KeyError, IndexError, ValueError):
         return MELDUNGEN[kennung].format(**werte)
+
+
+def _grund(texte: "dict[str, str] | None", exc: BackportFehler) -> str:
+    """Der Satz eines :class:`BackportFehler` in der Sprache von ``texte`` (ohne ``art``: sein Text)."""
+    return _satz(texte, exc.art, **exc.werte) if exc.art else str(exc)
+
+
+def fehler_meldung(exc: BaseException) -> "konsole_ftp.Meldung":
+    """Fuer Listen aus ``(Datei, Grund)``: der deutsche Text samt Ausnahme - die Oberflaeche zeigt ihn ueber ``meldung_text``."""
+    return konsole_ftp.Meldung(str(exc) or type(exc).__name__, exc)
+
 
 def _libc_flags_anpassen(elf: bytes, texte: "dict[str, str] | None") -> tuple[bytes, str]:
     """Heap-Flags hinter dem libc-Patch (:func:`backport_korrektur.libc_map_flags_korrigieren`) samt Zusatztext."""
@@ -1191,7 +1261,7 @@ def datei_verarbeiten(daten: bytes, *, ziel_ps5: int, ziel_ps4: int,
     try:
         elf = self_zu_elf(daten) if war_self else daten
     except BackportFehler as exc:
-        return ERG_FEHLER, daten, _satz(texte, "entpacken_fehlgeschlagen", fehler=exc)
+        return ERG_FEHLER, daten, _satz(texte, "entpacken_fehlgeschlagen", fehler=_grund(texte, exc))
 
     try:
         aktuell_ps5, _aktuell_ps4 = sdk_lesen(elf)
@@ -1218,13 +1288,13 @@ def datei_verarbeiten(daten: bytes, *, ziel_ps5: int, ziel_ps4: int,
         try:
             ergebnis = elf_signieren(nachtrag)
         except BackportFehler as exc:
-            return ERG_FEHLER, daten, _satz(texte, "signieren_fehlgeschlagen", fehler=exc)
+            return ERG_FEHLER, daten, _satz(texte, "signieren_fehlgeschlagen", fehler=_grund(texte, exc))
         return ERG_NACHKORRIGIERT, ergebnis, bereits + nachtrag_zusatz
 
     try:
         elf, alt_ps5, _alt_ps4 = sdk_setzen(elf, ziel_ps5, ziel_ps4)
     except BackportFehler as exc:
-        return ERG_FEHLER, daten, _satz(texte, "sdk_nicht_setzbar", fehler=exc)
+        return ERG_FEHLER, daten, _satz(texte, "sdk_nicht_setzbar", fehler=_grund(texte, exc))
 
     zusatz = ""
     if libc_zusatz and ist_libc_datei:
@@ -1254,7 +1324,7 @@ def datei_verarbeiten(daten: bytes, *, ziel_ps5: int, ziel_ps4: int,
     try:
         ergebnis = elf_signieren(elf)
     except BackportFehler as exc:
-        return ERG_FEHLER, daten, _satz(texte, "signieren_fehlgeschlagen", fehler=exc)
+        return ERG_FEHLER, daten, _satz(texte, "signieren_fehlgeschlagen", fehler=_grund(texte, exc))
 
     return (ERG_GEPATCHT, ergebnis,
             f"{firmware_text(alt_ps5)} -> {firmware_text(ziel_ps5)}{zusatz}")
@@ -2625,7 +2695,7 @@ def backport_ordner_pfad(ausgabe: str, titel_id: str) -> str:
     """
     kennung = str(titel_id or "").strip()
     if not _TITEL_ID_FORM.fullmatch(kennung):
-        raise BackportFehler(f"Ungueltige Title-ID: {titel_id!r}")
+        raise BackportFehler.aus("titel_id", title_id=repr(titel_id))
     return os.path.join(str(ausgabe or ""), BACKPORTS_ORDNER, kennung)
 
 
@@ -2662,7 +2732,7 @@ def einfuegen_ordner_pfad(ausgabe: str, titel_id: str, firmware: int) -> str:
     """
     kennung = str(titel_id or "").strip()
     if not _TITEL_ID_FORM.fullmatch(kennung):
-        raise BackportFehler(f"Ungueltige Title-ID: {titel_id!r}")
+        raise BackportFehler.aus("titel_id", title_id=repr(titel_id))
     return os.path.join(str(ausgabe or ""), f"{kennung} Backport FW{int(firmware)}")
 
 
@@ -2712,7 +2782,7 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
     spiel = os.path.normcase(os.path.abspath(str(spielordner)))
     wurzel = os.path.normcase(os.path.abspath(ziel))
     if wurzel == spiel or wurzel.startswith(spiel + os.sep):
-        raise BackportFehler("Der Ausgabeordner liegt im Spielordner.")
+        raise BackportFehler.aus("ausgabe_im_spiel")
 
     def _meld(text: str) -> None:
         if melde is not None:
@@ -2793,7 +2863,7 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
             # Wie bei jeder anderen Fehlerstelle dieser Funktion zaehlt der Fehler mit - bis zum 03.12.2026 stand er nur in
             # ``fehlermeldungen``, und die Fertigmeldung sagte "0 Fehler" (stille-3).
             ergebnis["fehler"] += 1
-            ergebnis["fehlermeldungen"].append(("sce_sys/param.json", str(exc)))
+            ergebnis["fehlermeldungen"].append(("sce_sys/param.json", fehler_meldung(exc)))
 
     # Eigene fakelib des Spiels zuerst (fakelib2 vor fakelib: das spaetere gewinnt), dann der Satz der Firmware.
     bib = os.path.join(ziel, fakelib_name)

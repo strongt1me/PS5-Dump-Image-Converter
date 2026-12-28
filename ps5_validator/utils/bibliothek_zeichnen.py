@@ -136,6 +136,23 @@ def lesbar_auf(text: str, fuellung: str, richtung: str, mindest: float = 4.5) ->
     return fuellung
 
 
+def lesbare_farbe(farbe: str, grund: str, mindest: float = 4.5) -> str:
+    """Zieht ``farbe`` so weit vom ``grund`` weg, bis sie als Schrift darauf lesbar ist - zu Weiss oder zu Schwarz.
+
+    Gegenstueck zu ``lesbar_auf``: Dort weicht die Flaeche, hier die Schrift. Gedacht fuer Farben, die eigentlich
+    Flaechen faerben (das Rot der Fehlerknoepfe) und an einer Stelle als Schrift oder Zeichen dienen. Wer schon
+    genug Kontrast hat, bleibt unveraendert; der Farbton bleibt erkennbar, weil nur aufgehellt oder abgedunkelt wird.
+    """
+    if kontrastverhaeltnis(farbe, grund) >= mindest:
+        return farbe
+    richtung = "#FFFFFF" if kontrastverhaeltnis("#FFFFFF", grund) >= kontrastverhaeltnis("#000000", grund) else "#000000"
+    for _ in range(48):
+        farbe = mischen(farbe, richtung, 0.06)
+        if kontrastverhaeltnis(farbe, grund) >= mindest:
+            return farbe
+    return richtung
+
+
 def streifenfarben(bild: "Image.Image", streifen: int = 0) -> tuple[str, ...]:
     """Die Mittelfarben senkrechter Streifen eines Ausschnitts.
 

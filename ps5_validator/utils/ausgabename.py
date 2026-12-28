@@ -215,8 +215,16 @@ def rendern(vorlage: str, werte: Mapping[str, str]) -> str:
     return "".join(t for _, t in stuecke[anfang:ende])
 
 
+#: Laenger nimmt Dump Forge den Namen eines Pakets nicht an (``pkg_quelle.STAMM_GRENZE``, ein Test haelt beide gleich).
+GRENZE_PAKET = 63
+
+
 def grenze_fuer(zielformat: str) -> int | None:
-    """Die Hoechstlaenge des Namens ohne Endung fuer dieses Zielformat, oder ``None`` (Ordner, PKG: keine)."""
+    """Die Hoechstlaenge des Namens ohne Endung fuer dieses Zielformat, oder ``None`` (Ordner: keine)."""
+    if zielformat == "pkg":
+        # Ohne Grenze hier schnitt ``pkg_quelle.stamm_kuerzen`` den fertigen Namen hinten ab, samt Title-ID: Zwei Fassungen eines Spiels
+        # mit langem Titel ergaben denselben Namen, die zweite wurde uebersprungen (Gesamtpruefung 28.12.2026).
+        return GRENZE_PAKET
     return vorabpruefung.name_max(zielformat) if zielformat in vorabpruefung.ABBILD_FORMATE else None
 
 

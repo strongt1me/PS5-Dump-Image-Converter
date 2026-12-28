@@ -349,6 +349,23 @@ class FensterTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(quelle, "sce_sys", "param.json")))
             self.assertEqual("", self.app._validate_source_path(quelle, "pack_folder"))
 
+    def test_mit_zwei_spielen_im_zip_bleibt_das_archiv_nach_erfolg_liegen(self) -> None:
+        """Beide Wege des Fensters (Schattenordner und entpackt) merken, was neben dem gewaehlten Spiel im Archiv liegt."""
+        from unittest import mock
+        for strom in (True, False):
+            with self.subTest(strom=strom), tempfile.TemporaryDirectory() as t:
+                archiv = self._zip(t)
+                with zipfile.ZipFile(archiv, "a") as z:
+                    z.writestr("PPSA09999/sce_sys/param.json", "{}")
+                    z.writestr("PPSA09999/eboot.bin", b"ELF")
+                self.app.source_path.set("")
+                with mock.patch.object(self.haupt.PS5ConverterGUI, "_archiv_strom_gewaehlt", return_value=strom):
+                    self.app._archiv_als_quelle(str(archiv))
+                    self._warten()
+                ordner = self.app._archiv_ordner
+                self.addCleanup(lambda ordner=ordner: __import__("shutil").rmtree(ordner, ignore_errors=True))
+                self.assertEqual("archiv_mehr", self.app._quelle_loeschen_sperre(str(archiv), str(Path(t) / "x.exfat")))
+
     def test_beenden_waehrend_des_entpackens_fragt_haelt_an_und_raeumt_weg(self) -> None:
         """Gesamtpruefung 23.11.2026: Schliessen waehrend des Entpackens kam ohne Rueckfrage durch, 7-Zip lief weiter, der halbe
         Entpackordner blieb liegen. Jetzt zaehlt das Entpacken als laufende Arbeit (Rueckfrage beim Beenden), ``on_closing`` setzt

@@ -48,6 +48,15 @@ VERZEICHNIS_MAX = 256 << 20
 MAX_TIEFE = 256
 
 
+def soll_groesse(superblock: bytes) -> int:
+    """Wie viele Bytes das Abbild nach seinem Superblock haben muss (``fs_size`` mal ``fs_fsize``); 0, wenn er nichts Brauchbares nennt."""
+    if len(superblock) < SUPERBLOCK_GROESSE or struct.unpack_from("<I", superblock, MAGIC_OFFSET)[0] != UFS2_MAGIC:
+        return 0
+    fragment = struct.unpack_from("<i", superblock, 52)[0]
+    anzahl = struct.unpack_from("<q", superblock, 1080)[0]
+    return anzahl * fragment if fragment > 0 and anzahl > 0 else 0
+
+
 class Ufs2Fehler(ValueError):
     """Das Abbild ist kein lesbares UFS2 oder in sich widerspruechlich."""
 
@@ -59,6 +68,8 @@ class Ufs2Inode:
     groesse: int
     direkt: tuple
     indirekt: tuple
+    #: Aenderungszeit (``di_mtime``, Sekunden seit 1970).
+    mtime: int = 0
 
     @property
     def ist_verzeichnis(self) -> bool:
@@ -71,11 +82,12 @@ class Ufs2Inode:
 
 @dataclass(frozen=True)
 class Ufs2Eintrag:
-    """Eine Datei im Abbild: Pfad (mit ``/``, ohne Wurzel), Inode-Nummer und Groesse."""
+    """Eine Datei im Abbild: Pfad (mit ``/``, ohne Wurzel), Inode-Nummer, Groesse und Aenderungszeit (Sekunden seit 1970)."""
 
     rel: str
     inode: int
     groesse: int
+    mtime: int = 0
 
 
 @dataclass
@@ -154,7 +166,7 @@ class Ufs2Leser:
         groesse = struct.unpack_from("<Q", blob, 16)[0]
         direkt = struct.unpack_from("<12q", blob, 112)
         indirekt = struct.unpack_from("<3q", blob, 208)
-        return Ufs2Inode(nummer, modus, groesse, direkt, indirekt)
+        return Ufs2Inode(nummer, modus, groesse, direkt, indirekt, struct.unpack_from("<q", blob, 40)[0])
 
     # -- Dateiinhalt ----------------------------------------------------------------------------------------------------------
 
@@ -395,7 +407,7 @@ class Ufs2Leser:
                         if summe > 2 * self._ende:
                             raise Ufs2Fehler("%s (Inode %d): die Dateien nennen zusammen %d Bytes bei einem Abbild von %d Bytes - "
                                              "unplausibel (wiederholte Blockzeiger)" % (pfad, ino, summe, self._ende))
-                    ergebnis.dateien.append(Ufs2Eintrag(pfad, ino, kind.groesse))
+                    ergebnis.dateien.append(Ufs2Eintrag(pfad, ino, kind.groesse, kind.mtime))
                 else:
                     ergebnis.uebersprungen.append(pfad)        # Verweis, Geraet, Pipe, Socket
         ergebnis.dateien.sort(key=lambda e: e.rel)

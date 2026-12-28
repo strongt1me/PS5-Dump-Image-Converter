@@ -306,7 +306,7 @@ python PS5ImageConverter_Pro_FINAL_revised.py --cli --task 1 \
 | `--task N` | tâche 1–6 ou 8 (la tâche 7, PKG / FPKG, n'a pas de ligne de commande) |
 | `--source CHEMIN` | chemin source ; plusieurs uniquement pour la tâche 5 ; un paquet PS4 ou PS5 (`.pkg`) uniquement pour les tâches 5 et 6 |
 | `--dest CHEMIN` | dossier cible (inutile pour la tâche 8) |
-| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (paquet PS5, uniquement tâches 5 et 6, pas à partir d'un paquet) |
+| `--format …` | `folder`, `ffpfsc`, `ffpfs`, `exfat`, `ffpkg`, `pkg` (paquet PS5, à partir d'un jeu PS4 un paquet PS4 ; uniquement tâches 5 et 6, pas à partir d'un paquet) |
 | `--temp CHEMIN` | remplacer le dossier de travail |
 | `--yes` | confirmer automatiquement les questions |
 | `--quiet` | ne pas répercuter le journal sur stdout |
@@ -426,7 +426,7 @@ Les différences se trouvent ici :
 | Domaine | Linux et macOS |
 | --- | --- |
 | Lire et créer des `.ffpkg` | Disponible – le programme lit et écrit les `.ffpkg` avec son propre lecteur et écrivain UFS2, sans UFS2Tool. Là où la conversion sans dossier intermédiaire ne s'applique pas, UFS2Tool est utilisé : il est fourni pour Windows, Linux et macOS (Intel et Apple Silicon) ; la lecture se fait via `UFS2Tool extract`, la création via `newfs`/`makefs`. Seul le montage via le pilote Dokan n'existe que sous Windows. |
-| PS4 PKG Dump & Image Converter | OrbisPkgTool n'existe que comme programme Windows. Il y extrait les paquets PS4 vers le dossier de dump et fusionne base, mise à jour et DLC ; sans cet outil, il reste ffpfsc et exFAT, qui sont construits directement à partir des paquets via PS4 FFPFSC – aussi dans les tâches 5 et 6, où un paquet PS4 ne devient donc un dossier de dump que sous Windows. La collection, les détails, la recherche de mises à jour et l'envoi fonctionnent partout. |
+| PS4 PKG (tâche 7 – PKG / FPKG) | OrbisPkgTool n'existe que comme programme Windows. Il y extrait les paquets PS4 vers le dossier de dump et fusionne base, mise à jour et DLC ; sans cet outil, il reste ffpfsc et exFAT, qui sont construits directement à partir des paquets via PS4 FFPFSC – aussi dans les tâches 5 et 6, où un paquet PS4 ne devient donc un dossier de dump que sous Windows. La collection, les détails, la recherche de mises à jour et l'envoi fonctionnent partout. |
 | Solutions de remplacement d'OSFMount | Non disponible ; les voies natives MkPFS/exFAT sont entièrement présentes. |
 | Droits élevés | Non nécessaires. |
 | Paramètres | `~/.config/PS5ImageConverterPro/` ou `~/Library/Application Support/PS5ImageConverterPro/` |
@@ -483,8 +483,8 @@ consultables dans la fenêtre **CRÉDITS** – à vérifier avant toute redistri
 ## Crédits
 
 - **PSBrew / Renan Barreto** ([@RenanGBarreto](https://github.com/RenanGBarreto)) – [MkPFS](https://github.com/PSBrew/MkPFS), le moteur PFS de ce programme
-- **SvenGDK et contributeurs** – [UFS2Tool](https://github.com/SvenGDK/UFS2Tool) et **LibProsperoPkg**, l'outil derrière « Lire l'en-tête du paquet » dans « PS4 PKG Dump & Image Converter »
-- **pearlxcore** – [OrbisPkgTool](https://github.com/pearlxcore/OrbisPkgTool) (MIT), le moteur derrière « PS4 PKG Dump & Image Converter » ; l'idée de la fenêtre vient de PS4 PKG Tool, dont aucun code n'a été repris
+- **SvenGDK et contributeurs** – [UFS2Tool](https://github.com/SvenGDK/UFS2Tool) et **LibProsperoPkg**, l'outil derrière « Lire l'en-tête du paquet » dans « PS4 PKG (tâche 7 – PKG / FPKG) »
+- **pearlxcore** – [OrbisPkgTool](https://github.com/pearlxcore/OrbisPkgTool) (MIT), le moteur derrière « PS4 PKG (tâche 7 – PKG / FPKG) » ; l'idée de la fenêtre vient de PS4 PKG Tool, dont aucun code n'a été repris
 - **PS4 FFPFSC** – paquets PS4 vers `.ffpfsc` (GPL-3.0-or-later)
 - **andy-man** – [PS5 Wee Tools](https://github.com/andy-man/ps5-wee-tools), outil pour la mémoire flash NOR de la console (GPL-3.0), sous AUTRES OUTILS
 - **kerrdec97** – [ps5-exfat-builder](https://github.com/kerrdec97/ps5-exfat-builder), travaux préparatoires et source d'inspiration

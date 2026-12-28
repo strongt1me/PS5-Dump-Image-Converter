@@ -417,7 +417,7 @@ footer b{color:#fff}
         <li>Pendant que l'assistant d'enregistrement modifie ou rétablit ShadowMount+, <b style="color:#fff">le jeu ne doit pas être en cours d'exécution</b> – sinon, jusqu'à ShadowMount+ 1.7 alpha13fix1, celui-ci en retire les overlays ; à partir de 1.7beta1, les nouvelles valeurs ne prennent effet qu'au prochain démarrage.</li>
         <li>eboot.bin, les fichiers PRX/SPRX, les index et les dossiers système ne sont jamais empaquetés ni retirés automatiquement.</li>
         <li>L'index, le fichier runtime et tous les volumes vont toujours dans l'image comme <b style="color:#fff">un seul ensemble solidaire</b> – ne jamais remplacer l'un de ces fichiers isolément.</li>
-        <li>L'AMPR EMU Manager (vue CONSOLE) ne construit des volumes d'Asset Pack que sur un clic explicite sur son bouton (« Créer l'Asset-Pack ») et n'en retire jamais ; ils naissent d'eux-mêmes lors de la création d'une image (tâches 1 à 6, aussi la tâche 7, PKG / FPKG) avec la méthode « Asset Pack ».</li>
+        <li>L'AMPR EMU Manager (vue CONSOLE) ne construit aucun volume d'Asset Pack et n'en retire aucun. Après coup, la fenêtre 11. Asset Pack les crée avec EMPAQUETER… (zstd) ; ils naissent d'eux-mêmes lors de la création d'une image (tâches 1 à 6, aussi la tâche 7, PKG / FPKG) avec la méthode « Asset Pack ».</li>
       </ul>
     </div>
   </section>

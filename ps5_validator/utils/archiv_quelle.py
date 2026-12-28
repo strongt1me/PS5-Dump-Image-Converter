@@ -26,8 +26,9 @@ import time
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
+from ps5_validator.utils.authenticode import im_suchpfad
 from ps5_validator.utils.dlc_emu import ist_dlc_ordnername
 
 try:                                                    # ZIP-Methode 93 (Zstandard): ab Python 3.14 in ``zipfile``
@@ -54,8 +55,7 @@ def _platz_pruefen(ziel: str, benoetigt: int, reserve: int) -> None:
     except OSError:
         return                       # nicht pruefbar - dann gilt die Pruefung des Aufrufers
     if frei - benoetigt < reserve:
-        raise ArchivFehler("Zu wenig Platz auf dem Ziellaufwerk: %d Byte frei, %d Byte muessten entpackt werden "
-                           "(%d Byte bleiben mindestens frei)" % (frei, benoetigt, reserve))
+        raise ArchivFehler.aus("archiv_platz", frei=frei, noetig=benoetigt, reserve=reserve)
 
 
 #: So lange darf das Lesen des Verzeichnisses eines Archivs dauern (Sekunden), bevor die entpackte Groesse als unbekannt gilt.
@@ -115,8 +115,40 @@ def entpackte_groesse(archiv: str, wurzeln: "list[str] | None" = None, popen_ext
     return summe_aus_liste(b"".join(ende).decode("utf-8", errors="replace"))
 
 
+#: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokolldatei). Die Oberflaeche bildet den Satz ueber ``konsole_ftp.fehler_text`` aus
+#: ``ftp.fehler.<kennung>`` (bis 28.12.2026 stand er in jeder Sprache deutsch im Fenster). ``{grund}``/``{ausgabe}`` sind der rohe
+#: Text von ``zipfile``, Betriebssystem oder 7-Zip.
+SAETZE = {
+    "archiv_platz": "Zu wenig Platz auf dem Ziellaufwerk: {frei} Byte frei, {noetig} Byte muessten entpackt werden "
+                    "({reserve} Byte bleiben mindestens frei)",
+    "archiv_abgebrochen": "abgebrochen",
+    "archiv_pfad": "Unzulaessiger Pfad im Archiv: {pfad}",
+    "archiv_kein_zip": "Kein gueltiges ZIP-Archiv: {grund}",
+    "archiv_zip_defekt": "ZIP nicht entpackbar: {grund}",
+    "archiv_7zip_start": "7-Zip laesst sich nicht starten: {grund}",
+    "archiv_7zip_meldet": "7-Zip meldet Fehler (Code {code}): {ausgabe}",
+    "archiv_7zip_fehlt": "7-Zip nicht gefunden",
+    "archiv_kein_archiv": "Kein Archiv: {pfad}",
+    "archiv_verweis": "Unzulaessige Verknuepfung im Archiv: {pfad} -> {ziel}",
+    "archiv_passwort": "Das Archiv ist verschluesselt und kein bekanntes Passwort passt",
+}
+
+
 class ArchivFehler(Exception):
-    """Entpacken gescheitert; die Meldung ist fuer das Protokoll gedacht."""
+    """Entpacken gescheitert; die Meldung ist fuer das Protokoll gedacht (``art``/``werte`` wie bei ``konsole_ftp.FtpFehler``)."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "ArchivFehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
 
 
 class PasswortFehler(ArchivFehler):
@@ -141,6 +173,141 @@ def ist_archiv(pfad: str) -> bool:
     return os.path.isfile(pfad) and os.path.splitext(pfad)[1].lower() in ENDUNGEN
 
 
+#: Ein Teil eines mit 7-Zip geteilten Archivs: ``spiel.7z.001``, ``spiel.zip.002`` ...
+_TEILARCHIV = re.compile(r"\.(7z|zip)\.\d{3}$", re.IGNORECASE)
+
+
+def ist_teilarchiv(pfad: str) -> bool:
+    """Ob ``pfad`` nach seinem Namen ein Teil eines geteilten Archivs ist (``spiel.7z.001``).
+
+    Solche Teile nimmt das Programm nicht als Quelle. Ohne eigene Meldung hiess es nur "kein Ordner" oder "kein Archiv"
+    (Gesamtpruefung 28.12.2026). Mehrteilige ``.rar`` gehoeren nicht dazu: Ihr erster Teil endet auf ``.rar`` und geht ueber 7-Zip.
+    """
+    return bool(_TEILARCHIV.search(os.path.basename(pfad))) and os.path.isfile(pfad)
+
+
+#: Baende eines mehrteiligen RAR. Neue Zaehlung: ``spiel.part1.rar``, ``spiel.part2.rar`` ... (auch ``part01``); alte Zaehlung:
+#: ``spiel.rar``, dann ``spiel.r00``, ``spiel.r01`` ... (nach ``r99`` folgt ``s00``).
+_RAR_NEU = re.compile(r"^(?P<stamm>.+)\.part(?P<nr>\d+)\.rar$", re.IGNORECASE)
+_RAR_ALT = re.compile(r"^(?P<stamm>.+)\.[r-z]\d\d$", re.IGNORECASE)
+
+
+def _rar_band(pfad: str) -> "bool | None":
+    """Sagt der Archivkopf, dass ``pfad`` ein Band eines mehrteiligen RAR ist?
+
+    ``False`` auch fuer alles, was kein RAR ist. ``None``: ein RAR, dessen Kopf sich nicht lesen laesst (RAR 5 mit verschluesselten
+    Koepfen) - dann entscheidet der Name. Gemessen am 28.12.2026 an Baenden aus RAR 6.24: RAR 5 fuehrt das Merkmal in den
+    Archiv-Flags (Bit 0), RAR 4 in den Flags des Hauptkopfs (``MHD_VOLUME``, Bit 0).
+    """
+    try:
+        with open(pfad, "rb") as datei:
+            kopf = datei.read(64)
+    except OSError:
+        return False
+    if kopf.startswith(b"Rar!\x1a\x07\x01\x00"):                           # RAR 5: Kennung, CRC32, dann Zahlen wechselnder Laenge
+        stelle = 12
+
+        def _zahl() -> int:
+            nonlocal stelle
+            wert = schritt = 0
+            while stelle < len(kopf):
+                byte = kopf[stelle]
+                stelle += 1
+                wert |= (byte & 0x7F) << schritt
+                schritt += 7
+                if not byte & 0x80:
+                    return wert
+            return -1
+
+        _groesse, art, kopf_flags = _zahl(), _zahl(), _zahl()
+        if art != 1 or kopf_flags < 0:                                        # Art 4 = Verschluesselungskopf: Archivkopf nicht lesbar
+            return None
+        if kopf_flags & 0x01:
+            _zahl()                                                           # Groesse des Zusatzbereichs
+        if kopf_flags & 0x02:
+            _zahl()                                                           # Groesse des Datenbereichs
+        flags = _zahl()
+        return None if flags < 0 else bool(flags & 0x01)
+    if kopf.startswith(b"Rar!\x1a\x07\x00") and len(kopf) >= 12 and kopf[9] == 0x73:
+        return bool(int.from_bytes(kopf[10:12], "little") & 0x0001)          # RAR 4: CRC (2), Art 0x73, Flags (2)
+    return False
+
+
+def _im_ordner(ordner: str) -> "list[str]":
+    try:
+        return os.listdir(ordner or ".")
+    except OSError:
+        return []
+
+
+def rar_erster_teil(pfad: str) -> str:
+    """Zu einem spaeteren Band eines mehrteiligen RAR der Pfad des ersten - ``""``, wenn ``pfad`` kein spaeteres Band ist.
+
+    ``spiel.part2.rar`` -> ``spiel.part1.rar``, ``spiel.r00`` -> ``spiel.rar``. 7-Zip liest ein mehrteiliges RAR nur vom ersten Band aus;
+    mit einem spaeteren scheiterte das Entpacken mit "Headers Error" (gemessen 28.12.2026). Der Name allein genuegt nicht: Die Datei
+    muss nach ihrem Kopf ein Band sein (bei der neuen Zaehlung auch ein RAR mit verschluesselten Koepfen).
+    """
+    ordner, name = os.path.split(pfad)
+    neu = _RAR_NEU.match(name)
+    if neu:
+        if int(neu.group("nr")) <= 1 or _rar_band(pfad) is False:
+            return ""
+        erster = "%s.part%s.rar" % (neu.group("stamm"), "1".zfill(len(neu.group("nr"))))
+    elif _RAR_ALT.match(name) and _rar_band(pfad) is True:
+        erster = name[:-4] + ".rar"
+    else:
+        return ""
+    vorhanden = {os.path.normcase(anderer): anderer for anderer in _im_ordner(ordner)}
+    return os.path.join(ordner, vorhanden.get(os.path.normcase(erster), erster))
+
+
+def rar_weitere_teile(pfad: str) -> "list[str]":
+    """Die uebrigen Baende des mehrteiligen RAR, dessen erster Teil ``pfad`` ist - leer bei einem einteiligen Archiv.
+
+    Fuer "Quelle nach Erfolg loeschen": Bis zum 28.12.2026 verschwand nur der erste Teil, die uebrigen blieben nutzlos liegen
+    (gemessen). Gezaehlt wird nur, was im selben Ordner liegt, dem Namen nach zum selben Archiv gehoert und nach seinem Kopf selbst
+    ein Band ist; ist schon ``pfad`` nach seinem Kopf keines, gibt es keine.
+    """
+    ordner, name = os.path.split(pfad)
+    erster = _rar_band(pfad)
+    if not name.lower().endswith(".rar") or erster is False:
+        return []
+    neu = _RAR_NEU.match(name)
+    if neu and int(neu.group("nr")) != 1:
+        return []                                                             # ein spaeteres Band ist nicht der Anfang eines Archivs
+    if not neu and erster is not True:
+        return []                                                             # alte Zaehlung gibt es nur mit lesbarem Kopf (RAR 4)
+    stamm = os.path.normcase(neu.group("stamm") if neu else name[:-4])
+    teile = []
+    for anderer in _im_ordner(ordner):
+        if neu:
+            treffer = _RAR_NEU.match(anderer)
+            if not treffer or os.path.normcase(treffer.group("stamm")) != stamm or int(treffer.group("nr")) <= 1:
+                continue
+            rang = int(treffer.group("nr"))
+        else:
+            if not _RAR_ALT.match(anderer) or os.path.normcase(anderer[:-4]) != stamm:
+                continue
+            rang = (ord(anderer[-3].lower()) - ord("r")) * 100 + int(anderer[-2:])
+        voll = os.path.join(ordner, anderer)
+        band = _rar_band(voll) if os.path.isfile(voll) else False
+        if band is True or (band is None and neu):
+            teile.append((rang, voll))
+    return [voll for _rang, voll in sorted(teile)]
+
+
+def ohne_folgeteile(pfade: "list[str]") -> "list[str]":
+    """``pfade`` ohne die spaeteren Baende, deren erster Teil auch in der Liste steht: Alle Teile zusammen gewaehlt sind ein Archiv."""
+    da = {os.path.normcase(os.path.abspath(pfad)) for pfad in pfade}
+    bleiben = []
+    for pfad in pfade:
+        erster = rar_erster_teil(pfad)
+        if erster and os.path.normcase(os.path.abspath(erster)) in da:
+            continue
+        bleiben.append(pfad)
+    return bleiben
+
+
 def _unterordner() -> str:
     if sys.platform == "win32":
         return "windows"
@@ -162,7 +329,7 @@ def siebenzip_suchen(wurzeln: list[str] | None = None) -> str:
             return kandidat
     namen = ("7z", "7zz", "7zzs") if sys.platform != "win32" else ("7z",)
     for name in namen:
-        gefunden = shutil.which(name)
+        gefunden = im_suchpfad(name)
         if gefunden:
             return gefunden
     if sys.platform == "win32":
@@ -218,6 +385,56 @@ def spielwurzel(ordner: str) -> str:
     if treffer:
         return os.path.join(ordner, *sorted(treffer)[0][2].split("/"))
     return ordner
+
+
+#: Was ein Packprogramm, das Betriebssystem oder die Szene dazulegt: Das vermisst niemand, wenn das Archiv geloescht wird.
+_BEIWERK_NAMEN = ("thumbs.db", "desktop.ini", ".ds_store")
+_BEIWERK_ENDUNGEN = (".nfo", ".diz", ".sfv", ".md5", ".sha1", ".sha256", ".url", ".txt")
+_KENNDATEIEN = ("sce_sys/param.json", "sce_sys/param.sfo")
+
+
+def _ist_beiwerk(name: str) -> bool:
+    klein = name.lower()
+    datei = klein.rsplit("/", 1)[-1]
+    return (datei in _BEIWERK_NAMEN or datei.startswith("._") or datei.endswith(_BEIWERK_ENDUNGEN)
+            or "__macosx" in klein.split("/"))
+
+
+def neben_dem_spiel_namen(namen: "Iterable[str]", wurzel: str) -> "tuple[list[str], int]":
+    """Was ausser dem Spiel unter ``wurzel`` noch im Archiv liegt: ``(Ordner weiterer Spiele, Zahl der uebrigen Dateien)``.
+
+    ``namen`` sind die Eintraege mit ``/``, ``wurzel`` der Ordner des umgewandelten Spiels (``""`` = das Spiel liegt an der Wurzel, dann
+    gehoert alles dazu). Umgewandelt wird immer nur EIN Spiel je Archiv (:func:`spielwurzel`). "Quelle nach Erfolg loeschen" entfernte
+    trotzdem das ganze Archiv, samt dem zweiten Spiel und allem anderen darin (Gesamtpruefung 28.12.2026, gemessen).
+    """
+    vorne = wurzel.strip("/") + "/"
+    if vorne == "/":
+        return [], 0
+    rest = [n for n in (str(name).replace("\\", "/") for name in namen)
+            if n and not n.endswith("/") and not n.startswith(vorne) and not _ist_beiwerk(n)]
+    spiele: "set[str]" = set()
+    for name in rest:
+        for kenndatei in _KENNDATEIEN:
+            if name.lower().endswith("/" + kenndatei):
+                ordner = name[:-len(kenndatei) - 1]
+                if not ist_dlc_ordnername(ordner.rsplit("/", 1)[-1]):
+                    spiele.add(ordner)
+    uebrige = sum(1 for name in rest if not any(name.startswith(ordner + "/") for ordner in spiele))
+    return sorted(spiele), uebrige
+
+
+def neben_dem_spiel(ordner: str, wurzel: str) -> "tuple[list[str], int]":
+    """Wie :func:`neben_dem_spiel_namen`, fuer ein entpacktes Archiv: ``ordner`` ist der Entpackordner, ``wurzel`` das Spiel darin."""
+    rel = os.path.relpath(wurzel, ordner).replace(os.sep, "/")
+    if rel == ".":
+        return [], 0
+    namen: "list[str]" = []
+    for pfad, unter, dateien in os.walk(ordner):
+        hier = os.path.relpath(pfad, ordner).replace(os.sep, "/")
+        vorne = "" if hier == "." else hier + "/"
+        unter[:] = [u for u in unter if vorne + u != rel]       # das Spiel selbst (oft Zehntausende Dateien) nicht mitlesen
+        namen.extend(vorne + d for d in dateien)
+    return neben_dem_spiel_namen(namen, rel)
 
 
 def zip_ist_aes(archiv: str) -> bool:
@@ -293,7 +510,7 @@ def _zip_datei_stroemen(z: zipfile.ZipFile, info: zipfile.ZipInfo, ziel_pfad: st
     with z.open(info, pwd=kennwort) as quelle, open(ziel_pfad, "wb") as ziel:
         while True:
             if abbruch and abbruch():
-                raise ArchivFehler("abgebrochen")
+                raise ArchivFehler.aus("archiv_abgebrochen")
             block = quelle.read(_STROM_STUECK)
             if not block:
                 break
@@ -315,10 +532,10 @@ def _zip_entpacken(archiv: str, ziel: str, melden: _Melder | None, abbruch: Call
             letzte = -1
             for i, info in enumerate(eintraege, 1):
                 if abbruch and abbruch():
-                    raise ArchivFehler("abgebrochen")
+                    raise ArchivFehler.aus("archiv_abgebrochen")
                 ziel_pfad = os.path.realpath(os.path.join(ziel_abs, info.filename))
                 if ziel_pfad != ziel_abs and not ziel_pfad.startswith(ziel_abs + os.sep):
-                    raise ArchivFehler("Unzulaessiger Pfad im Archiv: %s" % info.filename)
+                    raise ArchivFehler.aus("archiv_pfad", pfad=info.filename)
                 if not info.is_dir() and info.file_size >= _STROM_AB and _name_schlicht(info.filename):
                     _zip_datei_stroemen(z, info, ziel_pfad, kennwort, abbruch)
                 else:
@@ -328,14 +545,14 @@ def _zip_entpacken(archiv: str, ziel: str, melden: _Melder | None, abbruch: Call
                     letzte = prozent
                     melden("%d%%" % prozent)
     except zipfile.BadZipFile as exc:
-        raise ArchivFehler("Kein gueltiges ZIP-Archiv: %s" % exc) from exc
+        raise ArchivFehler.aus("archiv_kein_zip", grund=exc) from exc
     except RuntimeError as exc:
         # zipfile meldet "File ... is encrypted, password required" bzw. "Bad password for file ..."
         if "password" in str(exc).lower():
             raise PasswortFehler(str(exc)) from exc
-        raise ArchivFehler("ZIP nicht entpackbar: %s" % exc) from exc
+        raise ArchivFehler.aus("archiv_zip_defekt", grund=exc) from exc
     except (OSError, zlib.error, lzma.LZMAError, EOFError, NotImplementedError, ValueError, _ZstdFehler) as exc:        # ValueError: Name nicht UTF-8 (B3)
-        raise ArchivFehler("ZIP nicht entpackbar: %s" % exc) from exc
+        raise ArchivFehler.aus("archiv_zip_defekt", grund=exc) from exc
 
 
 def _siebenzip_entpacken(archiv: str, ziel: str, programm: str, melden: _Melder | None,
@@ -354,7 +571,7 @@ def _siebenzip_entpacken(archiv: str, ziel: str, programm: str, melden: _Melder 
         prozess = subprocess.Popen(befehl, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, **(popen_extra or {}))
     except OSError as exc:
-        raise ArchivFehler("7-Zip laesst sich nicht starten: %s" % exc) from exc
+        raise ArchivFehler.aus("archiv_7zip_start", grund=exc) from exc
     if prozess_ablage is not None:
         # Wer beendet (Programmende), haelt 7-Zip damit sofort an - die Abbruchfrage unten kommt erst nach dem naechsten
         # Stueck Ausgabe, und bei einer grossen Datei schreibt 7-Zip lange nichts (Gesamtpruefung 23.11.2026).
@@ -368,7 +585,7 @@ def _siebenzip_entpacken(archiv: str, ziel: str, programm: str, melden: _Melder 
         if abbruch and abbruch():
             prozess.kill()
             prozess.wait()
-            raise ArchivFehler("abgebrochen")
+            raise ArchivFehler.aus("archiv_abgebrochen")
         # Die entpackte Groesse nennt 7-Zip vorab nicht: Waehrend des Entpackens nachsehen, ob das Laufwerk noch Platz
         # fuer die Reserve hat, und sonst anhalten, bevor es voll ist.
         jetzt = time.monotonic()
@@ -404,7 +621,7 @@ def _siebenzip_entpacken(archiv: str, ziel: str, programm: str, melden: _Melder 
         zeilen = [z.strip() for z in rest.splitlines() if z.strip()]
         if _PASSWORT_MUSTER.search(roh):
             raise PasswortFehler(" | ".join(zeilen[-4:])[:400])
-        raise ArchivFehler("7-Zip meldet Fehler (Code %d): %s" % (rc, " | ".join(zeilen[-4:])[:400]))
+        raise ArchivFehler.aus("archiv_7zip_meldet", code=rc, ausgabe=" | ".join(zeilen[-4:])[:400])
 
 
 def entpacken(archiv: str, ziel: str, *, wurzeln: list[str] | None = None, melden: _Melder | None = None,
@@ -427,7 +644,7 @@ def entpacken(archiv: str, ziel: str, *, wurzeln: list[str] | None = None, melde
     """
     endung = os.path.splitext(archiv)[1].lower()
     if endung not in ENDUNGEN or not os.path.isfile(archiv):
-        raise ArchivFehler("Kein Archiv: %s" % archiv)
+        raise ArchivFehler.aus("archiv_kein_archiv", pfad=archiv)
     Path(ziel).mkdir(parents=True, exist_ok=True)
     programm = ""
     # Ein Packverfahren, das ``zipfile`` nicht kann - AES (WinZip, 99), Deflate64, PPMd ... -, entpackt 7-Zip (Gesamtpruefung
@@ -436,7 +653,7 @@ def entpacken(archiv: str, ziel: str, *, wurzeln: list[str] | None = None, melde
     if not mit_zipfile:
         programm = siebenzip_suchen(wurzeln)
         if not programm:
-            raise ArchivFehler("7-Zip nicht gefunden")
+            raise ArchivFehler.aus("archiv_7zip_fehlt")
     # Ohne Angabe: erst ohne Passwort, dann die bekannten, dann die Liste des Anwenders. Mit Angabe nur dieses - ein falsches
     # Passwort des Anwenders soll nicht still durch ein anderes ersetzt werden, sondern ihn noch einmal fragen lassen.
     kandidaten = [passwort] if passwort else list(dict.fromkeys(["", *BEKANNTE_PASSWOERTER,
@@ -486,8 +703,7 @@ def verknuepfung_nach_aussen(ziel: str) -> None:
             if ist_link:
                 echt = os.path.realpath(eintrag.path)
                 if echt != wurzel and not echt.startswith(wurzel + os.sep):
-                    raise ArchivFehler("Unzulaessige Verknuepfung im Archiv: %s -> %s"
-                                       % (os.path.relpath(eintrag.path, ziel), echt))
+                    raise ArchivFehler.aus("archiv_verweis", pfad=os.path.relpath(eintrag.path, ziel), ziel=echt)
             elif eintrag.is_dir(follow_symlinks=False):
                 offen.append(eintrag.path)
 

@@ -25,6 +25,8 @@ import threading
 import time
 from typing import Callable
 
+from .authenticode import im_suchpfad, systembefehl
+
 IST_WINDOWS = sys.platform == "win32"
 
 #: Gemeinsame Sperre fuer alle ``mount_udf``-Einhaengungen dieses Prozesses. Wer ein Laufwerk braucht, haelt sie vom
@@ -116,7 +118,7 @@ def _gemeinsam_aushaengen(offen: "list[tuple[str, subprocess.Popen]]", frist_s: 
             time.sleep(0.25)
     if belegt:
         ende = time.monotonic() + 10.0
-        abwarten([starten(["mountvol", b + ":\\", "/D"]) for b in belegt])
+        abwarten([starten([systembefehl("mountvol"), b + ":\\", "/D"]) for b in belegt])
 
 
 def _am_programmende() -> None:
@@ -176,8 +178,7 @@ def dokanctl_pfad() -> str:
     for pfad in kandidaten:
         if os.path.isfile(pfad):
             return pfad
-    import shutil
-    return shutil.which("dokanctl") or ""
+    return im_suchpfad("dokanctl")
 
 
 def bereit_warten(mount_proc: "subprocess.Popen", laufwerk: str, *, versuche: int = 30, pause: float = 0.5,
@@ -251,7 +252,7 @@ def aushaengen(laufwerk: str, mount_proc: "subprocess.Popen | None" = None, wart
             return True
         time.sleep(0.25)
     try:
-        subprocess.run(["mountvol", buchstabe + ":\\", "/D"], timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        subprocess.run([systembefehl("mountvol"), buchstabe + ":\\", "/D"], timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=_kein_fenster())
     except (OSError, subprocess.SubprocessError):
         pass

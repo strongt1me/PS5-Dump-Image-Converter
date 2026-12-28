@@ -371,7 +371,9 @@ class FehlerTests(unittest.TestCase):
     def test_abgelehnt(self) -> None:
         offen = lambda: iter([b"x"])                              # noqa: E731
         for eintraege, text in [
-            ([("ü.bin", 1, offen)], "ASCII"),
+            ([("\ufffd.bin", 1, offen)], "UTF-8"),
+            ([("\udc80.bin", 1, offen)], "UTF-8"),
+            ([("ü" * 128, 1, offen)], "Unbrauchbar"),                      # 256 Bytes, 128 Zeichen
             ([("a/../b.bin", 1, offen)], "Unbrauchbar"),
             ([("a//b.bin", 1, offen)], "Unbrauchbar"),
             ([("a\\b.bin", 1, offen)], "Unbrauchbar"),

@@ -14,6 +14,7 @@ wird das Wurzelverzeichnis angeboten.
 """
 from __future__ import annotations
 
+import ftplib
 import sys
 import unittest
 from pathlib import Path
@@ -122,15 +123,25 @@ class UsbErkennungTests(unittest.TestCase):
         self.assertEqual(K._ps5_usb_datentraeger(_blank(), _FtpAttrappe(zeilen)),
                          ["/mnt/ext1", "/mnt/usb0", "/mnt/usb2"])
 
-    def test_fehler_beim_listen_gibt_leere_liste(self):
+    @staticmethod
+    def _kaputt(fehler):
         class Kaputt:
             def cwd(self, _p):
-                raise OSError("weg")
+                raise fehler
 
             def retrlines(self, *_a):
-                raise OSError("weg")
+                raise fehler
 
-        self.assertEqual(K._ps5_usb_datentraeger(_blank(), Kaputt()), [])
+        return Kaputt()
+
+    def test_ohne_mnt_gibt_es_keinen_datentraeger(self):
+        self.assertEqual(K._ps5_usb_datentraeger(_blank(), self._kaputt(ftplib.error_perm("550 /mnt"))), [])
+
+    def test_eine_weggebrochene_verbindung_ist_kein_fehlender_datentraeger(self):
+        """Bis zum 28.12.2026 stand dann "kein USB-Datentraeger" da, obwohl nur die Leitung weg war."""
+        for fehler in (OSError("weg"), EOFError(), ftplib.error_temp("421 Timeout")):
+            with self.subTest(fehler=type(fehler).__name__), self.assertRaises(type(fehler)):
+                K._ps5_usb_datentraeger(_blank(), self._kaputt(fehler))
 
 
 class PayloadTests(unittest.TestCase):

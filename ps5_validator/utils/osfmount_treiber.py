@@ -34,6 +34,8 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .authenticode import systembefehl
+
 logger = logging.getLogger(__name__)
 
 #: Der Dienstname aus ``osfdisk.inf`` (``AddService = osfdisk, ...``).
@@ -119,7 +121,7 @@ def _im_treiberspeicher_lesen() -> "bool | None":
     except Exception:  # noqa: BLE001
         flaggen = {}
     try:
-        lauf = subprocess.run(["pnputil", "/enum-drivers"], capture_output=True,
+        lauf = subprocess.run([systembefehl("pnputil"), "/enum-drivers"], capture_output=True,
                               timeout=20, **flaggen)
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("pnputil nicht abfragbar: %s", exc)

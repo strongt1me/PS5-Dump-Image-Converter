@@ -274,6 +274,15 @@ class AblaufTests(unittest.TestCase):
         erg = self._lauf()
         self.assertTrue(erg.ungeprueft and erg.grund)
 
+    def test_kommt_das_signierte_paket_nicht_an_seinen_platz_steht_alles_offen_da(self) -> None:
+        vorher = self.paket.read_bytes()
+        with mock.patch.object(ps.os, "replace", side_effect=PermissionError(13, "gesperrt")):
+            erg = self._lauf()
+        self.assertEqual(([], PROGRAMME, ["decrypted/eboot.bin"]), (erg.signiert, sorted(erg.offen), erg.kopien_bleiben))
+        self.assertIn("gesperrt", str(erg.grund))
+        self.assertEqual(vorher, self.paket.read_bytes())
+        self._keine_reste()
+
     def test_ein_abbruch_geht_durch_und_laesst_das_paket_stehen(self) -> None:
         vorher = self.paket.read_bytes()
         for kw in ({"abbruch": lambda: True}, {"edit_fehler": wz.Fehler("abgebrochen")}, {"inspect_fehler": wz.Fehler("abgebrochen")}):

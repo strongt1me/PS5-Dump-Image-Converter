@@ -437,7 +437,8 @@ class SeitenTests(unittest.TestCase):
         # Seit 05.10.2026 Pillen aus dem Fenster-Kit (KartenKnopf, Klasse "Canvas") statt ttk.Button.
         pfad = [k for k in _alle(zustand["detail"]) if isinstance(k, raster.KartenKnopf)
                 and str(k.cget("text")) in (self.app._t("library.btn_umbenennen"),
-                                           self.app._t("library.reveal_in_explorer_button"))]
+                                           self.app._t("library.reveal_in_explorer_button" if sys.platform == "win32"
+                                                       else "library.im_dateimanager_button"))]
         self.assertEqual(2, len(pfad))
         zustand["details"](self.eintraege[0])
         self.assertTrue(all(k.winfo_manager() == "pack" for k in pfad))

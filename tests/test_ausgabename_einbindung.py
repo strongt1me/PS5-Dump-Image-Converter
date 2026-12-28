@@ -237,7 +237,7 @@ class AusgabestellenTests(unittest.TestCase):
         m = re.search(r"    def _batch_zielname\(.*?(?=\n    def )", QUELLE, re.S)
         self.assertIn("self._ausgabe_stamm(quelle, name, zielformat)", m.group(0))
         m = re.search(r"    def _vorab_befunde_rechnen\(.*?(?=\n    def )", QUELLE, re.S)
-        self.assertIn("self._ausgabe_stamm(quelle, stamm, target_type)", m.group(0))
+        self.assertIn("self._batch_zielname(quelle, target_type)", m.group(0))
 
     def test_der_schalter_der_kommandozeile(self):
         self.assertIn('"--ausgabename", default=None, metavar="VORLAGE"', QUELLE)
@@ -302,12 +302,9 @@ class DialogTests(unittest.TestCase):
         return [str(w.cget("text")) for w in self._sammle(dlg, "Label")]
 
     def _tippen(self, dlg, eingabe, text):
-        """Setzt den Text und ruft den Behandler von <KeyRelease> - ``event_generate`` erreicht ein verborgenes Fenster nicht."""
+        """Setzt den Text - ohne Tastendruck, wie beim Einfuegen mit der Maus (Gesamtpruefung 28.12.2026)."""
         eingabe.delete(0, "end")
         eingabe.insert(0, text)
-        skript = eingabe.bind("<KeyRelease>")
-        behandler = re.search(r"\[(\S+) ", skript).group(1)
-        dlg.tk.call(behandler, "x")
         dlg.update()
 
     def test_der_abschnitt_ist_da_mit_vorgabe_und_vorschau(self):

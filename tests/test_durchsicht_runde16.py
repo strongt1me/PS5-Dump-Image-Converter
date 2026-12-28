@@ -303,7 +303,8 @@ class FfpkgBauTests(unittest.TestCase):
             if (isinstance(knoten, ast.Call) and getattr(knoten.func, "attr", "") == "get"
                     and len(knoten.args) == 2):
                 _pruefe(knoten, knoten.args[1])           # Rueckfallwert
-        self.assertEqual(3, versuche, "Die Bauversuche sind nicht mehr zu finden.")
+        # drei mit UFS2Tool, einer mit dem eigenen Schreiber (Namen ausserhalb von ASCII, Gesamtpruefung 28.12.2026)
+        self.assertEqual(4, versuche, "Die Bauversuche sind nicht mehr zu finden.")
         self.assertEqual([], funde)
 
 

@@ -824,7 +824,7 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     Werkzeug("ufs2tool", "UFS2Tool", GRUPPE_WERKZEUG, "SvenGDK/UFS2Tool", ordner="UFS2Tool-*", art=ART_HINWEIS,
              hinweis="updates.hinweis_angepasst", lokal="ordnername"),
     Werkzeug("prosperopkg", "LibProsperoPkg", GRUPPE_WERKZEUG, "SvenGDK/LibProsperoPkg", ordner="ProsperoPkg-*",
-             art=ART_HINWEIS, hinweis="updates.hinweis_angepasst", lokal="json:fassung.json:fassung"),
+             art=ART_HINWEIS, hinweis="updates.hinweis_festgelegt", lokal="json:fassung.json:fassung"),
     Werkzeug("orbispkgtool", "OrbisPkgTool", GRUPPE_WERKZEUG, "pearlxcore/OrbisPkgTool", ordner="OrbisPkgTool-*",
              art=ART_HINWEIS, hinweis="updates.hinweis_festgelegt", lokal="ordnername"),
     Werkzeug("ps5-pkg-tool", "PS5-PKG-Tool (ps5-fpkg-converter)", GRUPPE_WERKZEUG, "sub0x00001/ps5-fpkg-converter",

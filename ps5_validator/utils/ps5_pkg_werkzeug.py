@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import file_io
+from .authenticode import im_suchpfad, systembefehl
 from .plattform import temp_ordner_anlegen
 
 #: Ordner im Projekt (und im Bau), darin je Plattform ein Unterordner.
@@ -116,14 +117,14 @@ def dotnet_ordner() -> str:
     umgebung = os.environ.get("DOTNET_ROOT", "")
     if umgebung and os.path.isdir(umgebung):
         return umgebung
-    gefunden = shutil.which("dotnet")
-    if gefunden:
-        return os.path.dirname(os.path.realpath(gefunden))
     if sys.platform == "win32":
         for basis in (os.environ.get("ProgramFiles", r"C:\Program Files"),):
             kandidat = os.path.join(basis, "dotnet")
             if os.path.isfile(os.path.join(kandidat, "dotnet.exe")):
                 return kandidat
+    gefunden = im_suchpfad("dotnet")
+    if gefunden:
+        return os.path.dirname(os.path.realpath(gefunden))
     for kandidat in ("/usr/share/dotnet", "/usr/lib/dotnet", "/usr/local/share/dotnet", "/opt/homebrew/opt/dotnet/libexec"):
         if os.path.isdir(kandidat):
             return kandidat
@@ -165,7 +166,7 @@ def _beenden(prozess: subprocess.Popen) -> None:
     """Beendet den Prozess samt Kindern (das Werkzeug startet keine, die Laufzeit kann es)."""
     try:
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(prozess.pid)], capture_output=True, check=False,
+            subprocess.run([systembefehl("taskkill"), "/F", "/T", "/PID", str(prozess.pid)], capture_output=True, check=False,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             prozess.kill()
@@ -236,11 +237,14 @@ def menge_kurz(n: int) -> str:
 
 
 def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, abbruch: _Abbruch | None = None,
-           popen_extra: dict | None = None, temp: str | None = None, nachrangig: bool = False) -> tuple[int, str]:
+           popen_extra: dict | None = None, temp: str | None = None, nachrangig: bool = False,
+           einzug: bool = False) -> tuple[int, str]:
     """Startet das Werkzeug und liest seine Ausgabe zeilenweise (stdout und stderr zusammen).
 
     ``temp`` setzt zusaetzlich TMP, TEMP und TMPDIR des Werkzeugs auf diesen Ordner (``_umgebung``). ``nachrangig`` startet es mit
-    niedrigerer Prioritaet, damit der PC waehrend eines langen Laufs bedienbar bleibt.
+    niedrigerer Prioritaet, damit der PC waehrend eines langen Laufs bedienbar bleibt. Mit ``einzug`` behalten die Zeilen der
+    gesammelten Ausgabe ihre Einrueckung (der Rueckruf ``zeile`` bekommt sie weiter ohne): Dump Forge rueckt die Folgezeilen eines
+    Fehlers ein, und nur daran sind sie zu erkennen (``forge_cli._fehlertext``, 28.12.2026).
 
     Returns:
         ``(Rueckgabewert, gesamte Ausgabe)``. Bei Abbruch ``(-1, ...)``.
@@ -310,15 +314,17 @@ def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, 
                 if not stellen:
                     break
                 i = min(stellen)
-                text = _dekodieren(rest[:i]).strip()
+                ganz = _dekodieren(rest[:i])
+                text = ganz.strip()
                 rest = rest[i + 1:]
                 if text:
-                    gesammelt.append(text + "\n")
+                    gesammelt.append((ganz.rstrip() if einzug else text) + "\n")
                     if zeile:
                         zeile(text)
         if rest.strip():
-            text = _dekodieren(rest).strip()
-            gesammelt.append(text + "\n")
+            ganz = _dekodieren(rest)
+            text = ganz.strip()
+            gesammelt.append((ganz.rstrip() if einzug else text) + "\n")
             if zeile:
                 zeile(text)
         rc = prozess.wait()
@@ -777,11 +783,66 @@ def baum(werkzeug: str, paket: str, popen_extra: dict | None = None, *, passcode
     return [e for e in eintraege if isinstance(e, dict) and e.get("path")]
 
 
+def name_richtigstellen(pfad: str) -> str:
+    """Der echte Pfad zu einem, den das Werkzeug nennt - Namen aus reinem ASCII bleiben, wie sie sind.
+
+    ``PfsDirent.ReadFromStream`` (``PS5-PKG-Tool/src/LibOrbisPkg/PFS/PfsStructs.cs``) liest den Namen mit
+    ``ReadASCIINullTerminated``, ein Zeichen je Byte. Im Paket steht UTF-8: Aus ``Mädia`` wurde ``MÃ¤dia`` (gemessen,
+    Gesamtpruefung 28.12.2026). Je Name wird das zurueckgerechnet; was so kein UTF-8 ergibt, bleibt stehen.
+    """
+    def einer(name: str) -> str:
+        try:
+            return name.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            return name
+    return pfad if pfad.isascii() else "/".join(einer(name) for name in pfad.split("/"))
+
+
+def _umbenennen_ohne_ersetzen(alt: str, neu: str) -> bool:
+    """``os.rename``, aber nie ueber Vorhandenes: Zwei Ordner werden zusammengelegt, eine vorhandene Datei bleibt stehen."""
+    if not os.path.lexists(neu):
+        os.rename(alt, neu)
+        return True
+    if os.path.islink(neu) or not (os.path.isdir(alt) and os.path.isdir(neu)):
+        return False
+    if not all([_umbenennen_ohne_ersetzen(os.path.join(alt, n), os.path.join(neu, n)) for n in os.listdir(alt)]):
+        return False
+    os.rmdir(alt)
+    return True
+
+
+def namen_richtigstellen(ziel: str, pfade: "list[str] | None" = None) -> "list[str]":
+    """Gibt den entpackten Dateien und Ordnern in ``ziel`` ihre echten Namen (:func:`name_richtigstellen`), von unten nach oben.
+
+    ``pfade``: die Pfade, wie das Werkzeug sie nennt - nur sie werden angefasst. ``None``: alles in ``ziel`` (es gab keine Liste).
+
+    Returns:
+        Die Pfade, die ihren falschen Namen behalten haben (es gibt den richtigen schon, oder das System lehnt ab).
+    """
+    if pfade is None:
+        pfade = [os.path.relpath(os.path.join(stamm, name), ziel).replace(os.sep, "/")
+                 for stamm, unter, namen in os.walk(ziel) for name in (*unter, *namen)]
+    falsch: set[str] = set()
+    for pfad in pfade:
+        teile = pfad.strip("/").split("/")
+        falsch.update("/".join(teile[:n + 1]) for n, name in enumerate(teile) if name_richtigstellen(name) != name)
+    geblieben: list[str] = []
+    for pfad in sorted(falsch, key=lambda p: (-p.count("/"), p)):
+        alt = os.path.join(ziel, *pfad.split("/"))
+        try:
+            if os.path.lexists(alt) and not _umbenennen_ohne_ersetzen(
+                    alt, os.path.join(os.path.dirname(alt), name_richtigstellen(os.path.basename(alt)))):
+                geblieben.append(pfad)
+        except OSError:
+            geblieben.append(pfad)
+    return geblieben
+
+
 def mitglieder_extrahieren(werkzeug: str, paket: str, ziel: str, pfade: "list[str]", *,
                             passcode: str = "", zeile: "_Zeile | None" = None,
                             abbruch: "_Abbruch | None" = None,
                             popen_extra: "dict | None" = None,
-                            arbeitsordner: str | None = None) -> None:
+                            arbeitsordner: str | None = None) -> "list[str]":
     """Entpackt nur die genannten Pfade aus dem Paket (``extract-inner --members``).
 
     ``pfade`` ist eine Liste relativer Pfade (wie von :func:`baum` geliefert), z. B.
@@ -792,6 +853,9 @@ def mitglieder_extrahieren(werkzeug: str, paket: str, ziel: str, pfade: "list[st
     bei den anderen Zwischendateien dieses Moduls der konfigurierte Arbeitsordner statt
     des System-Temp, leer/``None`` faellt auf System-Temp zurueck (Nutzerwunsch
     17.10.2026: alle temporaeren Dateien dorthin, nicht nur die groesseren).
+
+    Returns:
+        Die Pfade, deren Name sich nicht richtigstellen liess (:func:`namen_richtigstellen`); sonst leer.
 
     Raises:
         Fehler: Fehler des Werkzeugs oder beim Abbruch (Text ``"abgebrochen"``).
@@ -813,18 +877,23 @@ def mitglieder_extrahieren(werkzeug: str, paket: str, ziel: str, pfade: "list[st
         raise Fehler("abgebrochen")
     if rc != 0:
         raise _lauf_fehler(aus)
+    return namen_richtigstellen(ziel, pfade)
 
 
 def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zeile: _Zeile | None = None,
                 fortschritt: Callable[[int, str], None] | None = None, abbruch: _Abbruch | None = None,
                 popen_extra: dict | None = None, arbeitsordner: str | None = None,
-                platz_pruefen: Callable[[int], str] | None = None) -> str:
+                platz_pruefen: Callable[[int], str] | None = None,
+                namen_geblieben: "Callable[[list[str]], None] | None" = None) -> str:
     """Entpackt das ganze Spiel (``/app0`` samt ``sce_sys``) nach ``ziel``.
 
     Der volle Entpack des Werkzeugs (``extract-inner`` ohne ``--members``) meldet keinen Fortschritt. Deshalb wird
     erst der Inhalt gelistet (``list-inner``) und dann alles ueber ``--members`` entpackt, das je Datei meldet.
     Gemessen am 09.10.2026 an einem 939-MB-Paket: beide Wege 53 s, 118 von 118 Dateien, alle SHA-256 gleich. Scheitert
     der Weg ueber ``--members``, folgt der volle Entpack.
+
+    Danach bekommen Dateien und Ordner ihre echten Namen (:func:`namen_richtigstellen`). ``namen_geblieben`` wird nur gerufen, wenn
+    das bei einigen nicht ging, mit deren Pfaden.
 
     Returns:
         Die Schlusszeile des Werkzeugs (``OK - extracted N file(s) ...``).
@@ -898,6 +967,7 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
     if fortschritt is not None:
         threading.Thread(target=herzschlag, daemon=True, name="ps5pkg-herzschlag").start()
     liste = ""
+    pfade: "list[str] | None" = None
     passcode_args = _passcode_args(passcode)
     argumente = ["extract-inner", paket, ziel] + passcode_args
     platz_meldung = ""
@@ -908,6 +978,7 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
         eintraege = baum(werkzeug, paket, popen_extra, passcode=passcode, abbruch=abbruch)
         stand["dateien"] = [(e["path"], int(e.get("size") or 0)) for e in eintraege if e.get("type", "file") == "file"]
         stand["gesamt"] = sum(g for _p, g in stand["dateien"])
+        pfade = [e["path"] for e in eintraege] or None
         # Erst jetzt ist die entpackte Groesse bekannt - ein komprimiertes Paket waechst um ein Vielfaches (LEGO Batman:
         # 31,8 GB Paket, 110 GB entpackt). Reicht der Platz nicht, endet es hier statt nach Minuten mitten im Schreiben.
         # (Nicht hier werfen: das except darunter faengt Fehler ab und entpackt dann am Stueck.)
@@ -961,6 +1032,9 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
             ok = [z for z in aus.splitlines() if z.startswith("OK")]
         if rc != 0 or not ok:
             raise _lauf_fehler(aus)
+        geblieben = namen_richtigstellen(ziel, pfade)
+        if geblieben and namen_geblieben is not None:
+            namen_geblieben(geblieben)
         return ok[-1]
     finally:
         ende.set()

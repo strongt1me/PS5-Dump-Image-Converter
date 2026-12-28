@@ -80,7 +80,7 @@ def konsole_anzeige(firmware: str) -> str:
 
 
 def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr: bool = False,
-           forge_wandelt: bool = False, paket: bool = False) -> "list[Zeile]":
+           forge_wandelt: bool = False, paket: bool = False, dlc_daneben: str = "") -> "list[Zeile]":
     """Die Zeilen des Berichts zu ``fakten`` (:class:`forge_cli.QuellFakten`), eine je Schluessel.
 
     Args:
@@ -97,7 +97,12 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
             nennt). Ohne diese Zeile stand dort "[OK] vorhanden (ampr-emu-ng)", und im Abbild steckte danach ampr_emu.
         paket: Es entsteht ein ``.pkg``. Bringt das Spiel dann keine PlayGo-Tabelle mit (``fakten.paket_ein_chunk``), bekommt das
             Paket nur einen Chunk - statt "nichts noetig" steht dann ein Hinweis (Forum 14.12.2026, Resident Evil Village).
+        dlc_daneben: der Name eines DLC-Ordners neben dem Spielordner (``dlc_emu.nachbar_dlc``), ``""`` = keiner.
     """
+    if getattr(fakten, "ps4", False):
+        # Fuenf Zeilen ueber PS5-Bibliotheken sagen zu einem PS4-Spiel nichts - "[FEHLT] PlayGo" war sogar falsch (28.12.2026).
+        return [Zeile("ampr", STUFE_HINWEIS, t("bericht.ps4"))]
+
     liste: list[Zeile] = []
 
     # AMPR EMU: braucht das Spiel libSceAmpr, und bringt es einen Ersatz mit?
@@ -155,6 +160,10 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         # Ob das Spiel nach weiteren fragt, steht nirgends im Dump - darum ein Hinweis, kein Mangel. Als Ordner oder Abbild gibt es
         # keine Paketangaben zu PlayGo; dort lief Resident Evil Village (Forum 14.12.2026).
         liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_ein_chunk")))
+    elif paket and getattr(fakten, "chunk_angaben", ""):
+        # Chunk-IDs ohne eigene Tabelle: Forge nimmt sie fuers Paket. "kein PlayGo-Inhalt - nichts noetig" widersprach der Zeile, die
+        # Forge gleich danach schreibt (28.12.2026).
+        liste.append(Zeile("playgo", STUFE_HINWEIS, t("bericht.playgo_chunk_angaben", datei=fakten.chunk_angaben)))
     elif getattr(fakten, "playgo_nur_paketbau", False):
         # Jedes Paket traegt solche Dateien, auch das eines Spiels, dessen eigene Angabe beim Neubau verloren ging (``playgo_paketbau``).
         # "nichts noetig" waere dort eine Behauptung - also eine Auskunft, kein Mangel und keine Rueckfrage.
@@ -167,6 +176,10 @@ def zeilen(fakten, t: Callable[..., str], konsole: str = "", forge_ergaenzt_ampr
         liste.append(Zeile("dlc", STUFE_FEHLT, t("bericht.dlc_fehlt", merkmal=fakten.dlc_merkmal or "-")))
     elif fakten.dlc_vorhanden:
         liste.append(Zeile("dlc", STUFE_OK, t("bericht.dlc_da")))
+    elif dlc_daneben and not paket:
+        # Forge sieht nur den Spielordner. Die DLC-Ordner des PS5 App-Dumpers liegen daneben - "keine Zusatzinhalte, nichts noetig"
+        # widersprach der Zeile davor, die sie gerade gemeldet hatte (Gesamtpruefung 28.12.2026).
+        liste.append(Zeile("dlc", STUFE_HINWEIS, t("bericht.dlc_daneben", ordner=dlc_daneben)))
     else:
         liste.append(Zeile("dlc", STUFE_OK, t("bericht.dlc_nicht_noetig")))
 

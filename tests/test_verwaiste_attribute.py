@@ -64,6 +64,52 @@ def _gelesen_und_gesetzt(quelle: str) -> tuple[dict[str, list[int]], set[str]]:
     return gelesen, gesetzt
 
 
+def _aufrufe_ins_leere(baum: ast.AST, traeger: "tuple[str, ...]", vorhanden: "set[str]") -> "dict[str, int]":
+    """``traeger.name(...)`` mit einem ``name``, den es nicht gibt - ohne die Koerper eingebetteter Klassen (dort ist ``self`` ein anderes)."""
+    treffer: "dict[str, int]" = {}
+    offen = list(ast.iter_child_nodes(baum))
+    while offen:
+        knoten = offen.pop()
+        if isinstance(knoten, ast.ClassDef):
+            continue
+        if (isinstance(knoten, ast.Call) and isinstance(knoten.func, ast.Attribute)
+                and ast.unparse(knoten.func.value) in traeger and knoten.func.attr not in vorhanden):
+            treffer.setdefault(knoten.func.attr, knoten.lineno)
+        offen.extend(ast.iter_child_nodes(knoten))
+    return treffer
+
+
+class AufrufeInsLeereTests(unittest.TestCase):
+    """``self.methode(...)``, die es in der Klasse nicht gibt, wirft erst beim Aufruf - und ein breites ``except`` verschluckt auch das.
+
+    So wirkte eine Korrektur der Gesamtpruefung vom 28.12.2026 nie: ``self._meta_mischen`` gibt es nur im Metadatenleser."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        cls.vorhanden = set(dir(haupt.PS5ConverterGUI)) | {"root"}
+        cls.baum = ast.parse(HAUPTDATEI.read_text(encoding="utf-8"))
+        cls.klasse = next(k for k in cls.baum.body if isinstance(k, ast.ClassDef) and k.name == "PS5ConverterGUI")
+        cls.gesetzt = _gelesen_und_gesetzt(HAUPTDATEI.read_text(encoding="utf-8"))[1]
+
+    def test_im_hauptfenster(self) -> None:
+        self.assertEqual({}, _aufrufe_ins_leere(self.klasse, ("self",), self.vorhanden | self.gesetzt))
+
+    def test_aus_den_anderen_fenstern(self) -> None:
+        for datei in sorted((HAUPTDATEI.parent / "ps5_validator" / "ui").glob("*.py")):
+            baum = ast.parse(datei.read_text(encoding="utf-8"))
+            dort = _gelesen_und_gesetzt(datei.read_text(encoding="utf-8"))[1]
+            offen = {}
+            for klasse in [k for k in ast.walk(baum) if isinstance(k, ast.ClassDef)]:
+                offen.update(_aufrufe_ins_leere(klasse, ("self.g", "self.gui", "self.app"), self.vorhanden | self.gesetzt | dort))
+            with self.subTest(datei=datei.name):
+                self.assertEqual({}, offen)
+
+    def test_der_scan_findet_einen_solchen_aufruf(self) -> None:
+        baum = ast.parse("class A:\n    def a(self):\n        self.b()\n        self.a()\n    class B:\n        def c(self):\n            self.d()\n")
+        self.assertEqual({"b": 3}, _aufrufe_ins_leere(baum.body[0], ("self",), {"a"}))
+
+
 class VerwaisteAttributeTests(unittest.TestCase):
     """Kein ``getattr`` darf auf ein Attribut zeigen, das nie entsteht."""
 

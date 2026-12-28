@@ -181,7 +181,7 @@ def _ablage_abbauen(wurzel) -> None:
         for hwnd, alt in zustand["alte"].items():
             user32.SetWindowLongPtrW(hwnd, ablegen_admin.GWL_WNDPROC, alt)
         del wurzel._ablegen_admin_zustand
-    if id(wurzel) in ablegen_admin._Aufschub.wurzeln:
+    if id(wurzel) in ablegen_admin._Aufschub.wurzeln or id(wurzel) in ablegen_admin._Aufschub.nur_fremde:
         ablegen_admin.aufschub_beenden(wurzel)          # fuehrt das Wartende aus, danach gilt wieder der sofortige Weg
     ablegen_admin._Aufschub.gebunden.discard(id(wurzel))   # die <Destroy>-Bindung nimmt das Zuruecksetzen unten mit
 

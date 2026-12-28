@@ -312,6 +312,23 @@ def close_windows_job(job_handle: int | None) -> None:
     kernel32.CloseHandle(job_handle)
 
 
+def windows_system_command(name: str) -> str:
+    """Full path of a Windows command in the system directory; the bare name when it cannot be determined.
+
+    Windows looks for a bare name next to the running program and in the working directory first. The embedding
+    program runs elevated, so a planted ``taskkill.exe`` would run with its rights (changed here, see UPSTREAM.md).
+    """
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(520)
+        length = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, 520)
+    except (OSError, AttributeError, ValueError):
+        return name
+    candidate = os.path.join(buffer.value, name + ".exe") if 0 < length < 520 else ""
+    return candidate if candidate and os.path.isfile(candidate) else name
+
+
 def terminate_process_tree(
     process_id: int,
     *,
@@ -322,7 +339,7 @@ def terminate_process_tree(
         return False
     current_platform = platform_name or sys.platform
     if current_platform == "win32":
-        command = ["taskkill", "/PID", str(process_id), "/T"]
+        command = [windows_system_command("taskkill"), "/PID", str(process_id), "/T"]
         if force:
             command.append("/F")
         completed = subprocess.run(

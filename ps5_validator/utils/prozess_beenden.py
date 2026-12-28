@@ -21,6 +21,8 @@ import subprocess
 import sys
 import time
 
+from .authenticode import systembefehl
+
 logger = logging.getLogger("PS5Converter.prozess_beenden")
 
 #: Wie oft nach neu entstandenen Nachkommen gesucht wird, nachdem die erste Runde beendet wurde.
@@ -170,7 +172,7 @@ def _abholen(prozess, frist: float) -> None:
 def _ohne_psutil(prozess, pid: int, frist: float) -> bool:
     try:
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False,
+            subprocess.run([systembefehl("taskkill"), "/F", "/T", "/PID", str(pid)], capture_output=True, check=False,
                            timeout=max(1.0, frist), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             try:

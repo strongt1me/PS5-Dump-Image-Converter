@@ -580,8 +580,9 @@ class TextmenueTests(unittest.TestCase):
             self.assertIn('"%s"' % klasse, self.quelle, klasse)
 
     def test_mac_bekommt_seine_eigene_taste(self):
-        # Auf dem Mac liefert die rechte Taste Button-2, nicht Button-3.
-        self.assertIn('tasten += ["<Button-2>", "<Control-Button-1>"]', self.quelle)
+        # Auf dem Mac liefert die rechte Taste Button-2, nicht Button-3 (was die Funktion liefert, prueft test_gp7_plattform).
+        methode = self.quelle.split('self.root.bind_class(klasse, taste, self._textmenue_zeigen', 1)[0].rsplit("\n    def ", 1)[1]
+        self.assertIn("rechtsklick_tasten(mit_strg=True)", methode)
 
     def test_menue_wird_beim_sprachwechsel_neu_beschriftet(self):
         self.assertIn("_TEXTMENUE_EINTRAEGE", self.quelle)

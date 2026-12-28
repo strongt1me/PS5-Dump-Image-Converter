@@ -11,6 +11,7 @@ from ps5_validator.core.validator_base import (
     GEMEINSAME_MELDUNGEN, BaseValidator, ValidationResult,
 )
 from ps5_validator.utils.file_io import fmt_bytes
+from ps5_validator.utils import ufs2_dateisystem
 from ps5_validator.utils.ffpkg_support import build_readonly_validation_commands
 from ps5_validator.utils.hashing import sha256_stream
 from ps5_validator.utils.logger import get_logger
@@ -34,6 +35,8 @@ MELDUNGEN: dict[str, str] = {
     "ffpkg_start_fehler": "UFS2Tool konnte nicht gestartet werden: {fehler}",
     "ffpkg_keine_ausgabe": "keine Ausgabe",
     "ffpkg_superblock": "UFS2-Superblock konnte nicht gelesen werden (info rc={rc}): {ausgabe}",
+    "ffpkg_abgeschnitten": ("Die Datei ist abgeschnitten: Das Abbild nennt {soll} Bytes, die Datei hat nur {ist}. "
+                            "Typisch für eine abgebrochene Kopie oder Übertragung - die Datei neu kopieren."),
     "ffpkg_abgebrochen": "Validierung abgebrochen.",
     "ffpkg_fsck": "UFS2-Konsistenzprüfung fehlgeschlagen (fsck_ufs rc={rc}): {ausgabe}",
     "ffpkg_unvollstaendig_lesbar": "Datei nicht vollständig lesbar: {fehler}",
@@ -116,6 +119,19 @@ class FfpkgValidator(BaseValidator):
 
         result.summary["file_size"] = fmt_bytes(image_size)
         result.summary["files_scanned"] = 1
+        # Fehlt das Ende, bestehen ``info`` und ``fsck_ufs`` trotzdem, solange dort nur Dateiinhalt lag: Aufgabe 8 nannte eine so
+        # gekuerzte .ffpkg gueltig (Gesamtpruefung 28.12.2026). Die Umwandlung prueft es beim Start (_abbild_kennung_problem).
+        try:
+            with image.open("rb") as file_handle:
+                file_handle.seek(ufs2_dateisystem.SUPERBLOCK_OFFSET)
+                soll = ufs2_dateisystem.soll_groesse(file_handle.read(ufs2_dateisystem.SUPERBLOCK_GROESSE))
+        except OSError as exc:
+            result.set_corrupted(self._text("ffpkg_unvollstaendig_lesbar", fehler=exc))
+            return result
+        if image_size < soll:
+            result.set_corrupted(self._text("ffpkg_abgeschnitten", soll=f"{soll:,}".replace(",", "."),
+                                            ist=f"{image_size:,}".replace(",", ".")))
+            return result
         self._log.info("Starte native UFS2-Validierung: %s", image.name)
 
         try:

@@ -59,8 +59,8 @@ Programm und sein Validator suchen ihre eigene Engine über das Muster
 ## Geänderte Zeilen
 
 Die Dateien sind bis auf die folgenden Stellen unverändert übernommen.
-Betroffen sind fünf: `pipeline.py`, `inventory.py`, `util.py`, `cli.py` und
-`dlc_embed.py`. Alles andere ist Original 0.2.8 – nachprüfbar gegen den
+Betroffen sind sechs: `pipeline.py`, `inventory.py`, `util.py`, `cli.py`,
+`dlc_embed.py` und `runtime.py`. Alles andere ist Original 0.2.8 – nachprüfbar gegen den
 Quellauszug unter `PS5 SDK usw/PS4 PKG to ffpfsc/`.
 
 ### `--consume-dump` (`cli.py`, `pipeline.py`) – seit 07.10.2026
@@ -196,6 +196,15 @@ Bewusst **nicht** `list` auf `refresh=True` umgestellt: Das würde auch das
 wiederholte Einlesen derselben Quelle jedes Mal neu scannen, was bei großen
 Backups Minuten kostet. Die Prüfung gehört an die Stelle, die den Bestand
 ausgibt.
+
+### `ps4ffpsc/runtime.py` → `terminate_process_tree()` – seit 28.12.2026
+
+Die Vorlage startet `taskkill` mit dem bloßen Namen. Windows sucht einen solchen Namen zuerst neben dem laufenden
+Programm und im Arbeitsordner; der PS5 Dump & Image Converter läuft unter Windows mit Adminrechten und liegt meist im
+Download-Ordner. `windows_system_command()` liefert deshalb den festen Pfad aus dem Systemordner, den Windows selbst
+nennt (`GetSystemDirectoryW`); lässt er sich nicht bestimmen, bleibt es beim bloßen Namen. Im eingebetteten Auszug ruft
+die Funktion derzeit niemand auf (in der Vorlage tut es die Qt-Oberfläche) – angepasst ist sie trotzdem, damit sie
+nicht später unbemerkt in Gebrauch kommt. Der Wächter `tests/test_gp7_sicherheit.py` liest seitdem auch diesen Ordner.
 
 ## Plattformen
 

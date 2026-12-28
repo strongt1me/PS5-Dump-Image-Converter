@@ -556,12 +556,15 @@ class StichprobenTests(_Ordner):
         self.assertLess(geplant, self.index.logische_bytes, "weniger als alles")
 
     def test_kleine_dateien_kommen_ganz_dran_leere_gar_nicht(self) -> None:
-        plan, _geplant = z.stichprobe_planen(self.index, 1)
-        for nummer, datei in enumerate(self.index.dateien):
-            if datei.pfad == "data/klein.cfg":
-                self.assertIsNone(plan[nummer], "eine kleine Datei wird ganz geprueft")
-            if datei.groesse == 0:
-                self.assertNotIn(nummer, plan)
+        plan, geplant = z.stichprobe_planen(self.index, 1)
+        klein = [n for n, d in enumerate(self.index.dateien) if d.pfad == "data/klein.cfg"]
+        self.assertEqual([None], [plan[n] for n in klein], "eine kleine Datei wird ganz geprueft")
+        # Der Packer legt leere Dateien nicht in den Index; ein fremder kann es. Eine davor aendert die Nummern um eins.
+        leer = mock.Mock(pfad="data/leer.bin", groesse=0, chunk_zahl=0)
+        mit_leerer = mock.Mock(dateien=[leer] + list(self.index.dateien))
+        plan_leer, geplant_leer = z.stichprobe_planen(mit_leerer, 1)
+        self.assertNotIn(0, plan_leer)
+        self.assertEqual((len(plan), geplant), (len(plan_leer), geplant_leer))
 
     def test_gleicher_startwert_gleiche_auswahl_anderer_startwert_andere(self) -> None:
         a = z.stichprobe_planen(self.index, 5)

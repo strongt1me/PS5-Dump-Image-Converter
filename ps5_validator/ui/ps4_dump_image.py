@@ -115,6 +115,7 @@ class Ps4DumpImageFenster:
         self._batch_hinweis: "dict | None" = None
         self._update_nach: "str | None" = None   # Title-ID, deren Update-Download gerade laeuft
         self.warteschlange = au.Warteschlange(bei_aenderung=None, uebersetzer=self.t)
+        self._aufgaben_quellen: dict[int, list[str]] = {}         # Aufgabe -> Pakete oder Ordner, die sie liest
         self._bauen(vorgabe)
         self._takt()
 
@@ -575,9 +576,17 @@ class Ps4DumpImageFenster:
             return
         self._einlesen()
 
+    #: Waehrend eines Auftrags oder des vorigen Einlesens gewaehlt: Der Takt liest die Quelle danach ein.
+    _einlesen_offen = False
+
     def _einlesen(self) -> None:
         if not self._frei():
+            # Bis zur Gesamtpruefung vom 28.12.2026 geschah hier wortlos nichts: Das Feld zeigte die neue Quelle, STARTEN nahm die alte.
+            if not self._einlesen_offen:
+                self._einlesen_offen = True
+                self._protokoll(self.t("ps4dib.quelle_wartet"))
             return
+        self._einlesen_offen = False
         quellen = self._quellen()
         if quellen is None:
             return
@@ -912,8 +921,16 @@ class Ps4DumpImageFenster:
             return ausweich
         return basis
 
+    #: Von der Seite "PKG / FPKG": ``False``, wenn das Quellfeld etwas anderes zeigt als die eingelesene Quelle.
+    vor_start: "Callable[[], bool] | None" = None
+
     def _starten(self) -> None:
         if not self._frei():
+            return
+        if self.vor_start is not None and not self.vor_start():
+            return
+        if self._einlesen_offen:                      # die Liste zeigt noch die vorige Quelle
+            self._einlesen()
             return
         t = self.t
         gewaehlt = self._gewaehlt()
@@ -993,6 +1010,7 @@ class Ps4DumpImageFenster:
                         mit_dlc=mit_dlc, hinweis_texte=hinweis_texte),
                     quelle=s.title_id, ziel=ziel)
             self._batch.append(a.kennung)
+            self._aufgaben_quellen[a.kennung] = self._spiel_pfade(s)
             self._protokoll(t("ps4dib.log_aufgabe_neu", titel=titel))
         if kennung in ab.ABBILD_FORMATE:
             # Der Hinweis zum Ablageort kommt waehrend der Umwandlung, wenn der Anwender auf den Balken schaut.
@@ -1000,6 +1018,12 @@ class Ps4DumpImageFenster:
             self.g._ps4_hinweis_stand = self._batch_hinweis
             self.g._ps4_hinweis_zeit_starten(self.win)
         self._knoepfe_pruefen()
+
+    @staticmethod
+    def _spiel_pfade(s: "ab.Spiel") -> list[str]:
+        """Alle Pakete eines Spiels oder sein Ordner."""
+        pakete = [s.basis, *s.updates, *s.zusaetze]
+        return [p for p in (s.dump_ordner, *(str(getattr(e, "pfad", "") or "") for e in pakete)) if p]
 
     @staticmethod
     def _spiel_groesse(s: "ab.Spiel") -> int:
@@ -1078,6 +1102,12 @@ class Ps4DumpImageFenster:
     def beschaeftigt(self) -> bool:
         """Laeuft gerade etwas (Einlesen, Aufgaben, Update-Download, Senden)?"""
         return not self._frei()
+
+    def pfade_in_arbeit(self) -> "tuple[list[str], list[str]]":
+        """Quellen und Ziele der wartenden und laufenden Aufgaben (siehe ``Ps5PkgFenster.pfade_in_arbeit``)."""
+        offen = [a for a in self.warteschlange.schnappschuss() if a.status in (au.WARTET, au.LAEUFT)]
+        quellen = [pfad for a in offen for pfad in self._aufgaben_quellen.get(a.kennung, ())]
+        return quellen, [a.ziel for a in offen if os.path.isabs(a.ziel)]
 
     def programmende(self, warten: float = 30.0) -> None:
         """Beim Beenden des Programms (aus dem Abbau-Faden): alles abbrechen und warten, bis die Prozesse weg sind.
@@ -1160,6 +1190,8 @@ class Ps4DumpImageFenster:
         self._aufgaben_anzeigen()
         self._update_ergebnis()
         self._ota_ergebnis()
+        if self._einlesen_offen and self._frei():
+            self._einlesen()
         self._knoepfe_pruefen()
 
     def _knoepfe_pruefen(self) -> None:
@@ -1609,6 +1641,25 @@ class Ps4DumpImageFenster:
             oeffnen()
 
     def _alter_entpacker(self) -> None:
+        """Der fruehere Entpacker (wo OrbisPkgTool fehlt) - als Werkzeugfenster, das das Hauptprogramm kennt.
+
+        Bis zum 28.12.2026 direkt geoeffnet: Das Fenster stand dann in keiner Liste, und das Programm beendete sich ohne Rueckfrage,
+        waehrend hier noch entpackt wurde (Gesamtpruefung). Ueber ``_werkzeugfenster_umschalten`` schliesst ``on_closing`` es auf seinem
+        eigenen Weg - dort fragt das Fenster selbst nach und bricht den Entpacker ab. Ein zweiter Druck holt es nur nach vorn.
+        """
+        offen = (getattr(self.g, "_werkzeugfenster", None) or {}).get("_show_pkg_entpacken")
+        lebt = getattr(self.g, "_fenster_lebt", None)
+        if offen is not None and callable(lebt) and lebt(offen):
+            try:
+                offen.lift()
+                offen.focus_force()
+            except tk.TclError:
+                pass
+            return
+        umschalten = getattr(self.g, "_werkzeugfenster_umschalten", None)
+        if callable(umschalten):
+            umschalten("_show_pkg_entpacken")
+            return
         oeffnen = getattr(self.g, "_show_pkg_entpacken", None)
         if callable(oeffnen):
             oeffnen()

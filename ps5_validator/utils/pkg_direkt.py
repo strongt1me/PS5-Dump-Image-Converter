@@ -254,6 +254,10 @@ class _Uebertrag:
         verbindung.timeout = ftp.DATEN_ZEIT
         return verbindung
 
+    def _fernpfad(self, pfad: str) -> str:
+        """Wohin ein Pfad aus dem Paket auf der Konsole kommt - mit dem echten Namen; das Werkzeug selbst will seinen zurueck."""
+        return posixpath.join(self.fern, wz.name_richtigstellen(pfad))
+
     # --- Ablauf ---------------------------------------------------------------------------------------------------
     def ausfuehren(self) -> ftp.Fortschritt:
         baum = (self.baum if self.baum is not None
@@ -267,7 +271,7 @@ class _Uebertrag:
             try:
                 ftp.ordner_sichern(self.verbindung, self.fern, self.angelegt)
                 for unter in ordner:                       # auch die leeren Ordner des Spiels
-                    ftp.ordner_sichern(self.verbindung, posixpath.join(self.fern, unter), self.angelegt)
+                    ftp.ordner_sichern(self.verbindung, self._fernpfad(unter), self.angelegt)
                 vorhanden = ftp.fern_baum(self.verbindung, self.fern, self.abbruch) if self.fortsetzen else {}
             except ftp.FtpAbgebrochen:
                 self.stand.abgebrochen = True
@@ -278,7 +282,7 @@ class _Uebertrag:
                 raise _fehler(ftp.FtpFehler, "pkg_nicht_vorbereitbar", pfad=self.fern, grund=fehler) from fehler
             offen: list[list] = []                          # [Datei, Startstelle]
             for datei in dateien:
-                aktion, start = (ftp.fortsetzen_ab(datei.groesse, vorhanden.get(datei.pfad))
+                aktion, start = (ftp.fortsetzen_ab(datei.groesse, vorhanden.get(wz.name_richtigstellen(datei.pfad)))
                                  if self.fortsetzen else ("neu", 0))
                 if aktion == "ueberspringen":
                     self._fertig(datei, uebersprungen=True)
@@ -329,7 +333,7 @@ class _Uebertrag:
         if self.begonnen != datei.pfad:
             return                                           # von dieser Datei ging noch nichts hinaus
         try:
-            fern = ftp.groesse_fern(self.verbindung, posixpath.join(self.fern, datei.pfad))
+            fern = ftp.groesse_fern(self.verbindung, self._fernpfad(datei.pfad))
         except Exception as fehler:  # noqa: BLE001
             logger.debug("Groesse nach dem Abriss nicht lesbar (%s): die Datei wird neu gesendet", fehler)
             fern = None
@@ -422,7 +426,7 @@ class _Uebertrag:
 
     def _senden(self, strom, rahmen: Rahmen) -> None:
         """Schickt die Daten einer Datei aus dem Strom an die Konsole."""
-        ziel = posixpath.join(self.fern, rahmen.pfad)
+        ziel = self._fernpfad(rahmen.pfad)
         ftp.ordner_sichern(self.verbindung, posixpath.dirname(ziel), self.angelegt)
         stand = self.stand
         stand.aktuell = rahmen.pfad

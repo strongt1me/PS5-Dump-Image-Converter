@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from . import programm_update
+from .authenticode import systembefehl
 from .plattform import temp_ordner_anlegen
 
 #: Das Repo des Autors (Quelle fuer "Updates" und die Freigabeseite).
@@ -722,7 +723,7 @@ def app_laeuft(system: str = "", ausfuehren: Callable = subprocess.run) -> bool:
         # Bytes, nicht text=True: Ohne Treffer schreibt tasklist eine Zeile in der OEM-Codepage ("ausgef\x81hrt" auf deutschem
         # Windows) - der Lesefaden von subprocess brach daran mit UnicodeDecodeError ab, und threading.excepthook hielt das als
         # unbehandelten Fehler fest (Vor-Release-Pruefung 14.12.2026, gemessen auf diesem Rechner).
-        antwort = ausfuehren(["tasklist", "/FI", "IMAGENAME eq OrbitPlay.exe", "/NH", "/FO", "CSV"],
+        antwort = ausfuehren([systembefehl("tasklist"), "/FI", "IMAGENAME eq OrbitPlay.exe", "/NH", "/FO", "CSV"],
                              capture_output=True, timeout=20,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):

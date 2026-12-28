@@ -154,8 +154,7 @@ def unsignierte_im_baum(dateien: "Iterable[spielbaum.BaumDatei]", abbruch: "Call
     for datei in liste:
         if abbruch() or len(gefunden) >= fake_signieren.MAX_PROGRAMME:
             break
-        if datei.rel in kopien or datei.groesse < fake_signieren.GROESSE_MIN or not fake_signieren.ist_ausfuehrbar(
-                datei.rel.rsplit("/", 1)[-1]):
+        if datei.rel in kopien or datei.groesse < fake_signieren.GROESSE_MIN or not fake_signieren.ist_ausfuehrbar(datei.rel):
             continue
         if fake_signieren.ist_unsigniert(_kopf(datei)):
             gefunden[datei.rel] = datei
@@ -200,20 +199,20 @@ def _signiert_ablegen(programme: "dict[str, spielbaum.BaumDatei]", ordner: str, 
             raise wz.Fehler("abgebrochen")
         try:
             if datei.groesse > fake_signieren.GROESSE_MAX:
-                raise ps5_backport.BackportFehler("zu gross zum Signieren (%d Byte)" % datei.groesse)
+                raise ps5_backport.BackportFehler.aus("signieren_zu_gross", ist=datei.groesse)
             daten = ps5_backport.elf_signieren(b"".join(datei.lesen()))
             if daten[:4] not in fake_signieren.SELF_KENNUNGEN:
-                raise ps5_backport.BackportFehler("Ergebnis hat keine SELF-Kennung.")
+                raise ps5_backport.BackportFehler.aus("ergebnis_ohne_kennung")
             ziel = os.path.normpath(os.path.join(ordner, *rel.split("/")))
             if os.path.commonpath([ordner, ziel]) != ordner:
-                raise ps5_backport.BackportFehler("Pfad liegt ausserhalb des Ordners")
+                raise ps5_backport.BackportFehler.aus("pfad_ausserhalb")
             os.makedirs(os.path.dirname(ziel), exist_ok=True)
             with open(ziel, "wb") as fh:
                 fh.write(daten)
             neu[rel] = len(daten)
         except (OSError, ps5_backport.BackportFehler, spielbaum.BaumFehler, MemoryError) as exc:
             erg.offen.append(rel)
-            erg.grund = erg.grund or "%s: %s" % (rel, str(exc) or type(exc).__name__)
+            erg.grund = erg.grund or konsole_ftp.Meldung("%s: %s" % (rel, str(exc) or type(exc).__name__), exc, vorsilbe=rel + ": ")
     return neu
 
 
@@ -253,7 +252,7 @@ def nachtragen(werkzeug: str, paket: str, quelle: str, *, kraken: str = "",
                 return Nachtrag(ungeprueft=True)          # nie still "nichts zu tun", wenn der Leser das Spiel gar nicht sieht
             programme, kopien = unsignierte_im_baum(dateien, halt)
         except (spielbaum.BaumFehler, OSError) as exc:
-            return Nachtrag(grund=str(exc) or type(exc).__name__, ungeprueft=True)
+            return Nachtrag(grund=ps5_backport.fehler_meldung(exc), ungeprueft=True)
         if halt():
             raise wz.Fehler("abgebrochen")
         if not programme and not kopien:

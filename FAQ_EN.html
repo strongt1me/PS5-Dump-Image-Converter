@@ -196,7 +196,7 @@ footer{
     <h3>Which target format should I choose?</h3>
     <p>For normal use, <strong><code>.ffpkg</code></strong> is the best choice – the ShadowMount+ guide recommends it too. If a game misbehaves as <code>.ffpkg</code> (often the sound is missing or wrong), use <code>.exFAT</code>. ShadowMount+ still lists <code>.ffpfs</code> and <code>.ffpfsc</code> as experimental: <code>.ffpfs</code> has no advantage over <code>.ffpkg</code>, and <code>.ffpfsc</code> is the smallest, but the console only decompresses it at about 150–250&nbsp;MB/s. Games that load a lot of data or stream textures may stutter; that is why the program asks before building large games this way.</p>
     <p>If you want to save space, an asset pack inside an <code>.ffpkg</code> or <code>.exFAT</code> is the alternative to <code>.ffpfsc</code>: zstd compresses better than LZ4 but only works with ampr-emu-ng and not with every game yet (see “What are asset packs?”). Test the game on the console before you delete the source dump. A packed game does not run as an FPKG: when an FPKG is built, Dump Forge unpacks the packs itself.</p>
-    <p><strong>Packages (PS5 FPKG, PS4 PKG)</strong> are usually not mounted but installed through the console's package manager. The game then uses the console's own APR file resolver and needs no AMPR EMU; it does take up internal or extended storage, though, and during installation you need room for the package and the game at the same time. If a title does not run from an image, an installed package is the fallback (see “A game hangs on the loading screen.”). You build a PS5 package with <strong>PS5 PKG Dump &amp; Image Converter</strong>; according to the kstuff-lite 1.11 release notes it can so far only be installed up to firmware 11.60, PS4 packages on newer firmware too. The <strong>Kraken Mount</strong> payload mounts PS5 FPKGs without installing them, reportedly on firmware 13.60 as well; it replaces ShadowMount+, brings its own ampr-emu-ng and since version 0.4.2 also mounts images (see the user manual). A package built with this program (task 7) could be mounted and started with Kraken Mount 0.3.1 on the console. Since version 0.5.0, according to its instructions, Kraken Mount also takes PS4 games and fake-installs a fake-signed PS4 base package; trophies then work only for an installed or fake-installed game, not for a folder or an image. PS4 games only register their trophies as an installed (or fake-installed) package; as an image for ShadowMount+, <strong>PS4 PKG Dump &amp; Image Converter</strong> turns them into <code>.ffpfsc</code> or <code>.exFAT</code> (see “Can I use PS4 games too?”).</p>
+    <p><strong>Packages (PS5 FPKG, PS4 PKG)</strong> are usually not mounted but installed through the console's package manager. The game then uses the console's own APR file resolver and needs no AMPR EMU; it does take up internal or extended storage, though, and during installation you need room for the package and the game at the same time. If a title does not run from an image, an installed package is the fallback (see “A game hangs on the loading screen.”). You build a PS5 package with <strong>PS5 PKG</strong> (task 7 – PKG / FPKG); according to the kstuff-lite 1.11 release notes it can so far only be installed up to firmware 11.60, PS4 packages on newer firmware too. The <strong>Kraken Mount</strong> payload mounts PS5 FPKGs without installing them, reportedly on firmware 13.60 as well; it replaces ShadowMount+, brings its own ampr-emu-ng and since version 0.4.2 also mounts images (see the user manual). A package built with this program (task 7) could be mounted and started with Kraken Mount 0.3.1 on the console. Since version 0.5.0, according to its instructions, Kraken Mount also takes PS4 games and fake-installs a fake-signed PS4 base package; trophies then work only for an installed or fake-installed game, not for a folder or an image. PS4 games only register their trophies as an installed (or fake-installed) package; as an image for ShadowMount+, <strong>PS4 PKG</strong> (task 7 – PKG / FPKG) turns them into <code>.ffpfsc</code> or <code>.exFAT</code> (see “Can I use PS4 games too?”).</p>
     <p>ShadowMount+ can mount a dump folder as well, and it often loads fastest; with its many single files, however, it is awkward to copy. Task&nbsp;1 turns it into one single file.</p>
   </div>
 
@@ -232,10 +232,12 @@ footer{
 
   <div class="frage">
     <h3>Which systems does the program run on?</h3>
-    <p>On <strong>Windows</strong> (ready-made EXE), <strong>Linux</strong> and <strong>macOS</strong>. On Linux and macOS two things are missing that only work with Windows tools:</p>
+    <p>On <strong>Windows</strong> (ready-made EXE), <strong>Linux</strong> and <strong>macOS</strong>. On Linux and macOS four things are missing that only work with Windows tools:</p>
     <ul>
       <li>mounting a <code>.ffpkg</code> as a drive (the Dokan driver for it exists only for Windows; reading and creating <code>.ffpkg</code> – that is, task&nbsp;4 and <code>.ffpkg</code> as target format – also works there),</li>
-      <li>the fallback paths via OSFMount (these only kick in for unusual images anyway).</li>
+      <li>the fallback paths via OSFMount (these only kick in for unusual images anyway),</li>
+<li>converting PS4 packages into a dump folder or a merged package (OrbisPkgTool exists only for Windows; <code>.ffpfsc</code> and <code>.exFAT</code> from PS4 packages also work there),</li>
+<li>the console's web interfaces on the right in the program (there they open in the browser).</li>
     </ul>
     <p>Everything else – dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> and <code>.ffpkg</code> in every direction, batch conversion, AMPR EMU Manager and Validator – is fully available there.</p>
   </div>
@@ -360,7 +362,7 @@ footer{
 
   <div class="frage">
     <h3>What is “Dump folder (with integration)”?</h3>
-    <p>If AMPR EMU, PlayGo or BACKPORT is ticked in task&nbsp;1, this target format appears in addition. Then no image is created, but a dump folder with exactly these integrations. At the start the program asks where to integrate:</p>
+    <p>If AMPR EMU, PlayGo, DLC EMU or BACKPORT is ticked in task 1, or fake signing of unsigned programs is switched on in the settings, this target format appears in addition. Then no image is created, but a dump folder with exactly these integrations. At the start the program asks where to integrate:</p>
     <ul>
       <li><strong>Into a backup (recommended)</strong> – the dump is copied into the target folder and only the copy is changed.</li>
       <li><strong>Into the original</strong> – directly in your folder. The files are no longer original afterwards; BACKPORT replaces <code>eboot.bin</code> and libraries without a backup. This cannot be undone.</li>
@@ -386,7 +388,7 @@ footer{
     <h3>Does it also work without the interface, from the command line?</h3>
     <p>Yes, tasks 1 to 6 and 8 also run without a window – using the same workflow logic as the interface; task 7 (PKG / FPKG) has no command line (<code>X.Y.Z</code> stands for your version):</p>
     <pre><code>PS5_Dump_Image_Converter_vX.Y.Z.exe --cli --task 1 --source "D:\Dumps\Game" --dest "D:\Output" --format ffpfsc --yes</code></pre>
-    <p><code>--format</code> knows <code>folder</code>, <code>ffpfsc</code>, <code>ffpfs</code>, <code>exfat</code>, <code>ffpkg</code> and – only in tasks 5 and 6 – <code>pkg</code> (PS5 package). In these two tasks, <code>--source</code> may also be a PS4 or PS5 package (<code>.pkg</code>); it does not become a new package. <code>--yes</code> confirms prompts, <code>--shutdown-on-success</code> shuts down afterwards. On Windows, open the command prompt or PowerShell <strong>as administrator</strong> – otherwise the call stops with return code&nbsp;3.</p>
+    <p><code>--format</code> knows <code>folder</code>, <code>ffpfsc</code>, <code>ffpfs</code>, <code>exfat</code>, <code>ffpkg</code> and – only in tasks 5 and 6 – <code>pkg</code> (PS5 package; a PS4 game becomes a PS4 package). In these two tasks, <code>--source</code> may also be a PS4 or PS5 package (<code>.pkg</code>); it does not become a new package. <code>--yes</code> confirms prompts, <code>--shutdown-on-success</code> shuts down afterwards. On Windows, open the command prompt or PowerShell <strong>as administrator</strong> – otherwise the call stops with return code&nbsp;3.</p>
   </div>
 
   <div class="frage">
@@ -437,7 +439,7 @@ footer{
       <thead><tr><th>Code</th><th>Cause and remedy</th></tr></thead>
       <tbody>
         <tr><td><code>CE-108255-1</code></td><td>An incomplete <code>.ffpkg</code> – or starting from internal storage instead of the USB stick. Try the backup from the stick.</td></tr>
-        <tr><td><code>CE-107891-6</code></td><td>An update package does not match the installed base package (even a rebuild of the same game counts as a different package). Install the matching base package or rebuild both together. Which updates exist for a game is shown by <strong>PS4 PKG Dump &amp; Image Converter</strong> in the <em>Parts</em> column.</td></tr>
+        <tr><td><code>CE-107891-6</code></td><td>An update package does not match the installed base package (even a rebuild of the same game counts as a different package). Install the matching base package or rebuild both together. Which updates exist for a game is shown by <strong>PS4 PKG</strong> (task 7 – PKG / FPKG) in the <em>Parts</em> column.</td></tr>
         <tr><td><code>CE-107872-5</code></td><td>The target drive has too little free space (in the kernel log <code>0x80B21104</code>). The PS5 asks for about 1.2 times the package size plus 2&nbsp;GB and counts less free space than FTP programs show. What counts is the figure under <em>Settings &gt; Storage</em> on the PS5.</td></tr>
         <tr><td><code>CE-100096-6</code></td><td>The console rejects a self-built package. For game backups the way via image and ShadowMount+ is the right one; for your own homebrew use <strong>Install app directly</strong>.</td></tr>
       </tbody>
@@ -517,25 +519,25 @@ footer{
 
   <div class="frage">
     <h3>Can I use PS4 games too?</h3>
-    <p>Yes. <strong>PS4 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG) reads your PS4 packages and turns base, update and optionally DLC into a normal game folder (format <strong>Dump folder</strong>), an image for ShadowMount+ (<strong>ffpfsc</strong> or <strong>exFAT</strong>) or a merged package. <strong>ONLINE UPDATES</strong> downloads missing updates for PS4 games from Sony. PS5 packages (debug packages, FPKG) are unpacked and converted by <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG). Merely converting also works in <strong>task 6</strong> (one package) and <strong>task 5</strong> (several at once): there a PS4 package becomes a dump folder (Windows only), ffpfsc or exFAT, a PS5 package a dump folder, ffpfsc, ffpfs, exFAT or ffpkg – not another package. If you choose base and updates of a PS4 game together in task 5, they become one game; DLC and updates without their base game are skipped.</p>
+    <p>Yes. <strong>PS4 PKG</strong> (task 7 – PKG / FPKG) reads your PS4 packages and turns base, update and optionally DLC into a normal game folder (format <strong>Dump folder</strong>), an image for ShadowMount+ (<strong>ffpfsc</strong> or <strong>exFAT</strong>) or a merged package. <strong>ONLINE UPDATES</strong> downloads missing updates for PS4 games from Sony. PS5 packages (debug packages, FPKG) are unpacked and converted by <strong>PS5 PKG</strong> (task 7 – PKG / FPKG). Merely converting also works in <strong>task 6</strong> (one package) and <strong>task 5</strong> (several at once): there a PS4 package becomes a dump folder (Windows only), ffpfsc or exFAT, a PS5 package a dump folder, ffpfsc, ffpfs, exFAT or ffpkg – not another package. If you choose base and updates of a PS4 game together in task 5, they become one game; DLC and updates without their base game are skipped.</p>
     <p class="hinweis"><strong>Trophies:</strong> a PS4 game that starts from an image does not register its trophies (<em>Trophy registration failed, 0x80551618</em>). This is by design and not caused by the image. If you need the trophies, install the game with the Package Installer. PS5 titles are not affected.</p>
   </div>
 
   <div class="frage">
     <h3>Can I send a package to the console over the network?</h3>
-    <p>Yes, with <strong>PS4 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG): read in the packages, choose a game, press <strong>SEND TO CONSOLE</strong> and enter the console's address. There are two ways: on a PS5 the OnionHEN package manager (called <em>DPI v2</em> in <em>Console &amp; payloads</em>) receives the package and installs it; a PS4 fetches it from the PC through the Remote Package Installer. <strong>Detect</strong> asks which service answers at the address.</p>
+    <p>Yes, with <strong>PS4 PKG</strong> (task 7 – PKG / FPKG): read in the packages, choose a game, press <strong>SEND TO CONSOLE</strong> and enter the console's address. There are two ways: on a PS5 the OnionHEN package manager (called <em>DPI v2</em> in <em>Console &amp; payloads</em>) receives the package and installs it; a PS4 fetches it from the PC through the Remote Package Installer. <strong>Detect</strong> asks which service answers at the address.</p>
     <p class="hinweis"><strong>Untested:</strong> sending has not yet been tried on a console – both ways are tested against stand-ins for the services. Whether a particular package starts afterwards can only be told by trying.</p>
   </div>
 
   <div class="frage">
     <h3>Can I unpack a PS5 package without needing space on the PC?</h3>
-    <p>Yes. In <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG) choose the action <strong>Unpack to the PS5</strong>, enter the console's address and the folder there (for example <code>/mnt/usb0/GameName</code>) and start. The program reads the package and sends the files straight to the PS5 over FTP; no unpacked copy is made on the PC. <code>ftpsrv</code> must be running on the console. If the folder already exists there, you can <strong>resume</strong> (complete files are skipped, unfinished ones continue) or rewrite everything; if the connection drops, the program reconnects up to five times and carries on from where it stopped. Cancelling takes effect after the current file.</p>
+    <p>Yes. In <strong>PS5 PKG</strong> (task 7 – PKG / FPKG) choose the action <strong>Unpack to the PS5</strong>, enter the console's address and the folder there (for example <code>/mnt/usb0/GameName</code>) and start. The program reads the package and sends the files straight to the PS5 over FTP; no unpacked copy is made on the PC. <code>ftpsrv</code> must be running on the console. If the folder already exists there, you can <strong>resume</strong> (complete files are skipped, unfinished ones continue) or rewrite everything; if the connection drops, the program reconnects up to five times and carries on from where it stopped. Cancelling takes effect after the current file.</p>
     <p class="hinweis"><strong>Untested:</strong> Unpacking to the console is checked against a real package and a stand-in FTP server (every file byte for byte the same), but has not yet been tried on a PS5. Try it with a small game first.</p>
   </div>
 
   <div class="frage">
     <h3>Can I build a PKG myself from a game folder, and what does the "builder" do?</h3>
-    <p>Yes, in <strong>PS5 PKG Dump &amp; Image Converter</strong> (task 7 – PKG / FPKG): choose the game folder or an image, the target folder, the entry <strong>.pkg</strong> in the <em>TARGET FORMAT</em> field, then <em>START</em>. Since 17 Nov 2026 packages are built only with <strong>Dump Forge</strong>; there is no choice of builder any more. As soon as <strong>.pkg</strong> is chosen, the same row shows the package settings: <strong>COMPRESSION (PKG)</strong> with the levels Fast, Balanced, Smallest and Uncompressed, <strong>WORKERS</strong> (turned all the way up = every core) and <strong>VERIFY</strong>. The defaults are fine, you do not have to change anything. A backport that is already in the game goes into the package by itself. <strong>LibProsperoPkg</strong> now only reads, checks and unpacks packages; minimum firmware, patch mode (update PKG) and BACKPORT right before the build are gone.</p>
+    <p>Yes, in <strong>PS5 PKG</strong> (task 7 – PKG / FPKG): choose the game folder or an image, the target folder, the entry <strong>.pkg</strong> in the <em>TARGET FORMAT</em> field, then <em>START</em>. Since 17 Nov 2026 packages are built only with <strong>Dump Forge</strong>; there is no choice of builder any more. As soon as <strong>.pkg</strong> is chosen, the same row shows the package settings: <strong>COMPRESSION (PKG)</strong> with the levels Fast, Balanced, Smallest and Uncompressed, <strong>WORKERS</strong> (turned all the way up = every core) and <strong>VERIFY</strong>. The defaults are fine, you do not have to change anything. A backport that is already in the game goes into the package by itself. <strong>LibProsperoPkg</strong> now only reads, checks and unpacks packages; minimum firmware, patch mode (update PKG) and BACKPORT right before the build are gone.</p>
     <p>The same target format <strong>.pkg</strong> is also available in <strong>task 6</strong> and – for many game folders and images at once – in <strong>task 5</strong>; it is built with Dump Forge as well and with the same settings. The AMPR EMU, PlayGo, DLC EMU and BACKPORT boxes are hidden then, because a package takes no integration: if you want an integration in the package, first create a dump folder with the integration (task 1) and build the package from it.</p>
   </div>
 
@@ -618,7 +620,7 @@ footer{
     <ul>
       <li><strong>Version:</strong> Several are bundled, from v0.4.0 to v0.9.0. The latest is preselected; the program remembers your choice, and it applies to all three paths (host as Windows program, host as Python script, send installer). If the latest does not work for you, try an older one.</li>
       <li><strong>Host:</strong> It occupies DNS (UDP 53) and HTTPS (TCP 443) and therefore needs administrator rights. On Windows the program checks it before every start against the author's release (SHA-256 from the GitHub release); if that is not possible, it asks (default No); if the checksum does not match or the release is missing, it does not start.</li>
-      <li><strong>Installer:</strong> It goes to the console via port 9021. If the port is closed, it goes via FTP to the root of a USB drive; you pick it up there with the Payload Manager.</li>
+      <li><strong>Installer:</strong> It goes to the console via port 9021. If the port is closed and the Payload Manager answers (port 8084), you have the choice: the Payload Manager accepts and launches it, or it goes via FTP to the root of a USB drive, where you pick it up with the Payload Manager. If the Payload Manager does not answer, the USB route remains.</li>
     </ul>
     <p>If a new version appears, the <strong>Updates</strong> button (see below) downloads its three files, or you put them into the folder <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> in the settings folder yourself in addition; the older ones stay selectable. A folder next to the program is read only when it is started from the source code.</p>
   </div>
@@ -665,13 +667,13 @@ footer{
       <li>Delete the old CheatRunner PKG (the tile on the home screen) from the PS5.</li>
       <li>Clear the browser cache: <em>Settings → System → Browser → Clear Cache</em>.</li>
     </ul>
-    <p>Then send the new <code>CheatRunner_v0.18.1.elf</code> as usual. The program deletes nothing on the console by itself.</p>
+    <p>Then send the new <code>CheatRunner_v0.18.2.elf</code> as usual. The program deletes nothing on the console by itself.</p>
     <p class="hinweis">The steps come from the author's README (section "Updating CheatRunner").</p>
   </div>
 
   <div class="frage">
     <h3>Does the program change anything on my console?</h3>
-    <p>Only what you trigger: it sends payloads (they run until the console's next restart) and transfers files via FTP to the places you choose. In the library it renames, moves and deletes nothing on the PS5, it only reads the list of installed games, and it writes <strong>nothing into the console's system databases</strong>. “Close game” closes the running game via the app “PS5 Cooling &amp; System Center”, and only after you say yes.</p>
+    <p>By itself it does only one thing: at program start it connects to the PS5 and sends what is not running – the ELF loader and your favorites (by default the FTP server and the kernel log). If a game is running on the console, it sends nothing; you can switch this off completely under <strong>Console &amp; payloads</strong> with the checkbox <strong>Connect to the PS5 at program start</strong>. Everything else is triggered by you: it sends payloads (they run until the console's next restart) and transfers files via FTP to the places you choose. In the library it renames, moves and deletes nothing on the PS5, it only reads the list of installed games, and it writes <strong>nothing into the console's system databases</strong>. “Close game” closes the running game via the app “PS5 Cooling &amp; System Center”, and only after you say yes.</p>
   </div>
 </section>
 
@@ -681,7 +683,7 @@ footer{
 
   <div class="frage">
     <h3>START stays greyed out.</h3>
-    <p>START is locked only while a task is running. If the source is missing, the program reports “Please enter a source path.” on click; if the target folder is missing, “Please enter a target directory.”; the temp folder may stay empty – the program then works, on Windows, in a folder called “Temp - Dump-Image Converter” in the root of the system drive (usually C:). Task&nbsp;8 needs no target folder. If the source is rejected, the chosen task does not fit the file type – then use task&nbsp;6 or check the source with task&nbsp;8.</p>
+    <p>START is locked only while a task is running – and in task 7 (PKG / FPKG) until a game is chosen and the size calculation and the check have finished. If the source is missing, the program reports “Please enter a source path.” on click; if the target folder is missing, “Please enter a target directory.”; the temp folder may stay empty – the program then works, on Windows, in a folder called “Temp - Dump-Image Converter” in the root of the system drive (usually C:). Task&nbsp;8 needs no target folder. If the source is rejected, the chosen task does not fit the file type – then use task&nbsp;6 or check the source with task&nbsp;8.</p>
   </div>
 
   <div class="frage">
@@ -702,7 +704,7 @@ footer{
 
   <div class="frage">
     <h3>How do I get help with an error quickly?</h3>
-    <p>Press <strong>DIAGNOSTICS</strong>. The report contains version, system, the last log lines and an assessment of the display and, since v1.9.90, an operation check with an overall verdict (errors in the log, missing programs, leftover work folders and mounted drives); credentials are blacked out automatically. It is saved as <code>Diagnosebericht_&lt;date&gt;.txt</code> in the settings folder. Also mention the chosen task, the source type and the last visible message – private paths or personal data only if they are needed for troubleshooting.</p>
+    <p>Press <strong>DIAGNOSTICS</strong>. The report contains version, system, the last log lines and an assessment of the display and, since v1.9.90, an operation check with an overall verdict (errors in the log, missing programs, leftover work folders and mounted drives); credentials are blacked out automatically. Folders of this computer including the user name and the address of the PS5 do appear in it; look through the report before you pass it on. It is saved as <code>Diagnosebericht_&lt;date&gt;.txt</code> in the settings folder. Also mention the chosen task, the source type and the last visible message – private paths or personal data only if they are needed for troubleshooting.</p>
   </div>
 
   <div class="frage">

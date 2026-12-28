@@ -215,10 +215,12 @@ class SchriftkontrastTests(unittest.TestCase):
         self.assertEqual("#000000", APP.lesbare_schrift("#F0FFFF"),
                          "Weiss auf fast weiss (Achromatopsie).")
         self.assertEqual("#000000", APP.lesbare_schrift("#C8D6D6"))
-        for rot in ("#FF5C74", "#D65B57", "#C0392B", "#D66A62", "#E8524F", "#090A0B"):
-            with self.subTest(farbe=rot):
-                self.assertEqual("#FFFFFF", APP.lesbare_schrift(rot),
+        # Seit 28.12.2026 gilt 4,5:1: Das Rot der Designs ist dafuer dunkler geworden und behaelt weisse Schrift.
+        for design, palette in APP.PS5ConverterGUI._THEMES.items():
+            with self.subTest(design=design):
+                self.assertEqual("#FFFFFF", APP.lesbare_schrift(palette["error_btn"]),
                                  "Ein Design-Rot bekaeme ungefragt schwarze Schrift.")
+        self.assertEqual("#FFFFFF", APP.lesbare_schrift("#090A0B"))
 
     def test_keine_feste_weisse_schrift_auf_fehlerknoepfen(self) -> None:
         quelle = Path(APP.__file__).read_text(encoding="utf-8")
@@ -228,13 +230,17 @@ class SchriftkontrastTests(unittest.TestCase):
     def test_die_titelleiste_bleibt_lesbar(self) -> None:
         G = APP.PS5ConverterGUI
         gui = _gui()
-        for design in ("hell", "metallisch"):
+        # Seit 28.12.2026 (Kontrast 4,5:1) liegt "Erfolg" im Design metallisch hell ueber der Leiste (7,0:1) und
+        # behaelt seine Farbe; im hellen Design bleibt es bei der Hauptschrift.
+        for design, soll in (("hell", "fg_primary"), ("metallisch", "fg_success")):
             with self.subTest(design=design):
                 palette = dict(G._THEMES[design])
                 palette.update(G._farbschwaeche_satz("achromatopsie", design))
                 gui._COLORS = palette
-                self.assertEqual(palette["fg_primary"],
+                self.assertEqual(palette[soll],
                                  gui._titelleisten_schrift("fg_success"))
+                self.assertGreaterEqual(APP.kontrastverhaeltnis(gui._titelleisten_schrift("fg_success"),
+                                                                palette["header_bg"]), 4.5)
         gui._COLORS = dict(G._THEMES["dunkel"])
         self.assertEqual(gui._COLORS["fg_success"],
                          gui._titelleisten_schrift("fg_success"),

@@ -171,6 +171,13 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     #   0,05-0,64 s (5 Dumps bis 84.218 Dateien). Der Aufrufer meldet davor "amprmitschnitt.vorabpruefung" im Assistenten.
     ("ps5_pkg_werkzeug.py", "lesen", "shutil.rmtree"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_ampr_mitschnitt_ohne_ampr_import", "os.walk"),
+    # Gemessen am 28.12.2026, je drei Laeufe (warm, SSD): 6.933 Dateien 0,06-0,13 s, 44.686 Dateien 2,4-2,7 s. Alle drei laufen
+    # unmittelbar nach einem Durchgang, der sich meldet: _namen_ausserhalb_ascii nach dem Zaehlen und Bemessen der .ffpkg,
+    # namen_richtigstellen nach dem Entpacken des Pakets (und nur, wenn das Werkzeug keine Dateiliste lieferte), neben_dem_spiel
+    # nach dem Entpacken des Archivs - ohne den Ordner des Spiels, also meist nur eine Handvoll Dateien.
+    ("PS5ImageConverter_Pro_FINAL_revised.py", "_namen_ausserhalb_ascii", "os.walk"),
+    ("ps5_pkg_werkzeug.py", "namen_richtigstellen", "os.walk"),
+    ("archiv_quelle.py", "neben_dem_spiel", "os.walk"),
     # Die beiden shutil.rmtree-Stellen des WebKit-Hosts (_fertig, _webkit_host_geschuetzt_bereitstellen) sind seit dem
     # 01.12.2026 weg: Sie loeschen ohne Rekursion ueber _webkit_kopie_entfernen (Gesamtpruefung 01.12.2026, R2).
 }

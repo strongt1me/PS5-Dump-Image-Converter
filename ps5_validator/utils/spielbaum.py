@@ -28,12 +28,59 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator
 
+from ps5_validator.utils import konsole_ftp
+
 #: Wie gross ein Stueck ist, das ``lesen`` in einem Zug liefert (hoechstens).
 LESE_STUECK = 4 * 1024 * 1024
 
 
+#: Kennung -> deutscher Satz fuer ``str(exc)`` (Protokolldatei). Die Oberflaeche bildet den Satz ueber ``konsole_ftp.fehler_text`` aus
+#: ``ftp.fehler.<kennung>`` (bis 28.12.2026 stand er in jeder Sprache deutsch im Protokoll). ``{grund}`` ist der rohe Text des Lesers.
+#: ``baum_zip_*`` und ``baum_kein_archiv`` wirft :mod:`archiv_baum`.
+SAETZE = {
+    "baum_gewachsen": "{datei} ist waehrend des Lesens gewachsen",
+    "baum_kuerzer": "{datei} ist kuerzer als gemeldet ({ist} von {soll} Bytes)",
+    "baum_kein_ordner": "kein Ordner: {pfad}",
+    "baum_ordner_unlesbar": "Ordner nicht lesbar: {grund}",
+    "baum_keine_datei": "keine Datei: {pfad}",
+    "baum_datei": "{datei}: {grund}",
+    "baum_exfat": "exFAT-Abbild nicht lesbar: {grund}",
+    "baum_ufs2": "UFS2-Abbild nicht lesbar: {grund}",
+    "baum_abbild": "Abbild nicht lesbar: {grund}",
+    "baum_unbekannt": "weder exFAT noch PFS (Kennung {magic})",
+    "baum_pfs_block": "PFS mit unbrauchbarer Blockgroesse {n}",
+    "baum_pfs_wurzel": "PFS ohne Wurzelverzeichnis",
+    "baum_pfs_fehlerhaft": "PFS-Baum fehlerhaft: {grund}",
+    "baum_pfs_inhalt": "kein PFS mit genau einem inneren Abbild: {pfad}",
+    "baum_verschachtelt": "mehr als {n} verschachtelte Abbilder",
+    "baum_speicher": "nicht genug Arbeitsspeicher, oder ein beschaedigter Blockversatz verlangt unplausibel viel davon",
+    "baum_kein_archiv": "kein Archiv: {pfad}",
+    "baum_zip_pfad": "Unzulaessiger Pfad im Archiv: {pfad}",
+    "baum_zip_unlesbar": "Kein lesbares ZIP-Archiv: {grund}",
+    "baum_zip_aes": "Das Archiv ist AES-verschluesselt; das kann der Lesebaum nicht (7-Zip entpackt es)",
+    "baum_zip_kein_spiel": "Im Archiv liegt kein Spiel (sce_sys/param.json fehlt)",
+    "baum_zip_verfahren": "Packverfahren {nummer} im Archiv wird nicht unterstuetzt: {datei}",
+    "baum_zip_doppelt": "Der Pfad steht zweimal im Archiv: {pfad}",
+    "baum_zip_beschaedigt": "{datei} ist im Archiv beschaedigt: {grund}",
+    "baum_zip_datei": "{datei} laesst sich im Archiv nicht lesen: {grund}",
+}
+
+
 class BaumFehler(RuntimeError):
-    """Ein Lesebaum laesst sich nicht aufbauen oder eine Datei darin nicht lesen."""
+    """Ein Lesebaum laesst sich nicht aufbauen oder eine Datei darin nicht lesen (``art``/``werte`` wie bei ``konsole_ftp.FtpFehler``)."""
+
+    #: ``konsole_ftp.fehler_text`` uebersetzt Fehler dieser Klasse ueber ``ftp.fehler.<art>``.
+    KENNUNG_UEBERSETZBAR = True
+
+    def __init__(self, text: str = "", *, art: str = "", werte: "dict | None" = None) -> None:
+        super().__init__(text)
+        self.art = art
+        self.werte = dict(werte or {})
+
+    @classmethod
+    def aus(cls, art: str, **werte: object) -> "BaumFehler":
+        """Der Fehler der Art ``art`` mit dem deutschen Satz aus :data:`SAETZE` als Text."""
+        return cls(SAETZE[art].format(**werte), art=art, werte=werte)
 
 
 def _fehlertext(fehler: BaseException) -> str:
@@ -43,7 +90,8 @@ def _fehlertext(fehler: BaseException) -> str:
     03.12.2026, F-2). Der Text nennt beide moeglichen Gruende, statt "Arbeitsspeicher erschoepft" allein zu behaupten.
     """
     if isinstance(fehler, MemoryError):
-        return "nicht genug Arbeitsspeicher, oder ein beschaedigter Blockversatz verlangt unplausibel viel davon"
+        satz = BaumFehler.aus("baum_speicher")
+        return konsole_ftp.Meldung(str(satz), satz)         # im Platzhalter ``{grund}`` ebenfalls uebersetzbar
     return str(fehler)
 
 
@@ -78,6 +126,8 @@ class BaumDatei:
     rel: str
     groesse: int
     _leser: Callable[[int], Iterator[bytes]]
+    #: Aenderungszeit in Sekunden seit 1970, wenn die Quelle eine nennt (bisher nur UFS2); sonst 0.
+    mtime: int = 0
 
     def lesen(self, stueck: int = LESE_STUECK) -> Iterator[bytes]:
         """Die Bytes der Datei in Stuecken zu hoechstens ``stueck`` Bytes. Ihre Summe ist genau ``groesse``."""
@@ -85,10 +135,10 @@ class BaumDatei:
         for daten in self._leser(max(1, int(stueck))):
             gelesen += len(daten)
             if gelesen > self.groesse:
-                raise BaumFehler("%s ist waehrend des Lesens gewachsen" % self.rel)
+                raise BaumFehler.aus("baum_gewachsen", datei=self.rel)
             yield daten
         if gelesen < self.groesse:
-            raise BaumFehler("%s ist kuerzer als gemeldet (%d von %d Bytes)" % (self.rel, gelesen, self.groesse))
+            raise BaumFehler.aus("baum_kuerzer", datei=self.rel, ist=gelesen, soll=self.groesse)
 
 
 class _Baum:
@@ -128,7 +178,7 @@ class OrdnerBaum(_Baum):
     def __init__(self, wurzel: str, ignoriert: "Callable[[str], bool] | None" = None) -> None:
         self.wurzel = os.path.abspath(wurzel)
         if not os.path.isdir(self.wurzel):
-            raise BaumFehler("kein Ordner: %s" % self.wurzel)
+            raise BaumFehler.aus("baum_kein_ordner", pfad=self.wurzel)
         self._ignoriert = ignoriert
         self.uebersprungen: list[str] = []
         self._dateien: "list[BaumDatei] | None" = None
@@ -152,7 +202,7 @@ class OrdnerBaum(_Baum):
         def _fehler(exc: OSError) -> None:
             # ``os.walk`` ueberging bis hier jeden Ordner, den es nicht auflisten konnte (Zugriff verweigert, zu langer Pfad):
             # Die Dateien darin fehlten im Abbild, und die Rueckleseprobe verglich gegen dieselbe Liste. Jetzt ist es ein Fehler.
-            raise BaumFehler("Ordner nicht lesbar: %s" % exc)
+            raise BaumFehler.aus("baum_ordner_unlesbar", grund=exc)
 
         gefunden: list[BaumDatei] = []
         ordner_liste: list[str] = []
@@ -230,7 +280,7 @@ class ExfatBaum(_Baum):
     def __init__(self, pfad: str, mkpfs_ordner: str = "", ignoriert: "Callable[[str], bool] | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
-            raise BaumFehler("keine Datei: %s" % self.pfad)
+            raise BaumFehler.aus("baum_keine_datei", pfad=self.pfad)
         if mkpfs_ordner:
             import sys
             if mkpfs_ordner not in sys.path:
@@ -277,7 +327,7 @@ class ExfatBaum(_Baum):
         try:
             eintraege, ordner = _exfat_dateien_und_ordner(self._leser().root_entries())
         except (self._ExfatError, *self._FEHLER_ARTEN) as exc:
-            raise BaumFehler("exFAT-Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
+            raise BaumFehler.aus("baum_exfat", grund=_fehlertext(exc)) from exc
         gefunden: list[BaumDatei] = []
         for eintrag in eintraege:
             rel = eintrag.rel_path
@@ -298,7 +348,7 @@ class ExfatBaum(_Baum):
             try:
                 yield from self._leser().read_file(eintrag, chunk_size=stueck)
             except (self._ExfatError, ValueError, *self._FEHLER_ARTEN) as exc:        # ValueError: der Griff wurde (Abbruch) schon geschlossen
-                raise BaumFehler("%s: %s" % (eintrag.rel_path, _fehlertext(exc))) from exc
+                raise BaumFehler.aus("baum_datei", datei=eintrag.rel_path, grund=_fehlertext(exc)) from exc
         return lesen
 
     def stempel(self) -> tuple:
@@ -344,7 +394,7 @@ class PfsBaum(_Baum):
     def __init__(self, pfad: str, mkpfs_ordner: str = "", ignoriert: "Callable[[str], bool] | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
-            raise BaumFehler("keine Datei: %s" % self.pfad)
+            raise BaumFehler.aus("baum_keine_datei", pfad=self.pfad)
         if mkpfs_ordner:
             import sys
             if mkpfs_ordner not in sys.path:
@@ -401,7 +451,7 @@ class PfsBaum(_Baum):
         try:
             fh = open(self.pfad, "rb")
         except OSError as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % exc) from exc
+            raise BaumFehler.aus("baum_abbild", grund=exc) from exc
         try:
             aktuell: Any = fh
             for _ in range(self.MAX_EBENEN):
@@ -412,17 +462,17 @@ class PfsBaum(_Baum):
                     return
                 kopf = pfs.parse_image_header(aktuell)
                 if kopf.magic != consts.PFS_MAGIC:
-                    raise BaumFehler("weder exFAT noch PFS (Kennung 0x%X)" % kopf.magic)
+                    raise BaumFehler.aus("baum_unbekannt", magic="0x%X" % kopf.magic)
                 if kopf.block_size <= 0 or (kopf.block_size & (kopf.block_size - 1)) != 0:
-                    raise BaumFehler("PFS mit unbrauchbarer Blockgroesse %d" % kopf.block_size)
+                    raise BaumFehler.aus("baum_pfs_block", n=kopf.block_size)
                 inodes = pfs.parse_image_inodes(aktuell, kopf)
                 fehler: list[str] = []
                 wurzel, _fpt, _koll, _bes = pfs.parse_superroot_and_indexes(aktuell, kopf, inodes, fehler)
                 if wurzel < 0:
-                    raise BaumFehler("PFS ohne Wurzelverzeichnis")
+                    raise BaumFehler.aus("baum_pfs_wurzel")
                 dateien, ordner_inodes, _eintraege = pfs.build_tree_from_uroot(aktuell, kopf, inodes, wurzel, fehler)
                 if fehler:
-                    raise BaumFehler("PFS-Baum fehlerhaft: %s" % "; ".join(fehler[:3]))
+                    raise BaumFehler.aus("baum_pfs_fehlerhaft", grund="; ".join(fehler[:3]))
                 if len(dateien) == 1:
                     _rel, nummer = next(iter(dateien.items()))
                     inode = inodes[nummer]
@@ -440,11 +490,11 @@ class PfsBaum(_Baum):
                 self._flach = (kopf, inodes, dateien)
                 self._flach_ordner = [pfad for pfad in ordner_inodes if pfad]       # "" ist die Wurzel
                 return
-            raise BaumFehler("mehr als %d verschachtelte Abbilder" % self.MAX_EBENEN)
+            raise BaumFehler.aus("baum_verschachtelt", n=self.MAX_EBENEN)
         except BaumFehler:
             raise
         except (OSError, *self._fehler_arten, self._ExfatError) as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
+            raise BaumFehler.aus("baum_abbild", grund=_fehlertext(exc)) from exc
         finally:
             self.ebenen = len(self._huellen)
             fh.close()
@@ -487,7 +537,7 @@ class PfsBaum(_Baum):
                     inode = inodes[nummer]
                     gefunden.append(BaumDatei(rel, max(0, int(inode.logical_size)), self._pfs_leser(kopf, inode, rel)))
         except (*self._fehler_arten, self._ExfatError) as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
+            raise BaumFehler.aus("baum_abbild", grund=_fehlertext(exc)) from exc
         if self._ignoriert is not None:
             gefunden = [d for d in gefunden if not any(self._ignoriert(t) for t in d.rel.split("/"))]
         gefunden.sort(key=lambda d: d.rel)
@@ -505,7 +555,7 @@ class PfsBaum(_Baum):
                 yield from self._stapel()[1].read_file(eintrag, chunk_size=stueck)
             # ``OSError``: ein Offset im Abbild, der ``seek`` unmoeglich macht (negativ: ``[Errno 22]``), kam ohne Dateinamen beim Aufrufer an.
             except (OSError, *self._fehler_arten, self._ExfatError) as exc:
-                raise BaumFehler("%s: %s" % (eintrag.rel_path, _fehlertext(exc))) from exc
+                raise BaumFehler.aus("baum_datei", datei=eintrag.rel_path, grund=_fehlertext(exc)) from exc
         return lesen
 
     def innere_ansicht(self) -> Any:
@@ -518,12 +568,12 @@ class PfsBaum(_Baum):
             BaumFehler: Das PFS hat nicht genau eine Datei.
         """
         if len(self.dateien()) != 1 or self.art != "pfs" or self._flach is None:
-            raise BaumFehler("kein PFS mit genau einem inneren Abbild: %s" % self.pfad)
+            raise BaumFehler.aus("baum_pfs_inhalt", pfad=self.pfad)
         kopf, inodes, pfade = self._flach
         try:
             return self._pfs._LogicalFileView(self._stapel()[0], kopf, inodes[next(iter(pfade.values()))])
         except (OSError, *self._fehler_arten) as exc:
-            raise BaumFehler("Abbild nicht lesbar: %s" % _fehlertext(exc)) from exc
+            raise BaumFehler.aus("baum_abbild", grund=_fehlertext(exc)) from exc
 
     def _pfs_leser(self, kopf: Any, inode: Any, rel: str) -> Callable[[int], Iterator[bytes]]:
         def lesen(stueck: int) -> Iterator[bytes]:
@@ -536,7 +586,7 @@ class PfsBaum(_Baum):
                         for ab in range(0, len(block), stueck):
                             yield block[ab:ab + stueck]
             except (OSError, *self._fehler_arten) as exc:             # OSError: negativer Offset im Abbild -> ``[Errno 22]`` ohne Dateinamen
-                raise BaumFehler("%s: %s" % (rel, _fehlertext(exc))) from exc
+                raise BaumFehler.aus("baum_datei", datei=rel, grund=_fehlertext(exc)) from exc
         return lesen
 
     def stempel(self) -> tuple:
@@ -575,7 +625,7 @@ class Ufs2Baum(_Baum):
     def __init__(self, pfad: str, ignoriert: "Callable[[str], bool] | None" = None, huelle: "PfsBaum | None" = None) -> None:
         self.pfad = os.path.abspath(pfad)
         if not os.path.isfile(self.pfad):
-            raise BaumFehler("keine Datei: %s" % self.pfad)
+            raise BaumFehler.aus("baum_keine_datei", pfad=self.pfad)
         from ps5_validator.utils import ufs2_dateisystem                  # noqa: PLC0415
         self._modul = ufs2_dateisystem
         self._huelle = huelle
@@ -620,8 +670,8 @@ class Ufs2Baum(_Baum):
         try:
             baum = self._leser().baum()
         except self._fehler_arten as exc:
-            raise BaumFehler("UFS2-Abbild nicht lesbar: %s" % exc) from exc
-        gefunden = [BaumDatei(e.rel, int(e.groesse), self._datei_leser(e.inode, e.rel)) for e in baum.dateien
+            raise BaumFehler.aus("baum_ufs2", grund=_fehlertext(exc)) from exc
+        gefunden = [BaumDatei(e.rel, int(e.groesse), self._datei_leser(e.inode, e.rel), int(e.mtime)) for e in baum.dateien
                     if self._ignoriert is None or not any(self._ignoriert(t) for t in e.rel.split("/"))]
         gefunden.sort(key=lambda d: d.rel)
         self._ordner = _ordner_ohne_ignorierte(baum.ordner, self._ignoriert)
@@ -639,7 +689,7 @@ class Ufs2Baum(_Baum):
             try:
                 yield from leser.lesen(leser.inode(nummer), stueck)
             except (*self._fehler_arten, ValueError) as exc:      # ValueError: der Griff wurde (Abbruch) schon geschlossen
-                raise BaumFehler("%s: %s" % (rel, exc)) from exc
+                raise BaumFehler.aus("baum_datei", datei=rel, grund=_fehlertext(exc)) from exc
         return lesen
 
     def stempel(self) -> tuple:

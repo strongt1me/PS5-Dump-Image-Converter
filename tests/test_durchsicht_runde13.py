@@ -85,7 +85,7 @@ class SammelFehlgrundTests(unittest.TestCase):
 class TexteTests(unittest.TestCase):
     def test_zweisprachig_mit_platzhaltern(self) -> None:
         for schluessel, platzhalter in (
-                ("log.fehler_zeile", ("{text}",)), ("log.gesperrt_zeile", ("{text}",)),
+                ("log.fehler_zeile", ("{text}",)),
                 ("pkgentpacken.log_fertig", ("{quelle}", "{ziel}")),
                 ("batch.konvertierung_fehlgeschlagen", ())):
             for sprache in ("de", "en"):

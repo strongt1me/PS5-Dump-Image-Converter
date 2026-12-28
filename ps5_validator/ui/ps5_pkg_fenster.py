@@ -307,6 +307,7 @@ class Ps5PkgFenster:
         self._groesse_status = ""                   # der Zwischenstand, den der Takt zuletzt in die Statuszeile schrieb
         self._einbauten_gemeldet: "tuple | None" = None   # (Pfad, Stand) der Quelle, deren [Pruefung]-Zeilen schon im Protokoll stehen
         self._nachlauf = False                     # die Quelle wird gerade nach einem Erfolg geloescht (``_nach_erfolg``)
+        self._nachlauf_quelle = ""
         self._bauen(vorgabe)
         self._takt()
 
@@ -1037,6 +1038,8 @@ class Ps5PkgFenster:
         self.liste.pack(side="left", fill="both", expand=True)
         rolle.pack(side="right", fill="y")
         self.liste.bind("<<TreeviewSelect>>", self._liste_gewaehlt)
+        for ereignis in ("<ButtonRelease-1>", "<KeyRelease-Up>", "<KeyRelease-Down>"):
+            self.liste.bind(ereignis, self._liste_bedient, add="+")
         self.liste.bind("<Double-1>", lambda _e: self._zu_umwandeln())
 
         cover = self._karte(rechts, "ps5pkg.card_cover")
@@ -1546,6 +1549,8 @@ class Ps5PkgFenster:
         return gefunden
 
     def _pakete_hinzufuegen(self, pfade: list[str], waehlen: bool = False) -> None:
+        if waehlen and pfade:
+            self._wahl_offen = pfade[0]             # auch wenn gleich ein Werkzeug fehlt: STARTEN naehme sonst die vorige Quelle
         alle: list[str] = []
         for p in pfade:
             if os.path.isdir(p):
@@ -1572,7 +1577,7 @@ class Ps5PkgFenster:
                 messagebox.showinfo(self.t("ps5pkg.window_title"), self.t("ps5pkg.no_pkg_found"), parent=self.win)
             return
         if waehlen:
-            self._wahl_pfad = alle[0]
+            self._wahl_offen = alle[0]
         self._lesen_starten(neu or [alle[0]], bekannt=not neu, waehlen=alle[0] if waehlen else "")
 
     def _lesen_starten(self, pfade: list[str], bekannt: bool = False, waehlen: str = "") -> None:
@@ -1696,7 +1701,16 @@ class Ps5PkgFenster:
             # Der Pfad zaehlt wie er ist: Er ist die ``iid`` der Liste.
             vorhanden[info.pfad] = info
         self._bibliothek_speichern()
-        self._liste_fuellen(auswaehlen=waehlen)
+        if self._wahl_offen and any(vorhanden.get(self._wahl_offen) is i for i in fertig):
+            # Das Paket im Feld liess sich vorhin nicht lesen, jetzt schon (AKTUALISIEREN): Damit ist es gewaehlt.
+            waehlen = self._wahl_offen
+        if waehlen and waehlen != self._wahl_offen and (self._wahl_offen or self.aktuell is not None):
+            # Seither wurde etwas anderes gewaehlt (Quellfeld oder Liste) und war schneller gelesen: Das gilt, nicht dieses hier. Sonst
+            # zeigte das Feld das eine Paket, und STARTEN nahm das andere (Gesamtpruefung 28.12.2026).
+            waehlen = ""
+            self._liste_fuellen(auswaehlen=self.aktuell.pfad if self.aktuell is not None else "")
+        else:
+            self._liste_fuellen(auswaehlen=waehlen)
         if waehlen:
             gewaehlt = next((i for i in self.pakete if i.pfad == waehlen), None)
             if gewaehlt is not None:
@@ -1865,6 +1879,10 @@ class Ps5PkgFenster:
             with self._sperre:
                 self._z["verworfen"].update(entfernt)      # ihr Zaehlen der Groesse endet (``_groesse_zaehlen``)
             self.pakete = [i for i in self.pakete if i.pfad not in entfernt]
+            feld_ist_weg = self._wahl_offen in entfernt or (
+                not self._wahl_offen and self.aktuell is not None and self.aktuell.pfad in entfernt)
+            if self._wahl_offen in entfernt:
+                self._wahl_offen = ""
             self._bibliothek_speichern()
             if self.aktuell is not None and self.aktuell.pfad in entfernt:
                 self.aktuell = None
@@ -1877,6 +1895,8 @@ class Ps5PkgFenster:
                 spielinfo_zuruecksetzen(self.g)
                 if self.pakete:
                     self._paket_waehlen(gewaehlen_info=self.pakete[0])
+            if feld_ist_weg and self.aus_liste_gewaehlt is not None:
+                self.aus_liste_gewaehlt(self.aktuell.pfad if self.aktuell is not None else "")
         laeuft = self._job is not None or self._uebergabe is not None
         if not laeuft:
             if werte[opt.ZIEL] != alt[opt.ZIEL]:
@@ -1986,6 +2006,21 @@ class Ps5PkgFenster:
         if auswaehlen and self.liste.exists(auswaehlen):
             self.liste.selection_set(auswaehlen)
 
+    #: Von der Seite "PKG / FPKG": ``vor_start`` ist ``False``, wenn das Quellfeld etwas anderes zeigt als die uebernommene Quelle;
+    #: ``aus_liste_gewaehlt`` bekommt den Pfad des angeklickten Pakets.
+    vor_start: "Callable[[], bool] | None" = None
+    #: Die gewaehlte Quelle, solange sie nicht eingelesen ist (oder sich nicht lesen liess) - bis dahin ist ``aktuell`` die vorige.
+    _wahl_offen: str = ""
+    aus_liste_gewaehlt: "Callable[[str], None] | None" = None
+
+    def _liste_bedient(self, _e=None) -> None:
+        """Der Anwender waehlt in der Liste (anders als ``<<TreeviewSelect>>``, das auch beim Fuellen kommt): Das gilt."""
+        auswahl = self.liste.selection()
+        if auswahl and any(i.pfad == auswahl[0] for i in self.pakete):
+            self._wahl_offen = ""
+            if self.aus_liste_gewaehlt is not None:
+                self.aus_liste_gewaehlt(auswahl[0])
+
     def _liste_gewaehlt(self, _e=None) -> None:
         auswahl = self.liste.selection()
         if not auswahl:
@@ -1997,6 +2032,8 @@ class Ps5PkgFenster:
     def _paket_waehlen(self, gewaehlen_info: "wz.PaketInfo", aus_liste: bool = False) -> None:
         self.aktuell = gewaehlen_info
         info = gewaehlen_info
+        if info.pfad == self._wahl_offen:
+            self._wahl_offen = ""
         if self._job is None and self._uebergabe is None:
             self._anzeige_zuruecksetzen()
         self.paket_titel.configure(text="%s — %s" % (info.title_id, info.titel) if info.title_id and info.titel
@@ -2019,7 +2056,7 @@ class Ps5PkgFenster:
         if info.befunde and info.pfad not in self._befunde_gezeigt:
             self._befunde_gezeigt.add(info.pfad)
             for befund in info.befunde[:20]:
-                self._protokoll("[Dump Forge] %s" % befund)
+                self._protokoll("[Dump Forge] %s" % forge.befund_verstaendlich(befund, self.t))
         self._cover_zeigen(info)
         self._spielinfo_zeigen(info)
         self._bericht_aktualisieren()            # die [Pruefung]-Zeilen der Aufgaben 1 bis 6 ins Protokoll (eingebaut? PlayGo noetig?)
@@ -2310,6 +2347,15 @@ class Ps5PkgFenster:
         """Laeuft gerade ein Auftrag, die Umwandlung in Aufgabe 1 oder das Loeschen der Quelle danach?"""
         return self._job is not None or self._uebergabe is not None or self._nachlauf
 
+    def pfade_in_arbeit(self) -> "tuple[list[str], list[str]]":
+        """Quellen und Ziele des laufenden Auftrags - die Bibliothek laesst sie so lange weder verschieben noch umbenennen."""
+        laeufe = [lauf for lauf in (self._job, self._uebergabe) if lauf]
+        quellen = [str(getattr(lauf.get("info"), "pfad", "") or "") for lauf in laeufe]
+        if self._nachlauf:
+            quellen.append(self._nachlauf_quelle)         # sie wird gerade geloescht
+        ziele = [str(lauf.get("ziel") or "") for lauf in laeufe]
+        return [q for q in quellen if os.path.isabs(q)], [z for z in ziele if os.path.isabs(z)]
+
     def braucht_aufgabe_1(self) -> bool:
         """Entpackt die Seite gerade fuer Aufgabe 1, oder arbeitet Aufgabe 1 schon fuer sie?
 
@@ -2320,6 +2366,10 @@ class Ps5PkgFenster:
         if self._schliesst:
             return False
         return self._uebergabe is not None or (self._job is not None and self._job.get("art") == "umwandeln")
+
+    def meldet_herunterfahren(self) -> bool:
+        """Stoesst die Seite die Pruefung "Herunterfahren nach Erfolg" selbst noch an (:meth:`_nach_erfolg_weiter`)?"""
+        return self._uebergabe is not None or self._nachlauf
 
     def programmende(self, warten: float = 30.0) -> None:
         """Beim Beenden des Programms (aus dem Abbau-Faden): abbrechen, Werkzeuge beenden, Arbeitsordner wegraeumen.
@@ -2494,8 +2544,20 @@ class Ps5PkgFenster:
     # Starten
     # ------------------------------------------------------------------
     def _starten(self) -> None:
+        if self._job is not None or self._uebergabe is not None:
+            return
+        if self.vor_start is not None and not self.vor_start():
+            return
+        if self._wahl_offen:
+            # Das Feld nennt schon die neue Quelle, ``aktuell`` ist noch die vorige: STARTEN wandelte sie ohne Rueckfrage um
+            # (Gesamtpruefung 28.12.2026).
+            if self._z["lesen_laeuft"]:
+                self._status(self.t("ps5pkg.wahl_liest"))
+            else:
+                self._fehler(self.t("ps5pkg.wahl_unlesbar", name=os.path.basename(os.path.normpath(self._wahl_offen))))
+            return
         info = self.aktuell
-        if info is None or self._job is not None or self._uebergabe is not None:
+        if info is None:
             return
         if info.groesse_offen:                    # die Platzpruefung braucht die Groesse; sie wird noch gezaehlt (Statuszeile)
             self._status(self.t("ps5pkg.size_wait"))
@@ -2666,6 +2728,11 @@ class Ps5PkgFenster:
         faktor = ENTPACKT_FAKTOR if abbild else FORGE_PLATZ_FAKTOR_ENTPACKT if entpacken else FORGE_PLATZ_FAKTOR
         if not self._platz_reicht(ziel, int(info.groesse * faktor), nachfragen=True):
             return
+        # Neben der Quelle liegt Forges Protokoll einer unterbrochenen Aenderung (``<Abbild>.forge-undo``): So lehnt Forge sie ab, und
+        # bis zum 28.12.2026 verwies die Meldung dazu nur auf Dump Forge selbst. Jetzt fragt das Fenster und laesst Forge wiederherstellen.
+        wiederherstellen = forge.aendern_unterbrochen(info.pfad)
+        if wiederherstellen and not self._wiederherstellen_fragen(info):
+            return
         if not abbild and not self._emulatoren_fragen(info):
             return
         # Auch ein gepacktes Spiel (``entpacken``): Seit Forge 0.6.0 laesst es die Laufzeit dort ebenso weg (gemessen 27.11.2026 an
@@ -2687,8 +2754,26 @@ class Ps5PkgFenster:
         self._staging.append(temp)
         self._bau = {"temp": temp, "forge": True, "format": abbild or "pkg", "name": name,
                      "entpacken": entpacken, "ersetzen": bool(self.ueberschreiben_var.get()),
-                     "sony_metadaten": sony_metadaten}
+                     "sony_metadaten": sony_metadaten, "wiederherstellen": wiederherstellen}
         self._job_starten("abbild" if abbild else "bauen", self._lauf_bauen, info, ziel)
+
+    def _wiederherstellen_fragen(self, info: "wz.PaketInfo") -> bool:
+        """Vor dem Bau: Ein frueheres Aendern der Quelle mit Dump Forge wurde unterbrochen - soll Forge sie wiederherstellen?
+
+        Neben der Quelle liegt dann ``<Name>.forge-undo`` (:func:`forge.aendern_unterbrochen`), und Forge wandelt sie nicht um, bis
+        das Protokoll abgeschlossen ist. Wiederherstellen aendert die Quelle (macht das halbe Aendern rueckgaengig) - deshalb nur nach
+        Ja. Die Arbeit macht der Bau (:meth:`_lauf_bauen_forge`, ``bau["wiederherstellen"]``), mit zwei Zeilen im Protokoll.
+
+        Returns:
+            ``True`` bei Ja. Bei Nein startet nichts, und das Protokoll sagt, warum.
+        """
+        name = os.path.basename(os.path.normpath(info.pfad))
+        if messagebox.askyesno(self.t("ps5pkg.forge_unterbrochen_titel"),
+                               self.t("ps5pkg.forge_unterbrochen_frage", name=name, journal=name + forge.JOURNAL_ENDUNG),
+                               parent=self.win):
+            return True
+        self._protokoll(self.t("ps5pkg.forge_unterbrochen_log_nein", name=name))
+        return False
 
     def _forge_abbild_name(self, info: "wz.PaketInfo", abbild: str) -> str:
         """Der Name des Abbilds, das Dump Forge aus diesem Paket schreibt: wie bei den Aufgaben 1 bis 6 (``{name}`` = Spieltitel ohne
@@ -3229,6 +3314,17 @@ class Ps5PkgFenster:
             return False
         return True
 
+    def _kopie_melden(self, kopiert: int, gesamt: int) -> None:
+        """Arbeitsfaden: Stand der Kopie neben das Ziel - ein eigener Schritt nach dem Bau (``_lauf_bauen_forge``).
+
+        Der Schrittbalken zaehlt die Kopie, der Gesamtbalken bleibt bei 99 % stehen. Vorher lief die Kopie unter Forges Stufe
+        "Abschliessen", und beide Balken fielen von 100 % auf 0 zurueck (Pruefung 28.12.2026).
+        """
+        with self._sperre:
+            self._z["prozent"] = kopiert * 100.0 / max(1, gesamt)
+            self._z["gesamt"] = 99.0
+            self._z["schritt_text"] = self.t("ps5pkg.step_ablegen")
+
     def _forge_stufe_text(self, stufe: str) -> str:
         """Die Stufe aus Forges Fortschrittsstrom in der Sprache des Programms (unbekannte Stufen bleiben, wie sie sind)."""
         return self.t("ps5pkg.forge_stage_" + stufe) if stufe in FORGE_STUFEN else stufe
@@ -3265,6 +3361,13 @@ class Ps5PkgFenster:
             abbild = str(bau.get("format") or "pkg")
             name = str(bau.get("name") or "") or self._forge_dateiname(info)
             kraken = str(self._einstellung(opt.FORGE_KRAKEN, opt.STANDARD[opt.FORGE_KRAKEN]))
+            if bau.get("wiederherstellen"):
+                # Nach Ja in ``_wiederherstellen_fragen``: erst das unterbrochene Aendern der Quelle rueckgaengig machen lassen, sonst
+                # lehnt Forge sie ab. Beide Zeilen stehen im Protokoll - an der Quelle aendert sich nichts still.
+                quellname = os.path.basename(os.path.normpath(info.pfad))
+                self._melden(self.t("ps5pkg.forge_wiederherstellen_log", name=quellname))
+                forge.wiederherstellen(self._werkzeug_forge(), info.pfad, abbruch=lambda: self._abbruch, popen_extra=self._popen_extra())
+                self._melden(self.t("ps5pkg.forge_wiederhergestellt_log", name=quellname))
             if abbild == "pkg":
                 grund = self.g._ps4_kennung_grund(info.pfad)      # vor dem langen Bau; wie Aufgabe 5 und 6
                 if grund:
@@ -3315,7 +3418,7 @@ class Ps5PkgFenster:
             paket = erg.pfad
             with self._sperre:
                 self._z["prozent"] = 100.0
-                self._z["gesamt"] = 100.0
+                self._z["gesamt"] = 99.0            # 100 erst, wenn die Datei im Ziel liegt (siehe ``_kopie_melden``)
                 self._z["schritt_text"] = self._forge_stufe_text("finalize")
             endgueltig = os.path.join(ziel, name)
             if self._abbruch:
@@ -3334,7 +3437,9 @@ class Ps5PkgFenster:
             except OSError:
                 zwischen = endgueltig + ".ps5conv_neu"
                 try:
-                    shutil.copy2(erg.pfad, zwischen)
+                    # In Bloecken, mit Anzeige und Abbruch dazwischen: ``shutil.copy2`` lief bei einem grossen Paket Minuten am Stueck,
+                    # ABBRECHEN wirkte in der Zeit nicht, und der Lauf endete als Erfolg (Gesamtpruefung 28.12.2026).
+                    file_io.datei_kopieren_abbrechbar(erg.pfad, zwischen, abbruch=lambda: self._abbruch, fortschritt=self._kopie_melden)
                     os.replace(zwischen, endgueltig)
                 except BaseException:
                     try:
@@ -3344,6 +3449,12 @@ class Ps5PkgFenster:
                     except OSError:
                         logger.warning("Rest der Kopie nicht entfernt: %s", zwischen, exc_info=True)
                     raise
+            with self._sperre:                      # erst jetzt liegt die Datei im Ziel
+                self._z["prozent"] = 100.0
+                self._z["gesamt"] = 100.0
+        except file_io.KopieAbgebrochen:
+            # ABBRECHEN waehrend der Kopie neben das Ziel: wie ein Abbruch vor dem Ablegen - nichts bleibt, auch nicht das fertige Paket.
+            return self._ende_bei_fehler(wz.Fehler("abgebrochen"))
         except wz.Fehler as exc:
             return self._paket_behalten(self._ende_bei_fehler(exc), paket, temp)
         except OSError as exc:
@@ -3362,8 +3473,10 @@ class Ps5PkgFenster:
         else:
             pruefung = t("ps5pkg.forge_check_fast", n=len(erg.pruefungen), menge=self._fmt(erg.geprueft_bytes),
                          gesamt=self._fmt(erg.gesamt_bytes), proben=erg.proben)
+        warnung = "\n".join(w for w in (signaturwarnung, forge.playgo_warnung(erg, t)) if w)
+        self.g._ergebnis_warnung_merken(endgueltig, bool(warnung))      # mit Warnung bleibt die Quelle (``_quelle_loeschen_lauf``)
         return {"ok": True, "text": endgueltig, "ausgabe": ziel, "pkg": endgueltig, "pruefung": pruefung, "befund": False,
-                "warnung": "\n".join(w for w in (signaturwarnung, forge.playgo_warnung(erg, t)) if w),
+                "warnung": warnung,
                 "metadaten": forge.metadaten_satz(erg, t), "ps4": ps4_paket_signieren.ist_ps4_datei(endgueltig)}
 
     def _job_starten(self, art: str, ziel_funktion, info: "wz.PaketInfo", ziel: str, vorher_leeren: str = "") -> None:
@@ -3465,7 +3578,9 @@ class Ps5PkgFenster:
             schluss = wz.extrahieren(self._werkzeug(), info.pfad, ziel, passcode=self._passcode(),
                                      zeile=self._melden, fortschritt=fortschritt,
                                      abbruch=lambda: self._abbruch, popen_extra=self._popen_extra(),
-                                     platz_pruefen=lambda gesamt: self._platz_fuer_entpacken(ziel, gesamt))
+                                     platz_pruefen=lambda gesamt: self._platz_fuer_entpacken(ziel, gesamt),
+                                     namen_geblieben=lambda namen: self._melden(self.t(
+                                         "pkgquelle.namen_geblieben", n=len(namen), beispiele=", ".join(namen[:3]))))
             ende = {"ok": True, "text": schluss, "ausgabe": ziel}
         except wz.Fehler as exc:
             ende = self._ende_bei_fehler(exc)
@@ -4124,7 +4239,7 @@ class Ps5PkgFenster:
         if befund:
             return
         if loeschen and ergebnis:
-            self._nachlauf = True
+            self._nachlauf, self._nachlauf_quelle = True, str(loeschen["quelle"])
             threading.Thread(target=self._quelle_loeschen_lauf, args=(art, ergebnis, loeschen), daemon=True,
                              name="ps5pkg-loeschen").start()
             return
@@ -4135,7 +4250,8 @@ class Ps5PkgFenster:
         g = self.g
         quelle = loeschen["quelle"]
         try:
-            grund = quelle_loeschen.pruefen(quelle, ergebnis, loeschen.get("stempel"))
+            grund = (quelle_loeschen.pruefen(quelle, ergebnis, loeschen.get("stempel"))
+                     or g._quelle_loeschen_sperre(quelle, ergebnis))
             if grund:
                 self._melden(g._t("log.quelle_bleibt", pfad=quelle, grund=g._t("quelle_loeschen.grund." + grund)))
             else:

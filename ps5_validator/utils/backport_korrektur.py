@@ -1192,9 +1192,10 @@ def korrekturen_anwenden(ordner: str, dateien: "Iterable[str]", *,
                 schreiben(pfad, bp.elf_signieren(neu))
             except (bp.BackportFehler, OSError) as exc:
                 # Nichts geschrieben: Was eben noch "angewendet" hiess, stimmt nicht.
-                bericht.fehler.append((rel, str(exc)))
+                grund = bp.fehler_meldung(exc)
+                bericht.fehler.append((rel, grund))
                 profil_ergebnisse = [
-                    (p, e._replace(status=P_SCHREIBEN, stelle=str(exc)) if e.status == P_ANGEWENDET else e, pd)
+                    (p, e._replace(status=P_SCHREIBEN, stelle=grund) if e.status == P_ANGEWENDET else e, pd)
                     for p, e, pd in profil_ergebnisse]
                 stub_ergebnisse = [s._replace(status=STATUS_FEHLT) if s.status == STATUS_GESETZT else s
                                    for s in stub_ergebnisse]

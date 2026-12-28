@@ -1226,12 +1226,9 @@ class StilleFehlschlaegeTests(unittest.TestCase):
                          "Anker: Ohne die Meldungsfenster waere das "
                          "Protokoll allein zu wenig.")
 
-    def test_der_cover_speicher_faengt_leer_an(self):
-        self.assertIn(
-            'self._library_cover_cache: dict[str, "ImageTk.PhotoImage"] = {}',
-            self.quelle,
-            "Der Cover-Zwischenspeicher wird wieder ueber getattr "
-            "weitergereicht und nie geleert.")
+    def test_es_gibt_keinen_wachsenden_cover_speicher(self):
+        """Das Bild haengt am Widget (``cover_label.bild``); ein Zwischenspeicher am Programm wuchs mit jedem Spiel (28.12.2026)."""
+        self.assertNotIn("_library_cover_cache", self.quelle)
 
 
 class ZweiUebersehenTests(unittest.TestCase):

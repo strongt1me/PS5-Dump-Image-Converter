@@ -12,7 +12,48 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Aktualisiert:** Unsignierte Programme eines PS4-Spiels signiert jetzt Dump Forge beim Bau. Das PS4-Paket muss dafür nicht mehr ein zweites Mal geschrieben werden. Das Programm prüft das fertige Paket weiterhin.
 - **Neu:** Das Protokoll sagt in der Sprache des Programms, ob ein Paket die PlayGo-Aufteilung des Spiels behält, und wenn nicht, warum.
 - **Geändert:** Lehnt Dump Forge einen PS4-Ordner ab, weil dessen `param.sfo` ein Update nennt, erklärt das Programm den Grund in seiner Sprache statt nur auf Englisch.
+- **Geändert:** Auch die übrigen Meldungen von Dump Forge erscheinen in der Sprache des Programms: Protokollzeilen, Prüfschritte, Fehler und Hinweise zur Quelle, auch die Absage an ein PS4-Paket mit Umlauten in Dateinamen. Englisch bleibt nur, was es noch nicht kennt.
 - **Aktualisiert:** Kraken Mount 0.6.3 → 0.6.4: erkennt PS4-Spiele auch ohne `CUSA`-Kennung, „Abbrechen“ wirkt auch bei wartenden Installationen, es bleibt nicht mehr hängen, wenn der Installer der PS5 nicht antwortet, und kommt mit dem Ruhemodus zurecht.
+- **Aktualisiert:** LibProsperoPkg 2.6.0 → 3.0.0, das Werkzeug hinter „PS4 & PS5 PKG lesen“. Die Anzeige bleibt gleich. Eine eigene `LibProsperoPkg.dll` im Ordner `libs` muss jetzt die Fassung 3.0.0 haben, sonst nimmt das Programm die mitgelieferte.
+- **Aktualisiert:** kstuff-ng-p2k 1.05.2 → 1.06.1: eine Datei für Firmware 1.00 bis 14.42, sie wählt die passende Betriebsart selbst.
+- **Aktualisiert:** ps5debug-NG 1.3.4 → 1.3.5 (laut Autor kein Neustart der Konsole mehr bei gekauften PS5-Spielen auf Firmware 14.42), Prospero Manager 1.2.1 → 1.2.2 und CheatRunner 0.18.1 → 0.18.2 (beide jetzt bis Firmware 14.42).
+- **Aktualisiert:** garlic-savemgr 2.0.8 → 2.0.12: Sicherungen zu GarlicSaves, Spielstände der Gemeinschaft suchen, Oberfläche in 16 Sprachen. garlic-worker 1.7.13 → 1.7.15.
+- **Aktualisiert:** ps5upload 14.0.10 → 14.0.14: Übertragungen laufen nach Verbindungsabbrüchen weiter, ein abgebrochener Dump auf ein Laufwerk der PS5 wird fortgesetzt.
+- **Aktualisiert:** NeoEnabler 0.8.0 → 0.8.1 (Firmware 14.42; dort braucht er laut Autor ein eigenes ps-patch-system, das nicht beiliegt).
+- **Behoben:** PKG / FPKG: STARTEN konnte das vorige Paket umwandeln, obwohl im Quellfeld schon ein anderes stand (eingetippt, noch nicht gelesen oder nicht lesbar). Jetzt startet nur, was im Feld steht.
+- **Behoben:** „Quelle nach Erfolg löschen“ löscht ein Archiv nicht mehr, wenn darin weitere Spiele oder Dateien liegen, die nicht umgewandelt wurden. Die Quelle bleibt auch, wenn das Programm selbst warnt, dass das Paket so nicht läuft.
+- **Behoben:** Umlaute und japanische Zeichen in Dateinamen kommen in `.ffpkg`-Abbildern und beim Entpacken von PS5-Paketen richtig an. Vorher waren die Namen verstümmelt, trotz Erfolgsmeldung. Geht das Zielformat damit nicht, sagt es das Programm vor dem Start.
+- **Behoben:** Autoloader: Eine neu eingetippte PS5-Adresse gilt sofort. Vorher konnten „Holen“, „Schreiben“ und „Löschen“ noch die vorige Konsole treffen oder nach deren Dateiliste arbeiten. Die Fragen vor „Löschen“ und „Zurückspielen“ nennen jetzt die Konsole.
+- **Behoben:** Endet eine Übertragung von der PS5 zu früh, gilt die gekürzte Datei nicht mehr als fertig und ersetzt keine gute Sicherung (Bibliothek, Autoloader). Auch der Y2JB Updater lässt keine halbe Datei mehr liegen.
+- **Behoben:** „Herunterfahren nach Erfolg“ und der Neustart nach einem Wechsel von Anzeige oder Design brechen keine laufende Arbeit mehr ab (PKG / FPKG, Asset-Pack, PS4-Entpacker, Archive, Mitschnitt).
+- **Behoben:** Nach einem Besuch im AMPR EMU Manager startete STARTEN in UMWANDELN die falsche Aufgabe, und eine in der Bibliothek mit „Konvertieren“ gewählte Quelle konnte aus dem Feld verschwinden.
+- **Behoben:** PS4-Spiele: Das Programm bietet weder PlayGo noch Sonys PlayGo-Tabelle an, die es dort nicht gibt. Die Option „Backport-Bibliotheken weglassen“ lässt den Bau eines PS4-Pakets nicht mehr scheitern.
+- **Behoben:** Das Fake-Signieren übersah eine zweite Startdatei im Spielordner, zum Beispiel in „Uncharted: Legacy of Thieves“.
+- **Behoben:** Die Vorlage für den Ausgabenamen wirkt auch, wenn die Quelle ein Abbild ist. Beim Ziel `.pkg` bleiben Title-ID und Version auch bei langen Titeln im Namen.
+- **Behoben:** Einstellungen: Mit der rechten Maustaste eingefügte Archiv-Passwörter und Ausgabenamen werden gespeichert.
+- **Behoben:** Knöpfe 4 bis 8 in KONSOLE: Antwortet ein laufender Dienst einmal nicht sofort, sendet das Programm das Payload nicht mehr ein zweites Mal.
+- **Behoben:** „App direkt installieren“: Nach „Prüfen“ geänderte Felder gelten. Vorher wurde die alte Adresse installiert.
+- **Behoben:** Bibliothek: „Aktualisieren“ liest ein ersetztes Abbild neu ein, und ein PS4-Paket, das beim ersten Einlesen gesperrt war, fehlt nicht mehr auf Dauer.
+- **Behoben:** Bibliothek: Ein Spiel, das gerade verarbeitet wird, lässt sich nicht mehr umbenennen oder verschieben, auch nicht über „Rückgängig“. Das Verschieben in den Ordner eines anderen Spiels lehnt das Programm ab.
+- **Behoben:** Bibliothek mit PS5: „Spiel beenden“ meldet Erfolg erst, wenn das Spiel zu ist. Bei zwei Kopien eines Spiels zeigt nur die laufende „läuft“, und nach „Abbrechen“ der Suche bleibt kein „Verbinde …“ stehen.
+- **Behoben:** Kommandozeile: `--temp` gilt auch für das Entpacken eines Archivs. `--ampr-action ampr_assetpack` setzt die AMPR-Bibliothek mit ein, die das Asset-Pack liest; vorher fehlte sie trotz Erfolgsmeldung.
+- **Behoben:** Aufgabe 8 erkennt eine am Ende abgeschnittene `.ffpkg`.
+- **Behoben:** „Abbrechen“ wirkt auch, während ein fertiges Paket oder Abbild ins Ziel kopiert wird (PKG / FPKG, Aufgaben 1 bis 6), und die Anzeige läuft dabei mit. Vorher lief die Kopie erst zu Ende.
+- **Behoben:** Beim Entpacken einer `.ffpkg` mit Umlauten oder japanischen Zeichen in den Dateinamen behalten die Dateien das Datum aus dem Abbild. Vorher trugen sie die Uhrzeit des Entpackens.
+- **Geändert:** Ein Teil eines geteilten Archivs (`spiel.7z.001`, `spiel.zip.001`) wird als Quelle mit dem Grund abgelehnt: zuerst mit 7-Zip entpacken, dann den Spielordner wählen. Vorher hieß es nur „kein Ordner“ oder „Kein Archiv“.
+- **Behoben:** „Quelle nach Erfolg löschen“ löscht bei einem mehrteiligen RAR-Archiv alle Teile; vorher blieben die übrigen liegen. Ein späterer Teil als Quelle wird mit Hinweis auf den ersten Teil abgelehnt.
+- **Geändert:** Aufgabe 5: Liegen in einem Ordner nur Archive, nennt die Meldung den Grund. Archive nimmt die Aufgabe nur, wenn sie selbst als Quelle gewählt sind.
+- **Behoben:** Läuft der alte PS4-Entpacker noch, fragt das Programm beim Beenden nach, statt ihn ohne Rückfrage abzubrechen.
+- **Geändert:** Alle Designs sind besser lesbar: Schrift hebt sich von ihrer Fläche mindestens im Verhältnis 4,5:1 ab (bisher 2:1), auch in den Ansichten für Farbschwäche. Nur „Erfolg“ erreicht bei Achromatopsie in zwei dunklen Designs rund 4:1.
+- **Neu:** Die Diagnose weist darauf hin, dass ihr Bericht Ordner dieses Rechners samt Benutzername und die Adresse der PS5 nennt. Vor dem Weitergeben durchsehen.
+- **Geändert:** Die Platzprüfung rechnet genauer: Archive nach ihrer entpackten Größe und keine Arbeitskopien mehr, die es gar nicht gibt. Ein Ziel im Ordner des Spiels lehnt das Programm vor dem Start ab.
+- **Geändert:** Sicherheit: Windows-Befehle und Python startet das Programm nur noch über ihren festen Pfad, nie eine gleichnamige Datei neben der EXE. Orbit Play startet ohne Adminrechte.
+- **Behoben:** Viele Fehlermeldungen standen in jeder Sprache auf Deutsch (Downloads, Archive, „App direkt installieren“, Signieren, Vorabprüfung). Jetzt erscheinen sie in der gewählten Sprache.
+- **Behoben:** KONSOLE im kleinen Fenster: Knopf 13 war nicht oder nur halb zu sehen. Nach einem Wechsel von Design oder Farbschwäche bleibt die offene Seite hervorgehoben.
+- **Behoben:** Linux und macOS: Nach dem Schließen eines Werkzeugfensters konnte das Programm hängen bleiben. Auf dem Mac öffnet die rechte Maustaste jetzt das Menü des Hauptfensters.
+- **Behoben:** Zeilen im Protokoll, die sich widersprachen (DLC, PlayGo, Prüfung des Asset-Packs), stimmen jetzt. Handbuch, FAQ und Anleitungen sind in allen Sprachen an rund 20 Stellen berichtigt.
+- **Neu:** Wurde das Ändern eines Abbilds oder Pakets mit Dump Forge unterbrochen, wandelt Dump Forge es nicht mehr um. PKG / FPKG und die Aufgaben 5 und 6 fragen jetzt, ob Dump Forge die Datei wiederherstellen soll. Vorher verwies die Meldung nur auf Dump Forge.
+- **Behoben:** Enthält ein Spielordner Verknüpfungen (Junctions) oder andere Einträge, die sich nicht umwandeln lassen, nennt die Meldung beim Lesen der Quelle jetzt auch diese Einträge. Vorher endete sie nach dem Doppelpunkt.
 
 ---
 

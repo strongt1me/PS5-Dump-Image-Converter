@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 import queue
 import sys
+import threading
 from typing import Callable, Sequence
 
 logger = logging.getLogger("PS5Converter.ablegen")
@@ -75,6 +76,9 @@ class _Aufschub:
 
     schlange: "queue.SimpleQueue" = queue.SimpleQueue()      # put() ist aus Finalizern heraus erlaubt (wiedereintrittsfest)
     wurzeln: "set[int]" = set()
+    #: Wurzeln ohne die Fensterprozedur (Linux, macOS, Windows ohne Adminrechte): Dort wartet nur, was ein fremder Faden wegraeumt -
+    #: Kennung der Wurzel -> Kennung ihres Fadens (:func:`fremde_faeden_verschieben`).
+    nur_fremde: "dict[int, int]" = {}
     gebunden: "set[int]" = set()        # Wurzeln, an denen <Destroy> schon haengt - ein zweites Anmelden bindet nicht noch einmal
     originale: dict = {}
 
@@ -100,7 +104,7 @@ def _ersatz_bauen(original):
     def __del__(self):
         if getattr(self, _AUFGERAEUMT, False):
             return
-        if _Aufschub.wurzeln:
+        if _Aufschub.wurzeln or (_Aufschub.nur_fremde and threading.get_ident() not in _Aufschub.nur_fremde.values()):
             # Haelt das Objekt am Leben, bis der Abholtakt es holt - dort erst laeuft der Tcl-Aufruf.
             _Aufschub.schlange.put((original, self))
             return
@@ -134,7 +138,47 @@ def aufgeschobenes_abholen() -> int:
 def aufschub_beenden(root) -> None:
     """Die Wurzel hat keinen Abholtakt mehr (zerstoert): Wartendes jetzt ausfuehren, danach gilt wieder der alte Weg."""
     _Aufschub.wurzeln.discard(id(root))
+    _Aufschub.nur_fremde.pop(id(root), None)
     aufgeschobenes_abholen()
+
+
+def _finalizer_ersetzen() -> None:
+    for klasse in _aufschub_klassen():
+        original = klasse.__dict__.get("__del__")
+        if original is None or getattr(original, "_ablegen_admin_ersatz", False):
+            continue
+        _Aufschub.originale[klasse] = original
+        klasse.__del__ = _ersatz_bauen(original)
+
+
+def fremde_faeden_verschieben(root, takt_ms: int = 100) -> None:
+    """Laesst Variablen, Bilder und Schriften, die ein Arbeitsfaden wegraeumt, im Faden der Oberflaeche freigeben.
+
+    Raeumt Python sie dort weg, wo es gerade laeuft, wartet der Arbeitsfaden auf die Hauptschleife. Haelt er dabei eine Sperre, die
+    der Hauptfaden will, steht das Programm (Gesamtpruefung 28.12.2026, gemessen an den Einstellungen). Mit Adminrechten unter
+    Windows uebernimmt das :func:`aufraeumen_verschieben`; hier geht es um alle anderen. Was der Hauptfaden selbst wegraeumt,
+    geht wie bisher sofort.
+    """
+    if id(root) in _Aufschub.wurzeln or id(root) in _Aufschub.nur_fremde:
+        return
+    _finalizer_ersetzen()
+    _Aufschub.nur_fremde[id(root)] = threading.get_ident()
+
+    def _takt() -> None:
+        if id(root) not in _Aufschub.nur_fremde:
+            return
+        aufgeschobenes_abholen()
+        try:
+            root.after(takt_ms, _takt)
+        except Exception:  # noqa: BLE001 - Fenster schon weg
+            aufschub_beenden(root)
+
+    def _wurzel_weg(ereignis, root=root) -> None:
+        if getattr(ereignis, "widget", None) is root:
+            aufschub_beenden(root)
+
+    root.bind("<Destroy>", _wurzel_weg, add="+")
+    root.after(takt_ms, _takt)
 
 
 def aufraeumen_verschieben(root) -> None:
@@ -143,12 +187,7 @@ def aufraeumen_verschieben(root) -> None:
     Ohne angemeldete Wurzel bleibt alles beim Alten (sofort ausfuehren) - fuer Programme ohne die Fensterprozedur
     aendert sich also nichts. Mehrfaches Anmelden derselben Wurzel ist folgenlos.
     """
-    for klasse in _aufschub_klassen():
-        original = klasse.__dict__.get("__del__")
-        if original is None or getattr(original, "_ablegen_admin_ersatz", False):
-            continue
-        _Aufschub.originale[klasse] = original
-        klasse.__del__ = _ersatz_bauen(original)
+    _finalizer_ersetzen()
     _Aufschub.wurzeln.add(id(root))
     if id(root) in _Aufschub.gebunden:
         return

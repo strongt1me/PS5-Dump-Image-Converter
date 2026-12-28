@@ -69,31 +69,35 @@ class AutoloaderSchnappschussTests(_Quelltext):
 
     def test_es_wird_daneben_geschrieben(self) -> None:
         # Seit 28.11.2026 steht der Schnappschuss in einer eigenen Methode (testbar, Pfadpruefung der Namen)
+        # und seit 28.12.2026 holt er ueber konsole_ftp.datei_holen: daneben schreiben, Groesse vergleichen, umbenennen.
         fenster = self._methode("_autoloader_schnappschuss")
-        # Jedes open(..., "wb") in diesem Fenster muss auf einen Pfad gehen,
-        # der nicht das Ziel selbst ist - erkennbar am Namen "zwischen".
-        offen = [k for k in ast.walk(fenster)
-                 if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "open"
-                 and any(isinstance(a, ast.Constant) and a.value == "wb"
-                         for a in k.args)]
-        self.assertTrue(offen, "Kein Schreibzugriff gefunden - Pruefung greift nicht.")
-        for aufruf in offen:
-            ziel = aufruf.args[0]
-            with self.subTest(zeile=aufruf.lineno):
-                self.assertTrue(
-                    isinstance(ziel, ast.Name) and ziel.id == "zwischen",
-                    "Zeile %d schreibt direkt in die Zieldatei - bricht die "
-                    "Uebertragung ab, bleibt eine halbe Datei liegen."
-                    % aufruf.lineno)
+        aufrufe = [k for k in ast.walk(fenster) if isinstance(k, ast.Call)]
+        self.assertEqual(1, sum(getattr(k.func, "attr", "") == "datei_holen"
+                                and getattr(getattr(k.func, "value", None), "id", "") == "konsole_ftp" for k in aufrufe))
+        self.assertEqual([], [k.lineno for k in aufrufe if getattr(k.func, "id", "") == "open"],
+                         "Hier schreibt wieder jemand selbst - bricht die Uebertragung ab, bleibt eine halbe Datei liegen.")
 
-    def test_am_ende_wird_umbenannt(self) -> None:
-        fenster = self._methode("_autoloader_schnappschuss")
-        umbenannt = [k for k in ast.walk(fenster)
-                     if isinstance(k, ast.Call)
-                     and getattr(k.func, "attr", "") == "replace"
-                     and getattr(getattr(k.func, "value", None), "id", "") == "os"]
-        self.assertTrue(umbenannt,
-                        "Die Zwischendatei wird nirgends an ihren Platz gerueckt.")
+    def test_ein_abbruch_laesst_nichts_liegen(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from ps5_validator.utils import konsole_ftp
+
+        class _Abbruch:
+            def retrbinary(self, _befehl, schreiber, *_a, **_k):
+                schreiber(b"halb")
+                raise OSError("Verbindung weg")
+
+            def size(self, _pfad):
+                return 9
+
+        with tempfile.TemporaryDirectory() as t:
+            ziel = Path(t) / "etaHEN.bin"
+            ziel.write_bytes(b"voriger Stand")
+            with self.assertRaises(konsole_ftp.FtpFehler):
+                konsole_ftp.datei_holen(_Abbruch(), "/data/etaHEN.bin", str(ziel))
+            self.assertEqual(["etaHEN.bin"], [p.name for p in Path(t).iterdir()])
+            self.assertEqual(b"voriger Stand", ziel.read_bytes())
 
     def test_misslungene_dateien_werden_gemeldet(self) -> None:
         """Frueher nur logger.debug - und der schreibt ausgeliefert nichts."""

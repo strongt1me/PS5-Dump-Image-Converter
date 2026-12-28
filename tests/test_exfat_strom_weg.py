@@ -1613,14 +1613,25 @@ class FfpkgAusgabeTests(_Grundlage):
         self.assertEqual([], os.listdir(self.ziel))
         self.assertTrue(any("fsck: kaputt" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
 
-    def test_namen_die_ufs2_nicht_fasst_bleiben_beim_alten_weg(self) -> None:
+    def test_umlaute_und_andere_schriften_gehen_im_strom(self) -> None:
+        """Bis zur Gesamtpruefung 28.12.2026 ging das an UFS2Tool, und dort wurde jedes dieser Zeichen zu "?"."""
         Path(self.spiel, "data").mkdir(exist_ok=True)
-        Path(self.spiel, "data", "ü.bin").write_bytes(b"x")
+        for name in ("ü.bin", "日本.bin"):
+            Path(self.spiel, "data", name).write_bytes(name.encode())
+        g, ergebnis = self.lauf(self.spiel, self.gui_nur_einbau(), ordner=True)      # ohne Pack: jede Datei liegt im Abbild
+        self.assertTrue(ergebnis, "\n".join(g._log_lines))
+        dateien, _ordner = self._gelesen(os.path.join(self.ziel, os.listdir(self.ziel)[0]))
+        self.assertEqual(["ü.bin".encode(), "日本.bin".encode()], [dateien.get("data/ü.bin"), dateien.get("data/日本.bin")])
+
+    def test_ein_name_den_ufs2_nicht_fasst_beendet_den_lauf(self) -> None:
+        """Ueber 255 Bytes: kein Rueckfall auf UFS2Tool, das aus den Umlauten "?" machte (Gesamtpruefung 28.12.2026)."""
+        Path(self.spiel, "data").mkdir(exist_ok=True)
+        Path(self.spiel, "data", "ü" * 128).write_bytes(b"x")
         g, ergebnis = self.lauf(self.spiel, ordner=True)
-        self.assertIsNone(ergebnis)
+        self.assertIs(False, ergebnis)
         self.assertEqual([], os.listdir(self.ziel))
         self.assertEqual([], os.listdir(os.path.join(self.tmp, "temp")))
-        self.assertTrue(any("UFS2" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
+        self.assertTrue(any("255 Bytes" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
 
 
 @unittest.skipUnless(z.verfuegbar(), "zstandard fehlt")

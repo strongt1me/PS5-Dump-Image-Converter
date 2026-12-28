@@ -132,7 +132,8 @@ class AppAngaben:
     param_daten: dict = field(default_factory=dict)
 
 
-def payload_finden(basis: str | None = None) -> str:
+def payload_finden(basis: str | None = None,
+                   texte: "dict[str, str] | None" = None) -> str:
     """Sucht appinst.elf neben dem Programm.
 
     Im gebauten EXE liegt der Ordner im entpackten Verzeichnis, in der
@@ -152,7 +153,7 @@ def payload_finden(basis: str | None = None) -> str:
         pfad = os.path.join(ordner, PAYLOAD_NAME)
         if os.path.isfile(pfad):
             return pfad
-    raise AppInstallFehler(PAYLOAD_NAME + " nicht gefunden")
+    raise AppInstallFehler(_satz(texte, "payload_fehlt", datei=PAYLOAD_NAME))
 
 
 _KENNUNG_FORM = re.compile(r"[A-Z]{4}[0-9]{5}")
@@ -178,21 +179,52 @@ def kennung_gueltig(kennung: str) -> bool:
     return not kennung_system(kennung)
 
 
-#: Die Sätze, die bei einer abgelehnten Kachel im Fenster stehen - als
+#: Die Sätze, die im Bericht und bei einer abgelehnten Kachel im Fenster stehen - als
 #: Vorgabe. Die Oberfläche reicht über ``texte`` die übersetzte Fassung
 #: herein; dieses Modul darf ``i18n`` nicht einbinden. Dasselbe Muster wie
 #: in ``pkg_merger.MELDUNGEN``.
 MELDUNGEN: dict[str, str] = {
     "param_unlesbar": "param.json nicht lesbar: {grund}",
-    "param_kein_json": "param.json ist kein gueltiges JSON: {grund}",
+    "param_kein_json": "param.json ist kein gültiges JSON: {grund}",
+    "param_kein_objekt": "param.json enthält kein Objekt.",
     "kein_ordner": "Kein Ordner: {pfad}",
     "eboot_fehlt": "eboot.bin fehlt im Ordner.{zusatz}",
     "eboot_umbenennen":
-        " Gefunden: {dateien} - diese Datei muesste eboot.bin heissen.",
+        " Gefunden: {dateien} - diese Datei müsste eboot.bin heißen.",
     "param_sfo_statt_json":
         "Der Ordner gehört zu einem PS4-Spiel (sce_sys/param.sfo). "
         "Dieser Weg braucht die PS5-Fassung.",
     "param_json_fehlt": "sce_sys/param.json fehlt.",
+    # Seit 28.12.2026: Alles Weitere stand fest im Quelltext - in jeder Sprache deutsch und mit ae/oe/ue.
+    "titelid_fehlt": "param.json nennt keine titleId.",
+    "titelid_leer": "Es ist keine Title-ID angegeben.",
+    "titelid_system":
+        "titleId {title_id} gehört zu einer Systemanwendung (NPXS...) - die wird nicht angefasst.",
+    "titelid_form": "titleId {title_id} hat nicht die Form ABCD12345.",
+    "eboot_rohes_elf":
+        "eboot.bin ist ein rohes ELF. Die Konsole startet nur ein SELF mit Fake-Autorität - "
+        "erst mit make_fself.py signieren (--ptype fake).",
+    "eboot_unbekannt": "eboot.bin ist weder ELF noch SELF.",
+    "eboot_unlesbar": "eboot.bin nicht lesbar: {grund}",
+    "eboot_sony":
+        "eboot.bin trägt eine echte Sony-Autorität. Ein solches Modul lässt sich auf diesem Weg nicht starten.",
+    "eboot_sdk":
+        "eboot.bin trägt die Autorität des Payload-SDK (Kategorie 0x38). Damit entschlüsselt die Konsole die "
+        "SELF-Blöcke nicht, und die Anwendung stürzt beim Start ab (CE-108262-9). Neu signieren mit "
+        "--paid 0x3100000000000002 --app-version 0x0 --fw-version 0x0.",
+    "eboot_verschluesselt":
+        "eboot.bin hat {anzahl} verschlüsselte Segmente. Die Konsole bräuchte dafür Schlüssel, die sich hier "
+        "nicht ableiten lassen.",
+    "icon_fehlt": "icon0.png fehlt - die Kachel bleibt dann ohne Bild.",
+    "param_system_fehlt":
+        "param.json.system fehlt und wird aus param.json erzeugt (applicationCategoryType {kategorie}).",
+    "adresse_schema": "Die Adresse muss mit http:// oder https:// beginnen.",
+    "adresse_fremd":
+        "Die Adresse zeigt nicht auf die Konsole selbst. Das geht, ist aber ungewöhnlich - die üblichen Kacheln "
+        "öffnen eine Oberfläche, die ein Payload auf der Konsole bereitstellt.",
+    "symbolbild_fehlt": "Das Symbolbild gibt es nicht: {pfad}",
+    "payload_fehlt": "{datei} nicht gefunden",
+    "antwort_leer": "Das Payload hat nichts zurückgemeldet. Läuft elfldr auf Port {port}?",
 }
 
 
@@ -220,7 +252,7 @@ def param_lesen(pfad: str,
         raise AppInstallFehler(_satz(texte, "param_kein_json",
                                     grund=exc)) from exc
     if not isinstance(daten, dict):
-        raise AppInstallFehler("param.json enthaelt kein Objekt")
+        raise AppInstallFehler(_satz(texte, "param_kein_objekt"))
     return daten
 
 
@@ -280,21 +312,20 @@ def als_json(param: dict[str, Any]) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
-def _eboot_beurteilen(pfad: str) -> tuple[str, str, list[str]]:
+def _eboot_beurteilen(pfad: str, texte: "dict[str, str] | None" = None,
+                      self_texte: "dict[str, str] | None" = None) -> tuple[str, str, list[str]]:
     """Bestimmt Huelle und Autoritaet von eboot.bin."""
     fehler: list[str] = []
     if self_reader.detect_elf(pfad):
-        fehler.append("eboot.bin ist ein rohes ELF. Die Konsole startet nur ein "
-                      "SELF mit Fake-Autoritaet - erst mit make_fself.py "
-                      "signieren (--ptype fake).")
+        fehler.append(_satz(texte, "eboot_rohes_elf"))
         return "ELF", "", fehler
     if not self_reader.detect_self(pfad):
-        fehler.append("eboot.bin ist weder ELF noch SELF.")
+        fehler.append(_satz(texte, "eboot_unbekannt"))
         return "", "", fehler
     try:
-        auskunft = self_reader.read_self(pfad)
+        auskunft = self_reader.read_self(pfad, texte=self_texte)
     except Exception as exc:  # eine defekte Datei soll nicht das Fenster reissen
-        return "SELF", "", ["eboot.bin nicht lesbar: %s" % exc]
+        return "SELF", "", [_satz(texte, "eboot_unlesbar", grund=exc)]
 
     autoritaet = ""
     if auskunft.ext_info is not None:
@@ -302,31 +333,33 @@ def _eboot_beurteilen(pfad: str) -> tuple[str, str, list[str]]:
         autoritaet = "0x%016X (%s)" % (auskunft.ext_info.authority_id,
                                        auskunft.ext_info.authority_category_name)
         if kategorie == self_reader.AUTHORITY_CATEGORY_GENUINE:
-            fehler.append("eboot.bin traegt eine echte Sony-Autoritaet. Ein solches "
-                          "Modul laesst sich auf diesem Weg nicht starten.")
+            fehler.append(_satz(texte, "eboot_sony"))
         elif kategorie == self_reader.AUTHORITY_CATEGORY_SDK_FAKE:
             # Am 29.08.2026 auf einer echten Konsole gemessen: Mit 0x38 kommt
             # der Start bis zum Prozess und scheitert dann am Entschluesseln
             # der SELF-Bloecke (CE-108262-9). Mit 0x31 - derselben Kategorie,
             # die auch libSceAmpr traegt - laeuft dieselbe Anwendung durch.
-            fehler.append(
-                "eboot.bin traegt die Autoritaet des Payload-SDK (Kategorie "
-                "0x38). Damit entschluesselt die Konsole die SELF-Bloecke "
-                "nicht und die Anwendung stuerzt beim Start ab "
-                "(CE-108262-9). Neu signieren mit "
-                "--paid 0x3100000000000002 --app-version 0x0 "
-                "--fw-version 0x0.")
+            fehler.append(_satz(texte, "eboot_sdk"))
     verschluesselt = [s for s in auskunft.segments if s.encrypted]
     if verschluesselt:
-        fehler.append("eboot.bin hat %d verschluesselte Segmente. Die Konsole "
-                      "braeuchte dafuer Schluessel, die sich hier nicht "
-                      "ableiten lassen." % len(verschluesselt))
+        fehler.append(_satz(texte, "eboot_verschluesselt", anzahl=len(verschluesselt)))
     return auskunft.magic_name, autoritaet, fehler
 
 
-def pruefen(ordner: str,
-            texte: "dict[str, str] | None" = None) -> tuple[AppAngaben | None, list[str], list[str]]:
+def _kennung_fehler(kennung: str, texte: "dict[str, str] | None") -> list[str]:
+    """Was an der Form der Title-ID nicht stimmt (hoechstens ein Satz)."""
+    if kennung_system(kennung):
+        return [_satz(texte, "titelid_system", title_id=repr(kennung))]
+    if not kennung_gueltig(kennung):
+        return [_satz(texte, "titelid_form", title_id=repr(kennung))]
+    return []
+
+
+def pruefen(ordner: str, texte: "dict[str, str] | None" = None,
+            self_texte: "dict[str, str] | None" = None) -> tuple[AppAngaben | None, list[str], list[str]]:
     """Sieht nach, ob aus dem Ordner eine startfaehige Kachel werden kann.
+
+    ``self_texte`` sind die Vorlagen von ``self_reader`` (der Grund, wenn eboot.bin sich nicht lesen laesst).
 
     Rueckgabe: (Angaben oder None, Fehler, Hinweise). Fehler verhindern die
     Installation, Hinweise nicht.
@@ -359,17 +392,14 @@ def pruefen(ordner: str,
     if not os.path.isfile(param_pfad):
         return None, [_satz(texte, "param_json_fehlt")], hinweise
 
-    param = param_lesen(param_pfad)
+    param = param_lesen(param_pfad, texte)
     kennung = param.get("titleId")
     if not isinstance(kennung, str) or not kennung.strip():
-        return None, ["param.json nennt keine titleId."], hinweise
+        return None, [_satz(texte, "titelid_fehlt")], hinweise
     kennung = kennung.strip()
-    if kennung_system(kennung):
-        fehler.append("titleId %r gehoert zu einer Systemanwendung (NPXS...) - die wird nicht angefasst." % kennung)
-    elif not kennung_gueltig(kennung):
-        fehler.append("titleId %r hat nicht die Form ABCD12345." % kennung)
+    fehler.extend(_kennung_fehler(kennung, texte))
 
-    huelle, autoritaet, eboot_fehler = _eboot_beurteilen(eboot)
+    huelle, autoritaet, eboot_fehler = _eboot_beurteilen(eboot, texte, self_texte)
     fehler.extend(eboot_fehler)
 
     icon = ""
@@ -379,13 +409,12 @@ def pruefen(ordner: str,
             icon = kandidat
             break
     if not icon:
-        hinweise.append("icon0.png fehlt - die Kachel bleibt dann ohne Bild.")
+        hinweise.append(_satz(texte, "icon_fehlt"))
 
     param_system = os.path.join(ordner, "sce_sys", "param.json.system")
     if not os.path.isfile(param_system):
         param_system = ""
-        hinweise.append("param.json.system fehlt und wird aus param.json "
-                        "erzeugt (applicationCategoryType %d)." % KATEGORIE_SYSTEM)
+        hinweise.append(_satz(texte, "param_system_fehlt", kategorie=KATEGORIE_SYSTEM))
 
     angaben = AppAngaben(
         ordner=ordner, kennung=kennung, name=titelname(param, kennung),
@@ -421,35 +450,29 @@ def uri_gueltig(uri: str) -> bool:
     return False
 
 
-def deeplink_pruefen(kennung: str, name: str, uri: str,
-                     icon: str = "") -> tuple[AppAngaben | None, list[str], list[str]]:
+def deeplink_pruefen(kennung: str, name: str, uri: str, icon: str = "",
+                     texte: "dict[str, str] | None" = None) -> tuple[AppAngaben | None, list[str], list[str]]:
     """Sieht nach, ob aus den Angaben eine Deeplink-Kachel werden kann."""
     fehler: list[str] = []
     hinweise: list[str] = []
 
     kennung = (kennung or "").strip()
     if not kennung:
-        return None, ["Es ist keine Title-ID angegeben."], hinweise
-    if kennung_system(kennung):
-        fehler.append("titleId %r gehoert zu einer Systemanwendung (NPXS...) - die wird nicht angefasst." % kennung)
-    elif not kennung_gueltig(kennung):
-        fehler.append("titleId %r hat nicht die Form ABCD12345." % kennung)
+        return None, [_satz(texte, "titelid_leer")], hinweise
+    fehler.extend(_kennung_fehler(kennung, texte))
 
     if not uri_gueltig(uri):
-        fehler.append("Die Adresse muss mit http:// oder https:// beginnen.")
+        fehler.append(_satz(texte, "adresse_schema"))
 
     if icon and not os.path.isfile(icon):
-        fehler.append("Das Symbolbild gibt es nicht: %s" % icon)
+        fehler.append(_satz(texte, "symbolbild_fehlt", pfad=icon))
         icon = ""
     if not icon:
-        hinweise.append("icon0.png fehlt - die Kachel bleibt dann ohne Bild.")
+        hinweise.append(_satz(texte, "icon_fehlt"))
 
     uri = (uri or "").strip()
     if "127.0.0.1" not in uri and "localhost" not in uri:
-        hinweise.append("Die Adresse zeigt nicht auf die Konsole selbst. "
-                        "Das geht, ist aber ungewoehnlich - die ueblichen "
-                        "Kacheln oeffnen eine Oberflaeche, die ein Payload "
-                        "auf der Konsole bereitstellt.")
+        hinweise.append(_satz(texte, "adresse_fremd"))
 
     angaben = AppAngaben(
         ordner="", kennung=kennung, name=(name or "").strip() or kennung,
@@ -473,8 +496,11 @@ def zielordner(kennung: str) -> tuple[str, ...]:
 
 
 def payload_senden(host: str, daten: bytes, port: int = ELFLDR_PORT,
-                   timeout: float = 30.0, elfldr_pfad: str = "") -> str:
+                   timeout: float = 30.0, elfldr_pfad: str = "",
+                   texte: "dict[str, str] | None" = None) -> str:
     """Schickt das Payload und liefert zurueck, was es ausgegeben hat.
+
+    ``texte`` sind die Vorlagen von ``payload_versand`` (Fehler beim Senden).
 
     Der Weg wird nicht hier entschieden, sondern in payload_versand:
     elfldr, wenn er lauscht; sonst wird er ueber den Payload Manager
@@ -485,7 +511,7 @@ def payload_senden(host: str, daten: bytes, port: int = ELFLDR_PORT,
     # timeout ging bis zum 24.09.2026 hier verloren (Durchsicht, U3-14).
     _weg, ausgabe, _bemerkung = payload_versand.senden(
         host, daten, PAYLOAD_NAME, elfldr_port=port,
-        elfldr_pfad=elfldr_pfad, timeout=timeout)
+        elfldr_pfad=elfldr_pfad, timeout=timeout, texte=texte)
     return ausgabe
 
 
@@ -596,11 +622,11 @@ def protokoll_abwarten(ftp, marke: str = "", *,
     return text
 
 
-def antwort_beurteilen(antwort: str) -> tuple[bool, str]:
+def antwort_beurteilen(antwort: str,
+                       texte: "dict[str, str] | None" = None) -> tuple[bool, str]:
     """Liest aus der Payload-Ausgabe, ob das Registrieren geklappt hat."""
     if not antwort:
-        return False, ("Das Payload hat nichts zurueckgemeldet. Laeuft elfldr "
-                       "auf Port %d?" % ELFLDR_PORT)
+        return False, _satz(texte, "antwort_leer", port=ELFLDR_PORT)
     for zeile in antwort.splitlines():
         text = zeile.strip()
         if text.endswith("registriert"):

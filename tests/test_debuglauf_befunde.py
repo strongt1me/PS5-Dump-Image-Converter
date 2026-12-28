@@ -1410,7 +1410,8 @@ class AutoloaderAenderungenTests(unittest.TestCase):
                 if isinstance(k, ast.Call) and isinstance(k.func, ast.Name)}
 
     def test_eigene_arbeit_laedt_nur_die_liste_nach(self) -> None:
-        for name in ("_hochladen", "_loeschen", "_zurueckspielen", "_schreiben"):
+        self.assertIn("_schreiben_an", self._gerufen(self._innere("_schreiben")))       # der zweite Teil von "Schreiben"
+        for name in ("_hochladen", "_loeschen", "_zurueckspielen", "_schreiben_an"):
             with self.subTest(knopf=name):
                 gerufen = self._gerufen(self._innere(name))
                 self.assertNotIn("_holen", gerufen,

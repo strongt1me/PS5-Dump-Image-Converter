@@ -156,10 +156,11 @@ class EinstiegspunktTests(unittest.TestCase):
         self.assertTrue(STRINGS["konsole.btn_amprmitschnitt"]["de"].startswith("10."))
 
     def test_beschriftung_ist_zweisprachig(self) -> None:
-        self.assertIn("titlebar.ampr_mitschnitt", STRINGS)
+        # Der Eintrag unter WEITERE TOOLS (titlebar.ampr_mitschnitt) ist seit v1.9.77 weg; es zaehlt der Konsole-Knopf.
+        self.assertNotIn("titlebar.ampr_mitschnitt", STRINGS)
         for sprache in ("de", "en"):
             with self.subTest(sprache=sprache):
-                self.assertTrue(STRINGS["titlebar.ampr_mitschnitt"][sprache])
+                self.assertTrue(STRINGS["konsole.btn_amprmitschnitt"][sprache])
 
 
 class AutomatikTests(unittest.TestCase):

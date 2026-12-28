@@ -30,10 +30,10 @@ def _elf(e_type: int = fs.ET_SCE_EXEC_ASLR) -> bytes:
 
 class ErkennenTests(unittest.TestCase):
     def test_namen(self) -> None:
-        for name in ("eboot.bin", "EBOOT.BIN", "eboot_alt.bin", "a.elf", "libx.prx", "liby.SPRX", "m.self", "sub/x.elf"):
+        for name in ("eboot.bin", "EBOOT.BIN", "eboot_alt.bin", "a.elf", "libx.prx", "liby.SPRX", "m.self", "sub/x.elf", "tllr-boot.bin"):
             with self.subTest(name=name):
                 self.assertTrue(fs.ist_ausfuehrbar(name), name)
-        for name in ("data.bin", "textur.dds", "a.txt", "ebootx", "elf", "x.elf.bak", "param.json"):
+        for name in ("sub/data.bin", "sce_sys/data.bin", "textur.dds", "a.txt", "ebootx", "elf", "x.elf.bak", "param.json"):
             with self.subTest(name=name):
                 self.assertFalse(fs.ist_ausfuehrbar(name), name)
 
@@ -59,7 +59,8 @@ class _Ordner(unittest.TestCase):
         (self.w / "fakelib" / "libSceAmpr.sprx").write_bytes(_elf(fs.ET_SCE_DYNAMIC))
         (self.w / "libgut.prx").write_bytes(bp.elf_signieren(_elf()))         # schon signiert
         (self.w / "alt.elf").write_bytes(_elf(2))                              # kein PS5-Typ
-        (self.w / "daten.bin").write_bytes(_elf())                             # Name sagt: Datendatei
+        (self.w / "daten").mkdir()
+        (self.w / "daten" / "daten.bin").write_bytes(_elf())                   # Name und Ort sagen: Datendatei
         (self.w / "sce_sys" / "param.json").write_text("{}")
 
 

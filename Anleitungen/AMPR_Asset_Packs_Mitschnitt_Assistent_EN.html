@@ -417,7 +417,7 @@ footer b{color:#fff}
         <li>While the trace assistant switches ShadowMount+ over or restores it, <b style="color:#fff">the game must not be running</b> – up to ShadowMount+ 1.7 alpha13fix1, ShadowMount+ otherwise removes the game's overlays; from 1.7beta1, the new values only take effect at the next start.</li>
         <li>eboot.bin, PRX/SPRX files, indexes, and system folders are never packed or removed automatically.</li>
         <li>Index, runtime file, and all volumes always belong in the image as <b style="color:#fff">one coherent set</b> – never swap out individual files from it.</li>
-        <li>The AMPR EMU Manager (CONSOLE view) builds asset pack volumes only when you press its button (“Build asset pack”) and never removes them; they arise by themselves when an image is created (tasks 1–6, also task 7, PKG / FPKG) with the method “Asset pack”.</li>
+        <li>The AMPR EMU Manager (CONSOLE view) builds no asset pack volumes and removes none. Afterwards, the window 11. Asset Pack builds them with PACK … (zstd); they arise by themselves when an image is created (tasks 1–6, also task 7, PKG / FPKG) with the method “Asset pack”.</li>
       </ul>
     </div>
   </section>

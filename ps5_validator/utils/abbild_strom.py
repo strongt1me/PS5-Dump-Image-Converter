@@ -481,8 +481,11 @@ def schatten_fuellen(baum: Any, ziel: str, *, programmdateien: bool = False, abb
             wanted = True
         # Programm nach dem Namen (``eboot*.bin`` auch mit anderem Namen als ``eboot.bin``): Die Fake-Signatur sucht genau so und
         # muss die Datei im Ordner finden, auch wenn kein Backport nach der ELF-Kennung fragt.
+        # Eine andere ``.bin`` im Spielstamm (``tllr-boot.bin``) kann auch eine Datendatei von vielen GB sein: dort entscheidet der Kopf.
         if not wanted and fake_signieren.ist_ausfuehrbar(rel):
-            wanted = True
+            klein = rel.rsplit("/", 1)[-1].lower()
+            wanted = (not klein.endswith(".bin") or klein.startswith("eboot")
+                      or (datei.groesse >= 4 and _kopf(datei) in ps5_backport._KENNUNGEN))
         if not wanted and programmdateien and datei.groesse >= 4 and not rel.lower().endswith(ps5_backport.SICHERUNGS_ENDUNGEN):
             erster = rel.split("/", 1)[0].lower()
             if erster not in ps5_backport.FAKELIB_ORDNERNAMEN:

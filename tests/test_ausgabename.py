@@ -160,7 +160,9 @@ class AusgabenameTests(unittest.TestCase):
         self.assertTrue(e.gekuerzt)
         self.assertEqual(70, len(an.ausgabename("{title}", spiel, name="Q", zielformat="folder").name),
                          "ein Ordner hat keine Grenze")
-        self.assertFalse(an.ausgabename("{title}", spiel, name="Q", zielformat="pkg").gekuerzt)
+        # Seit dem 28.12.2026 auch beim Paket: Sonst schnitt erst ``stamm_kuerzen`` den fertigen Namen ab, samt Title-ID.
+        paket = an.ausgabename("{title}", spiel, name="Q", zielformat="pkg")
+        self.assertEqual((63, True), (len(paket.name), paket.gekuerzt))
 
     def test_gekuerzt_wird_an_der_zeichengrenze_in_bytes(self):
         spiel = dict(SPIEL, title="é" * 60)          # 120 Bytes

@@ -788,7 +788,8 @@ def protokolle(ordner: str) -> list[str]:
 
 
 def rueckgaengig(protokoll: str,
-                 umbenennen: Callable[[str, str], None] | None = None
+                 umbenennen: Callable[[str, str], None] | None = None,
+                 gesperrt: "Callable[[str], bool] | None" = None
                  ) -> dict[str, Any]:
     """Macht einen Lauf rueckgaengig - in umgekehrter Reihenfolge.
 
@@ -796,6 +797,9 @@ def rueckgaengig(protokoll: str,
     Name frei ist; alles andere steht danach in ``fehler``. Das Protokoll
     bekommt die Endung ``.erledigt``, damit es nicht ein zweites Mal
     angeboten wird.
+
+    ``gesperrt`` sagt wie bei :func:`umbenennen_ausfuehren`, ob ein Pfad gerade benutzt wird. Ein solches Paar bleibt im Protokoll
+    und zaehlt nicht als Fehlversuch (Gesamtpruefung 28.12.2026: "Rueckgaengig" nahm der laufenden Aufgabe die Quelle weg).
     """
     tun = umbenennen or os.rename
     with io.open(protokoll, encoding="utf-8") as datei:
@@ -807,12 +811,18 @@ def rueckgaengig(protokoll: str,
     # Protokoll und werden beim naechsten Klick wieder angeboten. Bis zum 28.11.2026 wurde das Protokoll auch dann als erledigt
     # abgelegt - der Rest liess sich nie mehr zurueckbenennen, und der naechste Klick bot den aelteren Lauf an (Gesamtpruefung).
     nochmal: list[tuple[str, str]] = []
+    benutzt: set[tuple[str, str]] = set()
     for alt, neu in reversed(paare):
         if not os.path.exists(neu):
             fehler.append((neu, FEHLT))
             continue
         if os.path.exists(alt) and not _dieselbe(alt, neu):
             fehler.append((alt, ZIEL_VORHANDEN))
+            continue
+        if gesperrt is not None and gesperrt(neu):
+            fehler.append((neu, IN_GEBRAUCH))
+            nochmal.append((alt, neu))
+            benutzt.add((alt, neu))
             continue
         try:
             tun(neu, alt)
@@ -823,9 +833,9 @@ def rueckgaengig(protokoll: str,
         erledigt.append((neu, alt))
     # Hoechstens RUECKGAENGIG_VERSUCHE Anlaeufe: Ein dauerhaft scheiterndes Paar (schreibgeschuetzte Freigabe) hielte das Protokoll
     # sonst fuer immer offen, und der Knopf boete nie mehr die aelteren Laeufe an (Runde 2, 28.11.2026).
-    versuche = int(daten.get("versuche") or 0) + 1
+    versuche = int(daten.get("versuche") or 0) + (0 if nochmal and len(nochmal) == len(benutzt) else 1)
     if nochmal and versuche >= RUECKGAENGIG_VERSUCHE:
-        nochmal = []
+        nochmal = [paar for paar in nochmal if paar in benutzt]
     try:
         if nochmal:
             daten["versuche"] = versuche

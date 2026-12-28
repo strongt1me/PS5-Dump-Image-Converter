@@ -460,18 +460,17 @@ class WebkitDankTests(unittest.TestCase):
             APP._bundled_resource = lambda *teile: os.path.join(tmp, *teile)
             try:
                 import tkinter
-                try:
+                # Eine Wurzel je Prozess, nie zerstoeren (conftest.py): Danach scheiterten sonst fremde Fenstertests.
+                wurzel = getattr(tkinter, "_default_root", None)
+                if wurzel is None:
+                    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+                        self.skipTest("keine Anzeige verfuegbar")
                     wurzel = tkinter.Tk()
                     wurzel.withdraw()
-                except tkinter.TclError:
-                    self.skipTest("keine Anzeige verfuegbar")
-                try:
-                    bild = gui._webkit_bild_laden()
-                    self.assertIsNotNone(bild)
-                    self.assertEqual(bild.width(), gui._WEBKIT_BILD_KANTE)
-                    self.assertEqual(bild.height(), gui._WEBKIT_BILD_KANTE)
-                finally:
-                    wurzel.destroy()
+                bild = gui._webkit_bild_laden()
+                self.assertIsNotNone(bild)
+                self.assertEqual(bild.width(), gui._WEBKIT_BILD_KANTE)
+                self.assertEqual(bild.height(), gui._WEBKIT_BILD_KANTE)
             finally:
                 APP._bundled_resource = echt
         finally:

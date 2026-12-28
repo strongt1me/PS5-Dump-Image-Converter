@@ -279,9 +279,10 @@ class VerdrahtungTests(unittest.TestCase):
 class I18nTests(unittest.TestCase):
     """Die neuen Texte liegen in beiden Sprachen vor."""
 
+    # Die eigene Rueckfrage zum Nachschlagen gibt es seit v1.8.53 nicht mehr (ihre Texte sind am 28.12.2026 entfernt):
+    # Der Hinweis steht in der einen Frage davor.
     SCHLUESSEL = (
-        "dialog.title.param_json_online_lookup",
-        "dialog.msg.param_json_online_lookup",
+        "dialog.msg.param_json_offer_online_hint",
         "log.manual.param_json_online_found",
         "log.manual.param_json_online_failed",
     )
@@ -300,9 +301,11 @@ class I18nTests(unittest.TestCase):
 
     def test_frage_nennt_die_empfaengerseite(self):
         # Der Nutzer soll vor der Zustimmung sehen, wohin die Title-ID geht.
+        # Der Dienst wird eingesetzt ({v1}), die Title-ID ebenfalls ({v0}).
         for sprache in ("de", "en"):
-            self.assertIn("prosperopatches.com",
-                          i18n.STRINGS["dialog.msg.param_json_online_lookup"][sprache])
+            text = i18n.STRINGS["dialog.msg.param_json_offer_online_hint"][sprache]
+            self.assertIn("{v1}", text)
+            self.assertIn("{v0}", text)
 
     def test_platzhalter_stimmen_zwischen_den_sprachen(self):
         muster = re.compile(r"\{(v\d)\}")

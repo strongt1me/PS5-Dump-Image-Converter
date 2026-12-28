@@ -317,6 +317,37 @@ class FensterTests(unittest.TestCase):
         with open(fenster, encoding="utf-8") as datei:
             self.assertIn('getattr(self.g, "_show_pkg_entpacken", None)', datei.read())
 
+    def test_der_knopf_der_ps4_seite_meldet_das_fenster_dem_hauptprogramm(self):
+        """Nur ein gemeldetes Werkzeugfenster wird beim Beenden gefragt (Gesamtpruefung 28.12.2026).
+
+        Direkt geoeffnet stand es in keiner Liste: ``on_closing`` beendete das Programm, waehrend hier noch entpackt wurde.
+        """
+        import types
+        from ps5_validator.ui import ps4_dump_image
+        seite = types.SimpleNamespace(g=self.app)
+        self.app._werkzeugfenster.pop("_show_pkg_entpacken", None)
+        ps4_dump_image.Ps4DumpImageFenster._alter_entpacker(seite)
+        _WURZEL.update_idletasks()
+        fenster = self.app._werkzeugfenster.get("_show_pkg_entpacken")
+        self.assertIsNotNone(fenster, "Das Fenster steht nicht in _werkzeugfenster - das Beenden kennt es nicht.")
+        self.addCleanup(lambda: fenster.winfo_exists() and fenster.destroy())
+
+        ps4_dump_image.Ps4DumpImageFenster._alter_entpacker(seite)           # zweiter Druck: kein zweites Fenster, das erste bleibt
+        self.assertIs(fenster, self.app._werkzeugfenster.get("_show_pkg_entpacken"))
+        self.assertTrue(fenster.winfo_exists())
+
+        # Es wird entpackt und der Anwender lehnt das Abbrechen ab: Der Handler des Fensters laesst es stehen - das Programm bleibt offen.
+        gerufen = []
+        fenster.protocol("WM_DELETE_WINDOW", lambda: gerufen.append(1))
+        with mock.patch.object(_WURZEL, "destroy") as zerstoeren, mock.patch.object(_WURZEL, "quit") as verlassen, \
+                mock.patch.object(self.haupt.PS5ConverterGUI, "_arbeit_laeuft", return_value=False), \
+                mock.patch.object(self.haupt.PS5ConverterGUI, "_mitschnitt_laeuft", return_value=False):
+            self.app.on_closing()
+        self.assertEqual([1], gerufen, "Das Beenden ging nicht ueber den Handler des Fensters.")
+        zerstoeren.assert_not_called()
+        verlassen.assert_not_called()
+        self.assertTrue(fenster.winfo_exists())
+
     def _oeffnen(self):
         vorher = set(_WURZEL.winfo_children())
         self.app._show_pkg_entpacken()

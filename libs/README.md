@@ -60,14 +60,14 @@ wird aber nicht benutzt"*.
 ## Die Fassung muss passen – sonst lädt .NET sie nicht
 
 Die mitgelieferte Hülle `prosperopkg.dll` ist fest gegen
-**`LibProsperoPkg, Version=2.6.0.0`** (.NET 10) gebunden; das steht in
+**`LibProsperoPkg, Version=3.0.0.0`** (.NET 10) gebunden; das steht in
 `ProsperoPkg-2.5/<plattform>/prosperopkg.deps.json`. .NET lädt eine Assembly
 nur, wenn **Name und Version** übereinstimmen. Eine Datei mit einer anderen
 Assembly-Version wird abgelehnt – egal wie gut sie ist:
 
 ```
 [FEHLER] FileNotFoundException: Could not load file or assembly
-'LibProsperoPkg, Version=2.6.0.0, Culture=neutral, PublicKeyToken=null'
+'LibProsperoPkg, Version=3.0.0.0, Culture=neutral, PublicKeyToken=null'
 ```
 
 Am 23.09.2026 genau so gemessen mit einer `LibProsperoPkg.dll` der Fassung

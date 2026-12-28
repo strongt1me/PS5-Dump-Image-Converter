@@ -133,6 +133,62 @@ def datei_kopieren(quelle: "str | os.PathLike[str]", ziel: "str | os.PathLike[st
         raise
 
 
+class KopieAbgebrochen(Exception):
+    """:func:`datei_kopieren_abbrechbar`: Der Aufrufer hat waehrend der Kopie abgebrochen; die Zieldatei gibt es nicht."""
+
+
+#: Blockgroesse von :func:`datei_kopieren_abbrechbar`. 16 MiB: Ein Abbruch wirkt nach hoechstens einem Block, und die Zahl der
+#: Meldungen bleibt klein (wie ``_KOPIE_BLOCK`` im Hauptmodul).
+KOPIE_BLOCK = 16 * 1024 * 1024
+
+
+def datei_kopieren_abbrechbar(quelle: "str | os.PathLike[str]", ziel: "str | os.PathLike[str]", *,
+                              abbruch: Callable[[], bool],
+                              fortschritt: "Callable[[int, int], None] | None" = None) -> None:
+    """Kopiert ``quelle`` in Bloecken nach ``ziel`` - mit Abbruch und Meldung zwischen den Bloecken.
+
+    Fuer grosse Dateien: ``shutil.copy2`` kopiert am Stueck, ein fertiges Paket von vielen GB also Minuten lang, in denen
+    "Abbrechen" nicht wirkte und die Anzeige stand (Gesamtpruefung 28.12.2026). Zeitstempel kommen wie bei ``copy2`` von der Quelle.
+
+    Args:
+        abbruch: wird vor jedem Block gefragt; ``True`` beendet die Kopie.
+        fortschritt: ``(kopierte_bytes, gesamt_bytes)`` nach jedem Block.
+
+    Raises:
+        KopieAbgebrochen: ``abbruch()`` war wahr. Die angefangene Zieldatei ist entfernt.
+        OSError: Lesen oder Schreiben scheiterte; auch dann bleibt keine halbe Zieldatei.
+    """
+    quelle, ziel = os.fspath(quelle), os.fspath(ziel)
+    gesamt, kopiert = os.path.getsize(quelle), 0
+    angelegt = fertig = False
+    try:
+        with open(quelle, "rb") as ein, open(ziel, "wb") as aus:
+            angelegt = True
+            puffer = bytearray(max(1, min(KOPIE_BLOCK, gesamt)))
+            sicht = memoryview(puffer)
+            while True:
+                if abbruch():
+                    raise KopieAbgebrochen()
+                anzahl = ein.readinto(puffer)
+                if not anzahl:
+                    break
+                aus.write(sicht[:anzahl])
+                kopiert += anzahl
+                if fortschritt is not None:
+                    fortschritt(kopiert, gesamt)
+        fertig = True
+    finally:
+        if angelegt and not fertig:     # nur die eigene halbe Datei - nie eine vorhandene, die sich nicht oeffnen liess
+            try:
+                os.remove(ziel)
+            except OSError:
+                pass
+    try:
+        shutil.copystat(quelle, ziel)
+    except OSError:
+        pass                    # etwa exFAT ohne Rechteverwaltung: Die Daten sind trotzdem vollstaendig
+
+
 def schreibschutz_aufheben(ordner: str) -> int:
     """Nimmt allen Dateien unter ``ordner`` das Windows-Attribut "schreibgeschuetzt"; Rueckgabe = Anzahl geaenderter Dateien.
 

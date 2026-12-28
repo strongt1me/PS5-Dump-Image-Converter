@@ -192,7 +192,8 @@ def fehler_text(exc: BaseException, t: "Callable[..., str]",
 
     Eine Ursache aus diesem Modul (``raise ... from``), die im Platzhalter ``grund`` steckt, wird ebenfalls uebersetzt - so wird aus
     "x nicht lesbar: die Quelle endete 5 Byte zu frueh" ein Satz ganz in einer Sprache. Die rohe Einzelheit von ftplib oder dem
-    Betriebssystem bleibt, wie sie ist. ``groesse`` formt Bytezahlen (Vorgabe ``"<n> B"``).
+    Betriebssystem bleibt, wie sie ist. ``groesse`` formt Bytezahlen (Vorgabe ``"<n> B"``). Die Schluessel heissen
+    ``ftp.fehler.<art>``; eine Klasse, deren Saetze schon unter einem anderen Praefix stehen, nennt ihn als ``KENNUNG_PRAEFIX``.
     """
     form = groesse or (lambda n: "%d B" % n)
 
@@ -214,10 +215,10 @@ def fehler_text(exc: BaseException, t: "Callable[..., str]",
         ursache = fehler.__cause__
         if "grund" in werte and tiefe < 4 and _mit_kennung(ursache):
             werte["grund"] = _satz(ursache, tiefe + 1)
-        for name in ("ist", "soll", "erwartet", "frei", "noetig"):
+        for name in ("ist", "soll", "erwartet", "frei", "noetig", "reserve"):
             if isinstance(werte.get(name), int) and not isinstance(werte.get(name), bool):
                 werte[name] = form(werte[name])
-        schluessel = "ftp.fehler." + art
+        schluessel = getattr(type(fehler), "KENNUNG_PRAEFIX", "ftp.fehler.") + art
         try:
             text = t(schluessel, **werte)
         except (KeyError, IndexError, ValueError):
@@ -719,6 +720,24 @@ def groesse_fern(verbindung: ftplib.FTP, pfad: str) -> "int | None":
     except ftplib.error_perm:
         return None
     return None if wert is None else int(wert)
+
+
+def ganz_angekommen(verbindung: ftplib.FTP, pfad: str, ist: int) -> None:
+    """Nach einem ``RETR``: Kamen alle Bytes an? Ein Server kann mit 226 quittieren und trotzdem nur die Haelfte liefern.
+
+    Wer die gelesene Datei gleich geaendert zurueckschreibt, kuerzte sie sonst auf der Konsole (Gesamtpruefung 28.12.2026). Kann der
+    Server ``SIZE`` nicht, gilt das Gelesene wie bisher.
+
+    Raises:
+        FtpFehler: Es kamen weniger Bytes an, als die Datei hat (Art ``unvollstaendig``).
+    """
+    try:
+        soll = groesse_fern(verbindung, pfad)
+    except Exception as exc:  # noqa: BLE001 - SIZE ist optional
+        logger.debug("Groesse von %s nicht lesbar: %s", pfad, exc)
+        return
+    if soll is not None and ist < soll:
+        raise FtpFehler.aus("unvollstaendig", pfad=pfad, ist=ist, soll=soll)
 
 
 def fern_baum(verbindung: ftplib.FTP, wurzel: str,
