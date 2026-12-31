@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 #: Name der Eintragsdatei: ``ANFANG`` + PID + ``ENDE``. Kein Name, den ``betriebsdiagnose.rest_art`` als Rest meldet.
 ANFANG = ".ps5conv_fenster_"
+#: Dasselbe fuer "dieses Fenster arbeitet gerade" (:func:`arbeit_melden`), abgelegt im Einstellungsordner.
+ARBEIT_ANFANG = ".ps5conv_arbeitet_"
 ENDE = ".json"
 #: So viel frueher als der Start des aeltesten anderen Fensters darf ein Ordner entstanden sein und gilt noch als moeglicher
 #: Besitz (Uhren und Zeitstempel der Dateisysteme sind nicht sekundengenau; FAT rundet auf zwei Sekunden).
@@ -41,6 +43,8 @@ _SCHLOSS = threading.Lock()
 _EIGENE: "dict[str, str]" = {}
 #: normalisierter Ordner -> frueheste Entstehungszeit eines Ordners, den dieses Fenster von einem frueheren Lauf uebernommen hat.
 _SEIT: "dict[str, float]" = {}
+#: Die eigene Arbeitsmarke (:func:`arbeit_melden`), leer = keine gesetzt.
+_ARBEIT = ""
 
 
 def _startzeit(pid: int) -> "float | None":
@@ -78,9 +82,9 @@ def _starttakte(pid: int) -> str:
         return ""
 
 
-def eintragsdatei(ordner: str, pid: int) -> str:
+def eintragsdatei(ordner: str, pid: int, anfang: str = ANFANG) -> str:
     """Der Pfad der Eintragsdatei des Prozesses ``pid`` in ``ordner``."""
-    return os.path.join(ordner, "%s%d%s" % (ANFANG, int(pid), ENDE))
+    return os.path.join(ordner, "%s%d%s" % (anfang, int(pid), ENDE))
 
 
 def anmelden(ordner: str, seit: "float | None" = None) -> bool:
@@ -114,7 +118,7 @@ def anmelden(ordner: str, seit: "float | None" = None) -> bool:
         except OSError as exc:
             logger.debug("Programmfenster in %s nicht eintragbar: %s", ordner, exc)
             return False
-        if not _EIGENE:
+        if not _EIGENE and not _ARBEIT:
             atexit.register(abmelden)
         _EIGENE[schluessel] = pfad
         if seit is not None:
@@ -131,12 +135,53 @@ def fortgesetzt(pfad: str) -> bool:
         return False
 
 
+def arbeit_melden(ordner: str, an: bool) -> bool:
+    """Sagt den anderen Programmfenstern, ob dieses gerade arbeitet - ueber eine Datei in ``ordner`` (dem Einstellungsordner).
+
+    "Rechner nach Erfolg herunterfahren" fragte bis zum 30.12.2026 nur das eigene Fenster: War ein zweites noch mitten in einer
+    Umwandlung, ging der Rechner trotzdem aus (Gesamtpruefung). Beim Beenden verschwindet der Eintrag (:func:`abmelden`).
+
+    Returns:
+        ``True``, wenn der gewuenschte Stand jetzt in der Datei steht. Kein Fehler dringt nach aussen.
+    """
+    global _ARBEIT  # noqa: PLW0603 - ein Eintrag je Prozess
+    if not ordner:
+        return False
+    with _SCHLOSS:
+        pfad = eintragsdatei(ordner, os.getpid(), ARBEIT_ANFANG)
+        try:
+            if not an:
+                if os.path.exists(pfad):
+                    os.remove(pfad)
+                _ARBEIT = ""
+                return True
+            start = _startzeit(os.getpid())
+            if start is None:
+                return False
+            with open(pfad, "w", encoding="utf-8") as fh:
+                json.dump({"pid": os.getpid(), "start": start, "takte": _starttakte(os.getpid())}, fh)
+        except (OSError, RuntimeError) as exc:
+            logger.debug("Arbeitsmarke in %s nicht setzbar: %s", ordner, exc)
+            return False
+        if not _EIGENE and not _ARBEIT:
+            atexit.register(abmelden)
+        _ARBEIT = pfad
+        return True
+
+
+def fremde_arbeit(ordner: str) -> bool:
+    """Arbeitet gerade ein ANDERES Programmfenster (:func:`arbeit_melden`)? Eintraege beendeter Prozesse werden dabei entfernt."""
+    return bool(fremde_starts(ordner, ARBEIT_ANFANG))
+
+
 def abmelden() -> None:
     """Entfernt alle Eintraege dieses Prozesses (beim Beenden)."""
+    global _ARBEIT  # noqa: PLW0603
     with _SCHLOSS:
-        pfade = list(_EIGENE.values())
+        pfade = list(_EIGENE.values()) + ([_ARBEIT] if _ARBEIT else [])
         _EIGENE.clear()
         _SEIT.clear()
+        _ARBEIT = ""
     for pfad in pfade:
         try:
             os.remove(pfad)
@@ -144,7 +189,7 @@ def abmelden() -> None:
             pass
 
 
-def fremde_starts(ordner: str) -> "list[float]":
+def fremde_starts(ordner: str, anfang: str = ANFANG) -> "list[float]":
     """Die Startzeiten der ANDEREN laufenden Programmfenster, die in ``ordner`` eingetragen sind.
 
     Eintraege beendeter Prozesse werden dabei entfernt, auch unlesbare (Absturz beim Schreiben). Ein Eintrag, dessen Prozess
@@ -157,9 +202,9 @@ def fremde_starts(ordner: str) -> "list[float]":
         return []
     starts: list[float] = []
     for name in namen:
-        if not (name.startswith(ANFANG) and name.endswith(ENDE)):
+        if not (name.startswith(anfang) and name.endswith(ENDE)):
             continue
-        kern = name[len(ANFANG):-len(ENDE)]
+        kern = name[len(anfang):-len(ENDE)]
         # ``isascii``: ``isdigit`` nimmt auch hochgestellte Ziffern, an denen ``int`` scheitert.
         if not (kern.isascii() and kern.isdigit()) or int(kern) == os.getpid():
             continue

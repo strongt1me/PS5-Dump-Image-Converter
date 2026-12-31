@@ -18,10 +18,6 @@ from pathlib import Path
 #: Projektwurzel - die Pruefdatei liegt darin.
 PROJEKT = Path(__file__).resolve().parent.parent
 
-# UTF-8 Encoding für Windows
-if sys.stdout.encoding != 'utf-8':
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
 GREEN = '\033[92m'
 RED = '\033[91m'
@@ -336,6 +332,10 @@ class BauvoraussetzungenTests(unittest.TestCase):
 
 
 def main():
+    # UTF-8 fuer die Windows-Konsole - nur beim direkten Start. Unter pytest gehoert sys.stdout der Mitschrift; eine zweite Huelle
+    # darum schloss sie beim Aufraeumen, und der ganze Lauf endete mit "I/O operation on closed file".
+    with contextlib.suppress(AttributeError, ValueError):
+        sys.stdout.reconfigure(encoding='utf-8')
     print(f"\n{BLUE}{'='*60}")
     print("  PS5 IMAGE CONVERTER - BUILD-VALIDIERUNG")
     print(f"{'='*60}{RESET}\n")

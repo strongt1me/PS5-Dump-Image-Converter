@@ -205,7 +205,13 @@ class Optionen:
 
     def zeigen(self, schluessel: str) -> None:
         c = self.c
-        self._register_rahmen[schluessel].tkraise()
+        # Die anderen herausnehmen, nicht nur verdecken: Zwei Register rollen, und das Mausrad erreicht jede eingeblendete
+        # Rollflaeche des Fensters - sonst rollte das verdeckte Register mit.
+        for name, rahmen in self._register_rahmen.items():
+            if name == schluessel:
+                rahmen.grid()
+            else:
+                rahmen.grid_remove()
         for name, (text, strich) in self._register_tabs.items():
             aktiv = name == schluessel
             text.configure(fg=c["fg_accent"] if aktiv else c["fg_secondary"])
@@ -291,8 +297,7 @@ class Optionen:
         # ueber den sichtbaren Bereich hinaus, ohne jede Moeglichkeit zu rollen - gemessen
         # 948 px Inhalt gegen 845 px sichtbar, selbst nachdem sich das Fenster schon auf
         # seinen Inhalt vergroessert hatte (18.10.2026, derselbe Fund wie im Fenster
-        # "PS5 PKG Dump & Image Converter"). Die anderen Register passen (z. B. "Ausgabe
-        # & Vorgaben": 805 px gegen 845 px) und bleiben unveraendert.
+        # "PS5 PKG Dump & Image Converter").
         aussen, karte = self.f.g._build_scrollable_body(karte)
         aussen.pack(fill="both", expand=True)
         self._info(karte, "ps5pkg.opt_build_info")
@@ -336,6 +341,10 @@ class Optionen:
     # --- Ausgabe & Vorgaben --------------------------------------------
     def _register_ausgabe(self, karte) -> None:
         c, F, pt = self.c, self.F, self.pt
+        # Rollbar wie das Register "Bau": Bei 125 % auf 1366 x 768 fehlten Zielformat, Passcode und der letzte Haken ganz
+        # (verlangt 864 bis 904 px, da waren 640; gemessen 30.12.2026).
+        aussen, karte = self.f.g._build_scrollable_body(karte)
+        aussen.pack(fill="both", expand=True)
         self._info(karte, "ps5pkg.opt_out_info")
         self._beschriftung(karte, "ps5pkg.opt_out_dir").pack(anchor="w")
         zeile = tk.Frame(karte, bg=c["bg_card"])

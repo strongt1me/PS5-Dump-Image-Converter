@@ -510,6 +510,9 @@ a = Analysis(
         'PyQt6',
         'wx',
         'gi',
+        # Pillows ImageMath rechnet mit uebergebenen Ausdruecken und hat eine offene Schwachstelle; das Programm nutzt es nirgends.
+        'PIL.ImageMath',
+        'PIL._imagingmath',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

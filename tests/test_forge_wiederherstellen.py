@@ -55,7 +55,7 @@ from ps5_validator.ui import ps5_pkg_fenster as pf          # noqa: E402
 from ps5_validator.utils import betriebsdiagnose            # noqa: E402
 from ps5_validator.utils import forge_cli as fc             # noqa: E402
 from ps5_validator.utils import ps5_pkg_werkzeug as wz      # noqa: E402
-from ps5_validator.utils.i18n import STRINGS                # noqa: E402
+from ps5_validator.utils.i18n import STRINGS, translate                # noqa: E402
 
 SPRACHEN = ("de", "en", "es", "it", "fr")
 ORDNER = "D:\\Spiele\\Spiel"
@@ -76,7 +76,7 @@ NEUE_TEXTE = ("ps5pkg.forge_edit_nicht_abschliessbar", "ps5pkg.forge_journal_gru
 
 def _t(sprache: str = "de"):
     def t(schluessel: str, **werte) -> str:
-        return STRINGS[schluessel][sprache].format(**werte)
+        return translate(sprache, schluessel, **werte)
     return t
 
 
@@ -1220,6 +1220,19 @@ class SammelTests(unittest.TestCase):
         self.assertIn(_t()("batch.skipped_summary_unterbrochen", count=1), log)
         self.assertNotIn(_t()("batch.skipped_summary", count=1), log, "nicht der Grund 'lag schon im Zielformat vor'")
         self.assertTrue(os.path.exists(a + fc.JOURNAL_ENDUNG), "nach Nein bleibt alles, wie es ist")
+
+    def test_eine_namensgleiche_quelle_hat_einen_eigenen_grund(self) -> None:
+        """Bis zum 30.12.2026 hiess es "im Zielordner liegt schon ein Ergebnis dieses Namens" - die Quelle war aber nie umgewandelt."""
+        a, gleich = self._bild("A.exfat", unterbrochen=False), self._bild("A.ffpkg", unterbrochen=False)
+        app, ok, log, ereignisse, _wieder = self._schleife([a, gleich], antwort=True, ueberschreiben_echt=True)
+        self.assertTrue(ok)
+        self.assertEqual([("bau", "A.exfat")], [e for e in ereignisse if e[0] == "bau"])
+        zweites = app.task_batch_results[1]
+        self.assertEqual((False, True, True), (zweites["ok"], zweites["skipped"], zweites["skipped_namensgleich"]))
+        self.assertNotIn("skipped_vorhanden", zweites)
+        self.assertIn(_t()("batch.skipped_summary_namensgleich", count=1), log)
+        self.assertNotIn(_t()("batch.skipped_summary_vorhanden", count=1), log)
+        self.assertNotIn(_t()("batch.skipped_summary", count=1), log)
 
     def test_nach_nein_bleibt_das_alte_ergebnis_liegen(self) -> None:
         """Bis zum Gegenlesen am 28.12.2026 raeumte die Ueberschreib-Klaerung das alte Ergebnis weg, bevor das Abbild nach "Nein"

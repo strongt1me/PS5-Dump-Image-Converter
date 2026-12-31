@@ -6,6 +6,51 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.15 – in preparation
+
+- **New:** When opened, the “WebKit Autoloader” page checks itsPLK for the latest version, downloads its installer, verifies it (SHA-256) and preselects it. Before, it only showed what was bundled and called that “latest”. An older version that you choose yourself stays selected.
+- **Updated:** WebKit Autoloader 0.9.0 → 0.9.1: according to the author ELF files load faster, with ps5-elfldr 0.28.1 and Payload Manager 0.6.7.
+- **Updated:** Kraken Mount 0.6.4 → 0.6.5: installed games can be hidden, the “Files” tab shows them if you want, and it now rests completely in rest mode.
+- **Updated:** kstuff-ng-p2k 1.06.2 → 1.06.4: faster start on firmware 11.60 to 14.42, missing licenses of add-ons are restored, shutdown and rest mode are cleaner.
+- **Updated:** NeoEnabler 0.8.1 → 0.9.1: data for 63 firmware versions from 1.00 to 13.60, untested ones count as experimental. Note: on 13.20 and 13.60 it turns GPU Boost and CPU Boost on, on the first start even if they were off. Restart the console before switching.
+- **Updated:** PS5 Cleanup 1.9 → 2.0: firmware 14.00 to 14.42 (with kstuff there), tiles instead of a long list, pictures and videos can be selected one by one.
+- **Updated:** ps5upload 14.0.14 → 14.0.21: cheats no longer stop with “module … is not loaded”, large transfers get through even on a bad connection, uninstalling removes a game installed from a package completely.
+- **Updated:** PatchDL 0.3.19 → 0.3.20: updates up to 512 GiB. zftpd 1.8.1 → 1.9.0: install packages from the web interface. Web File Manager 1.18 → 1.19: control with the DualSense, large folders are faster.
+- **Updated:** garlic-savemgr 2.0.12 → 2.0.16 (several PS5 saves at once, search), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (firmware 14.00 to 14.42), PS4Mount 0.8.0 → 0.8.1 (games without a `CUSA` id too), Linux Flasher 2.1.2 → 2.2.0.
+- **Updated:** PS5 Cooling & System Center 2.17.6 → 2.17.7, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 and Unified Autoloader 0.1.8 → 0.1.9.
+- **Fixed:** A WebKit Autoloader version fetched with “Updates” appears in the list right away, not only after restarting the program.
+- **Fixed:** Batch conversion: choosing the next games right after START could change the list of the running job, even with “Delete source after success”. Now the selection made at the start applies, and waiting games stay protected from being moved or renamed.
+- **Fixed:** An unreadable subfolder was missing from `.ffpfs` images (and from `.ffpfsc` with the PFS layout) while the job still reported success. Now it ends and names the folder. The same goes for the AMPR EMU index and for BACKPORT.
+- **Fixed:** Games with a `.pak` file of their own in the game folder counted as “asset pack already built in”. AMPR EMU then ended up in the result without its index, and asset packs were not built.
+- **Fixed:** Ctrl+B and Esc only work where START and CANCEL are visible. Before, Esc in the CONSOLE view cancelled the running conversion, and Ctrl+B started one from search fields, tool windows and open questions.
+- **Fixed:** Tasks, BACKPORT, AMPR index, asset packs and the library no longer work on the same game folder at the same time. The program says that it is in use.
+- **Fixed:** “Shut down after success” also waits for a second program window that is still working.
+- **Fixed:** If you choose the next game while an archive is being extracted or while “Edit image” is running, your choice stays. Before, it was overwritten without a word.
+- **Fixed:** Settings: “Saved” only appears when it is true. If the settings file could not be written, the change used to be lost silently; now the reason is shown.
+- **Fixed:** AMPR EMU Manager: “Remove” and “Restore original” also cover the `fakelib2` folder. If a file stays because it is in use, that no longer counts as success, and the log names it.
+- **Fixed:** BACKPORT while creating an image now also uses the firmware folder from the settings file, as the log already claimed. If a file cannot be read or copied, its name and the reason are shown.
+- **Fixed:** If the disk is full or the drive is gone, the error message says exactly that. Before, it partly pointed to other causes or the job was just called “cancelled”. If Dump Forge is ended from outside, that is shown too.
+- **Fixed:** Windows silently renamed files whose names end in a dot or a space while extracting. The program now refuses such images beforehand; for a package it warns and keeps the source.
+- **New:** PS5 packages with their own passcode also work in Tasks 5 and 6. Enter it on the “PKG / FPKG” page: choose a source, right-click in the log → Options → Output & defaults → Debug passcode. If it is missing, the message says exactly that.
+- **New:** If you change the source, target, target format or a check mark during a run, the log says that it only applies from the next START on.
+- **New:** If empty folders of the game are missing from a `.ffpfs`, the log names them. The refusal for non-ASCII file names says which target formats work.
+- **Fixed:** An image that the check at the end rejects is now called `….unfertig` (unfinished). Before, batch conversion and the command line left it under its normal name like a finished result.
+- **Fixed:** Task 5 on the command line ends with exit code 5 if sources were left out because their result would have the same name as another one. Before, it reported success.
+- **Fixed:** After handing over from the “PKG / FPKG” page, CONVERT shows your own entries again. Before, the source, target and format of the handover stayed there.
+- **Fixed:** “Updates” can be cancelled at once, even if a server does not answer. Before, that took up to 20 seconds.
+- **Fixed:** App Install checks the size after uploading. A file that was only half saved no longer counts as installed.
+- **Fixed:** Security: the previous PS4 extractor no longer writes outside the target folder, even if a package asks for it through its file names. The preview of a `.ffpfsc` no longer uses any amount of memory because of forged values.
+- **Fixed:** Two program windows no longer overwrite each other's settings, log lines or library covers and titles. If the packing profile of a game cannot move along when it is renamed, the program says so.
+- **Changed:** Faster: searching a large library no longer stutters while typing, the settings, a change of design and the diagnostic report are quicker, and with slow drives the window no longer freezes as long when a source is chosen.
+- **Fixed:** “Send result” scrolls when there are many results; before, the lower ones were out of sight but ticked. Four more windows close with Esc, and long folder paths are left-aligned everywhere.
+- **Fixed:** Small screen at 125 % (such as 1366×768): the library showed neither cards nor list, on the “PKG / FPKG” page START was below the edge, and its options lacked fields. Now everything can be reached; in the library, the button “Folders” opens the scan folders there.
+- **Fixed:** With a single very large file, the bar and the size keep moving. A target file that is still growing no longer shows “remaining: 0”.
+- **Fixed:** The command line now also checks in advance whether there is enough space for a game folder. If OSFMount does not answer, the run ends after 60 seconds with a message instead of waiting forever.
+- **Fixed:** Questions and selection windows get the keyboard: Esc closes them, and Enter or the space bar no longer trigger the button behind them. With many leftovers from earlier runs, “Keep” and “Remove” stay visible.
+- **Changed:** The German interface now uses the informal “du” throughout. Corrected texts: tooltip of the “PlayGo” box, “AMPR EMU” instead of “APR-EMU”, accents while packing with zstd, and the “Updates” window follows a language change completely. Counts read “1 file” instead of “1 files” or “1 file(s)”, and the notes of the MkPFS check appear in the program's language.
+
+---
+
 ## v2.0.14 – 2026-12-28
 
 - **Updated:** Dump Forge 0.7.2 → 0.7.3, on the computer and on the PS5. Packages (`.pkg`) now keep the game's own PlayGo layout if the dump still contains its three PlayGo tables. According to Dump Forge, this fixes the black screen in “Uncharted: Legacy of Thieves”.

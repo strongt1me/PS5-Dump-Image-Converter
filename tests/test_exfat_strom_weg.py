@@ -350,7 +350,9 @@ class StromWegTests(_Grundlage):
         self.assertFalse(ergebnis)
         self.assertEqual([], os.listdir(self.ziel))
         self.assertEqual([], os.listdir(os.path.join(self.tmp, "temp")))
-        self.assertTrue(any("non-ASCII" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
+        # Seit dem 30.12.2026 der uebersetzte Satz der Vorabpruefung - vorher stand hier der englische des Schreibers.
+        self.assertTrue(any("ASCII" in z_ and "data/ü.bin" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
+        self.assertFalse(any("non-ASCII" in z_ for z_ in g._log_lines), "\n".join(g._log_lines))
 
     def test_abbruch_laesst_nichts_zurueck(self) -> None:
         g = _gui(self.tmp)

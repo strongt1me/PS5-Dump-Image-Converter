@@ -6,6 +6,51 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.15 – in Vorbereitung
+
+- **Neu:** Die Seite „WebKit Autoloader“ sieht beim Öffnen bei itsPLK nach der neuesten Fassung, lädt ihren Installer, prüft ihn (SHA-256) und wählt sie vor. Vorher zeigte sie nur, was mitgeliefert war, und nannte es „neueste“. Eine ältere Fassung, die du selbst wählst, bleibt gewählt.
+- **Aktualisiert:** WebKit Autoloader 0.9.0 → 0.9.1: ELF-Dateien laden laut Autor schneller, mit ps5-elfldr 0.28.1 und Payload Manager 0.6.7.
+- **Aktualisiert:** Kraken Mount 0.6.4 → 0.6.5: installierte Spiele lassen sich ausblenden, der Reiter „Files“ zeigt sie auf Wunsch, und im Ruhemodus ruht es jetzt ganz.
+- **Aktualisiert:** kstuff-ng-p2k 1.06.2 → 1.06.4: schnellerer Start auf Firmware 11.60 bis 14.42, fehlende Lizenzen von Zusatzinhalten werden wiederhergestellt, Ausschalten und Ruhemodus laufen sauberer.
+- **Aktualisiert:** NeoEnabler 0.8.1 → 0.9.1: Daten für 63 Firmware-Fassungen von 1.00 bis 13.60, ungeprüfte gelten als experimentell. Achtung: Auf 13.20 und 13.60 schaltet er GPU Boost und CPU Boost ein, beim ersten Start auch, wenn sie aus waren. Starte die Konsole vor dem Wechsel neu.
+- **Aktualisiert:** PS5 Cleanup 1.9 → 2.0: Firmware 14.00 bis 14.42 (dort mit kstuff), Kacheln statt langer Liste, Bilder und Videos einzeln wählbar.
+- **Aktualisiert:** ps5upload 14.0.14 → 14.0.21: Cheats brechen nicht mehr mit „module … is not loaded“ ab, große Übertragungen kommen auch bei schlechter Verbindung an, Deinstallieren entfernt ein Spiel aus einem Paket ganz.
+- **Aktualisiert:** PatchDL 0.3.19 → 0.3.20: Updates bis 512 GiB. zftpd 1.8.1 → 1.9.0: Pakete aus der Weboberfläche installieren. Web File Manager 1.18 → 1.19: Bedienung mit dem DualSense, große Ordner schneller.
+- **Aktualisiert:** garlic-savemgr 2.0.12 → 2.0.16 (mehrere PS5-Spielstände auf einmal, Suche), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (Firmware 14.00 bis 14.42), PS4Mount 0.8.0 → 0.8.1 (auch Spiele ohne `CUSA`-Kennung), Linux Flasher 2.1.2 → 2.2.0.
+- **Aktualisiert:** PS5 Cooling & System Center 2.17.6 → 2.17.7, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 und Unified Autoloader 0.1.8 → 0.1.9.
+- **Behoben:** Eine über „Updates“ geholte Fassung des WebKit Autoloaders steht sofort in der Auswahl, nicht erst nach einem Neustart des Programms.
+- **Behoben:** Sammelkonvertierung: Wer gleich nach STARTEN die nächsten Spiele auswählte, konnte die Liste des laufenden Laufs ändern, auch mit „Quelle nach Erfolg löschen“. Jetzt gilt die Auswahl vom Start, und die wartenden Spiele bleiben vor Verschieben und Umbenennen geschützt.
+- **Behoben:** Ein nicht lesbarer Unterordner fehlte in `.ffpfs`-Abbildern (und in `.ffpfsc` mit der Bauform PFS), und der Lauf meldete trotzdem Erfolg. Jetzt endet er mit dem Namen des Ordners. Ebenso beim Index von AMPR EMU und beim BACKPORT.
+- **Behoben:** Spiele mit einer eigenen `.pak`-Datei im Spielordner galten als „Asset-Pack schon eingebaut“. AMPR EMU kam dann ohne seinen Index ins Ergebnis, und Asset-Packs wurden nicht gebaut.
+- **Behoben:** Strg+B und Esc wirken nur noch dort, wo STARTEN und ABBRECHEN zu sehen sind. Vorher brach Esc in der Ansicht KONSOLE die laufende Umwandlung ab, und Strg+B startete eine aus Suchfeldern, Werkzeugfenstern und offenen Rückfragen.
+- **Behoben:** Aufgabe, BACKPORT, AMPR-Index, Asset-Packs und Bibliothek arbeiten nicht mehr gleichzeitig am selben Spielordner. Das Programm sagt, dass er gerade in Arbeit ist.
+- **Behoben:** „Herunterfahren nach Erfolg“ wartet auch auf ein zweites Programmfenster, das noch arbeitet.
+- **Behoben:** Wählst du während des Entpackens eines Archivs oder während „Abbild bearbeiten“ schon das nächste Spiel, bleibt deine Wahl stehen. Vorher wurde sie ohne ein Wort überschrieben.
+- **Behoben:** Einstellungen: „Gespeichert“ steht nur noch da, wenn es stimmt. Ließ sich die Einstellungsdatei nicht schreiben, ging die Änderung bisher still verloren; jetzt steht der Grund da.
+- **Behoben:** AMPR EMU Manager: „Entfernen“ und „Original wiederherstellen“ gelten auch für den Ordner `fakelib2`. Bleibt eine Datei liegen, weil sie gerade offen ist, ist das kein Erfolg mehr, und das Protokoll nennt sie.
+- **Behoben:** BACKPORT beim Erstellen nutzt jetzt auch den Firmware-Ordner aus der Einstellungsdatei, wie es das Protokoll schon sagte. Lässt sich eine Datei nicht lesen oder kopieren, stehen Name und Grund da.
+- **Behoben:** Ist die Platte voll oder das Laufwerk weg, nennt die Fehlermeldung genau das. Vorher verwies sie teils auf andere Ursachen oder der Lauf hieß nur „Abgebrochen“. Wird Dump Forge von außen beendet, steht das ebenfalls da.
+- **Behoben:** Dateinamen mit Punkt oder Leerzeichen am Ende benannte Windows beim Entpacken still um. Das Programm lehnt solche Abbilder jetzt vorher ab; bei einem Paket warnt es und lässt die Quelle liegen.
+- **Neu:** PS5-Pakete mit eigenem Passcode gehen auch in den Aufgaben 5 und 6. Trage ihn auf der Seite „PKG / FPKG“ ein: Quelle wählen, Rechtsklick ins Protokoll → Optionen → Ausgabe & Vorgaben → Debug-Passcode. Fehlt er, sagt die Meldung genau das.
+- **Neu:** Stellst du während eines Laufs Quelle, Ziel, Zielformat oder einen Haken um, sagt das Protokoll, dass es erst ab dem nächsten STARTEN gilt.
+- **Neu:** Fehlen leere Ordner des Spiels in einer `.ffpfs`, nennt das Protokoll sie. Die Absage bei Umlauten im Dateinamen sagt, welche Zielformate gehen.
+- **Behoben:** Ein Abbild, das die Prüfung am Ende verwirft, heißt jetzt `….unfertig`. Vorher lag es in der Sammelkonvertierung und auf der Kommandozeile unter seinem normalen Namen da wie ein fertiges Ergebnis.
+- **Behoben:** Aufgabe 5 auf der Kommandozeile endet mit dem Rückgabewert 5, wenn Quellen ausgelassen wurden, weil ihr Ergebnis so hieße wie ein anderes. Vorher meldete sie Erfolg.
+- **Behoben:** Nach „Übergeben“ auf der Seite „PKG / FPKG“ stehen in UMWANDELN wieder deine eigenen Angaben. Vorher blieben Quelle, Ziel und Format der Übergabe stehen.
+- **Behoben:** „Updates“ lässt sich sofort abbrechen, auch wenn ein Server nicht antwortet. Vorher dauerte das bis zu 20 Sekunden.
+- **Behoben:** App Install prüft nach dem Hochladen die Größe. Eine nur halb gespeicherte Datei gilt nicht mehr als installiert.
+- **Behoben:** Sicherheit: Der bisherige PS4-Entpacker schreibt nichts mehr außerhalb des Zielordners, auch wenn ein Paket das über seine Dateinamen verlangt. Die Vorschau einer `.ffpfsc` belegt mit gefälschten Angaben nicht mehr beliebig viel Speicher.
+- **Behoben:** Zwei Programmfenster überschreiben sich weder Einstellungen noch Protokollzeilen noch Bilder und Titel der Bibliothek. Kann beim Umbenennen eines Spiels sein Packprofil nicht mit umziehen, sagt es das Programm.
+- **Geändert:** Schneller: Die Suche in einer großen Bibliothek stockt beim Tippen nicht mehr, die Einstellungen, ein Designwechsel und der Diagnosebericht sind zügiger, und auf langsamen Laufwerken steht das Fenster beim Wählen der Quelle nicht mehr so lange.
+- **Behoben:** „Ergebnis senden“ hat bei vielen Ergebnissen eine Rollfläche; vorher waren die unteren nicht zu sehen, aber angehakt. Vier weitere Fenster schließen mit Esc, und lange Ordnerpfade stehen überall linksbündig.
+- **Behoben:** Kleiner Bildschirm mit 125 % (etwa 1366×768): In der Bibliothek waren weder Karten noch Liste zu sehen, auf der Seite „PKG / FPKG“ lag STARTEN unter dem Rand, und in ihren Optionen fehlten Felder. Jetzt ist alles erreichbar; in der Bibliothek klappt dort der Knopf „Ordner“ die Scan-Ordner auf.
+- **Behoben:** Bei einer einzelnen sehr großen Datei laufen Balken und Größe weiter mit. Eine Zieldatei, die noch wächst, zeigt nicht mehr „Rest: 0“.
+- **Behoben:** Auch auf der Kommandozeile prüft das Programm bei einem Spielordner vorher, ob der Platz reicht. Antwortet OSFMount nicht, endet der Lauf nach 60 Sekunden mit einer Meldung, statt für immer zu warten.
+- **Behoben:** Rückfragen und Auswahlfenster bekommen die Tastatur: Esc schließt sie, und Enter oder die Leertaste lösen nicht mehr den Knopf dahinter aus. Bei vielen Resten früherer Läufe bleiben „Behalten“ und „Entfernen“ sichtbar.
+- **Geändert:** Das Programm sagt durchgehend „du“. Dazu berichtigte Texte: Kurzhilfe am Haken „PlayGo“, „AMPR EMU“ statt „APR-EMU“, Umlaute und Akzente beim zstd-Packen, und das Fenster „Updates“ folgt einem Sprachwechsel ganz. Bei Zahlen steht „1 Datei“ statt „1 Dateien“ oder „1 Datei(en)“, und die Hinweise der MkPFS-Prüfung erscheinen in der Sprache des Programms.
+
+---
+
 ## v2.0.14 – 28.12.2026
 
 - **Aktualisiert:** Dump Forge 0.7.2 → 0.7.3, am Rechner und auf der PS5. Pakete (`.pkg`) behalten jetzt die PlayGo-Aufteilung des Spiels, wenn der Dump dessen PlayGo-Tabellen enthält. Laut Dump Forge behebt das den schwarzen Bildschirm in „Uncharted: Legacy of Thieves“.

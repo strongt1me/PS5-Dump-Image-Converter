@@ -382,6 +382,16 @@ def ufs2_schreiben(plan: Any, ziel: str, *, reihenfolge: Iterable[str] = (), abb
         raise StromAbgebrochen("abgebrochen") from None
 
 
+#: Die Hinweise, die MkPFS nach der Pruefung nennt -> Text des Fensters. Leer: keine Zeile wert - ``pfs-version.dat`` fehlt in fast
+#: jedem Spiel, und das eigene Protokoll der MkPFS-Kommandozeile laesst die Zeile ebenfalls weg.
+PRUEF_HINWEISE: dict[str, str] = {
+    "sce_sys/pfs-version.dat not found": "",
+    "sce_sys/param.json not found": "log.pfs_hinweis_param_fehlt",
+    "sce_sys/param.json missing titleId/title_id": "log.pfs_hinweis_ohne_title_id",
+    "eboot.bin not found": "log.pfs_hinweis_eboot_fehlt",
+}
+
+
 def pfs_pruefen(pfad: str, *, abbruch: Callable[[], bool] = lambda: False,
                 melden: "Callable[[int, int], None] | None" = None) -> "tuple[list[str], list[str]]":
     """Prueft ein fertiges PFS-Abbild wie die MkPFS-Kommandozeile nach dem Packen: Aufbau, Verzeichnisse und **jeden Block** der Dateien.

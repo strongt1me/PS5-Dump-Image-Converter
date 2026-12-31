@@ -27,6 +27,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog
 from typing import Any, Callable
 
+from ps5_validator.ui import umwandeln_stand
 from ps5_validator.utils import abbild_bearbeiten as ab
 from ps5_validator.utils import abbild_direkt
 from ps5_validator.utils import temp_instanzen
@@ -107,52 +108,12 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
     """
     if gui._vorgang_laeuft_noch():
         return False
-    # Knopf "9. AMPR EMU Manager" stellt ``current_mode`` um: Gemeint ist dann die Aufgabe, die in UMWANDELN gilt.
-    im_manager = str(gui.current_mode.get()) == "ampr_manager"
-    vorher = {
-        "modus": (str(getattr(gui, "_aufgabe_vor_amprmgr", "") or "pack_folder") if im_manager
-                  else str(gui.current_mode.get())),
-        "quelle": gui.source_path.get(),
-        "ziel": gui.dest_path.get(),
-        "format": gui.target_format.get(),
-        # Der Schluessel, nicht nur die Beschriftung: Wechselt waehrend des Laufs die Sprache, passt die gemerkte
-        # Beschriftung zu keinem Eintrag mehr, und der naechste Start lehnte mit "Bitte ein Zielformat waehlen" ab
-        # (Gesamtpruefung 08.12.2026).
-        "format_schluessel": gui._get_selected_target_type(),
-        "sammel": list(getattr(gui, "_batch_sources", []) or []),
-    }
-
-    def _seite_wieder_zeigen(manager_offen: bool) -> None:
-        """Aufgabe 7 hat eine eigene Seite, der AMPR EMU Manager eine der Ansicht KONSOLE - beide verlor das Bearbeiten bis zur
-        Gesamtpruefung vom 28.12.2026: Gewaehlt war Aufgabe 7, zu sehen der Hauptbereich; STARTEN rief den AMPR EMU Manager auf."""
-        konsole = getattr(gui, "_ansicht", "umwandeln") == "konsole"
-        if vorher["modus"] == "pkg_fpkg":
-            if konsole:
-                gui._pkg_seite_vor_konsole = True     # ``_ansicht_setzen`` zeigt sie bei der Rueckkehr
-            else:
-                gui._show_pkg_fpkg_seite()
-        if konsole and manager_offen:
-            gui._aufgabe_vor_amprmgr = vorher["modus"]
-            gui.current_mode.set("ampr_manager")
+    vorher = umwandeln_stand.merken(gui)
 
     def _zuruecksetzen() -> None:
-        try:
-            manager_offen = im_manager or str(gui.current_mode.get()) == "ampr_manager"
-            gui._set_mode_from_sidebar(vorher["modus"])
-            gui.source_path.set(vorher["quelle"])
-            gui.dest_path.set(vorher["ziel"])
-            gui._batch_sources = vorher["sammel"]
-            # Auch das Zielformat - zuletzt, nach Aufgabe und Quelle, deren Wechsel die Liste der Formate neu fuellt. Bis zum
-            # 23.11.2026 blieb das Format des Bearbeitens stehen, und die naechste Umwandlung erzeugte es (Gesamtpruefung).
-            if vorher["format_schluessel"]:
-                gui.target_format.set(gui._zielformat_label(vorher["format_schluessel"], vorher["modus"],
-                                                            vorher["quelle"]))
-            else:
-                gui.target_format.set(vorher["format"])
-            _seite_wieder_zeigen(manager_offen)
-        except Exception as exc:  # noqa: BLE001 - die Oberflaeche darf an einer Wiederherstellung nicht scheitern
-            logger.debug("Oberflaeche nicht wiederhergestellt: %s", exc)
+        umwandeln_stand.herstellen(gui, vorher, gesetzt, "universal_convert")
 
+    gesetzt: dict[str, str] = {}
     gui._batch_sources = []
     gui._set_mode_from_sidebar("universal_convert")
     gui.source_path.set(quelle)
@@ -178,6 +139,8 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
         _zuruecksetzen()
         return False
     gui._interner_faden = faden
+    gui._format_gewaehlt = ""
+    gesetzt.update(quelle=str(gui.source_path.get()), ziel=str(gui.dest_path.get()))
 
     def _pruefen() -> None:
         if faden.is_alive() or gui._vorgang_laeuft_noch():
@@ -197,6 +160,9 @@ def aufgabe_starten(gui, quelle: str, ziel: str, zielformat: str,
 
 class BearbeitenFenster:
     """Der Inhalt des Fensters: Abbild waehlen und entpacken, Baum bearbeiten, wieder speichern."""
+
+    #: Das Abbild, das der Weg "Direkt aendern" gerade offen hat.
+    direkt_pfad = ""
 
     def __init__(self, gui, win: "tk.Toplevel", schrift: str, mono: str, pt: Callable[[int], int]) -> None:
         self.g = gui
@@ -652,6 +618,7 @@ class BearbeitenFenster:
             # Namens und liegt jetzt beiseite. Dann sagt das Fenster es, statt "rueckgaengig gemacht" (R2-J3).
             ergebnis, beiseite = abbild_direkt.zurueckspielen(bild)
             self.direkt = abbild_direkt.oeffnen(bild)
+            self.direkt_pfad = bild
         except Exception as exc:  # noqa: BLE001 - auch ein beschaedigtes Abbild (struct.error, ValueError ...) wird gemeldet (L4)
             self._direkt_schliessen()
             messagebox.showerror(self.t("titlebar.abbild_bearbeiten"),
@@ -801,6 +768,8 @@ class BearbeitenFenster:
         """Schreibt die vorgemerkten Aenderungen ins Abbild (im Hintergrund: Journal, Daten, Eintraege)."""
         if self.direkt is None or not self.direkt_offen:
             return
+        if self.g._ordner_in_arbeit_melden(self.direkt_pfad, self.win):
+            return
         self.beschaeftigt = True
         self._zustand_setzen()
         self._status(self.t("bearbeiten.direkt_schreibt"))
@@ -814,7 +783,9 @@ class BearbeitenFenster:
                 ergebnis["fehler"] = exc
             self.g._hauptfaden_planen(self._direkt_angewendet_melden(ergebnis))
 
-        threading.Thread(target=arbeit, name="abbild-direkt", daemon=True).start()
+        faden = threading.Thread(target=arbeit, name="abbild-direkt", daemon=True)
+        self.g._werkzeug_orte_merken(faden, schreibt=[self.direkt_pfad])
+        faden.start()
 
     def _direkt_angewendet_melden(self, ergebnis: "dict[str, BaseException | None]") -> Callable[[], None]:
         def melden() -> None:

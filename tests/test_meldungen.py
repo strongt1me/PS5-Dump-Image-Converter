@@ -7,6 +7,7 @@ echte Programmstart leitet um (Kommandozeile und Testreihe nicht).
 """
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import tkinter as tk
@@ -93,6 +94,18 @@ class FensterTests(unittest.TestCase):
         m.knoepfe["no"].invoke() if hasattr(m.knoepfe["no"], "invoke") else m._fertig("no")
         self.assertIs(False, meldungen.ergebnis("askyesno", m.antwort))
         self.assertFalse(m.win.winfo_exists())
+
+    def test_enter_am_ziffernblock_loest_den_knopf_mit_dem_fokus_aus(self) -> None:
+        """Gesamtpruefung 30.12.2026 (Linux, macOS): Es loeste die Vorgabe aus - "Ja", obwohl "Nein" den Fokus hatte."""
+        m = self._meldung("askyesno")
+        gemeldet: list = []
+        m._fertig = gemeldet.append
+        for name in ("yes", "no"):
+            # Ein unsichtbares Fenster bekommt keine Tasten: das Gebundene selbst aufrufen.
+            befehl = re.search(r"\[(\S+) ", m.knoepfe[name].bind("<KP_Enter>"))
+            self.assertIsNotNone(befehl, name)
+            self.assertEqual("break", m.win.tk.call(befehl.group(1), ""), "sonst antwortet danach noch das Fenster")
+        self.assertEqual(["yes", "no"], gemeldet)
 
     def test_beim_oeffnen_steht_kein_fokusstrich_unter_dem_knopf(self) -> None:
         """Meldung vom 10.10.2026: Beim Oeffnen stand ein Strich unter "OK", ein Klick irgendwo nahm ihn weg.

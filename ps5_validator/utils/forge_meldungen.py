@@ -452,6 +452,7 @@ _ABBILD_GRUENDE = (
     (r"^the PS4 package's image has no pfs_image\.dat$", "ps5pkg.forge_abbild_grund_ps4_ohne_pfs_image"),
     (r"^this PS4 package isn't made with the usual all-zero passcode, or it is damaged, so its files can't be read$",
      "ps5pkg.forge_abbild_grund_ps4_passcode"),
+    (r"^wrong passcode: the container's key check fails for this passcode$", "ps5pkg.forge_abbild_grund_passcode"),
     (r"^this PS4 update is a delta update: it holds differences from the previous version, not files, so it can't be re"
      r"ad or merged here$",
      "ps5pkg.forge_abbild_grund_ps4_delta"),

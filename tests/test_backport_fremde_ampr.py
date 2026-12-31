@@ -12,6 +12,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -198,6 +199,17 @@ class KlaerenTests(unittest.TestCase):
         self.assertEqual(1, len(self.index))
         self.assertEqual([], bp.fremde_ampr_playgo(ordner), "danach ist nichts Fremdes mehr da")
         self.assertIn("ersetzt", self.log[-1])
+
+    def test_fenster_fragt_auch_wenn_der_letzte_lauf_eine_andere_liste_hatte(self) -> None:
+        """Gesamtpruefung 30.12.2026: Im Faden des Fensters galt die Liste des letzten Laufs, und die Frage blieb aus."""
+        ordner = self._dump_mit_beiden()
+        self.app._lauf_variablen = {"_ampr_versionsauswahl": {"0.4.2.2": {"path": self.emu}}}
+        ergebnis: list = []
+        faden = threading.Thread(target=lambda: ergebnis.append(self.app._backport_fremdlibs_klaeren(ordner, fassung="0.4.2.1")))
+        faden.start()
+        faden.join(20)
+        self.assertEqual([[]], ergebnis)
+        self.assertEqual(1, len(self.fragen))
 
     def test_fenster_nein_aendert_keine_datei(self) -> None:
         self.antwort = False

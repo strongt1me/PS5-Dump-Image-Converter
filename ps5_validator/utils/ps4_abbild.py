@@ -29,6 +29,7 @@ from typing import Any, Callable
 from ps5_validator.utils import orbispkg, param_check, ps4_fortschritt, ps4_werkzeug
 from ps5_validator.utils import ps4pkg_aufgaben as au
 from ps5_validator.utils import ps4pkg_bibliothek as bib
+from ps5_validator.utils import ps4pkg_namen
 
 logger = logging.getLogger("PS5Converter.ps4_abbild")
 
@@ -597,6 +598,18 @@ def _quell_argumente(spiel: Spiel, *, mit_dlc: bool, dump: str) -> list[str]:
     return [x for p in spiel.pakete(mit_dlc) for x in ("--pkg-file", p.pfad)]
 
 
+def _namen_pruefen(a: au.Aufgabe, spiel: Spiel, mit_dlc: bool, t) -> None:
+    """Vor dem Entpacken ohne OrbisPkgTool: PS4 FFPFSC entpackt selbst (``ps4_pkg_extract``) und uebernimmt die Namen ungeprueft."""
+    for p in spiel.pakete(mit_dlc):
+        urteil, was = ps4pkg_namen.pruefen(p.pfad)
+        datei = os.path.basename(p.pfad)
+        if urteil == ps4pkg_namen.UNSICHER:
+            raise au.AufgabeFehler("unsicherer_name", "%s: %s" % (datei, was), datei=datei, name=was)
+        if urteil == ps4pkg_namen.UNLESBAR:
+            logger.info("Namen in %s nicht lesbar: %s", datei, was)
+            a.schreiben(t("pkgentpacken.namen_ungeprueft", datei=datei))
+
+
 def arbeit_abbild(a: au.Aufgabe, spiel: Spiel, ziel: str, format_: str, t, *, lauf: LaufFunktion,
                   arbeitsordner: str, stufe: int = 7, worker: int = 1, mit_dlc: bool = False,
                   passcode: "str | None" = None, hinweis_texte: "dict | None" = None,
@@ -657,6 +670,8 @@ def arbeit_abbild(a: au.Aufgabe, spiel: Spiel, ziel: str, format_: str, t, *, la
                                         von=0.0, bis=anteil, passcode=passcode, mit_dlc=mit_dlc,
                                         dumper_aufbau=dumper, aufraeumen_dem_aufrufer=True)
             dump = wurzel
+        else:
+            _namen_pruefen(a, spiel, mit_dlc, t)
         a.pruefen_abbruch()
         befehl = ["build", spiel.title_id, *_quell_argumente(spiel, mit_dlc=mit_dlc, dump=dump),
                   "--output-dir", ziel, "--work-dir", lauf_ordner,

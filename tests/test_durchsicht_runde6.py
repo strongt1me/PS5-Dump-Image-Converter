@@ -263,7 +263,7 @@ class PatchStatusSchlussTests(unittest.TestCase):
     def test_mit_treffern_bleibt_die_liste_stehen(self) -> None:
         zeile = ("PS5", "01.002.000", "1.0 GB", "10.00", "2026-01-01", True, "https://prosperopatches.com/PPSA01234")
         status, _eingeplant = self._abfragen(lambda *_a, **_k: ([zeile], False))
-        self.assertTrue(status.get().startswith("1 Updates geladen"), status.werte)
+        self.assertTrue(status.get().startswith("1 Update geladen"), status.werte)
 
 
 class EinmaligeFreigabeTests(unittest.TestCase):
@@ -538,7 +538,7 @@ class SchreibschutzTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="runde6_") as ordner:
             datei = Path(ordner, "eboot.bin")
             datei.write_bytes(b"x")
-            with mock.patch.object(APP.ps5_backport, "kandidaten", lambda _o: [str(datei)]), \
+            with mock.patch.object(APP.ps5_backport, "kandidaten", lambda _o, **_k: [str(datei)]), \
                     mock.patch.object(APP.ps5_backport, "datei_verarbeiten",
                                       lambda *_a, **_k: (APP.ps5_backport.ERG_GEPATCHT, b"n", "")), \
                     mock.patch.object(APP, "_datei_ersetzen",

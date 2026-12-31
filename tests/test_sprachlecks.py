@@ -982,6 +982,20 @@ class NeueSchluesselTests(unittest.TestCase):
                                                    sorted(de), sorted(en)))
         self.assertEqual([], schief, "\n  ".join(schief))
 
+    #: Hier steht "Sie" oder "Ihr" fuer mehrere Dinge oder Menschen, nicht als Anrede.
+    KEINE_ANREDE = {
+        "main.integrate_backport_fremd", "credits.gruppe_community_text", "credits.community_text", "ufs2_extract.names_unsafe",
+        "ps4pkg.ps5_packages", "ps4pkg.rejected_header", "amprgen.q_fassungen_why", "ps5pkg.forge_abbild_grund_exfat_ordner_zu_gross",
+        "preflight.einbau_schon_im_dump"}
+    ANREDE = re.compile(r"\w+(?:en|ern|eln) Sie\b|\bIhr(?:e[nmrs]?)?\b|\bIhnen\b|, wenn Sie|\bWenn Sie\b|\bSie [a-zäöü]+en\b|dass Sie"
+                        r"|können Sie|Sie können|, Sie ändern")
+
+    def test_das_programm_sagt_du(self):
+        """Bis zum 30.12.2026 stand in EINSTELLUNGEN "Ihrer PS5" neben "deine PS5" (Gesamtpruefung)."""
+        gesiezt = {k for k, v in STRINGS.items() if self.ANREDE.search(v.get("de", ""))}
+        self.assertEqual([], sorted(gesiezt - self.KEINE_ANREDE))
+        self.assertEqual([], sorted(self.KEINE_ANREDE - gesiezt), "Ausnahme veraltet - hier streichen.")
+
 
 class DokumentPlatzhalterTests(unittest.TestCase):
     """Platzhalter wie ``<PS5-Adresse>`` werden in Handbuch und FAQ mituebersetzt.

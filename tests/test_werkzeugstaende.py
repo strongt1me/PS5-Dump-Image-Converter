@@ -126,6 +126,18 @@ class VergleichTests(unittest.TestCase):
         befunde = ws.rueckstaende({"tool_v2.0-rc1.elf": ws.fassung_aus_name("tool_v2.0-rc1.elf")}, liste)
         self.assertEqual(["tool_v2.0-rc1.elf"], [b[0] for b in befunde])
 
+    def test_eine_vertippte_marke_des_autors_ist_kein_rueckstand(self) -> None:
+        """30.12.2026: Der Spiegel uebernimmt die Marke ``1.17beta13b`` (gemeint ist 1.7beta13b) - ShadowMount+ 1.7beta14a stand
+        deshalb bei jeder Werkzeugpruefung als veraltet da."""
+        from ps5_validator.utils import werkzeug_updates as wu
+        falsch = {alt: neu for w in wu.WERKZEUGE for alt, neu in w.marke_statt}
+        self.assertEqual("1.7beta13b", falsch.get("1.17beta13b"))
+        datei = {"shadowmountplus_v1.7beta14a.elf": "1.7beta14a"}
+        for marke, veraltet in (("1.17beta13b", False), ("1.7beta15", True)):
+            with self.subTest(marke=marke):
+                liste = [{"name": "ShadowMountPlus", "filename": "shadowmountplus.elf", "version": marke, "source": "x"}]
+                self.assertEqual(veraltet, bool(ws.rueckstaende(datei, liste, falsch)))
+
     def test_unvergleichbares_bleibt_unklar(self) -> None:
         self.assertEqual(ws.vergleiche("1.7alpha13", "1.7beta2"), "unklar")
         self.assertEqual(ws.vergleiche("", "1.0"), "unklar")

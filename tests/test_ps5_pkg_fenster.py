@@ -1057,6 +1057,71 @@ class FensterTests(unittest.TestCase):
         self.assertEqual([], [o for o in f._staging if os.path.isdir(o)], "der Entpackordner wird abgeraeumt")
         self.assertFalse(os.path.isdir(os.path.dirname(gesehen["quelle"])))
 
+    def _uebergabe_durchlaufen(self, starten, waehrend=None) -> "tuple[str, str]":
+        """Seite 7 uebergibt an Aufgabe 1, waehrend in UMWANDELN eigene Angaben stehen; gibt deren QUELLE und ZIEL zurueck."""
+        self._zustand_sichern()
+        self._laden("alpha.pkg")
+        app, f = self.app, self.f
+        quelle, eigenes_ziel, ziel7 = (os.path.join(self.ordner, n) for n in ("eigenes_spiel", "eigenes_ziel", "ziel7"))
+        for ordner in (quelle, eigenes_ziel, ziel7):
+            os.makedirs(ordner)
+        app._set_mode_from_sidebar("pack_folder")
+        app.source_path.set(quelle)
+        app.dest_path.set(eigenes_ziel)
+        app.target_format.set(app._zielformat_label("exfat", "pack_folder", quelle))
+        app._set_mode_from_sidebar("pkg_fpkg")
+        app.source_path.set(quelle)
+        self.assertNotEqual(ziel7, app.dest_path.get())
+        f.ziel_var.set(ziel7)
+        f.aktion_var.set("umwandeln")
+        f._format_waehlen("ffpfsc")
+        with mock.patch.object(wz, "extrahieren", side_effect=self._entpacken_attrappe()), \
+                mock.patch.object(app, "_launch_task", side_effect=starten), \
+                mock.patch.object(app, "_show_pkg_fpkg_seite") as self.seite_gezeigt:
+            f._starten()
+            if waehrend is not None:
+                self.assertTrue(_warten(lambda: f._uebergabe is not None and f._uebergabe.get("gesehen"), 20))
+                waehrend(app)
+            self.assertTrue(_warten(lambda: f._job is None and f._uebergabe is None, 20))
+        return quelle, eigenes_ziel
+
+    def test_nach_der_uebergabe_steht_in_umwandeln_wieder_der_eigene_stand(self) -> None:
+        """Bis zum 30.12.2026 blieben der entfernte Arbeitsordner als QUELLE und der Zielordner der Seite 7 als ZIEL stehen."""
+        starten, gesehen = self._aufgabe_1_attrappe()
+        quelle, ziel = self._uebergabe_durchlaufen(starten)
+        app = self.app
+        self.assertEqual("pack_folder", gesehen["modus"])
+        self.assertNotEqual(ziel, gesehen["ziel"])
+        self.assertEqual((quelle, ziel, "pkg_fpkg"), (app.source_path.get(), app.dest_path.get(), app.current_mode.get()))
+        self.seite_gezeigt.assert_called_once_with()
+
+    def test_nach_einem_fehlschlag_bleibt_aufgabe_1_gewaehlt_mit_den_eigenen_feldern(self) -> None:
+        starten, _gesehen = self._aufgabe_1_attrappe(ok=False)
+        quelle, ziel = self._uebergabe_durchlaufen(starten)
+        app = self.app
+        self.assertEqual((quelle, ziel, "pack_folder"), (app.source_path.get(), app.dest_path.get(), app.current_mode.get()))
+        self.seite_gezeigt.assert_not_called()
+
+    def test_faengt_aufgabe_1_nicht_an_geht_alles_zurueck(self) -> None:
+        starten, _gesehen = self._aufgabe_1_attrappe(laeuft=False)
+        quelle, ziel = self._uebergabe_durchlaufen(starten)
+        app = self.app
+        self.assertEqual((quelle, ziel, "pkg_fpkg"), (app.source_path.get(), app.dest_path.get(), app.current_mode.get()))
+
+    def test_was_waehrend_der_uebergabe_gewaehlt_wurde_gilt_weiter(self) -> None:
+        neu = os.path.join(self.ordner, "naechstes_spiel")
+        os.makedirs(neu)
+        starten, gesehen = self._aufgabe_1_attrappe(dauer=None)
+
+        def waehrend(app) -> None:
+            app.source_path.set(neu)
+            app.dest_path.set(self.ordner)
+            gesehen["fertig"]()
+
+        self._uebergabe_durchlaufen(starten, waehrend)
+        app = self.app
+        self.assertEqual((neu, self.ordner, "pack_folder"), (app.source_path.get(), app.dest_path.get(), app.current_mode.get()))
+
     def test_waehrend_aufgabe_1_zeigt_die_seite_deren_fortschritt(self) -> None:
         """Nach dem Entpacken stand die Seite minutenlang auf 100 % / 50 % still (03.11.2026)."""
         self._zustand_sichern()

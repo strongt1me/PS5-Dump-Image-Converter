@@ -224,13 +224,16 @@ def vergleiche(unsere: str, ihre: str) -> str:
     return "aelter" if kuerzer_ist_unsere else "neuer"
 
 
-def rueckstaende(payloads: dict[str, str],
-                 liste: list) -> list[tuple[str, str, str, str]]:
+def rueckstaende(payloads: dict[str, str], liste: list,
+                 marke_statt: "dict[str, str] | None" = None) -> list[tuple[str, str, str, str]]:
     """Welche mitgelieferte Nutzlast ist aelter als die der Liste?
 
     Args:
         payloads: Ergebnis von :func:`payloads_lesen`.
         liste: Die bereits geholten Eintraege der Spiegelliste (JSON).
+        marke_statt: Fassungen, die der Autor falsch benannt hat, und wie sie zu lesen sind (``Werkzeug.marke_statt`` aus
+            :mod:`werkzeug_updates`). Die Liste uebernimmt solche Marken: ShadowMount+ steht dort als ``1.17beta13b``
+            (gemeint ist 1.7beta13b) und galt damit fuer immer als neuer als jede 1.7 (30.12.2026).
 
     Returns:
         Je Rueckstand ``(Dateiname, unsere Fassung, neueste Fassung, Quelle)``.
@@ -250,6 +253,7 @@ def rueckstaende(payloads: dict[str, str],
         if not eintrag or not unsere:
             continue
         ihre = str(eintrag.get("version") or "").lstrip("vV")
+        ihre = (marke_statt or {}).get(ihre, ihre)
         if vergleiche(unsere, ihre) == "aelter":
             befunde.append((datei, unsere, ihre,
                             str(eintrag.get("source") or "")))

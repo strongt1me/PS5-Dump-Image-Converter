@@ -236,7 +236,7 @@ class ArchivEinbautenTests(unittest.TestCase):
         a = self.app
         self._herkunft()
         self._lege("libSceAmpr.sprx")
-        with self._frage(True), mock.patch.object(type(a), "_ampr_remove_library", return_value=False), \
+        with self._frage(True), mock.patch.object(type(a), "_ampr_remove_library", return_value="failed"), \
                 mock.patch.object(a, "_append_to_log") as protokoll:
             self.assertEqual([], a._archiv_einbauten_klaeren("pack_folder", self.kopie))
         gemeldet = " ".join(str(aufruf.args[0]) for aufruf in protokoll.call_args_list)

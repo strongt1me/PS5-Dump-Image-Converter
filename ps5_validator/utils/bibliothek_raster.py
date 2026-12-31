@@ -123,6 +123,7 @@ class Zeichner:
         self.familie = familie
         self._pt = pt or (lambda p: p)
         self._schriften: dict[str, tkfont.Font] = {}
+        self._breiten: dict[tuple[str, str], int] = {}
         self._fotos: OrderedDict[tuple, Any] = OrderedDict()
         self._poster: OrderedDict[tuple, tuple[Any, int]] = OrderedDict()
         self._poster_bytes = 0
@@ -150,6 +151,7 @@ class Zeichner:
 
     def neu_messen(self) -> None:
         self._faktor = None
+        self._breiten.clear()
         self.leeren()
         self.poster_leeren()
 
@@ -169,7 +171,18 @@ class Zeichner:
         return vorhanden
 
     def messen(self, rolle: str, text: str) -> int:
-        return int(self.schrift(rolle).measure(text))
+        """Die Breite von ``text`` in Pixeln - je Schrift und Text nur einmal gemessen.
+
+        Eine Karte braucht elf Messungen, und Suchen, Filtern und Sortieren zeichnen jede Karte neu: Bei 200 Spielen stand das Fenster
+        rund 600 ms je Buchstabe im Suchfeld, mit dem Merker 250 ms (Gesamtpruefung 30.12.2026, gemessen).
+        """
+        breite = self._breiten.get((rolle, text))
+        if breite is None:
+            breite = int(self.schrift(rolle).measure(text))
+            if len(self._breiten) >= 20_000:            # Sicherung gegen unbegrenztes Wachstum
+                self._breiten.clear()
+            self._breiten[(rolle, text)] = breite
+        return breite
 
     def zeilenhoehe(self, rolle: str) -> int:
         return int(self.schrift(rolle).metrics("linespace"))
@@ -582,6 +595,7 @@ class KartenKnopf(tk.Canvas):
         self.bind("<FocusOut>", self._fokus_aus, add="+")
         self.bind("<space>", self._taste, add="+")
         self.bind("<Return>", self._taste, add="+")
+        self.bind("<KP_Enter>", self._taste, add="+")     # Ziffernblock unter Linux und macOS; sonst gaelte die Vorgabe des Fensters
         _tastatur_beobachten(self)
         self._zeichnen()
 
@@ -599,6 +613,13 @@ class KartenKnopf(tk.Canvas):
         luft = z.knopf_luft(self._basis_stil)
         extra = z.px(26) if self._chevron else 0
         return z.messen(rolle, self._text) + 2 * luft + extra, h
+
+    def breite_setzen(self, breite: int | None) -> None:
+        """Eine andere feste Breite in Pixeln (``None``: so breit wie der Text)."""
+        if breite != self._breite_fest:
+            self._breite_fest = breite
+            self._groesse_setzen()
+            self._zeichnen()
 
     def _groesse_setzen(self) -> None:
         b, h = self._knopf_masse()
@@ -988,6 +1009,12 @@ class FlussZeile(tk.Frame):
 
     def _kind_geaendert(self, _e: Any = None) -> None:
         self.after_idle(self._verteilen)
+
+    def abstand_setzen(self, waagerecht: float, senkrecht: float) -> None:
+        """Andere Luecken zwischen den Kindern (bei 100 %)."""
+        if self._abstand != (waagerecht, senkrecht):
+            self._abstand = (waagerecht, senkrecht)
+            self.neu_verteilen()
 
     def neu_verteilen(self) -> None:
         self._letzte = (0, ())

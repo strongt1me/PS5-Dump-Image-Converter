@@ -32,7 +32,7 @@ import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import konsole_dienste as kd       # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 from ps5_validator.utils import werkzeug_updates as wu      # noqa: E402
-from webkit_host_attrappen import FREIGABEN, FakeNetz, inhalt  # noqa: E402
+from webkit_host_attrappen import FREIGABEN, FakeNetz, freigabe, inhalt  # noqa: E402
 
 try:
     import tkinter as tk
@@ -45,11 +45,13 @@ except Exception:  # noqa: BLE001
     _TK_DA = False
 
 KLASSE = APP.PS5ConverterGUI
+#: Die echte Suche nach der neuesten Fassung - conftest legt sie im Testlauf still (sie fragt GitHub).
+SUCHEN = KLASSE._webkit_neueste_suchen
 #: Die Fassungen im Ordner (neueste zuerst). Am 04.10.2026 hat der Nutzer mehrere nebeneinander verlangt; 0.5.0 ist
 #: seit 07.10.2026 heraus (Dateien defekt), 0.6.0 ist seit 29.11.2026 die Freigabe (vorher Vorabfassung 4488577), 0.6.1 kam am 09.10.2026 dazu, 0.6.2 am 28.10.2026, 0.7.1 am 08.11.2026,
 #: 0.8.2 und 0.8.3 am 22.11.2026 (0.8.0 und 0.8.1 bewusst nicht: Nutzerwunsch "0.8.3 ... auch 0.8.2"), 0.8.4 am 23.11.2026,
-#: 0.9.0 am 08.12.2026.
-FASSUNGEN = ["0.9.0", "0.8.4", "0.8.3", "0.8.2", "0.7.1", "0.6.2", "0.6.1", "0.6.0", "0.5.2", "0.5.1", "0.4.0"]
+#: 0.9.0 am 08.12.2026, 0.9.1 am 30.12.2026.
+FASSUNGEN = ["0.9.1", "0.9.0", "0.8.4", "0.8.3", "0.8.2", "0.7.1", "0.6.2", "0.6.1", "0.6.0", "0.5.2", "0.5.1", "0.4.0"]
 DATEINAMEN = {"exe": "webkit-autoloader-host_v%s.exe",
               "py": "webkit-autoloader-host_v%s.py",
               "elf": "webkit-autoloader-installer_v%s.elf"}
@@ -313,6 +315,7 @@ class SeitenTests(unittest.TestCase):
         _WURZEL.update_idletasks()
         # Jeder Test beginnt mit der Ausgangswahl (neueste Fassung): Die App ist
         # fuer alle Tests dieselbe, eine Wahl aus dem vorigen Test darf nicht bleiben.
+        self.app.__dict__.pop("_webkit_wahl", None)
         self.app._webkit_fassung_var.set("")
         self.app._webkit_fassungen_anzeigen()
         self.app._webkit_status_var.set(self.app._t("webkit.status_idle"))
@@ -379,14 +382,15 @@ class SeitenTests(unittest.TestCase):
         _WURZEL.update()
         self.assertEqual("uebersicht", self.app._konsole_seite)
 
-    def test_das_zeigen_startet_keinen_faden_und_nichts_im_netz(self) -> None:
-        self.app._konsole_seite_setzen("uebersicht")
-        import threading
-        vorher = {t.name for t in threading.enumerate()}
-        self.app._konsole_knopf_gedrueckt("webkit", "konsole.btn_webkit")
-        _WURZEL.update()
-        neu = {t.name for t in threading.enumerate()} - vorher
-        self.assertEqual(set(), {n for n in neu if n.startswith(("webkit-", "konsole-"))})
+    def test_nur_der_knopf_sucht_nach_einer_neueren_fassung(self) -> None:
+        """Seit 30.12.2026 fragt das Oeffnen der Seite bei itsPLK nach - Bau, Sprachwechsel und Ruecksprung nicht."""
+        with mock.patch.object(self.app, "_webkit_neueste_suchen") as suchen:
+            self.app._konsole_seite_setzen("uebersicht")
+            self.app._konsole_seite_setzen("webkit")
+            self.app._webkit_seite_beschriften()
+            suchen.assert_not_called()
+            self.app._konsole_knopf_gedrueckt("webkit", "konsole.btn_webkit")
+            suchen.assert_called_once_with()
 
     def test_die_spielstaende_seite_gibt_es_nicht_mehr(self) -> None:
         self.assertNotIn("spielstaende", KLASSE._KONSOLE_SEITENBAU)
@@ -400,21 +404,55 @@ class SeitenTests(unittest.TestCase):
         werte = list(self.app._webkit_fassung_box.cget("values"))
         self.assertEqual(["v%s" % n for n in FASSUNGEN],
                          [w.replace(" (neueste)", "") for w in werte])
-        self.assertEqual("v0.9.0 (neueste)", werte[0])
-        self.assertEqual("v0.9.0 (neueste)", self.app._webkit_fassung_var.get())
+        self.assertEqual("v0.9.1 (neueste)", werte[0])
+        self.assertEqual("v0.9.1 (neueste)", self.app._webkit_fassung_var.get())
 
     def test_waehlen_merkt_die_fassung_und_beschreibt_sie(self) -> None:
         self._waehlen("0.5.1")
-        self.assertEqual([("webkit_fassung", "0.5.1")], self.gespeichert)
+        self.assertEqual([("webkit_wahl", "0.5.1")], self.gespeichert)
         self.assertEqual("0.5.1", self.app._webkit_gewaehlt())
         self.assertEqual(STRINGS["webkit.fassung_vollstaendig"]["de"],
                          self.app._webkit_info_var.get())
 
     def test_die_gemerkte_fassung_gilt_beim_naechsten_aufbau(self) -> None:
-        self.einstellungen["webkit_fassung"] = "0.4.0"
-        self.app._webkit_fassung_var.set("")
+        for schluessel in ("webkit_wahl", "webkit_fassung"):         # die zweite schrieben die Fassungen bis v2.0.14
+            with self.subTest(schluessel=schluessel):
+                self.einstellungen.clear()
+                self.einstellungen[schluessel] = "0.4.0"
+                self.app._webkit_fassung_var.set("")
+                self.app._webkit_fassungen_anzeigen()
+                self.assertEqual("v0.4.0", self.app._webkit_fassung_var.get())
+
+    def test_laesst_sich_die_wahl_nicht_merken_gilt_sie_bis_zum_beenden(self) -> None:
+        """Gesamtpruefung 30.12.2026: Mit gesperrter Einstellungsdatei sprang die Auswahl beim naechsten Oeffnen zurueck."""
+        with mock.patch.object(self.app, "_save_setting", lambda *_a: False):
+            self._waehlen("0.5.1")
         self.app._webkit_fassungen_anzeigen()
-        self.assertEqual("v0.4.0", self.app._webkit_fassung_var.get())
+        self.assertEqual("0.5.1", self.app._webkit_gewaehlt())
+
+    def test_wer_mit_einer_alten_fassung_die_neueste_waehlte_folgt_ihr_auch(self) -> None:
+        """Bis v2.0.14 stand auch fuer "(neueste)" die Nummer da. v0.9.1 kam zwei Stunden nach v2.0.14 ueber "Updates"."""
+        for alt, erwartet in (("0.9.0", "0.10.0"), ("0.9.1", "0.10.0"), ("0.9.1-2", "0.10.0"), ("0.8.4", "0.8.4"), ("kaputt", "0.10.0")):
+            with self.subTest(alt=alt):
+                self.app.__dict__.pop("_webkit_wahl", None)
+                self.einstellungen.clear()
+                self.einstellungen["webkit_fassung"] = alt
+                self.assertEqual(erwartet, self.app._webkit_gemerkt(["0.10.0", "0.9.1", "0.9.0", "0.8.4"]))
+
+    def test_wer_die_neueste_waehlt_folgt_ihr(self) -> None:
+        """30.12.2026: Gemerkt wurde die Nummer. In der Einstellung des Nutzers stand "0.9.0" - die Seite waere auch mit einer
+        neueren Fassung im Ordner darauf stehen geblieben."""
+        self._waehlen("0.5.1")
+        self._waehlen(FASSUNGEN[0])
+        self.assertEqual([("webkit_wahl", "0.5.1"), ("webkit_wahl", "")], self.gespeichert)
+        self.app.__dict__.pop("_webkit_wahl")                         # der naechste Programmstart
+        self.einstellungen.clear()
+        self.einstellungen["webkit_fassung"] = "0.9.0"                # die neueste bis v2.0.14
+        self.app._webkit_fassungen_anzeigen()
+        self.assertEqual(FASSUNGEN[0], self.app._webkit_gewaehlt())
+        self._waehlen("0.9.0")                                        # jetzt bewusst: bleibt
+        self.app._webkit_fassungen_anzeigen()
+        self.assertEqual("0.9.0", self.app._webkit_gewaehlt())
 
     def test_die_wege_nehmen_die_gewaehlte_fassung(self) -> None:
         self._waehlen("0.5.1")
@@ -506,6 +544,83 @@ class SeitenTests(unittest.TestCase):
 
     def _gespeichert(self, basis: str, name: str) -> Path:
         return Path(wu.update_ordner(basis)) / wu.ORT_WEBKIT / name
+
+    # -- Die Suche nach der neuesten Fassung (30.12.2026) ---------------------
+
+    def _suchen(self, netz):
+        """Oeffnet die Seite mit der echten Suche; im Ordner liegt nur 0.6.2. Gibt die Zeilen des Protokolls zurueck."""
+        basis, befehle, fehler, infos = self._host_umgebung(netz)
+        zeilen: list = []
+        self.app.__dict__.pop("_webkit_suche_zeile", None)
+        self.addCleanup(self.app.__dict__.pop, "_webkit_suche_zeile", None)
+        for name, ersatz in (("_append_to_log", zeilen.append),
+                             ("_webkit_neueste_suchen", lambda: SUCHEN(self.app))):
+            flicken = mock.patch.object(self.app, name, ersatz)
+            flicken.start()
+            self.addCleanup(flicken.stop)
+        self._oeffnen()
+        self.addCleanup(lambda: self.assertEqual(([], [], []), (befehle, fehler, infos), "kein Start, kein Fenster"))
+        return basis, zeilen
+
+    def _oeffnen(self) -> None:
+        self.app._konsole_knopf_gedrueckt("webkit", "konsole.btn_webkit")
+        _schleife(8.0, bis=lambda: not self.app._webkit_sucht)
+        self.assertFalse(self.app._webkit_sucht)
+
+    def test_eine_neue_fassung_steht_gleich_in_der_auswahl_und_ist_gewaehlt(self) -> None:
+        netz = FakeNetz([freigabe("v0.7.0"), freigabe("v0.6.2")])
+        basis, zeilen = self._suchen(netz)
+        self.assertEqual(["v0.7.0 (neueste)", "v0.6.2"], list(self.app._webkit_fassung_box.cget("values")))
+        self.assertEqual("0.7.0", self.app._webkit_gewaehlt())
+        self.assertEqual(str(self._gespeichert(basis, "webkit-autoloader-installer_v0.7.0.elf")),
+                         self.app._webkit_installer_pfad("0.7.0"))
+        self.assertEqual([STRINGS["webkit.dl_start"]["de"].format(datei="webkit-autoloader-installer_v0.7.0.elf"),
+                          STRINGS["webkit.dl_fertig"]["de"].format(datei="webkit-autoloader-installer_v0.7.0.elf"),
+                          STRINGS["webkit.suche_gewaehlt"]["de"].format(fassung="0.7.0")], zeilen)
+        self.assertEqual(STRINGS["webkit.status_idle"]["de"], self.app._webkit_status_var.get())
+
+    def test_eine_bewusst_gewaehlte_aeltere_bleibt_gewaehlt(self) -> None:
+        self.einstellungen["webkit_wahl"] = "0.6.2"
+        _basis, zeilen = self._suchen(FakeNetz([freigabe("v0.7.0")]))
+        self.assertEqual("0.6.2", self.app._webkit_gewaehlt())
+        self.assertIn("0.7.0", self.app._webkit_anzeige.values())
+        self.assertEqual(STRINGS["webkit.suche_bleibt"]["de"].format(fassung="0.7.0", gewaehlt="0.6.2"), zeilen[-1])
+
+    def test_ist_alles_aktuell_steht_es_einmal_da(self) -> None:
+        netz = FakeNetz([freigabe("v0.6.2")])
+        _basis, zeilen = self._suchen(netz)
+        self._oeffnen()
+        self.assertEqual([STRINGS["webkit.suche_aktuell"]["de"].format(fassung="0.6.2")], zeilen)
+        self.assertEqual((1, []), (netz.abgefragt, netz.geladen), "beim zweiten Oeffnen aus dem Zwischenspeicher")
+
+    def test_auf_jedes_lade_folgt_wie_es_ausging(self) -> None:
+        """Gesamtpruefung 30.12.2026: Beim zweiten Fehlschlag mit demselben Grund stand nur noch "Lade ..." da."""
+        netz = FakeNetz([freigabe("v0.7.0"), freigabe("v0.6.2")])
+        netz.verfaelscht = True
+        _basis, zeilen = self._suchen(netz)
+        self._oeffnen()
+        lade = STRINGS["webkit.dl_start"]["de"].format(datei="webkit-autoloader-installer_v0.7.0.elf")
+        self.assertEqual(4, len(zeilen), zeilen)
+        self.assertEqual([lade, lade], zeilen[::2])
+        self.assertEqual(zeilen[1], zeilen[3])
+        self.assertIn("0.7.0", zeilen[1])
+        self.assertEqual("0.6.2", self.app._webkit_gewaehlt())
+
+    def test_ohne_netz_bleibt_die_auswahl_und_der_grund_steht_im_protokoll(self) -> None:
+        _basis, zeilen = self._suchen(FakeNetz([], ausfall=OSError("getaddrinfo failed")))
+        self.assertEqual("0.6.2", self.app._webkit_gewaehlt())
+        self.assertEqual(1, len(zeilen), zeilen)
+        self.assertTrue(zeilen[0].startswith("[HINWEIS] Ob es eine neuere Fassung gibt"), zeilen)
+        self.assertIn("getaddrinfo failed", zeilen[0])
+
+    def test_was_das_fenster_updates_holt_steht_gleich_in_der_auswahl(self) -> None:
+        """Bis zum 30.12.2026 erst nach dem naechsten Programmstart: Die Liste entstand nur beim Bau der Seite."""
+        basis, *_ = self._host_umgebung(FakeNetz([]))
+        ziel = self._gespeichert(basis, "webkit-autoloader-installer_v0.7.0.elf")
+        ziel.parent.mkdir(parents=True)
+        ziel.write_bytes(b"x")
+        self.app._updates_geholt()
+        self.assertEqual("v0.7.0 (neueste)", self.app._webkit_fassung_var.get())
 
     def test_der_erste_klick_laedt_und_startet_jeder_weitere_startet_nur(self) -> None:
         netz = FakeNetz(FREIGABEN)
@@ -758,8 +873,8 @@ class SeitenTests(unittest.TestCase):
 
     def test_ohne_wahl_nehmen_die_wege_weiter_die_neueste(self) -> None:
         """Wie vor der Auswahl: ohne ``fassung`` die hoechste Nummer."""
-        self.assertTrue(self.app._webkit_installer_pfad().endswith("installer_v0.9.0.elf"))
-        self.assertTrue(self.app._webkit_host_pfad("exe").endswith("host_v0.9.0.exe"))
+        self.assertTrue(self.app._webkit_installer_pfad().endswith("installer_v0.9.1.elf"))
+        self.assertTrue(self.app._webkit_host_pfad("exe").endswith("host_v0.9.1.exe"))
 
     # -- Protokoll, Status, Sprache ------------------------------------------
 
@@ -794,9 +909,9 @@ class SeitenTests(unittest.TestCase):
         self.addCleanup(_zuruecksetzen)
         _WURZEL.update()
         werte = list(self.app._webkit_fassung_box.cget("values"))
-        self.assertEqual("v0.9.0 (latest)", werte[0])
-        self.assertEqual("v0.9.0 (latest)", self.app._webkit_fassung_var.get())
-        self.assertEqual("0.9.0", self.app._webkit_gewaehlt(), "die Wahl bleibt beim Umschalten")
+        self.assertEqual("v0.9.1 (latest)", werte[0])
+        self.assertEqual("v0.9.1 (latest)", self.app._webkit_fassung_var.get())
+        self.assertEqual("0.9.1", self.app._webkit_gewaehlt(), "die Wahl bleibt beim Umschalten")
         texte = {_text(w) for w in _alle(self.app._webkit_seite)}
         for schluessel in ("webkit.host_exe", "webkit.host_py", "webkit.installer",
                            "webkit.fassung_label", "webkit.title"):
@@ -892,6 +1007,11 @@ class QuelltextTests(unittest.TestCase):
             "webkit.fassung_neueste": {"version"},
             "webkit.fassung_unvollstaendig": {"fehlt"},
             "webkit.fassung_hosts_laden": {"fehlt"},
+            "webkit.suche_aktuell": {"fassung"},
+            "webkit.suche_gewaehlt": {"fassung"},
+            "webkit.suche_bleibt": {"fassung", "gewaehlt"},
+            "webkit.suche_fehler": {"grund"},
+            "webkit.suche_laden_fehler": {"fassung", "grund"},
             "webkit.dl_start": {"datei"},
             "webkit.dl_status": {"datei", "prozent"},
             "webkit.dl_fertig": {"datei"},
@@ -901,13 +1021,13 @@ class QuelltextTests(unittest.TestCase):
             "webkit.log_usb": {"datei", "usb"},
         }
         for schluessel, platzhalter in erwartet.items():
-            for sprache in ("de", "en"):
+            for sprache in ("de", "en", "es", "it", "fr"):
                 with self.subTest(schluessel=schluessel, sprache=sprache):
                     text = STRINGS[schluessel][sprache]
                     self.assertEqual(platzhalter, set(re.findall(r"\{(\w+)\}", text)))
         for schluessel in ("konsole.btn_webkit", "webkit.fassung_label", "webkit.fassung_vollstaendig",
                            "webkit.keine_fassung", "webkit.art_exe", "webkit.art_py",
-                           "webkit.art_elf", "webkit.status_idle"):
+                           "webkit.art_elf", "webkit.status_idle", "webkit.suche_status"):
             for sprache in ("de", "en"):
                 with self.subTest(schluessel=schluessel, sprache=sprache):
                     self.assertTrue(STRINGS[schluessel][sprache])

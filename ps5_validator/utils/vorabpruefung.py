@@ -119,6 +119,17 @@ def scan(wurzel: str, *, ignoriert: Callable[[str], bool] | None = None, zeitgre
     return ergebnis
 
 
+def leere_ordner(dateien: Iterable[str], ordner: Iterable[str]) -> list[str]:
+    """Die Ordner, in denen auch tiefer keine Datei liegt. Ein flaches PFS aus MkPFS (``.ffpfs``) laesst sie weg."""
+    volle: set[str] = set()
+    for datei in dateien:
+        teil = datei.rpartition("/")[0]
+        while teil and teil not in volle:
+            volle.add(teil)
+            teil = teil.rpartition("/")[0]
+    return sorted(o for o in ordner if o and o not in volle)
+
+
 def _kuerzen(pfade: Iterable[str]) -> tuple[list[str], int]:
     liste = sorted(pfade)
     return liste[:LISTE_MAX], max(0, len(liste) - LISTE_MAX)

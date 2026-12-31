@@ -734,13 +734,16 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
     still mit dem Standardprofil (Gesamtpruefung 22.12.2026).
 
     Returns:
-        ``{"erledigt": [(alt, neu)], "fehler": [(alt, text)], "protokoll": pfad, "protokoll_fehler": text}``.
+        ``{"erledigt": [(alt, neu)], "fehler": [(alt, text)], "protokoll": pfad, "protokoll_fehler": text,
+        "profile_bleiben": [(pfad, grund)]}``. ``profile_bleiben``: Packprofile, die nicht mit umzogen (:data:`ZIEL_VORHANDEN`
+        oder der Fehlertext).
         Laesst sich das Protokoll nicht schreiben, ist ``protokoll`` leer und ``protokoll_fehler`` nennt den Grund:
         Der Lauf ist dann nicht mehr ueber "Rueckgaengig" zurueckzunehmen (Gesamtpruefung 11.11.2026, S8).
     """
     tun = umbenennen or os.rename
     erledigt: list[tuple[str, str]] = []
     beigaben: list[tuple[str, str]] = []
+    profile_bleiben: list[tuple[str, str]] = []
     fehler: list[tuple[str, str]] = []
     for zeile in plan:
         if zeile.get("zustand") != BEREIT or not zeile.get("gewaehlt", True):
@@ -760,12 +763,16 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
             fehler.append((alt, str(exc)))
             continue
         erledigt.append((alt, neu))
-        if os.path.isfile(alt + PROFIL_ANHANG) and not os.path.exists(neu + PROFIL_ANHANG):
+        if os.path.isfile(alt + PROFIL_ANHANG):
             try:
+                if os.path.exists(neu + PROFIL_ANHANG) and not _dieselbe(alt + PROFIL_ANHANG, neu + PROFIL_ANHANG):
+                    profile_bleiben.append((alt + PROFIL_ANHANG, ZIEL_VORHANDEN))
+                    continue
                 tun(alt + PROFIL_ANHANG, neu + PROFIL_ANHANG)
                 beigaben.append((alt + PROFIL_ANHANG, neu + PROFIL_ANHANG))
             except (OSError, ValueError) as exc:
                 log.warning("Umbenennen: Packprofil %s bleibt zurueck (%s)", alt + PROFIL_ANHANG, exc)
+                profile_bleiben.append((alt + PROFIL_ANHANG, str(exc) or exc.__class__.__name__))
     protokoll = ""
     protokoll_fehler = ""
     if erledigt:
@@ -774,7 +781,8 @@ def umbenennen_ausfuehren(plan: Iterable[dict], protokoll_ordner: str,
         except (OSError, ValueError) as exc:
             log.warning("Umbenennen: Protokoll nicht schreibbar (%s)", exc)
             protokoll_fehler = str(exc) or exc.__class__.__name__
-    return {"erledigt": erledigt, "fehler": fehler, "protokoll": protokoll, "protokoll_fehler": protokoll_fehler}
+    return {"erledigt": erledigt, "fehler": fehler, "protokoll": protokoll, "protokoll_fehler": protokoll_fehler,
+            "profile_bleiben": profile_bleiben}
 
 
 def protokolle(ordner: str) -> list[str]:
@@ -898,12 +906,12 @@ FAKELIB_REIHENFOLGE: tuple[str, ...] = tuple(
 #: bei einer fremden ``.pak`` ohne AMPR-Namen leer (vorher "lz4"). 5: seit 24.12.2026 mit ``fakelib`` (die Marken dieses
 #: Ordners fuer sich, auch wenn ein ``fakelib2`` daneben liegt). Aendert sich
 #: ``FAKELIB_REIHENFOLGE``, muss die Nummer mit - ``test_einbau_warnungen`` haelt beide zusammen fest.
-EINBAU_REGEL = 5
+#: 6: seit 30.12.2026 ist eine fremde ``.pak`` in der Wurzel gar keine Asset-Schicht mehr (vorher zaehlte sie, ohne Verfahren).
+EINBAU_REGEL = 6
 
 #: Womit die Wurzeldateien eines zstd-Packs beginnen (``ampr_zstd.index``, ``ampr_zstd-000.pak``) und die eines LZ4-Packs
-#: (``ampr_assets.index``, ``ampr_assets-000.pak``). Eine andere ``.pak`` in der Wurzel zaehlt als Asset-Schicht (so erkennt sie
-#: der Einbau), traegt aber kein Verfahren: Ein Spiel mit eigener ``data.pak`` ist nicht "LZ4". Ein Test haelt beide Namen gleich dem
-#: Packmodul.
+#: (``ampr_assets.index``, ``ampr_assets-000.pak``). Ein Band mit anderem AMPR-Namen traegt kein Verfahren; eine ``.pak`` ohne
+#: AMPR-Namen gehoert dem Spiel. Ein Test haelt beide Namen gleich dem Packmodul.
 ZSTD_PACK_PRAEFIX = "ampr_zstd"
 LZ4_PACK_PRAEFIX = "ampr_assets"
 
@@ -1187,6 +1195,10 @@ class Bildspeicher:
         self._verzeichnis = os.path.join(ordner, "index.json")
         self._index: dict[str, dict[str, Any]] = {}
         self._geladen = False
+        #: Stand der ``index.json``, wie dieses Fenster sie zuletzt las oder schrieb - ist er anders, schrieb ein zweites Fenster.
+        self._stand: "tuple[int, int] | None" = None
+        #: Hier entfernte Schluessel: Sie kommen aus der Datei eines anderen Fensters nicht zurueck.
+        self._entfernt: set[str] = set()
         self._aufgeschoben = False
         self._aufgeschoben_schmutzig = False
         # Die Bildlader der Bibliothek laufen in Faeden. Bis v1.9.24 schrieben
@@ -1199,29 +1211,51 @@ class Bildspeicher:
         if self._geladen:
             return
         self._geladen = True
+        self._index = self._datei_lesen()
+
+    def _datei_stand(self) -> "tuple[int, int] | None":
+        try:
+            zustand = os.stat(self._verzeichnis)
+        except OSError:
+            return None
+        return (int(zustand.st_mtime_ns), int(zustand.st_size))
+
+    def _datei_lesen(self) -> dict[str, dict[str, Any]]:
+        self._stand = self._datei_stand()
         try:
             with io.open(self._verzeichnis, encoding="utf-8") as f:
                 daten = json.load(f)
-            if isinstance(daten, dict):
-                self._index = {k: v for k, v in daten.items() if isinstance(v, dict)}
         except (OSError, ValueError) as exc:
             log.debug("Bildspeicher: Verzeichnis nicht lesbar (%s)", exc)
-            self._index = {}
+            return {}
+        return {k: v for k, v in daten.items() if isinstance(v, dict)} if isinstance(daten, dict) else {}
 
     def _schreiben(self) -> None:
         if self._aufgeschoben:
             self._aufgeschoben_schmutzig = True
             return
+        # Ein zweites Programmfenster hat inzwischen geschrieben: seine Eintraege uebernehmen. Bis zum 30.12.2026 schrieb jedes
+        # Fenster nur seinen eigenen Stand, und die Titel des anderen wurden beim naechsten Mal neu eingelesen (Gesamtpruefung).
+        if self._datei_stand() != self._stand:
+            for schluessel, eintrag in self._datei_lesen().items():
+                if schluessel not in self._entfernt:
+                    self._index.setdefault(schluessel, eintrag)
+        zwischen = "%s.%d.tmp" % (self._verzeichnis, os.getpid())
         try:
             os.makedirs(self._ordner, exist_ok=True)
-            zwischen = self._verzeichnis + ".tmp"
             with io.open(zwischen, "w", encoding="utf-8") as f:
                 # ``ensure_ascii``: Ein halbes Emoji im Titel laesst sich als UTF-8 nicht schreiben. Der Fehler flog bis zum
                 # 22.12.2026 bis in den Suchlauf - die Liste blieb leer, bei jedem Aufruf neu (Gesamtpruefung).
                 json.dump(self._index, f, ensure_ascii=True)
             os.replace(zwischen, self._verzeichnis)
+            self._stand = self._datei_stand()
         except (OSError, ValueError) as exc:
             log.debug("Bildspeicher: Verzeichnis nicht schreibbar (%s)", exc)
+            # Ein zweites Fenster las die Datei gerade: Die Zwischendatei traegt die Prozessnummer, niemand sonst raeumt sie weg.
+            try:
+                os.remove(zwischen)
+            except OSError:
+                pass
 
     def puffern(self, an: bool = True) -> None:
         """Schaltet den Schreib-Puffer ein oder aus.
@@ -1410,6 +1444,7 @@ class Bildspeicher:
             eintrag = self._index.pop(alter_schluessel, None)
             if eintrag is None:
                 return False
+            self._entfernt.add(alter_schluessel)
             self._index[self.schluessel(neuer_pfad)] = eintrag
             self._schreiben()
             return True
@@ -1429,6 +1464,7 @@ class Bildspeicher:
                     except OSError:
                         pass
                 del self._index[k]
+                self._entfernt.add(k)
             if weg:
                 self._schreiben()
             return len(weg)

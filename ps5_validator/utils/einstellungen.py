@@ -34,6 +34,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from ps5_validator.utils import dateisperre
 from ps5_validator.utils.plattform import konfigurationsordner
 
 logger = logging.getLogger("PS5Converter.utils.einstellungen")
@@ -195,7 +196,7 @@ def schreiben(schluessel: str, wert: Any, *,
         datei: Abweichender Pfad. Leer heisst: der uebliche.
         warten: Haelt zwischen zwei Versuchen an.
     """
-    with _sperre:
+    with _sperre, dateisperre.gesperrt(datei or pfad()):
         try:
             ziel = datei or pfad()
             vorhanden: dict = {}
@@ -206,7 +207,7 @@ def schreiben(schluessel: str, wert: Any, *,
                 vorhanden = gelesen
             vorhanden[schluessel] = wert
 
-            neben = "%s.tmp" % ziel
+            neben = "%s.%d.tmp" % (ziel, os.getpid())
             with open(neben, "w", encoding="utf-8") as f:
                 json.dump(vorhanden, f, ensure_ascii=False)
                 f.flush()

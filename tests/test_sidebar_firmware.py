@@ -96,8 +96,9 @@ class FirmwareKurzTests(unittest.TestCase):
                 (["ampr_assets-000.pak", zp.bandname(0)], True, "zstd"),
                 (["eboot.bin", "data/ampr_zstd-000.pak"], False, ""),            # nur an der Wurzel
                 (["eboot.bin", "sce_sys/param.json"], False, ""),
-                # Eine fremde .pak in der Wurzel (eigene Spieldaten) zaehlt wie bisher als Asset-Schicht, ist aber nicht "LZ4" (18.11.2026).
-                (["data.pak"], True, ""),
+                # Eine .pak in der Wurzel, die nicht ``ampr_...`` heisst, sind Daten des Spiels (bis zum 30.12.2026 galt es als gepackt).
+                (["data.pak"], False, ""),
+                (["ampr_eigenes.pak"], True, ""),
                 (["data.pak", "ampr_assets-000.pak"], True, "lz4"),
                 (["data.pak", zp.bandname(0)], True, "zstd"),
                 (["ampr_assets.index.runtime"], True, "lz4")):

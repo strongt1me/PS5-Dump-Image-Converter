@@ -466,6 +466,9 @@ def _keine_startfaeden_im_test():
     derselben Stelle ab (31.10.2026: ``Fatal Python error: Aborted`` unter Tk 9, ``access violation`` unter Tk 8.6, beide in
     ``after`` -> ``_register`` des Warmup-Fadens, Hauptfaden in ``update()``), einzeln lief jede Datei fehlerfrei. Im Programm
     laeuft die Hauptschleife, dort ist es kein Problem.
+
+    Ebenso die Suche nach einer neueren Fassung beim Oeffnen der Seite "WebKit Autoloader" (seit 30.12.2026): Sie fragt GitHub.
+    Wer sie prueft (test_webkit_seite), setzt sie mit einem Netz-Ersatz wieder ein.
     """
     try:
         haupt = importlib.import_module("PS5ImageConverter_Pro_FINAL_revised")
@@ -478,10 +481,13 @@ def _keine_startfaeden_im_test():
         return
     alt = klasse._run_startup_maintenance
     klasse._run_startup_maintenance = lambda self: None
+    suche = klasse._webkit_neueste_suchen
+    klasse._webkit_neueste_suchen = lambda self: False
     try:
         yield
     finally:
         klasse._run_startup_maintenance = alt
+        klasse._webkit_neueste_suchen = suche
 
 
 @pytest.fixture(autouse=True, scope="session")

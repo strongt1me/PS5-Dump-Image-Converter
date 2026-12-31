@@ -510,7 +510,7 @@ class VerschiebenTests(_MitSeite):
     def test_auf_ein_anderes_laufwerk_wird_kopiert_und_geprueft(self) -> None:
         self._schieben(gleich=False)
         self.assertTrue(self._ist_umgezogen())
-        self.assertIn("2 Datei(en)", self.fragen[0])
+        self.assertIn("2 Dateien", self.fragen[0])
         self.assertEqual(1, len(self.fragen))
         self.assertEqual("info", self.meldungen[0][0])
 

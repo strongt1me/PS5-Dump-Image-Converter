@@ -170,7 +170,8 @@ class AbbruchTests(unittest.TestCase):
 
     def test_ein_liegengebliebener_rumpf_wird_weggeraeumt(self):
         self._mit_stolperstein(lambda: self.gui._save_paths("Q", "Z"))
-        reste = [p.name for p in Path(ORDNER).glob("paths.json.*")]
+        # Die leere Sperrdatei zwischen zwei Programmfenstern bleibt mit Absicht liegen (dateisperre).
+        reste = [p.name for p in Path(ORDNER).glob("paths.json.*") if not p.name.endswith(".sperre")]
         self.assertEqual([], reste, "Zwischendatei bleibt liegen: %s" % reste)
 
     def test_zwei_fenster_teilen_sich_keine_zwischendatei(self):

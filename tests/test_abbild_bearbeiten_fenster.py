@@ -82,6 +82,12 @@ class _AttrenGui:
         wert = str(self.target_format.get())
         return wert[len(self._praefix()):] if wert.startswith(self._praefix()) else ""
 
+    def _get_target_options(self, _modus, _quelle="") -> tuple:
+        return ("ffpfsc", "ffpkg", "folder")
+
+    def _format_hinweis_setzen(self, modus=None) -> None:
+        self.hinweis_fuer = (modus, self.target_format.get())
+
     def _launch_task(self) -> None:
         self.eingestellt = {"modus": self.current_mode.get(), "quelle": self.source_path.get(),
                             "ziel": self.dest_path.get(), "format": self.target_format.get(),
@@ -124,6 +130,40 @@ class AufgabeStartenTests(unittest.TestCase):
                          "die Oberflaeche steht wieder, wie sie war")
         # Gesamtpruefung 23.11.2026: auch das Zielformat - vorher blieb das des Bearbeitens stehen.
         self.assertEqual("alt-format", gui.target_format.get())
+
+    def test_was_der_anwender_waehrend_des_laufs_waehlt_bleibt(self) -> None:
+        """Gesamtpruefung 30.12.2026: Das Ende des internen Laufs stellte die Auswahl fuer die naechste Aufgabe still zurueck."""
+        # Feld fuer Feld: Was noch vom internen Lauf dasteht ("Q", "Z"), bekommt seinen alten Wert wieder - sonst bliebe der
+        # Arbeitsordner des Bearbeitens als Quelle stehen.
+        intern = _AttrenGui()._zielformat_label("folder")
+        for feld, wert, soll in (
+                ("source_path", "NEU", ("universal_convert", "NEU", "alt-ziel", intern, [])),
+                ("dest_path", "NEU", ("file_to_folder", "alt-quelle", "NEU", "alt-format", ["x", "y"])),
+                ("current_mode", "pack_folder", ("pack_folder", "alt-quelle", "alt-ziel", intern, ["x", "y"])),
+                ("current_mode", "file_to_folder", ("file_to_folder", "alt-quelle", "alt-ziel", "alt-format", ["x", "y"])),
+                ("current_mode", "pkg_fpkg", ("pkg_fpkg", "alt-quelle", "alt-ziel", intern, ["x", "y"])),
+                ("source_path", "", ("file_to_folder", "alt-quelle", "alt-ziel", "alt-format", ["x", "y"]))):
+            with self.subTest(feld=feld, wert=wert):
+                gui = _AttrenGui()
+                ergebnis: list = []
+                gui.current_mode.set("file_to_folder")
+                self.assertTrue(fz.aufgabe_starten(gui, "Q", "Z", "folder", lambda ok, pfad, e=ergebnis: e.append(ok)))
+                getattr(gui, feld).set(wert)
+                gui.beenden(True, "A")
+                gui.abarbeiten()
+                self.assertEqual([True], ergebnis)
+                self.assertEqual(soll, (gui.current_mode.get(), gui.source_path.get(), gui.dest_path.get(),
+                                        gui.target_format.get(), gui._batch_sources))
+
+    def test_auch_eine_neue_sammelliste_bleibt(self) -> None:
+        gui = _AttrenGui()
+        self.assertTrue(fz.aufgabe_starten(gui, "Q", "Z", "folder", lambda *_a: None))
+        gui.current_mode.set("batch_convert")
+        gui._batch_sources = ["n1", "n2"]
+        gui.beenden(True, "A")
+        gui.abarbeiten()
+        self.assertEqual(("batch_convert", ["n1", "n2"], "alt-ziel"),
+                         (gui.current_mode.get(), gui._batch_sources, gui.dest_path.get()))
 
     def test_sprachwechsel_im_lauf_behaelt_das_zielformat(self) -> None:
         """Gesamtpruefung 08.12.2026 (T1-2): Zurueckgesetzt wurde die Beschriftung der alten Sprache - sie passte zu

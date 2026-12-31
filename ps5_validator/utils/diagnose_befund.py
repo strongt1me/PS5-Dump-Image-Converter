@@ -276,6 +276,13 @@ class Diagnosebericht:
             return "nicht feststellbar (%s)" % exc
 
     @staticmethod
+    def _osfmount_programm(gemerkt: str) -> str:
+        """Der gemerkte Pfad von OSFMount - oder, gibt es ihn nicht, der uebliche Installationsort."""
+        if gemerkt and os.path.isfile(gemerkt):
+            return gemerkt
+        return os.path.join(os.environ.get("ProgramFiles") or r"C:\Program Files", "OSFMount", "OSFMount.com")
+
+    @staticmethod
     def _osfmount_treiberzeile(gemerkt: str) -> str:
         """Der Zustand des OSFMount-Treibers - "vorhanden" allein sagt zu wenig.
 
@@ -291,12 +298,8 @@ class Diagnosebericht:
             return ""
         from ps5_validator.utils import osfmount_treiber  # noqa: PLC0415
 
-        programm = gemerkt
-        if not (programm and os.path.isfile(programm)):
-            programm = os.path.join(os.environ.get("ProgramFiles") or r"C:\Program Files",
-                                    "OSFMount", "OSFMount.com")
         try:
-            return osfmount_treiber.berichtszeile(osfmount_treiber.zustand(programm))
+            return osfmount_treiber.berichtszeile(osfmount_treiber.zustand(Diagnosebericht._osfmount_programm(gemerkt)))
         except Exception as exc:  # noqa: BLE001 - der Bericht darf nicht kippen
             logger.debug("OSFMount-Treiberzeile nicht baubar: %s", exc)
             return "nicht feststellbar (%s)" % exc
@@ -648,6 +651,12 @@ class Diagnosebericht:
         gefragt, wenn etwas nicht stimmt. Was scheitert, wird als
         Zeile vermerkt, und der Rest wird trotzdem gebaut.
         """
+        try:
+            if os.name == "nt" and os.path.isfile(self._osfmount_programm(str(self._load_setting("osfmount_path", "") or "").strip())):
+                from ps5_validator.utils import osfmount_treiber  # noqa: PLC0415
+                osfmount_treiber.treiberspeicher_vorab_lesen()
+        except Exception as exc:  # noqa: BLE001 - nur vorgezogen; der Abschnitt fragt sonst selbst
+            logger.debug("Treiberspeicher nicht vorab abfragbar: %s", exc)
         lines: list[str] = []
         lines.append(self._t("diagnostics.report_title"))
         lines.append(self._t(

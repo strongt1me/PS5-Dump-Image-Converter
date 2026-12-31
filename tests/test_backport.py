@@ -752,7 +752,7 @@ class FakelibOrdnerwahlTests(unittest.TestCase):
     def test_kandidatensuche_ueberspringt_beide_ordner(self) -> None:
         """Der Inhalt beider Ordner passt schon - er darf nicht gepatcht werden."""
         stelle = self.quelle_modul.index("def kandidaten")
-        block = self.quelle_modul[stelle:stelle + 900]
+        block = self.quelle_modul[stelle:stelle + 1600]
         self.assertIn("FAKELIB_ORDNERNAMEN", block)
 
     @property

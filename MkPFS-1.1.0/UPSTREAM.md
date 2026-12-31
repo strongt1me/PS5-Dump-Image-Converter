@@ -395,6 +395,9 @@ und macOS sind beide gewöhnliche Zeichen eines Dateinamens, und ein solcher Nam
 `/`, leere Teile, `.`, `..` und Steuerzeichen (samt `\x00`) bleiben überall unzulässig; die Windows-Fälle prüft der Test
 mit umgestelltem `os.name` auf jedem System.
 
+Seit der Gesamtprüfung 30.12.2026 weist `_extract_target` unter Windows auch Namen ab, die mit einem Punkt oder Leerzeichen
+enden: Windows lässt das Zeichen beim Anlegen still fallen, die Datei kam umbenannt an und der Lauf meldete Erfolg.
+
 Beim Fassungswechsel prüfen: Hat die Vorlage die Entpacker oder `_walk_directory` geändert, die Zutat erneut einbringen und
 `test_mkpfs_pfadausbruch.py` laufen lassen.
 
@@ -445,3 +448,19 @@ Meldung, und Aufgabe 1/5 hätte ein Abbild ohne diese Dateien gebaut. Steht der 
 Beim Fassungswechsel prüfen: Hat die Vorlage `_parse_boot_sector`, `_walk_directory_entries`, `_iter_clusters`, `_fat_next`
 oder `read_file` geändert, die Zutat erneut einbringen und `test_mkpfs_pfadausbruch.py` sowie `test_gp4_fuzz.py` (Schleifenerkennung)
 laufen lassen.
+
+### Unlesbare Ordner in `mkpfs/gather.py`
+
+Gesamtprüfung 30.12.2026. Die Vorlage überspringt beim Einsammeln der Quelldateien jeden Ordner und jeden Eintrag, den das
+Betriebssystem nicht lesen lässt (`except OSError: continue`). Gemessen: Ein Spielordner mit einem gesperrten Unterordner ergab ein
+`.ffpfs` ohne dessen Dateien, mit Rückgabewert 0 und ohne ein Wort. Hier dringt der Fehler nach außen, und `scan_source_tree` macht
+daraus einen `BuildError` („Source tree cannot be read completely: …“) mit Pfad und Grund. Was `is_ignored_name` nennt
+(`System Volume Information`, `$RECYCLE.BIN` …), wird weiterhin vorher ausgelassen, ein ganzes Laufwerk als Quelle geht also noch.
+
+### Blockgröße beim Lesen einer inneren Datei in `mkpfs/pfs.py`
+
+Gesamtprüfung 30.12.2026. `_LogicalFileView._decode_block` entpackte einen Block ohne Prüfung seiner Größe: 0,4 MB in einem
+präparierten Abbild wurden zu 400 MB im Speicher, schon beim Anzeigen der Metadaten. Jetzt gilt dort dieselbe Prüfung wie in den
+anderen Lesern (`_decode_pfsc_block`), und die Länge aus der Blocktabelle wird vor dem Lesen gegen die Blockgröße gehalten.
+
+Beide Zutaten stehen auch in der Fassung 1.0.0 des PS4-Werkzeugs (`PS4FFPFSC-0.2.9/mkpfs_1_0_0`). Test: `test_mkpfs_quelle_unlesbar.py`.

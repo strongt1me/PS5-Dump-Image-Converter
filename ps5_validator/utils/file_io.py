@@ -19,6 +19,12 @@ def _weiterreichen(fehler: OSError) -> None:
     raise fehler
 
 
+#: Zwei Ordner, die Windows in jede Laufwerkswurzel legt (kleingeschrieben). Der erste ist nicht lesbar, und zu einem Spiel gehoert keiner:
+#: Wer bei einem unlesbaren Ordner abbricht, laesst sie in der Wurzel der Quelle aus - ein Spiel darf in der Wurzel eines Laufwerks liegen
+#: (wie ``is_ignored_name`` in MkPFS).
+WINDOWS_SYSTEMORDNER = ("system volume information", "$recycle.bin")
+
+
 def datei_ersetzen(zwischen: str, ziel: str) -> None:
     """``os.replace`` - auch auf eine schreibgeschuetzte Zieldatei.
 
@@ -372,6 +378,34 @@ def groesse_summieren(ordner: str | Path, *, beobachter: Callable[[int, int], No
                 if abbruch is not None and dateien % 512 == 0 and abbruch():
                     return ergebnis(True)                  # auch in einem Ordner mit zehntausenden Dateien
     return ergebnis(False)
+
+
+class Endgroesse:
+    """Ist die Groesse einer Zieldatei, die gerade geschrieben wird, schon ihre Endgroesse?
+
+    Manche Schreiber legen die Datei gleich in voller Groesse an, bei anderen waechst sie mit. Nur im ersten Fall taugt die Groesse als
+    Nenner der Anzeige. Eine Datei, die sich nie veraendert hat und ``ruhe`` Sekunden lang gleich gross ist, gilt als vorab angelegt; ist
+    sie so gross wie die Quelle, gilt ihre Groesse in jedem Fall.
+    """
+
+    def __init__(self, quellgroesse: int, ruhe: float = 2.0) -> None:
+        self._quelle = max(1, int(quellgroesse))
+        self._ruhe = ruhe
+        self._letzte = 0
+        self._seit = 0.0
+        self._waechst = False
+
+    def melden(self, groesse: int, jetzt: float) -> int:
+        """Nimmt die gemessene Groesse entgegen; gibt die Endgroesse zurueck oder 0, solange sie nicht bekannt ist."""
+        groesse = int(groesse)
+        if groesse <= 0:
+            return 0
+        if groesse != self._letzte:
+            self._waechst = self._letzte > 0
+            self._letzte, self._seit = groesse, jetzt
+        if groesse >= self._quelle or (not self._waechst and jetzt - self._seit >= self._ruhe):
+            return groesse
+        return 0
 
 
 def fmt_bytes(n: int) -> str:

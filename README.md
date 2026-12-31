@@ -328,7 +328,9 @@ overwrite prompts should not incidentally change the path, render an asset pack 
 remove game files, modify or delete the source or send data over the network.
 
 Exit codes: `0` success · `1` error or abort · `2` invalid arguments · `3` missing
-administrator rights · `4` not checked (task 8 without the required rights – no verdict on the file).
+administrator rights · `4` not checked (task 8 without the required rights – no verdict on the file) ·
+`5` task 5: not all sources converted – the result would have the same name as another one from the same run, or
+an earlier edit with Dump Forge was interrupted (the output names every source left out, with the reason).
 
 > On Windows, `--cli` does **not** request elevated rights – a newly started process would be detached, and its
 > output would never reach the caller. Therefore start the Command Prompt as administrator yourself.

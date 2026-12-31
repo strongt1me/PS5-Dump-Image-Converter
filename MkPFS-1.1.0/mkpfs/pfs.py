@@ -2826,7 +2826,10 @@ def scan_source_tree(root: Path, progress: Progress) -> tuple[dict[str, DirNode]
     progress.status("\nDiscovering files...")
     # Exclude OS-generated metadata (.DS_Store, ._*, Thumbs.db, __MACOSX, ...) so it
     # never ends up in the image.
-    abs_files = gather_files_scandir(root)
+    try:
+        abs_files = gather_files_scandir(root)
+    except OSError as exc:
+        raise BuildError(f"Source tree cannot be read completely: {exc}") from exc
     abs_files.sort(key=lambda p: p.relative_to(root).as_posix().lower())
 
     # Validate filenames before compression work begins; non-ASCII names are unsupported.
@@ -6838,8 +6841,13 @@ class _LogicalFileView:
         if cached is not None:
             return cached
         start: int = self._offsets[index]
-        stored: bytes = self._raw(self._base + start, self._offsets[index + 1] - start)
-        block: bytes = stored if len(stored) == self._lbs else comp.decompress_block(stored)
+        stored_size: int = self._offsets[index + 1] - start
+        # Check the size from the block table before reading: a crafted image can point one block at hundreds of
+        # megabytes. _decode_pfsc_block then checks the unpacked size, as every other PFSC reader does.
+        if stored_size < 0 or stored_size > self._lbs:
+            raise ValueError(f"PFSC block {index} stored size {stored_size} exceeds logical size {self._lbs}")
+        stored: bytes = self._raw(self._base + start, stored_size)
+        block: bytes = _decode_pfsc_block(stored, self._lbs, index)
         self._cache[index] = block
         self._order.append(index)
         if len(self._order) > self._CACHE_BLOCKS:
@@ -7057,6 +7065,9 @@ def _extract_target(output_path: Path, rel_path: str) -> Path:
     parts: list[str] = rel_path.split("/")
     if any(unsafe_entry_name(part) for part in parts):
         raise ValueError(f"unsafe path in image: {rel_path!r}")
+    if os.name == "nt" and any(part.rstrip(" .") != part for part in parts):
+        # Windows laesst Punkt und Leerzeichen am Ende still fallen - die Datei kaeme umbenannt an (Gesamtpruefung 30.12.2026).
+        raise ValueError(f"name ends with a dot or a space, which Windows drops: {rel_path!r}")
     target: Path = output_path.joinpath(*parts)
     base: str = os.path.normcase(os.path.abspath(output_path))
     full: str = os.path.normcase(os.path.abspath(target))

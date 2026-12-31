@@ -113,6 +113,7 @@ class StartTests(_Ablage):
         gui = mock.Mock()
         gui._archiv_laeuft = False
         gui._vorgang_laeuft_noch.return_value = False
+        gui._werkzeug_arbeitet_an.return_value = False
         gui._seite7_uebergibt = True
         gui._interner_start = True
         gui.source_path.get.return_value = self.bild
@@ -214,6 +215,7 @@ class StartTests(_Ablage):
         gui = mock.Mock()
         gui._archiv_laeuft = False
         gui._vorgang_laeuft_noch.return_value = False
+        gui._werkzeug_arbeitet_an.return_value = False
         gui._seite7_uebergibt = True
         gui._interner_start = True
         gui.source_path.get.return_value = self.bild

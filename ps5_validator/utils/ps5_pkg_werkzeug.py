@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import file_io
+from . import file_io, ufs2_dateisystem
 from .authenticode import im_suchpfad, systembefehl
 from .plattform import temp_ordner_anlegen
 
@@ -68,6 +68,7 @@ SAETZE = {
     "pkgwz_param_unlesbar": "param.json nicht lesbar: {grund}",
     "pkgwz_param_form": "param.json hat nicht die erwartete Form",
     "pkgwz_ohne_text": "kein Text",
+    "pkgwz_passcode": "der Passcode passt nicht",
     "pkgwz_zweimal": "{erst} ({dann})",     # zwei Fehler nacheinander; die Teile uebersetzen sich einzeln
 }
 
@@ -361,10 +362,21 @@ def _fehlertext(ausgabe: str) -> str:
     return (zeilen[-1] if zeilen else ausgabe.strip().splitlines()[-1] if ausgabe.strip() else "kein Text")[:300]
 
 
+#: So melden ``ffpfsc-pkg-tool`` ("… - wrong --passcode?") und Dump Forge ("wrong passcode: …") ein Paket mit eigenem Passcode
+#: (gemessen am 30.12.2026 an einem selbst gebauten Paket).
+_PASSCODE_FALSCH = re.compile(r"wrong (?:--)?passcode")
+
+
+def passcode_passt_nicht(text: str) -> bool:
+    return bool(_PASSCODE_FALSCH.search(str(text)))
+
+
 def _lauf_fehler(ausgabe: str) -> Fehler:
     """Der Fehler eines gescheiterten Laufs; ohne jede Ausgabe mit uebersetzbarem Satz (gp5 R4S-3)."""
     if not ausgabe.strip():
         return Fehler.aus("pkgwz_ohne_text")
+    if passcode_passt_nicht(ausgabe):
+        return Fehler.aus("pkgwz_passcode")
     return Fehler(_fehlertext(ausgabe))
 
 
@@ -995,6 +1007,10 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
         if abbruch and abbruch():
             ende.set()
             raise Fehler("abgebrochen") from exc
+        if getattr(exc, "art", "") == "pkgwz_passcode":
+            # Der zweite Versuch am Stueck scheitert ebenso, nur mit "Inode 0 is corrupt" - damit wuesste niemand, woran es liegt.
+            ende.set()
+            raise
         if zeile:
             zeile("[info] kein Fortschritt je Datei moeglich (%s) - voller Entpack" % exc)
         liste = ""
@@ -1033,6 +1049,8 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
         if rc != 0 or not ok:
             raise _lauf_fehler(aus)
         geblieben = namen_richtigstellen(ziel, pfade)
+        # Punkt oder Leerzeichen am Ende laesst Windows beim Anlegen fallen: auch das ist nicht der Name aus dem Paket.
+        geblieben += [p for p in ufs2_dateisystem.namen_die_windows_kuerzt(pfade or []) if p not in geblieben]
         if geblieben and namen_geblieben is not None:
             namen_geblieben(geblieben)
         return ok[-1]

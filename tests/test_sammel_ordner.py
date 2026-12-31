@@ -42,7 +42,7 @@ pruefumgebung.umlenken("sammel_ordner")
 
 import PS5ImageConverter_Pro_FINAL_revised as APP           # noqa: E402
 from ps5_validator.utils import ordnerwahl as ow            # noqa: E402
-from ps5_validator.utils.i18n import STRINGS                # noqa: E402
+from ps5_validator.utils.i18n import STRINGS, translate     # noqa: E402
 
 try:
     import tkinter as tk
@@ -59,7 +59,7 @@ NUR_WINDOWS = unittest.skipUnless(os.name == "nt", "der Systemdialog mit Mehrfac
 
 
 def _text(kennung: str, /, **werte) -> str:
-    return STRINGS[kennung]["de"].format(**werte)
+    return translate("de", kennung, **werte)
 
 
 def _dump(basis: str, name: str, *, mit_eboot: bool = True) -> str:
@@ -345,7 +345,7 @@ class QuellenwahlTests(unittest.TestCase):
         self.app._browse_source()
         zeilen = [z for z in self.protokoll if "Sammelkonvertierung" in z]
         self.assertEqual(1, len(zeilen))
-        self.assertIn("2 Quelle(n)", zeilen[0])
+        self.assertIn("2 Quellen", zeilen[0])
         self.assertIn("Spiel A, Spiel B", zeilen[0])
 
     def test_viele_quellen_werden_im_protokoll_gekuerzt(self) -> None:

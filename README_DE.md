@@ -330,7 +330,9 @@ Die letzten acht entscheiden Rückfragen, die `--yes` bewusst **nicht** beantwor
 Spieldateien entfernen, die Quelle verändern oder löschen oder Daten ins Netz schicken.
 
 Rückgabewerte: `0` Erfolg · `1` Fehler oder Abbruch · `2` ungültige Argumente · `3` fehlende
-Administratorrechte · `4` nicht geprüft (Aufgabe 8 ohne die nötigen Rechte – kein Urteil über die Datei).
+Administratorrechte · `4` nicht geprüft (Aufgabe 8 ohne die nötigen Rechte – kein Urteil über die Datei) ·
+`5` Aufgabe 5: nicht alle Quellen umgewandelt – das Ergebnis hieße wie ein anderes aus demselben Lauf, oder
+ein früheres Ändern mit Dump Forge ist unterbrochen (die Ausgabe nennt jede ausgelassene Quelle mit Grund).
 
 > Unter Windows fordert `--cli` **keine** Rechte an – ein neu gestarteter Prozess wäre abgekoppelt, seine
 > Ausgabe erreichte den Aufrufer nie. Starten Sie die Eingabeaufforderung deshalb selbst als Administrator.

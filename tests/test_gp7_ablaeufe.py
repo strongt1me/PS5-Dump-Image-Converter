@@ -408,6 +408,7 @@ class FadennamenTests(unittest.TestCase):
             "ampr_updates", "werkzeug_updates", "programm_update",      # suchen nur; geholt wird unter eigenem Namen
             "quelle-einbauten", "bibliothek-einbauten", "infobox-ampr-stand",
             "archiv-entpacken",                                 # ``_archiv_laeuft`` kennt ihn
+            "webkit-neueste",                                   # 2 MB, nur fertig geprueft abgelegt; der naechste Besuch der Seite holt es nach
             "klog-senden", "orbit-senden", "webkit-senden", "unjail-send", "konsole-payload",     # ein Payload, Sekunden, nichts bleibt halb
             "ufs2tool-entpacken", "ampr-zstd-lesen", "ampr-pack-stdout", "ampr-pack-abbruch",
             "ps4ota-abbruch", "ps5pkg-abbruch",          # Beobachter einer Aufgabe

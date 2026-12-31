@@ -167,7 +167,8 @@ class BewertungTests(unittest.TestCase):
 
     def test_asset_pack_nur_in_der_wurzel(self) -> None:
         self.assertTrue(_bewerten(["ampr_assets.index"])["assetpack"])
-        self.assertTrue(_bewerten(["band_00.pak"])["assetpack"])
+        self.assertTrue(_bewerten(["ampr_assets-000.pak"])["assetpack"])
+        self.assertFalse(_bewerten(["band_00.pak"])["assetpack"], "eine .pak des Spiels ist kein Asset-Pack (30.12.2026)")
         self.assertFalse(_bewerten(["Media/ampr_assets.index"])["assetpack"])
 
     def test_ordner_ohne_dateien_aus_ftp_listen(self) -> None:
@@ -186,7 +187,7 @@ class KonsoleTests(unittest.TestCase):
         "/data/homebrew/backports/PPSA00001/fakelib": {
             "dirs": [], "files": [("libSceAmpr.sprx", 10)]},
         "/data/homebrew/PPSA00002-app": {
-            "dirs": ["fakelib2", "sce_sys"], "files": [("eboot.bin", 1), ("x.pak", 5)]},
+            "dirs": ["fakelib2", "sce_sys"], "files": [("eboot.bin", 1), ("ampr_zstd-000.pak", 5)]},
         "/data/homebrew/PPSA00002-app/fakelib2": {
             "dirs": ["fw10"], "files": [("libScePlayGo.sprx", 3)]},
     }

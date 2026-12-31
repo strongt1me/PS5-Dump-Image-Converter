@@ -148,6 +148,9 @@ class _FtpNachbau:
         self.reihenfolge.append(ziel)
         self.ereignisse.append(("stor", ziel))
 
+    def size(self, pfad):
+        return len(self.geschrieben[pfad])
+
     def retrbinary(self, befehl, rueckruf):
         ziel = befehl.split(" ", 1)[1]
         if ziel == app_install.PROTOKOLLDATEI and self.protokoll_folge:
@@ -963,6 +966,32 @@ class DeeplinkUebertragungTests(unittest.TestCase):
         self._uebertragen()
         self.assertEqual(set(self.ftp.angelegt),
                          set(app_install.deeplink_zielordner("PLDM00002")))
+
+    def test_eine_halb_gespeicherte_datei_gilt_nicht_als_installiert(self):
+        """Gesamtpruefung 30.12.2026: Der Server quittierte mit 226 und hatte nur die Haelfte - es hiess trotzdem "installiert"."""
+        from ps5_validator.utils import konsole_ftp
+        speichern = self.ftp.storbinary
+
+        def _halb(befehl, strom):
+            speichern(befehl, strom)
+            ziel = befehl.split(" ", 1)[1]
+            if ziel.endswith("param.json"):
+                self.ftp.geschrieben[ziel] = self.ftp.geschrieben[ziel][:10]
+        self.ftp.storbinary = _halb
+        with self.assertRaises(konsole_ftp.GroesseFalsch) as gefangen:
+            self._uebertragen()
+        self.assertEqual("/user/app/PLDM00002/sce_sys/param.json", gefangen.exception.pfad)
+
+    def test_ein_server_ohne_size_installiert_wie_bisher(self):
+        import ftplib
+        for fehler in (ftplib.error_perm("502 not implemented"), ftplib.error_temp("451 kaputt"), AttributeError("size")):
+            with self.subTest(fehler=str(fehler)):
+                def _size(_pfad, _f=fehler):
+                    raise _f
+                self.ftp = _FtpNachbau()
+                self.ftp.size = _size
+                self._uebertragen()
+                self.assertIn(app_install.KENNUNGSDATEI, self.ftp.geschrieben)
 
     def test_kennungsdatei_wird_trotzdem_geschrieben(self):
         # Das Registrieren laeuft ueber dasselbe Payload wie beim anderen Weg.

@@ -32,7 +32,7 @@ from ps5_validator.utils import ps4_paket_signieren as ps    # noqa: E402
 from ps5_validator.utils import ps5_backport as bp           # noqa: E402
 from ps5_validator.utils import ps5_pkg_werkzeug as wz       # noqa: E402
 from ps5_validator.utils import spielbaum                    # noqa: E402
-from ps5_validator.utils.i18n import STRINGS                 # noqa: E402
+from ps5_validator.utils.i18n import STRINGS, translate                 # noqa: E402
 from test_backport import baue_elf                           # noqa: E402
 from test_pkg_quelle import ps4_paket                        # noqa: E402
 from test_ps4pkg_bibliothek import sfo_bauen                 # noqa: E402
@@ -320,7 +320,7 @@ class HauptmodulTests(unittest.TestCase):
 
     @staticmethod
     def _de(schluessel: str, **kw) -> str:
-        return STRINGS[schluessel]["de"].format(**kw)
+        return translate("de", schluessel, **kw)
 
     def _meldung(self, erg: ps.Nachtrag) -> "tuple[str, list[str]]":
         zeilen: "list[str]" = []

@@ -70,7 +70,7 @@ HAKEN = {
     "voll": ("_ampr_voll_var", "ampr_voll_check", "ampr_pack.voll_pruefen", False, "_ampr_voll_gewaehlt",
              "_ampr_voll_tooltip", "ampr_pack.voll_pruefen_hint"),
     "playgo": ("ampr_playgo_var", "ampr_playgo_check", "main.integrate_playgo", False, "_on_integration_changed", "",
-               "ampr.lib_hint"),
+               "main.integrate_playgo_hint"),
     "dlc": ("dlc_integrate_var", "dlc_integrate_check", "main.integrate_dlc", True, "_on_integration_changed", "",
             "main.integrate_dlc_hint"),
     "backport": ("backport_integrate_var", "backport_integrate_check", "main.integrate_backport", True,
@@ -140,7 +140,7 @@ class EinbauKarte:
         # Auch bei einer neuen Breite der Zeile pruefen: Nach einem Sprachwechsel auf der verdeckten Seite lief die Pruefung
         # noch mit der alten Beschriftung, und die Karte selbst aenderte ihre Groesse danach nicht mehr (gp5 R13D-1).
         self.reihe.bind("<Configure>", self._platz_pruefen, add="+")
-        self._hinweis_max = HINWEIS_MAX
+        self._hinweis_max, self._hinweis_text, self._hinweis_einzeilig = HINWEIS_MAX, "", False
         self.reihe.bind("<Configure>", lambda e:self.format_hinweis.configure(wraplength=max(200, min(self._hinweis_max, e.width))),
                         add="+")
         self.abgleichen(True, True)
@@ -345,6 +345,11 @@ class EinbauKarte:
             self.rechts.grid(row=2, column=0, columnspan=2, sticky="nw", padx=0, pady=(12, 0))
         self._gruppe_zeigen()
 
+    def hinweis_einzeilig_setzen(self, an: bool) -> None:
+        """Auf dem niedrigsten Bildschirm (``eng_setzen``) stehen die Saetze des Hinweises hintereinander statt untereinander."""
+        self._hinweis_einzeilig = an
+        self.format_hinweis_setzen(self._hinweis_text)
+
     def hinweis_breite_setzen(self, breite: int) -> None:
         """Wie breit der Hinweis zum Zielformat laufen darf (hoechstens so breit wie die Zeile darueber)."""
         self._hinweis_max = breite
@@ -442,8 +447,10 @@ class EinbauKarte:
 
     def format_hinweis_setzen(self, text: str) -> None:
         """Der Hinweis unter dem ZIELFORMAT (wie ``format_info_label`` im Hauptfenster)."""
-        if self.format_hinweis.cget("text") != text:
-            self.format_hinweis.configure(text=text)
+        self._hinweis_text = text
+        gezeigt = "  ·  ".join(text.split("\n")) if self._hinweis_einzeilig else text
+        if self.format_hinweis.cget("text") != gezeigt:
+            self.format_hinweis.configure(text=gezeigt)
 
     # ------------------------------------------------------------------------------------------------------------
     # Abgleich mit dem Hauptfenster

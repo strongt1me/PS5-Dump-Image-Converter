@@ -277,7 +277,7 @@ class ForgeFensterTests(_ForgeBasis):
                       "Forges Protokollzeilen kommen im Fenster an - seit 28.12.2026 in der Sprache des Programms")
         self.assertNotIn("package: content id", log)
         self.assertIn("[OK] Dump Forge: 2 Prüfungen bestanden", log)
-        self.assertIn("Stichproben", log)
+        self.assertIn("1 Stichprobe ", log, "Einzahl, seit 30.12.2026")
         self.assertIn(_de("ps5pkg.forge_note"), log, "der Konsolenhinweis nennt Dump Forge")
         self.assertEqual(self.ziel, f._z.get("ausgabe"))
         self.assertEqual(100.0, float(f.balken_gesamt["value"]))

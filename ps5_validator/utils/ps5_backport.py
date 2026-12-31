@@ -35,7 +35,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import struct
 import zlib
 from typing import Any, NamedTuple
@@ -363,18 +362,27 @@ SICHERUNGS_ENDUNGEN = (".bak", ".esbak", ".orig", ".teil", ".neu", ".ps5conv_fse
 # Auto-Backpork behandelt jede Datei, die ein ELF oder SELF ist, gleich welchen Namens. Eine Programmdatei mit
 # anderem Namen (``.elf``, ``.self``, andere ``.bin``) blieb hier bis zum 22.10.2026 auf der hohen Firmware.
 # Datensicherungen (``SICHERUNGS_ENDUNGEN``) zaehlen nicht.
-def kandidaten(ordner: str) -> list[str]:
+def kandidaten(ordner: str, streng: bool = False) -> list[str]:
     """Sammelt alle patchbaren Dateien eines Dump-Ordners (Namen und ELF/SELF-Kennung).
 
     Der Ordner ``fakelib`` bleibt aussen vor: Er enthaelt die mitgelieferten
     Ersatzbibliotheken, die bereits auf die Zielfirmware passen.
+
+    Args:
+        streng: Ein nicht lesbarer Unterordner wirft ``OSError``, statt still zu fehlen - fuer die Wege, die danach
+            herabsetzen: Seine Programme blieben sonst auf der hohen Firmware, und es hiess "fertig" (Gesamtpruefung 30.12.2026).
     """
+    def _fehler(exc: OSError) -> None:
+        if streng:
+            raise exc
+
     gefunden: list[str] = []
-    for wurzel, ordnernamen, dateinamen in os.walk(str(ordner or "")):
+    for wurzel, ordnernamen, dateinamen in os.walk(str(ordner or ""), onerror=_fehler):
         # Beide Bibliotheksordner ueberspringen: Ihr Inhalt passt bereits auf die
         # Zielfirmware und darf nicht noch einmal gepatcht werden.
         ordnernamen[:] = [d for d in ordnernamen
-                          if d.lower() not in FAKELIB_ORDNERNAMEN]
+                          if d.lower() not in FAKELIB_ORDNERNAMEN
+                          and not (wurzel == str(ordner) and d.lower() in file_io.WINDOWS_SYSTEMORDNER)]
         for name in sorted(dateinamen):
             pfad = os.path.join(wurzel, name)
             if name.lower().endswith(SICHERUNGS_ENDUNGEN):
@@ -2375,15 +2383,17 @@ def fakelibs_aus_firmware_kopieren(
         ziel_ordner:         Wohin die Dateien kopiert werden (fakelib/).
 
     Returns:
-        ``kopiert`` (int), ``uebersprungen`` (int), ``dateien`` (list[str]).
+        ``kopiert`` (int), ``uebersprungen`` (int), ``dateien`` (list[str]),
+        ``fehler`` (list[(Name, Grund)]): nicht kopiert, obwohl noetig.
     """
     kandis = fehlende_libs_ermitteln(spieldateien, vorhandene_fakelibs, fw_ordner)
     if not kandis:
-        return {"kopiert": 0, "uebersprungen": 0, "dateien": []}
+        return {"kopiert": 0, "uebersprungen": 0, "dateien": [], "fehler": []}
 
     os.makedirs(str(ziel_ordner), exist_ok=True)
     kopiert = uebersprungen = 0
     dateien: list[str] = []
+    fehler: list[tuple[str, str]] = []
     bereits_kopiert: set[str] = set()
 
     for _, quelldatei in kandis:
@@ -2394,14 +2404,16 @@ def fakelibs_aus_firmware_kopieren(
             continue
         bereits_kopiert.add(quelldatei)
         try:
-            shutil.copy2(quelldatei, zieldatei)
+            # Ganz oder gar nicht: Bis zum 30.12.2026 blieb bei voller Platte eine halbe Bibliothek liegen, zaehlte als
+            # "uebersprungen", und der naechste Lauf liess sie als vorhanden stehen (Gesamtpruefung).
+            file_io.datei_kopieren(quelldatei, zieldatei)
             kopiert += 1
             dateien.append(os.path.basename(zieldatei))
-        except OSError:
-            uebersprungen += 1
+        except OSError as exc:
+            fehler.append((os.path.basename(zieldatei), str(exc)))
 
     return {"kopiert": kopiert, "uebersprungen": uebersprungen,
-            "dateien": sorted(dateien)}
+            "dateien": sorted(dateien), "fehler": fehler}
 
 
 # --------------------------------------------------------------------------
@@ -2799,6 +2811,9 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
     if not befund.erlaubt:
         ergebnis["gesperrt"] = befund
         return ergebnis
+    # Vor dem Anlegen: Ein nicht lesbarer Unterordner bricht ab, wie beim Backport im Spielordner. Bis zum 30.12.2026 fehlten seine
+    # Programme still im Ergebnis, und es hiess "0 Fehler" (Gesamtpruefung, gemessen).
+    spieldateien = kandidaten(spielordner, streng=True)
     os.makedirs(ziel, exist_ok=True)
 
     def _schreiben(rel: str, daten: bytes) -> None:
@@ -2817,7 +2832,7 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
                 pass
             raise
 
-    for pfad in kandidaten(spielordner):
+    for pfad in spieldateien:
         if _halt():
             ergebnis["abgebrochen"] = True
             return ergebnis
@@ -2882,7 +2897,6 @@ def backport_ordner_bauen(spielordner: str, ausgabe: str, titel_id: str, firmwar
         # Wie der Lauf im Spielordner (_backport_fakelib_auswahl im Hauptmodul): zuerst gegen die Zielfirmware gemessen.
         # Bis 29.11.2026 nahm dieser Weg immer den vollen Satz (der Haken "nur benoetigte" ist seit 21.11. aus) - samt der
         # Audio-Ersatzdateien, die bei Anno 117 den Start abbrachen (AUTOMATIK_AUSGENOMMEN).
-        spieldateien = kandidaten(spielordner)
         satz = fakelib_dateien_fuer_ziel(fakelib_basis, firmware, spieldateien)
         if satz is None:
             satz = (fakelib_dateien_benoetigt(fakelib_basis, firmware, spieldateien) if minimal

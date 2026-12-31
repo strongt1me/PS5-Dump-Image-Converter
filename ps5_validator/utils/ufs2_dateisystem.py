@@ -522,6 +522,17 @@ def namenskollisionen_pfade(pfade: "list[str]", *, windows: "bool | None" = None
     return [" / ".join(schreibweisen) for schreibweisen in gruppen.values() if len(schreibweisen) > 1]
 
 
+def namen_die_windows_kuerzt(pfade: "list[str]", *, windows: "bool | None" = None) -> list[str]:
+    """Die Pfade, in denen ein Name mit Punkt oder Leerzeichen endet: Windows laesst das Zeichen beim Anlegen still fallen.
+
+    Bis zum 30.12.2026 kam ein solches Abbild umbenannt im Ordner an, der Lauf meldete Erfolg und loeschte auf Wunsch die Quelle
+    (Gesamtpruefung). Nicht auf Windows: leere Liste.
+    """
+    if not (unter_windows() if windows is None else windows):
+        return []
+    return [p for p in pfade if any(teil.rstrip(" .") != teil for teil in p.strip("/").split("/"))]
+
+
 def unsichere_namen(baum: Ufs2Baum, *, windows: "bool | None" = None) -> list[str]:
     """Die Namen (Komponenten) im Baum, die :func:`name_unsicher` meldet - jeder Name einmal, in der Reihenfolge des Fundes.
 

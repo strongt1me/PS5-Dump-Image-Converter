@@ -164,7 +164,8 @@ class Seitenbild:
         except tk.TclError:
             return
         quelle = getattr(self.g, "_bg_image_cache", None)
-        self._bildstand = (id(quelle), b, h, self.rahmen.winfo_rootx(), self.rahmen.winfo_rooty())
+        # Das Design gehoert dazu: Das Bild bleibt bei einem Wechsel dasselbe, die Toenung der Karten und die Schriftfarben nicht.
+        self._bildstand = (id(quelle), getattr(self.g, "_current_theme", ""), b, h, self.rahmen.winfo_rootx(), self.rahmen.winfo_rooty())
         stapel = [self.rahmen]
         while stapel:
             knoten = stapel.pop()

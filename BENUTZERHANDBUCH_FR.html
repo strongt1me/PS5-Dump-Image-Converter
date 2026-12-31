@@ -579,7 +579,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   pas. OnionHEN 0.9.0 est fourni. D'après les notes de la série plus récente 1.0.0, les plugins compilés avec l'ancien
   SDK de plugins (v0.0.1/v0.0.2) n'y démarrent plus – DPI&nbsp;v2 est compilé ainsi et ne fonctionne donc que sous
   OnionHEN 0.9.0 (non vérifié sur la console).
-  PS4Mount (gasb07, fourni : 0.8.0) joue des faux PKG PS4 directement depuis un lecteur USB, sans les installer sur la
+  PS4Mount (gasb07, fourni : 0.8.1) joue des faux PKG PS4 directement depuis un lecteur USB, sans les installer sur la
   console : les fichiers PKG (jeu, mise à jour, extensions) doivent se trouver dans le dossier principal d'un
   lecteur exFAT ; PS4Mount ne les déplace pas, mais les cherche dans le dossier principal et dans les dossiers indiqués dans les réglages
   de son interface web (le dossier <code>ps4</code> est toujours parcouru). Après l'envoi (au chargeur ELF), les jeux apparaissent sur l'écran d'accueil. Son
@@ -589,14 +589,14 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   sinon les jeux ne démarrent pas. D'après l'auteur, il fonctionne sur tout firmware prenant en charge les faux PKG (testé sur 13.20,
   sous 6.00 il enregistre chaque jeu individuellement) ; plusieurs lecteurs connectés
   simultanément peuvent ralentir l'interface de la console.
-  NeoEnabler (gasb07, fourni : 0.8.1) lance des jeux PS4 sur la PS5 en mode PS4 Pro, d'après l'auteur jusqu'à la
+  NeoEnabler (gasb07, fourni : 0.9.1) lance des jeux PS4 sur la PS5 en mode PS4 Pro, d'après l'auteur jusqu'à la
   4K native, mais seulement pour les jeux pour lesquels il fournit des patchs. Il nécessite <strong>ps-patch-system</strong> :
   le charger d'abord après chaque démarrage de la console, puis envoyer NeoEnabler (au
   chargeur ELF). Au démarrage, NeoEnabler charge ses patchs de jeu depuis le projet de l'auteur sur GitHub et les inscrit dans
   les fichiers de ps-patch-system ; auparavant, il les sauvegarde sous <code>/data/neo-enabler/xml-backup</code>. Sur
   son interface web (port&nbsp;8765, sans authentification, donc pas sur un réseau qui n'est pas le vôtre ; sur la console aussi dans la
-  rangée <em>Médias</em>), on choisit le patch pour chaque jeu. Le mode 8 GiB (<em>8GB Mode</em>), dont certains patchs ont besoin, n'est prévu, d'après les messages de NeoEnabler 0.8.1,
-  que sur les firmwares 13.20 et 13.60 (10.01, 12.02, 12.20, 12.70 et 13.00 à titre expérimental) et suppose un hook de lancement validé pour la mémoire ; il est désactivé par défaut.
+  rangée <em>Médias</em>), on choisit le patch pour chaque jeu. Le mode 8 GiB (<em>8GB Mode</em>), dont certains patchs ont besoin, est prévu, d'après l'auteur (version 0.9.1),
+  sur les firmwares 13.20 et 13.60 ; les autres versions de 1.00 à 13.60 et la 14.42 sont considérées comme expérimentales, les autres 14.xx ne fonctionnent pas. Il suppose un hook de lancement validé pour la mémoire ; il est désactivé par défaut. Depuis la 0.9.1, <em>GPU Boost</em> et <em>CPU Boost</em> sont activés par défaut sur les firmwares 13.20 et 13.60, et au premier démarrage même s'ils étaient désactivés ; ils se désactivent dans l'interface web. Redémarrer la console avant de passer à la 0.9.1.
   Depuis le 3&nbsp;décembre 2026, d'autres payloads du miroir d'itsPLK sont fournis ; quatre d'entre eux ont leur propre ligne.
   Disk Space Analyzer (port&nbsp;8833) montre ce qui occupe combien d'espace et désinstalle jeux, mises à jour et extensions ;
   depuis le PC, il n'affiche sa page qu'une fois <em>Remote Management</em> activé dans ses paramètres sur la console
@@ -686,7 +686,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   fourni chez son auteur pour connaître la dernière version publiée –
   les payloads du dossier <code>helloworld</code>, le WebKit Autoloader,
   AMPR&nbsp;EMU et les moteurs (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool,
-  PS5-PKG-Tool, Dump Forge (ligne de commande), PS5 Wee Tools, 7-Zip). C'est la seule interrogation concernant les nouvelles versions des outils, à part la recherche automatique de nouvelles versions de NG au démarrage (activée par défaut, désactivable sous PARAMÈTRES, voir la section 11.1) ; sans ce
+  PS5-PKG-Tool, Dump Forge (ligne de commande), PS5 Wee Tools, 7-Zip). C'est la seule interrogation concernant les nouvelles versions des outils, à part la recherche automatique de nouvelles versions de NG au démarrage (activée par défaut, désactivable sous PARAMÈTRES, voir la section 11.1) et la page <em>WebKit Autoloader</em>, qui cherche sa version la plus récente à l'ouverture (section 14.10) ; sans ce
   bouton, le programme ne demande nulle part ailleurs s'il existe de nouveaux outils. La recherche en ligne de données de jeu manquantes en est séparée (<em>Rechercher les métadonnées manquantes en ligne</em> sous PARAMÈTRES ; activée par défaut sous Windows et Linux). La liste indique pour chaque outil la version
   fournie et la plus récente, ainsi qu'un verdict : <em>Nouvelle version</em>
   (à cocher), <em>À jour</em>, <em>La version fournie est plus récente</em> (par exemple une
@@ -742,7 +742,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<code>.pkg</code>, <code>.fpkg</code>) – <em>Ajouter un dossier…</em>,
     <em>Supprimer</em>, <em>Réanalyser</em>. Si un dossier enregistré
     est lui-même un dossier de dump, il constitue l'unique résultat ; son contenu n'est pas
-    parcouru. Une nouvelle recherche met fin à une recherche encore en cours.</li>
+    parcouru. Une nouvelle recherche met fin à une recherche encore en cours. Dans une fenêtre basse, la ligne est
+    repliée dès que des dossiers sont enregistrés ; le bouton <em>Dossiers</em> à côté de la recherche l'ouvre.</li>
     <li><strong>PS5</strong> trouve elle-même la console et montre ce qui s'y
     trouve : les <em>sauvegardes</em> aux emplacements habituels –
     en interne, sur les lecteurs USB et sur l'extension M.2 –
@@ -928,7 +929,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p><strong>Ce qu'apporte l'application sur la console.</strong> Le jeu en cours et
   certaines marques (comme DLC ou une installation inachevée) sont indiqués par l'application <em>PS5 Cooling &amp; System
-  Center</em> sur la console (port&nbsp;8086), qui ferme aussi le jeu. La version 2.17.6 est fournie avec le programme. Si elle ne répond pas, ces marques et
+  Center</em> sur la console (port&nbsp;8086), qui ferme aussi le jeu. La version 2.17.7 est fournie avec le programme. Si elle ne répond pas, ces marques et
   <em>Fermer le jeu</em> manquent ; tout le reste fonctionne sans elle. Démarrer,
   déplacer, supprimer, monter et démonter sur la console se fait dans l'application
   elle-même (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
@@ -1105,7 +1106,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <h3>3.5 Avant le démarrage, après une erreur et lors du nommage</h3>
   <p><strong>Pré-vérification.</strong> Avant le démarrage, le programme parcourt une fois le dossier du jeu et signale <em>tous</em> les constats à la fois ; les chemins concernés figurent dans le journal. Pour une image exFAT, les noms hors ASCII, les liens symboliques, les caractères non autorisés et les noms qui ne diffèrent que par la casse sont des <em>erreurs</em> – l'écrivain ne les refuserait qu'après la copie. Pour <code>.ffpkg</code>, <code>.ffpfs</code> et <code>.ffpfsc</code>, les noms hors ASCII et les noms qui ne diffèrent que par la casse constituent un avertissement ; ce n'est pas établi pour ces formats. Des avertissements existent en outre pour les chemins plus profonds que 32 niveaux de dossiers et pour un nom de sortie de plus de 63 octets (58 pour <code>.ffpfsc</code>) qui pourrait ne plus tenir après le chemin de montage de ShadowMount+ ; cela n'a pas été mesuré sur la console. Une cible FAT32 est aussi une erreur lorsqu'un fichier dépasse 4&nbsp;GiB. La conversion par lots ne vérifie que les noms de sortie ; le sondage des noms lit 5 secondes au plus ; ce qui reste non lu ensuite, le journal le mentionne. Un sondage qui échoue lui-même n'empêche jamais le démarrage.</p>
   <p><strong>Nom de sortie par modèle.</strong> Par défaut, le résultat porte le nom de la source. Sous <strong>PARAMÈTRES</strong>, section <em>NOM DE SORTIE</em>, vous formez le nom à partir des informations du jeu, par exemple <code>{title} [{title_id}] v{version}</code> (<em>Astro Bot [PPSA01234] v1.0.0</em>). Les éléments sont <code>{name}</code> (nom de la source), <code>{title}</code>, <code>{title_id}</code>, <code>{version}</code>, <code>{region}</code>, <code>{fw}</code> (firmware minimal) et <code>{pack}</code> (zstd ou lz4, vide pour un jeu sans asset pack) ; chacun au plus une fois, et il faut au moins <code>{name}</code>, <code>{title}</code> ou <code>{title_id}</code>. La liste d'exemples et l'aperçu montrent le nom d'un jeu d'exemple pour chaque format, avec les octets par rapport à la limite de longueur ; <em>Par défaut</em> rétablit <code>{name}</code>. Un modèle utilisable est enregistré immédiatement ; pour un modèle inutilisable, la raison est affichée et le dernier modèle enregistré reste valable. Un nom généré est raccourci à la longueur maximale du format (d'abord <code>{version}</code> disparaît si même le reste sans le titre est trop long, puis le titre est raccourci, enfin le nom entier ; si ni le titre ni le Title ID ne restaient reconnaissables, le nom de la source s'applique) et adapté à Windows (pas de point ni d'espace à la fin ; un nom de périphérique réservé comme <code>AUX</code> reçoit un tiret bas). Si le nom correspond à un fichier existant, le programme demande comme d'habitude s'il doit le remplacer ; dans la conversion par lots, un résultat du même lancement portant le même nom est ignoré. Le modèle s'applique à chaque format cible, y compris <code>.ffpkg</code>. Avec un paquet (<code>.pkg</code>) comme source, <code>{name}</code> désigne le titre du jeu sans le Title ID ; si deux sources de la même conversion par lots donnaient le même nom, le paquet garde son Title ID entre crochets. Si la destination contient déjà un fichier du même nom issu d'une exécution précédente, par exemple l'autre version régionale du même titre, la question avant le remplacement indique les Title ID du fichier existant et de la source, dans la mesure où ils sont lisibles, et avertit lorsqu'il s'agit d'un autre jeu ; « Non » est alors présélectionné. Le modèle s'applique aussi à la page <strong>PKG / FPKG</strong> ; seul le dossier créé par Extraire s'y nomme toujours <em>Titre [PPSA…]</em>. Si les informations sur le jeu manquent, le nom de la source est conservé. En ligne de commande, <code>--ausgabename VORLAGE</code> a priorité sur le réglage.</p>
-  <p><strong>Restes après une erreur.</strong> Si une exécution individuelle a échoué ou a été annulée, une carte montre ce qui est resté : le résultat inachevé et, à côté, les fichiers <code>.teil</code>, <code>.neu</code>, <code>.part</code> et <code>.partial</code>, avec leurs tailles. La suppression n'a lieu qu'à votre demande. La source elle-même, un dossier qui l'entoure et un dossier qu'elle contient sont protégés deux fois (lors de la proposition et lors de la suppression). En ligne de commande, tout reste dans le journal ; pour la conversion par lots, cette vérification n'existe pas. Lors du déplacement du dossier de jeu extrait vers la destination (par exemple pour la tâche 2 vers un dossier dump), <code>sce_sys</code> et, tout à la fin, <code>eboot.bin</code> passent en dernier, afin qu'un dossier à moitié rempli après un abandon ne ressemble pas à un jeu.</p>
+  <p><strong>Restes après une erreur.</strong> Si une exécution individuelle a échoué ou a été annulée, une carte montre ce qui est resté : le résultat inachevé et, à côté, les fichiers <code>.teil</code>, <code>.neu</code>, <code>.part</code> et <code>.partial</code>, avec leurs tailles. Une image que la vérification finale rejette reçoit l'extension <code>.unfertig</code> (inachevé), aussi dans la conversion par lots et en ligne de commande : personne ne la prend ainsi pour un résultat terminé. La suppression n'a lieu qu'à votre demande. La source elle-même, un dossier qui l'entoure et un dossier qu'elle contient sont protégés deux fois (lors de la proposition et lors de la suppression). En ligne de commande, tout reste dans le journal ; pour la conversion par lots, cette vérification n'existe pas. Lors du déplacement du dossier de jeu extrait vers la destination (par exemple pour la tâche 2 vers un dossier dump), <code>sce_sys</code> et, tout à la fin, <code>eboot.bin</code> passent en dernier, afin qu'un dossier à moitié rempli après un abandon ne ressemble pas à un jeu.</p>
   <p><strong>Supprimer la source après réussite.</strong> Avec la case <em>Supprimer la source après réussite</em> dans la carte (en ligne de commande <code>--quelle-loeschen</code>), le programme supprime la source dès que le résultat est terminé et vérifié – <strong>définitivement, sans passer par la corbeille</strong>. Avant le démarrage, il demande encore une fois : <em>Oui</em> supprime après la réussite, <em>Non</em> convertit et laisse la source en place, <em>Annuler</em> ne démarre pas. La case ne vaut que jusqu'au prochain démarrage du programme. La source reste en place si le résultat manque ou est vide, si la source a changé depuis le démarrage, si le résultat et la source sont le même chemin ou si l'un se trouve dans l'autre, et si la source est un lecteur, un dossier utilisateur ou système, ou un lien ; l'exécution compte alors malgré tout comme réussie, et la raison figure dans le journal. Dans la conversion par lots, cela vaut pour chaque source séparément. Si la source provenait d'une archive, c'est l'archive qui est supprimée.</p>
   <p><strong>Modification interrompue avec Dump Forge.</strong> Si une image est modifiée directement dans Dump Forge et que la modification est interrompue, le fichier <code>&lt;image&gt;.forge-undo</code> reste à côté, et Dump Forge ne convertit pas l'image dans cet état. Si une telle image est la source, le programme demande juste après <strong>DÉMARRER</strong> – avant toutes les vérifications – si Dump Forge doit la restaurer : <em>Oui</em> annule la modification interrompue, supprime le fichier à côté et vérifie de nouveau la source ; avec <em>Non</em>, tout reste en l'état et rien n'est converti. La conversion par lots pose la question avant l'exécution, une fois par image, et pas pour les images qu'elle ignore de toute façon parce qu'elles sont déjà au format cible. Sur la page <strong>PKG / FPKG</strong>, la question vient aussi avant <em>Extraire</em> et <em>Extraire vers la PS5</em> ; <em>Vérifier</em> ne fait que regarder et ne demande rien. Tant qu'un autre programme utilise l'image ou qu'elle change encore – par exemple parce que Dump Forge y travaille encore dans une autre fenêtre –, le programme ne la restaure pas et indique la raison. En ligne de commande, il n'y a pas de question : avec <code>--wiederherstellen</code>, Dump Forge restaure l'image avant l'exécution ; sans l'option, elle est refusée avec la raison et laissée inchangée. Seul Dump Forge peut restaurer ; si sa ligne de commande est absente (dossier <code>Dump-Forge-CLI</code>), le programme n'utilise pas l'image.</p>
   <p><strong>Langue au démarrage.</strong> Sans choix enregistré, le programme suit la langue d'affichage du système ; s'il ne la connaît pas, c'est l'anglais qui s'applique. Une langue choisie avec le bouton de langue s'applique toujours.</p>
@@ -1919,7 +1920,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   le programme nettoie ensuite ; lors de l'extraction dans le dossier du jeu, l'
   ensemble reste en place, et l'exécution peut être répétée.</p>
   <h3>11.5 Utiliser Kraken Mount et Dump Forge</h3>
-    <p><strong>Utiliser Kraken Mount.</strong> Le fichier <code>kraken-mount_v0.6.4.elf</code> se trouve dans le dossier <code>helloworld</code> et apparaît sous <em>CONSOLE</em>, dans le tableau de <em>Console et payloads</em> (ligne <em>Kraken Mount</em>, port&nbsp;8097, interface web). Les étapes viennent des instructions des auteurs (version 0.5.1). Mesuré sur la console : un .pkg créé avec la tâche&nbsp;7 a pu être monté et lancé avec Kraken Mount 0.3.1 ; les autres cas ne sont pas testés.</p>
+    <p><strong>Utiliser Kraken Mount.</strong> Le fichier <code>kraken-mount_v0.6.5.elf</code> se trouve dans le dossier <code>helloworld</code> et apparaît sous <em>CONSOLE</em>, dans le tableau de <em>Console et payloads</em> (ligne <em>Kraken Mount</em>, port&nbsp;8097, interface web). Les étapes viennent des instructions des auteurs (version 0.5.1). Mesuré sur la console : un .pkg créé avec la tâche&nbsp;7 a pu être monté et lancé avec Kraken Mount 0.3.1 ; les autres cas ne sont pas testés.</p>
 <ol>
 <li>Arrêtez ShadowMount+ : Kraken Mount attend que ShadowMount+ ne tourne plus. Depuis la version 0.4.0, Kraken Mount n'a plus besoin de kstuff pour démarrer &ndash; seul un jeu à signature factice (fake-signed) a encore besoin de kstuff chargé pour démarrer.</li>
 <li>Sélectionnez la ligne <em>Kraken Mount</em> et appuyez sur <em>Démarrer la sélection</em> : le programme envoie le fichier au chargeur ELF (port&nbsp;9021). À la main : <code>nc -w 3 &lt;adresse de la PS5&gt; 9021 &lt; kraken-mount.elf</code>.</li>
@@ -2312,7 +2313,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     action et format de destination par défaut pour les nouvelles tâches ; <em>Ouvrir le dossier de sortie après une tâche réussie</em> ;
     le
     <strong>code de débogage</strong> – laissé vide, il utilise la valeur par défaut de l'outil (32 zéros), sinon exactement
-    32 caractères ASCII imprimables. Il s'applique à la lecture, à la vérification et à l'extraction&nbsp;; un paquet construit avec un autre code ne peut pas être ouvert sans lui. Dump Forge construit toujours avec le code par défaut.</li>
+    32 caractères ASCII imprimables. Il s'applique à la lecture, à la vérification et à l'extraction, et dans les tâches 5 et 6 à un paquet qui en a besoin&nbsp;; un paquet construit avec un autre code ne peut pas être ouvert sans lui. Dump Forge construit toujours avec le code par défaut.</li>
     <li><strong>Construction</strong> (uniquement pour «&nbsp;Construire un paquet&nbsp;» ; les réglages de Dump Forge)&nbsp;: niveau de compression, vérification complète, omettre les bibliothèques de backport et nombre de cœurs de travail.</li>
   </ul>
 
@@ -2880,12 +2881,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   figurent l'image et les remerciements à l'auteur, puis l'adresse de la console
   (la même que sur les autres pages – elle n'est utilisée que pour
   l'installateur), le choix de la version, les trois méthodes et un journal
-  avec une ligne d'état. L'affichage de la page n'envoie rien sur le réseau.</p>
+  avec une ligne d'état. À l'ouverture de la page, le programme regarde sur
+  GitHub si l'auteur a publié une version plus récente (au plus une fois par heure). Si elle
+  manque, il télécharge son installateur (2&nbsp;Mo), le vérifie par SHA-256 et le
+  présélectionne. La ligne d'état et le journal montrent ce qui se passe&nbsp;; sans réseau, la
+  sélection reste telle quelle. Rien n'est envoyé à la console.</p>
   <p>Avec <strong>Version</strong>, on choisit la version avec laquelle les trois
-  méthodes fonctionnent. Plusieurs sont fournies – de v0.4.0 à v0.9.0 –,
-  la plus récente est présélectionnée et indiquée par <em>(la plus récente)</em>. Le programme
-  mémorise ce choix. En dessous figure ce qui est disponible pour la version
-  choisie : l'installateur est fourni, les deux Hosts (programme Windows, script Python) sont téléchargés au premier démarrage.
+  méthodes fonctionnent. Plusieurs sont fournies – de v0.4.0 à v0.9.1 –,
+  la plus récente est présélectionnée et indiquée par <em>(la plus récente)</em>. Si l'on choisit une version plus ancienne, le programme
+  la mémorise et elle reste sélectionnée même si une nouvelle paraît. Avec la plus récente, la sélection suit. En dessous figure ce qui est disponible pour la version
+  choisie : l'installateur est présent, les deux Hosts (programme Windows, script Python) sont téléchargés au premier démarrage.
   Une fois chargés, la ligne indique que tout est présent ; si l'installateur manque, la ligne le nomme. La
   version est déterminée d'après le nom des fichiers du dossier – c'est donc exactement
   celle qui est démarrée, respectivement envoyée.</p>
@@ -2968,13 +2973,15 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   la réponse par défaut est <em>Non</em>. Si la somme de contrôle ne correspond pas
   ou si la version publiée n'existe pas, le Host ne démarre pas. Si le fichier a disparu ensuite,
   c'est généralement l'antivirus qui l'a supprimé – l'y autoriser si l'on
-  lui fait confiance. Lorsqu'une nouvelle version paraît, le bouton
-  <strong>Mises à jour</strong> télécharge ses fichiers dans
+  lui fait confiance. Lorsqu'une nouvelle version paraît, la page télécharge elle-même son installateur à
+  l'ouverture&nbsp;; le bouton <strong>Mises à jour</strong> télécharge les trois fichiers si la version
+  manque encore entièrement. Si l'installateur est déjà là, <strong>Démarrer le Host</strong>
+  télécharge le Host correspondant. Tout arrive dans
   <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> du dossier des paramètres
   (sous Windows <code>%APPDATA%\PS5ImageConverterPro</code>)&nbsp;; on peut aussi y
   placer soi-même un installateur <strong>en plus</strong>. Les anciens y restent et
   restent sélectionnables. Le
-  programme lit les deux dossiers lors de la construction de la page : la nouvelle version
+  programme lit les deux dossiers à chaque ouverture de la page par le bouton : la nouvelle version
   apparaît alors dans la liste, la plus récente en premier (triée
   d'après les nombres du nom : <em>0.10.0</em> vient après <em>0.9.0</em>). Aucune modification
   n'est nécessaire pour cela. Sans numéro dans le nom, un fichier n'apparaît pas dans la liste&nbsp;;

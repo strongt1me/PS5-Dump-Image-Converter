@@ -64,7 +64,8 @@ def _fenster() -> fz.Ps5PkgFenster:
     f.t = lambda schluessel, **w: schluessel + (repr(sorted(w.items())) if w else "")
     f.c = {"fg_secondary": "grau", "fg_error": "rot"}
     f.win = _Fenster()
-    f.g = SimpleNamespace(_vorab_text=lambda b: "text:" + b.art)
+    f.g = SimpleNamespace(_vorab_text=lambda b: "text:" + b.art, _ordner_in_arbeit_melden=lambda _pfad, _win: False,
+                          _werkzeug_orte_merken=lambda _faden, schreibt=(), liest=(): None)
     return f
 
 

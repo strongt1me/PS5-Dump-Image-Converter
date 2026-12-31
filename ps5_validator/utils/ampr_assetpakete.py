@@ -2093,7 +2093,8 @@ def leere_dateien_zurueckschreiben(zeilen: list[dict[str, Any]], app0: str,
             with open(ziel, "wb"):
                 pass
         except OSError as exc:
-            logger.debug("Leere Datei nicht anlegbar (%s): %s", ziel, exc)
+            logger.warning("Leere Datei nicht anlegbar (%s): %s", ziel, exc)
+            melden(text("ampr_pack.leere_fehlt", name=_rel_aus_zeile(zeile), error=exc))
             continue
         angelegt += 1
     if angelegt:

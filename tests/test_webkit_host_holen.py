@@ -8,12 +8,17 @@ Ins Netz geht kein Test.
 """
 from __future__ import annotations
 
+import errno
+import json
 import os
+import ssl
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 PROJEKT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJEKT))
@@ -21,6 +26,7 @@ sys.path.insert(0, str(PROJEKT))
 import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("webkit_host_holen")
 
+from ps5_validator.utils import konsole_ftp                  # noqa: E402
 from ps5_validator.utils import werkzeug_updates as wu      # noqa: E402
 from ps5_validator.utils.i18n import STRINGS                # noqa: E402
 from webkit_host_attrappen import (BASIS_ADRESSE, FREIGABEN, FakeNetz,  # noqa: E402
@@ -147,6 +153,170 @@ class HostHolenTests(unittest.TestCase):
             for sprache in ("de", "en", "es", "it", "fr"):
                 with self.subTest(code=code, sprache=sprache):
                     self.assertTrue(STRINGS["webkit.dl_grund_" + code][sprache])
+
+
+class NeuesteHolenTests(unittest.TestCase):
+    """``webkit_neueste_holen`` - die Seite zeigt immer die neueste Fassung von itsPLK (Nutzerwunsch 30.12.2026)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.basis = self._tmp.name
+
+    def _da(self) -> list[str]:
+        wurzel = Path(wu.update_ordner(self.basis))
+        return sorted(str(p.relative_to(wurzel)).replace(os.sep, "/") for p in wurzel.rglob("*") if p.is_file()
+                      and p.name != wu.SPEICHER_DATEI)
+
+    def test_der_installer_der_neuesten_kommt_geprueft_und_ohne_die_hosts(self) -> None:
+        netz = FakeNetz([_freigabe("v0.9.1"), _freigabe("v0.9.0")])
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0", "0.8.4"], netz)
+        name = "webkit-autoloader-installer_v0.9.1.elf"
+        self.assertEqual(("0.9.1", "", ""), (stand.neueste, stand.fehler, stand.detail))
+        self.assertEqual([BASIS_ADRESSE + "v0.9.1/" + name], netz.geladen, "nur der Installer")
+        self.assertEqual(sorted(["%s/%s" % (wu.ORT_WEBKIT, name), "%s/%s" % (wu.ORT_PAYLOADS, name)]), self._da())
+        self.assertEqual(_inhalt(name), Path(stand.pfad).read_bytes())
+
+    def test_liegt_die_neueste_vor_wird_nichts_geladen(self) -> None:
+        for vorhanden in (["0.9.1"], ["0.9.2", "0.9.0"]):
+            with self.subTest(vorhanden=vorhanden):
+                netz = FakeNetz([_freigabe("v0.9.1"), _freigabe("v0.9.0")])
+                self.assertEqual(wu.WebkitStand("0.9.1"), wu.webkit_neueste_holen(self.basis, vorhanden, netz))
+                self.assertEqual([], netz.geladen)
+
+    def test_eine_vorabfassung_zaehlt_nicht_und_es_gilt_die_hoechste_nummer(self) -> None:
+        """GitHub ordnet nicht nach der Fassung: Eine spaeter veroeffentlichte 0.8.5 steht vor der 0.10.0."""
+        netz = FakeNetz([_freigabe("v0.11.0-pre-8736bec"), _freigabe("v0.8.5"), _freigabe("v0.10.0"), _freigabe("v0.9.1")])
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz)
+        self.assertEqual("0.10.0", stand.neueste)
+        self.assertTrue(stand.pfad.endswith("installer_v0.10.0.elf"), stand)
+
+    def test_innerhalb_einer_stunde_fragt_es_nicht_noch_einmal(self) -> None:
+        netz = FakeNetz([_freigabe("v0.9.1")])
+        for _ in range(3):
+            wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz, jetzt=1000.0)
+        self.assertEqual(1, netz.abgefragt)
+        wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz, jetzt=1000.0 + wu.FRISCH_SEKUNDEN)
+        self.assertEqual(2, netz.abgefragt, "danach wieder")
+
+    def test_der_zwischenspeicher_der_anderen_quellen_bleibt(self) -> None:
+        fremd = {"etag": "x", "stand": "2026-12-30", "zeit": 5, "freigaben": []}
+        self.assertTrue(wu.speicher_schreiben(self.basis, {"drakmor/ShadowMountPlus": fremd}))
+        wu.webkit_neueste_holen(self.basis, ["0.9.1"], FakeNetz([_freigabe("v0.9.1")]))
+        speicher = wu.speicher_lesen(self.basis)
+        self.assertEqual(fremd, speicher["drakmor/ShadowMountPlus"])
+        self.assertIn("itsPLK/ps5-webkit-autoloader", speicher)
+
+    def test_an_der_anfragegrenze_antwortet_die_webseite(self) -> None:
+        netz = FakeNetz([], status=429)
+        netz.webseite_abfragen = lambda _q: wu.Antwort(200, json.dumps([_freigabe("v0.9.1")]))
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0"], netz)
+        self.assertEqual(("0.9.1", ""), (stand.neueste, stand.fehler))
+        self.assertTrue(stand.pfad)
+
+        def _weg(_q):
+            raise OSError("weg")
+
+        netz.webseite_abfragen = _weg
+        with tempfile.TemporaryDirectory() as basis:                  # ohne gespeicherte Antwort
+            self.assertEqual(wu.HOST_LIMIT, wu.webkit_neueste_holen(basis, ["0.9.0"], netz).fehler)
+
+    def test_auch_die_antwort_der_webseite_gilt_eine_stunde(self) -> None:
+        """Gesamtpruefung 30.12.2026 (W6): An der Anfragegrenze fragte jedes Oeffnen der Seite Schnittstelle und Webseite neu."""
+        netz, webseite = FakeNetz([], status=429), []
+
+        def _seite(quelle):
+            webseite.append(quelle)
+            return wu.Antwort(200, json.dumps([_freigabe("v0.9.1")]))
+
+        netz.webseite_abfragen = _seite
+        for _ in range(3):
+            self.assertEqual("0.9.1", wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz, jetzt=1000.0).neueste)
+        self.assertEqual((1, 1), (netz.abgefragt, len(webseite)))
+        self.assertEqual("", wu.speicher_lesen(self.basis)["itsPLK/ps5-webkit-autoloader"]["etag"],
+                         "ohne ETag: Danach kommt von der Schnittstelle wieder die ganze Liste")
+
+    def test_unveraendert_seit_dem_letzten_mal(self) -> None:
+        """Der Regelfall nach der ersten Stunde: 304 - es gilt die gespeicherte Liste, und sie zaehlt wieder als frisch."""
+        netz = FakeNetz([_freigabe("v0.9.1")])
+        wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz, jetzt=1000.0)
+        spaeter, etags = 1000.0 + wu.FRISCH_SEKUNDEN, []
+        kennung = "itsPLK/ps5-webkit-autoloader"
+        gemerkt = wu.speicher_lesen(self.basis)[kennung]
+        gemerkt["etag"] = "abc"
+        wu.speicher_schreiben(self.basis, {kennung: gemerkt})
+
+        def _304(_quelle, etag="", **_kw):
+            etags.append(etag)
+            # Waehrend der Anfrage schreibt das Fenster "Updates" eine andere Quelle - sie muss bleiben.
+            wu.speicher_schreiben(self.basis, {**wu.speicher_lesen(self.basis), "a/b": {"etag": "x", "freigaben": []}})
+            return wu.Antwort(304, "", etag)
+
+        netz.abfragen = _304
+        netz.webseite_abfragen = lambda _q: self.fail("304 heisst: nichts Neues - die Webseite wird nicht gefragt")
+        self.assertEqual(wu.WebkitStand("0.9.1"), wu.webkit_neueste_holen(self.basis, ["0.9.1"], netz, jetzt=spaeter))
+        self.assertEqual(["abc"], etags)
+        speicher = wu.speicher_lesen(self.basis)
+        self.assertEqual((int(spaeter), "abc"), (speicher[kennung]["zeit"], speicher[kennung]["etag"]))
+        self.assertIn("a/b", speicher)
+
+    def test_das_vorabkennzeichen_der_freigabe_zaehlt_auch_ohne_zusatz_in_der_marke(self) -> None:
+        vorab = {**_freigabe("v0.9.2"), "prerelease": True}
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.1"], FakeNetz([vorab, _freigabe("v0.9.1")]))
+        self.assertEqual(wu.WebkitStand("0.9.1"), stand)
+        nur_vorab = wu.webkit_neueste_holen(tempfile.mkdtemp(dir=self.basis), ["0.9.1"], FakeNetz([vorab]))
+        self.assertEqual((wu.HOST_KEINE_FREIGABE, "WebKit Autoloader"), (nur_vorab.fehler, nur_vorab.detail))
+
+    def test_ein_anderer_status_ist_keine_anfragegrenze(self) -> None:
+        netz = FakeNetz([], status=500)
+
+        def _weg(_q):
+            raise OSError("weg")
+
+        netz.webseite_abfragen = _weg
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0"], netz)
+        self.assertEqual((wu.HOST_NETZ, "HTTP 500"), (stand.fehler, stand.detail))
+
+    def test_volle_platte_und_gesperrter_ordner_sind_kein_netzfehler(self) -> None:
+        """Gesamtpruefung 30.12.2026 (W4): Beides hiess "Keine Verbindung zu GitHub ... Pruefen Sie die Internetverbindung"."""
+        for fehler, grund in ((OSError(errno.ENOSPC, "No space left on device"), wu.HOST_ABLAGE),
+                              (PermissionError(errno.EACCES, "Permission denied"), wu.HOST_ABLAGE),
+                              (ConnectionResetError(errno.ECONNRESET, "reset"), wu.HOST_NETZ),
+                              (TimeoutError("timed out"), wu.HOST_NETZ),
+                              (ssl.SSLError(1, "record layer failure"), wu.HOST_NETZ),
+                              (ssl.SSLSyscallError(5, "EOF"), wu.HOST_NETZ),
+                              (urllib.error.URLError(OSError(errno.ENOENT, "x")), wu.HOST_NETZ)):
+            for neueste in (True, False):
+                with self.subTest(fehler=repr(fehler), neueste=neueste), tempfile.TemporaryDirectory() as basis, \
+                        mock.patch.object(wu.shutil, "copyfile", side_effect=fehler):
+                    netz = FakeNetz([_freigabe("v0.9.1")])
+                    erg = (wu.webkit_neueste_holen(basis, ["0.9.0"], netz) if neueste
+                           else wu.webkit_host_holen("exe", "0.9.1", basis, netz))
+                    self.assertEqual(grund, erg.fehler)
+                    self.assertNotIn("WebKit Autoloader:", erg.detail)
+
+    def test_der_grund_ist_in_jeder_sprache_uebersetzbar(self) -> None:
+        netz = FakeNetz([_freigabe("v0.9.1")])
+        netz.verfaelscht = True
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0"], netz)
+        text = konsole_ftp.meldung_text(stand.detail, lambda k, **w: STRINGS[k]["en"].format(**w))
+        self.assertIn("SHA-256 does not match", text)
+
+    def test_ohne_netz_bleibt_nichts_liegen_und_der_grund_kommt_zurueck(self) -> None:
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0"], FakeNetz([], ausfall=OSError("getaddrinfo failed")))
+        self.assertEqual(("", "", wu.HOST_NETZ), (stand.neueste, stand.pfad, stand.fehler))
+        self.assertEqual([], self._da())
+
+    def test_eine_verfaelschte_oder_ungepruefte_datei_kommt_nie_an_ihren_platz(self) -> None:
+        netz = FakeNetz([_freigabe("v0.9.1")])
+        netz.verfaelscht = True
+        stand = wu.webkit_neueste_holen(self.basis, ["0.9.0"], netz)
+        self.assertEqual(("0.9.1", "", wu.HOST_PRUEFSUMME), (stand.neueste, stand.pfad, stand.fehler))
+        self.assertEqual([], self._da())
+        netz = FakeNetz([_freigabe("v0.9.1", ohne_summe=True)])
+        with tempfile.TemporaryDirectory() as basis:
+            self.assertEqual(wu.HOST_OHNE_SUMME, wu.webkit_neueste_holen(basis, ["0.9.0"], netz).fehler)
+        self.assertEqual([], netz.geladen)
 
 
 class HostPruefenTests(unittest.TestCase):

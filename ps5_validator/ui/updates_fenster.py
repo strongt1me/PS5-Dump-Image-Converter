@@ -182,6 +182,8 @@ def _holen_arbeit(post: _Postfach, netz, basis: str, wahl: list, ampr_ordner: st
                 ergebnis.abgebrochen = True
                 break
             abgelegt, fehler = wu.holen_emu(b, ampr_ordner, netz)
+            if fehler and post.abbruch.is_set():       # die getrennte Verbindung ist der Abbruch, kein Fehler
+                ergebnis.abgebrochen, fehler = True, []
             ergebnis.abgelegt.extend(abgelegt)
             ergebnis.fehler.extend("%s: %s" % (b.werkzeug.name, f) for f in fehler)
             with post.sperre:
@@ -227,9 +229,11 @@ class UpdatesFenster:
     # ------------------------------------------------------------------
     # Hilfen
     # ------------------------------------------------------------------
-    def _status(self, text: str) -> None:
+    def _status(self, schluessel: str, **werte: object) -> None:
+        """Setzt die Statuszeile. Gemerkt werden Schluessel und Werte: Nach einem Sprachwechsel kommt sie in der neuen Sprache."""
+        self._status_stand = (schluessel, werte)
         try:
-            self.status_zeile.configure(text=text)
+            self.status_zeile.configure(text=self.t(schluessel, **werte))
         except tk.TclError:
             pass
 
@@ -429,6 +433,9 @@ class UpdatesFenster:
     def sprache_nachziehen(self) -> None:
         """Nach einem Sprachwechsel: Gruppen, Status, Details und Knoepfe neu; Auswahl und Haken bleiben."""
         self._liste_neu(self.befunde)
+        stand = getattr(self, "_status_stand", None)
+        if stand:
+            self._status(stand[0], **stand[1])
 
     def _aktuelle_zeile(self) -> str:
         try:
@@ -592,7 +599,7 @@ class UpdatesFenster:
         # Die Zahl der QUELLEN, nicht der Werkzeuge: Mehrere Werkzeuge teilen sich eine Quelle, und die Zeile darunter
         # ("… von N Quellen schon abgefragt") nennt dieselbe Zahl (Gesamtpruefung 01.12.2026, Runde 3).
         self._protokoll(self.t("updates.log_pruefung", anzahl=len(wu.quellen(wu.WERKZEUGE))))
-        self._status(self.t("updates.status_pruefe", fertig=0, gesamt=len(wu.quellen(wu.WERKZEUGE))))
+        self._status("updates.status_pruefe", fertig=0, gesamt=len(wu.quellen(wu.WERKZEUGE)))
         self.balken["value"] = 0
         # Der Faden bekommt nur, was er braucht - nie ``self`` (siehe _Postfach).
         self._arbeit = threading.Thread(
@@ -642,7 +649,7 @@ class UpdatesFenster:
     def _abbrechen(self) -> None:
         if self._laeuft():
             self._abbruch.set()
-            self._status(self.t("updates.status_abbruch"))
+            self._status("updates.status_abbruch")
 
     def _ordner_oeffnen(self) -> None:
         ordner = self._ablage()
@@ -691,12 +698,12 @@ class UpdatesFenster:
             self._protokoll(self.t(schluessel, **werte))
         if pruefe is not None and pruefe[1]:
             self.balken["value"] = 100.0 * pruefe[0] / pruefe[1]
-            self._status(self.t("updates.status_pruefe", fertig=pruefe[0], gesamt=pruefe[1]))
+            self._status("updates.status_pruefe", fertig=pruefe[0], gesamt=pruefe[1])
         if hole is not None:
             name, datei, gelesen, gesamt = hole
             prozent = int(100.0 * gelesen / gesamt) if gesamt else 0
             self.balken["value"] = prozent
-            self._status(self.t("updates.status_hole", name=name, datei=datei, prozent=prozent))
+            self._status("updates.status_hole", name=name, datei=datei, prozent=prozent)
         if befunde is not None:
             self._liste_neu(befunde)
         if fertig is None:
@@ -709,24 +716,24 @@ class UpdatesFenster:
                 self._speicher = ergebnis
             zaehler = wu.zusammenfassung(self.befunde)
             if befunde is None:
-                self._status(self.t("updates.status_fehlgeschlagen"))
+                self._status("updates.status_fehlgeschlagen")
             elif self._abbruch.is_set():
-                self._status(self.t("updates.status_abgebrochen"))
+                self._status("updates.status_abgebrochen")
             else:
-                self._status(self.t(
+                self._status(
                     "updates.status_geprueft", neu=zaehler.get(wu.STATUS_NEU, 0),
                     hinweis=zaehler.get(wu.STATUS_NEU_HINWEIS, 0),
                     aktuell=zaehler.get(wu.STATUS_AKTUELL, 0) + zaehler.get(wu.STATUS_NEUER, 0),
-                    fehler=zaehler.get(wu.STATUS_FEHLER, 0)))
+                    fehler=zaehler.get(wu.STATUS_FEHLER, 0))
         else:
             self._nach_dem_holen(ergebnis)
             if self._abbruch.is_set() or ergebnis.abgebrochen:
-                self._status(self.t("updates.status_abgebrochen"))
+                self._status("updates.status_abgebrochen")
             elif ergebnis.fehler:
-                self._status(self.t("updates.status_geholt_fehler", anzahl=len(ergebnis.abgelegt),
-                                    fehler=len(ergebnis.fehler)))
+                self._status("updates.status_geholt_fehler", anzahl=len(ergebnis.abgelegt),
+                                    fehler=len(ergebnis.fehler))
             else:
-                self._status(self.t("updates.status_geholt", anzahl=len(ergebnis.abgelegt)))
+                self._status("updates.status_geholt", anzahl=len(ergebnis.abgelegt))
         self._knoepfe_pruefen()
 
     # ------------------------------------------------------------------

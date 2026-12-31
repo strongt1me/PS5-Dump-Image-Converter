@@ -21,8 +21,13 @@ from ps5_validator.utils import pfadvergleich
 
 #: Was ein Lauf neben seinem Ergebnis hinterlassen kann (Teilbau, Bau neben der Quelle, Vorgaenger-Endungen).
 # ``.neu.teil``: das Selbst-Ziel (``X.exfat`` baut als ``X.exfat.neu``) mit seinem Teilbau; ``.teil.tmp``: die Zwischendatei von MkPFS neben dem
-# Teilbau eines ``.ffpfsc``; ``.neu.teil.tmp``: dieselbe Zwischendatei beim Bau eines Selbst-Ziels.
-NEBEN_ENDUNGEN: tuple[str, ...] = (".teil", ".neu", ".part", ".partial", ".neu.teil", ".teil.tmp", ".neu.teil.tmp")
+# Teilbau eines ``.ffpfsc``; ``.neu.teil.tmp``: dieselbe Zwischendatei beim Bau eines Selbst-Ziels; ``.unfertig``: ein Abbild, das MkPFS
+# nach dem Schreiben selbst verworfen hat (:func:`verworfenes_umbenennen`).
+UNFERTIG_ENDUNG = ".unfertig"
+NEBEN_ENDUNGEN: tuple[str, ...] = (".teil", ".neu", ".part", ".partial", ".neu.teil", ".teil.tmp", ".neu.teil.tmp", UNFERTIG_ENDUNG)
+
+#: Die Endungen fertiger Abbilder von MkPFS: Nur wer so heisst, sieht nach der Ablehnung noch wie ein Ergebnis aus.
+_ABBILD_ENDUNGEN: tuple[str, ...] = (".ffpfsc", ".ffpfs")
 
 #: Die Dateien im Wurzelordner eines Spiels, an denen die Konsole und ShadowMount+ ein Spiel erkennen. Sie kommen beim Schreiben
 #: oder Verschieben zuletzt, ``eboot.bin`` als Allerletzte: Bricht der Lauf ab, sieht der halbe Ordner nicht wie ein Spiel aus.
@@ -93,6 +98,29 @@ def _stand(pfad: str) -> tuple:
     except OSError:
         return ()
     return (0 if os.path.isdir(pfad) and not os.path.islink(pfad) else st.st_size, st.st_mtime_ns)
+
+
+def datei_stand(pfad: str) -> tuple:
+    """``(Groesse, Zeit)`` der Datei ``pfad`` fuer :func:`verworfenes_umbenennen`; leer, wenn es sie nicht gibt."""
+    return _stand(pfad) if os.path.isfile(pfad) else ()
+
+
+def verworfenes_umbenennen(pfad: str, stand_vorher: tuple) -> str:
+    """Haengt ``.unfertig`` an ein Abbild, das der Lauf geschrieben und seine Pruefung verworfen hat; der neue Pfad, sonst ``""``.
+
+    MkPFS benennt die fertige Datei um und prueft sie erst danach: Eine fehlerhafte ``.ffpfs`` lag bis zum 30.12.2026 unter ihrem
+    richtigen Namen im Ziel - in der Sammelkonvertierung und auf der Kommandozeile ohne jede Rueckfrage. Angefasst wird nur, was seit
+    ``stand_vorher`` (:func:`datei_stand`) neu ist. Eine ``.unfertig`` aus einem frueheren Lauf wird dabei ersetzt.
+
+    Raises:
+        OSError: Die Datei laesst sich nicht umbenennen (offen, gesperrt).
+    """
+    jetzt = datei_stand(pfad)
+    if not jetzt or jetzt == stand_vorher or not pfad.lower().endswith(_ABBILD_ENDUNGEN):
+        return ""
+    neu = pfad + UNFERTIG_ENDUNG
+    os.replace(pfad, neu)
+    return neu
 
 
 def _groesse(pfad: str, frist: float) -> tuple[int, bool]:

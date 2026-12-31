@@ -222,7 +222,7 @@ class HauptmodulTests(unittest.TestCase):
         self.assertEqual(b"neu", Path(ziel).read_bytes())
 
     def test_der_einbau_und_das_fenster_zaehlen_ihn_in_der_fehlerzahl(self) -> None:
-        self.assertIn("errors=fehler + len(korr_fehler) + len(param_fehler)", self.quelle)
+        self.assertIn("errors=fehler + fw_fehler + len(korr_fehler) + len(param_fehler)", self.quelle)
         self.assertIn("fehler += len(param_fehler)", self.quelle)
 
 

@@ -112,7 +112,6 @@ BEKANNT_STUMM: set[tuple[str, str, str]] = {
     ("exfat_werkzeuge.py", "_ordner_groesse", "os.walk"),
     ("konsole_ftp.py", "_lokale_dateien", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_art_wechseln", "shutil.move"),
-    ("PS5ImageConverter_Pro_FINAL_revised.py", "_do_build", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_doktor_werkzeuge_starten", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_estimate_compression_ratio", "os.walk"),
     ("PS5ImageConverter_Pro_FINAL_revised.py", "_exfat_erwartete_dateizahl", "os.walk"),

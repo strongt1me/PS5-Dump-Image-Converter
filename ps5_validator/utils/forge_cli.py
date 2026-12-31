@@ -219,6 +219,15 @@ def inspect_daten(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None
     return wz._json_aus(aus)  # noqa: SLF001 - dieselbe Aufbereitung wie bei ffpfsc-pkg-tool
 
 
+def eigener_passcode(werkzeug: str, pfad: str, *, abbruch: "_Abbruch | None" = None, popen_extra: "dict | None" = None) -> bool:
+    """Weist Dump Forge das Paket ab, weil es nicht mit dem Standard-Passcode gebaut ist? Die Befehlszeile hat keinen Schalter dafuer."""
+    try:
+        inspect_daten(werkzeug, pfad, abbruch=abbruch, popen_extra=popen_extra)
+    except wz.Fehler as exc:
+        return wz.passcode_passt_nicht(str(exc))
+    return False
+
+
 def braucht_ampr(daten: dict) -> "bool | None":
     """Braucht das Spiel AMPR EMU - und bringt keinen mit? Nach Forges ``inspect``-Antwort.
 
@@ -866,6 +875,7 @@ def _fehlertext(ausgabe: str) -> str:
 #: dahin standen sie deutsch im Protokoll jeder Sprache). Die Platzhalter heissen wie die des Textschluessels.
 EIGENE_SAETZE = {
     "ohne_text": "Dump Forge meldet einen Fehler ohne Text.",
+    "beendet": "Dump Forge wurde unerwartet beendet (Rueckgabewert {rc}). Letzte Zeilen: {zeilen}",
     "kein_ergebnis": "Dump Forge meldet kein Ergebnis: {grund}",
     "ausgabe_fehlt": "Dump Forge meldet Erfolg, aber die Ausgabedatei fehlt: {pfad}",
     "ng_nicht_drin": "Dump Forge meldet Erfolg, im Abbild liegt aber ampr-emu-ng {fassung}",
@@ -1246,7 +1256,12 @@ def _ausfuehren(werkzeug: str, argumente: "list[str]", ziel: str, *, zeile: "_Ze
     if ergebnis is not None and "Err" in ergebnis:
         raise wz.Fehler(str(ergebnis["Err"]))
     if rc != 0:
-        raise wz.Fehler(_fehlertext(aus))
+        text = _fehlertext(aus)
+        if ergebnis is None and not any(z.lstrip().startswith("ps5-dump-forge:") for z in str(aus).splitlines()):
+            # Kein Fehlersatz, kein Ergebnis: Forge starb (Virenscanner, Speicher, Absturz). Bis zum 30.12.2026 stand die letzte
+            # gewoehnliche Protokollzeile als Fehler da (Gesamtpruefung).
+            text = EIGENE_SAETZE["beendet"].format(rc=rc, zeilen="-" if text == EIGENE_SAETZE["ohne_text"] else text)
+        raise wz.Fehler(text)
     if ergebnis is None or not isinstance(ergebnis.get("Ok"), dict):
         raise wz.Fehler(EIGENE_SAETZE["kein_ergebnis"].format(grund=_fehlertext(aus)))
     ok = ergebnis["Ok"]

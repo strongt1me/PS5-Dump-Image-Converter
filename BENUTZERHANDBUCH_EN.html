@@ -577,7 +577,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   it. OnionHEN 0.9.0 is bundled. According to the notes of the newer 1.0.0 series, plugins built with the older
   plugin SDK (v0.0.1/v0.0.2) no longer start there &ndash; DPI&nbsp;v2 is built that way and so only runs under OnionHEN
   0.9.0 (not measured on the console).
-  PS4Mount (gasb07, bundled: 0.8.0) plays PS4 fake PKGs directly from a USB drive, without installing them on the
+  PS4Mount (gasb07, bundled: 0.8.1) plays PS4 fake PKGs directly from a USB drive, without installing them on the
   console: The PKG files (game, update, add-ons) belong in the main folder of an
   exFAT drive; PS4Mount does not move them but searches for them in the main folder and in the folders listed in the settings of
   its web interface (the <code>ps4</code> folder is always searched). After sending (to the ELF loader), the games appear on the home screen. Its
@@ -587,15 +587,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   otherwise the games do not start. According to the author, it runs on any firmware with fake PKG support (tested on 13.20;
   below 6.00 it registers each game individually); several drives connected at the same time
   can slow down the console's interface.
-  NeoEnabler (gasb07, bundled: 0.8.1) starts PS4 games on the PS5 in PS4 Pro mode, according to the author up to
+  NeoEnabler (gasb07, bundled: 0.9.1) starts PS4 games on the PS5 in PS4 Pro mode, according to the author up to
   native 4K, but only for the games it brings patches for. It requires <strong>ps-patch-system</strong>:
   Load it first after every start of the console and then send NeoEnabler (to the
   ELF loader). At startup, NeoEnabler loads its game patches from the author's project on GitHub and enters them into
   the files of ps-patch-system; before that, it backs these up under <code>/data/neo-enabler/xml-backup</code>. On
   its web interface (port&nbsp;8765, no login, so not on a network you do not control; on the console also in the
-  <em>Media</em> row) you choose the patch per game. The 8 GiB mode (<em>8GB Mode</em>) that some patches need is, according to the messages of NeoEnabler 0.8.1,
-  intended only for firmware 13.20 and 13.60 (10.01, 12.02, 12.20, 12.70 and 13.00 experimental) and requires a validated
-  launch hook for the memory; it is off by default.
+  <em>Media</em> row) you choose the patch per game. The 8 GiB mode (<em>8GB Mode</em>) that some patches need is, according to the author (version 0.9.1),
+  intended for firmware 13.20 and 13.60; other versions from 1.00 to 13.60 and 14.42 count as experimental, the remaining 14.xx do not work. It requires a validated
+  launch hook for the memory; it is off by default. Since 0.9.1, <em>GPU Boost</em> and <em>CPU Boost</em> are on by default on firmware 13.20 and 13.60,
+  on the first start even if you had turned them off; you turn them off in the web interface. Restart the console before you switch to 0.9.1.
   Since 3&nbsp;December 2026, further payloads from itsPLK's mirror are included; four of them have a row of their own.
   Disk Space Analyzer (port&nbsp;8833) shows what uses how much storage and uninstalls games, updates and add-ons; from a PC
   it only shows its page once <em>Remote Management</em> is turned on in its settings on the console (off by default).
@@ -684,7 +685,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   bundled tool's author for the latest release &ndash;
   the payloads in the folder <code>helloworld</code>, the WebKit Autoloader,
   AMPR&nbsp;EMU and the engines (MkPFS, UFS2Tool, LibProsperoPkg, OrbisPkgTool,
-  PS5-PKG-Tool, Dump Forge (command line), PS5 Wee Tools, 7-Zip). This is the only query for new versions of the tools – apart from the automatic search for new NG versions at startup (on by default, can be turned off under SETTINGS, see Section 11.1); without
+  PS5-PKG-Tool, Dump Forge (command line), PS5 Wee Tools, 7-Zip). This is the only query for new versions of the tools – apart from the automatic search for new NG versions at startup (on by default, can be turned off under SETTINGS, see Section 11.1) and the <em>WebKit Autoloader</em> page, which checks for its latest version when opened (Section 14.10); without
   the button, the program otherwise asks nowhere for new tools. Separate from this is the online lookup of missing game data (<em>Look up missing metadata online</em> under SETTINGS; on by default under Windows and Linux). For each tool the list shows the
   bundled and the latest version and a verdict: <em>New version</em>
   (can be ticked), <em>Up to date</em>, <em>Bundled is newer</em> (for example a
@@ -739,7 +740,8 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     (<code>.pkg</code>, <code>.fpkg</code>) &ndash; <em>Add folder…</em>,
     <em>Remove</em>, <em>Rescan</em>. If a registered folder
     is itself a dump folder, it is the one hit; its contents are not
-    searched. A new search ends one that is still running.</li>
+    searched. A new search ends one that is still running. In a low window the row is
+    collapsed once folders are registered; the button <em>Folders</em> next to the search opens it.</li>
     <li><strong>PS5</strong> finds the console itself and shows what is
     on it: the <em>backups</em> in the usual storage locations &ndash;
     internal, on USB drives and on the M.2 expansion &ndash; and
@@ -923,7 +925,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   </div>
   <p><strong>What the app on the console contributes.</strong> Which game is running and
   some marks (such as DLC or an unfinished installation) come from the app <em>PS5 Cooling &amp; System
-  Center</em> on the console (port&nbsp;8086), and it also closes the game. Version 2.17.6 is included with the program. If it does not answer, these marks and
+  Center</em> on the console (port&nbsp;8086), and it also closes the game. Version 2.17.7 is included with the program. If it does not answer, these marks and
   <em>Close game</em> are missing; everything else works without it. Starting, moving,
   deleting, mounting and unmounting on the console are done in the app itself
   (<em>5.&nbsp;Cooling &amp; System Center - Pro</em>).</p>
@@ -1101,7 +1103,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   <h3>3.5 Before the start, after an error and when naming</h3>
   <p><strong>Pre-check.</strong> Before the start, the program goes through the game folder once and reports <em>all</em> findings at the same time; the affected paths are in the log. For an exFAT image, names outside ASCII, symbolic links, invalid characters and names that differ only in upper and lower case are <em>errors</em> – the writer would reject them only after copying. For <code>.ffpkg</code>, <code>.ffpfs</code> and <code>.ffpfsc</code>, names outside ASCII and names that differ only in upper and lower case are a warning; there it is not proven. There are also warnings for paths deeper than 32 folder levels and for an output name over 63 bytes (for <code>.ffpfsc</code> 58) that might no longer fit after the ShadowMount+ mount path; this has not been measured on the console. A FAT32 target is also an error if a file is over 4&nbsp;GiB. Batch conversion checks only the output names; the name probe reads for 5 seconds at most; what remains unread afterwards is named in the log. A probe that itself fails never prevents the start.</p>
   <p><strong>Output name by template.</strong> By default the result is named like the source. Under <strong>SETTINGS</strong>, section <em>OUTPUT NAME</em>, you build the name from the details of the game, for example <code>{title} [{title_id}] v{version}</code> (<em>Astro Bot [PPSA01234] v1.0.0</em>). The parts are <code>{name}</code> (name of the source), <code>{title}</code>, <code>{title_id}</code>, <code>{version}</code>, <code>{region}</code>, <code>{fw}</code> (minimum firmware) and <code>{pack}</code> (zstd or lz4, empty for a game without an asset pack); each at most once, and at least <code>{name}</code>, <code>{title}</code> or <code>{title_id}</code> must appear. The example list and the preview show the name of a sample game for each format, with the bytes against the length limit; <em>Default</em> resets to <code>{name}</code>. A usable template is saved immediately; for an unusable one the reason is shown and the last saved one stays in effect. A generated name is cut to the maximum length of the format (first <code>{version}</code> is dropped if even the rest without the title is too long, then the title is cut, finally the whole name; if neither the title nor the title ID would remain recognizable, the source name is used) and made suitable for Windows (no dot or space at the end; a reserved device name such as <code>AUX</code> gets an underscore). If the name matches an existing file, the program asks as usual whether to replace it; in batch conversion, a result of the same run with the same name is skipped. The template applies to every target format, <code>.ffpkg</code> included. With a package (<code>.pkg</code>) as the source, <code>{name}</code> stands for the game title without the Title ID; if two sources of the same batch conversion would end up with the same name, the package keeps its Title ID in square brackets. If a file of the same name from an earlier run is already in the target, for example the other regional version of the same title, the question before overwriting names the Title IDs of the existing file and of the source, as far as they can be read, and warns when it is a different game; “No” is then preselected. The template also applies on the <strong>PKG / FPKG</strong> page; only the folder written by Extract is always named <em>Title [PPSA…]</em> there. If the details of the game are missing, the name of the source stays. On the command line, <code>--ausgabename VORLAGE</code> takes precedence over the setting.</p>
-  <p><strong>Leftovers after an error.</strong> If a single run has failed or was cancelled, a card shows what was left behind: the unfinished result and, next to it, <code>.teil</code>, <code>.neu</code>, <code>.part</code> and <code>.partial</code> files, with sizes. Nothing is removed unless you ask for it. The source itself, a folder around it and a folder inside it are protected twice (when offering and when removing). On the command line it stays with the log; in batch conversion this check does not exist. When the unpacked game folder is moved into the target (for example in Task 2 to dump folder), <code>sce_sys</code> and, at the very end, <code>eboot.bin</code> are handled, so that an aborted half folder does not look like a game.</p>
+  <p><strong>Leftovers after an error.</strong> If a single run has failed or was cancelled, a card shows what was left behind: the unfinished result and, next to it, <code>.teil</code>, <code>.neu</code>, <code>.part</code> and <code>.partial</code> files, with sizes. An image that the check at the end rejects gets the ending <code>.unfertig</code> (unfinished), in batch conversion and on the command line too – so nobody takes it for a finished result. Nothing is removed unless you ask for it. The source itself, a folder around it and a folder inside it are protected twice (when offering and when removing). On the command line it stays with the log; in batch conversion this check does not exist. When the unpacked game folder is moved into the target (for example in Task 2 to dump folder), <code>sce_sys</code> and, at the very end, <code>eboot.bin</code> are handled, so that an aborted half folder does not look like a game.</p>
   <p><strong>Delete the source after success.</strong> With the checkbox <em>Delete the source after success</em> in the path card (on the command line <code>--quelle-loeschen</code>) the program deletes the source as soon as the result is finished and verified – <strong>permanently, not to the recycle bin</strong>. Before the start it asks once more: <em>Yes</em> deletes after success, <em>No</em> converts and leaves the source in place, <em>Cancel</em> does not start. The checkbox applies only until the next program start. The source stays in place if the result is missing or empty, if the source has changed since the start, if result and source are the same path or one lies inside the other, and if the source is a drive, a user or system folder or a link; the run still counts as successful, and the reason is in the log. In batch conversion this applies to each source individually. If the source came from an archive, the archive is deleted.</p>
   <p><strong>Interrupted edit with Dump Forge.</strong> If an image is edited in place in Dump Forge and the edit is interrupted, the file <code>&lt;image&gt;.forge-undo</code> lies beside it, and Dump Forge does not convert the image in this state. If such an image is the source, the program asks right after <strong>START</strong> – before all checks – whether Dump Forge should restore it: <em>Yes</em> undoes the interrupted edit, removes the file beside it and checks the source again afterwards; with <em>No</em> everything stays as it is and nothing is converted. The batch conversion asks before the run, once per image, and not for images it skips anyway because they are already in the target format. On the <strong>PKG / FPKG</strong> page the question also comes before <em>Extract</em> and <em>Unpack to the PS5</em>; <em>Check</em> only looks and does not ask. As long as another program is using the image or it is still changing – for example because Dump Forge is still working on it in another window – the program does not restore it and names the reason. On the command line there is no question: with <code>--wiederherstellen</code> Dump Forge restores the image before the run; without the switch it is rejected with the reason and left unchanged. Only Dump Forge can restore; if its command-line tool is missing (folder <code>Dump-Forge-CLI</code>), the program does not use the image.</p>
   <p><strong>Language at startup.</strong> Without a saved choice the program follows the display language of the system; if it does not know that language, English applies. A language chosen with the language button always applies.</p>
@@ -1913,7 +1915,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the program then cleans up; when unpacking into the game folder, the
   whole set remains in place, and the run can be repeated.</p>
   <h3>11.5 Using Kraken Mount and Dump Forge</h3>
-    <p><strong>Using Kraken Mount.</strong> The file <code>kraken-mount_v0.6.4.elf</code> is in the <code>helloworld</code> folder and appears under <em>CONSOLE</em> in the table of <em>Console &amp; payloads</em> (row <em>Kraken Mount</em>, port&nbsp;8097, web interface). The steps come from the authors' instructions (version 0.5.1). Measured on the console: a .pkg built with Task&nbsp;7 could be mounted and started with Kraken Mount 0.3.1; other cases are untested.</p>
+    <p><strong>Using Kraken Mount.</strong> The file <code>kraken-mount_v0.6.5.elf</code> is in the <code>helloworld</code> folder and appears under <em>CONSOLE</em> in the table of <em>Console &amp; payloads</em> (row <em>Kraken Mount</em>, port&nbsp;8097, web interface). The steps come from the authors' instructions (version 0.5.1). Measured on the console: a .pkg built with Task&nbsp;7 could be mounted and started with Kraken Mount 0.3.1; other cases are untested.</p>
 <ol>
 <li>Stop ShadowMount+: Kraken Mount waits until ShadowMount+ is no longer running. Since version 0.4.0 Kraken Mount no longer needs kstuff to start &ndash; only a fake-signed game still needs kstuff loaded to start.</li>
 <li>Select the <em>Kraken Mount</em> row and press <em>Start selected</em> &ndash; the program sends the file to the ELF loader (port&nbsp;9021). By hand: <code>nc -w 3 &lt;PS5 address&gt; 9021 &lt; kraken-mount.elf</code>.</li>
@@ -2306,7 +2308,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     default action and target format for new jobs; <em>Open the output folder after a successful job</em>;
     the
     <strong>debug passcode</strong> – empty uses the tool’s default (32 zeros), otherwise exactly
-    32 printable ASCII characters. It applies to reading, checking and unpacking; a package built with a different passcode cannot be opened without it. Dump Forge always builds with the default passcode.</li>
+    32 printable ASCII characters. It applies to reading, checking and unpacking, and in Tasks 5 and 6 to a package that needs it; a package built with a different passcode cannot be opened without it. Dump Forge always builds with the default passcode.</li>
     <li><strong>Build</strong> (only for “Build package”; the settings for Dump Forge): compression level, full verification, leave out backport libraries and the number of worker cores.</li>
   </ul>
 
@@ -2873,12 +2875,16 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   are the image and the thanks to the author, below them the address of the console
   (the same as on the other pages &ndash; it is needed only for the
   installer), the choice of version, the three routes and a log
-  with a status line. Showing the page sends nothing over the network.</p>
+  with a status line. When the page is opened, the program checks on
+  GitHub whether the author has published a newer version (at most once an hour). If it is
+  missing, the program downloads its installer (2&nbsp;MB), checks it by SHA-256 and
+  preselects it. The status line and the log show what happens; without a network connection the
+  selection stays as it is. Nothing is sent to the console.</p>
   <p>Under <strong>Version</strong>, choose which version the three
-  routes work with. Several are included &ndash; from v0.4.0 to v0.9.0 &ndash;,
-  and the newest is preselected, marked <em>(latest)</em>. The program remembers
-  the choice. Below it is shown what is available for the selected version:
-  The installer is included, the two hosts (Windows program, Python script) are downloaded on the first start.
+  routes work with. Several are included &ndash; from v0.4.0 to v0.9.1 &ndash;,
+  and the newest is preselected, marked <em>(latest)</em>. If you choose an older one, the program remembers
+  it, and it stays selected even when a new version appears. With the newest, the selection moves along. Below it is shown what is available for the selected version:
+  The installer is present, the two hosts (Windows program, Python script) are downloaded on the first start.
   Once they are loaded, the line says that everything is present; if the installer is missing, the line names it. The
   version is taken from the file names in the folder &ndash; so it is exactly
   the one that is started or sent.</p>
@@ -2960,13 +2966,15 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
   the checksum does not match or the release does not exist, the host does not
   start. If the file is gone afterwards, the antivirus
   has usually removed it &ndash; allow it there if you trust
-  it. When a new version appears, the <strong>Updates</strong> button
-  downloads its files to
+  it. When a new version appears, the page fetches its installer by itself when
+  opened; the <strong>Updates</strong> button fetches all three files if the version is
+  still missing entirely. If the installer is already there, <strong>Start host</strong>
+  fetches the matching host. Everything goes to
   <code>Werkzeug-Updates\PS5 WebKit Autoloader</code> in the settings folder (on Windows
   <code>%APPDATA%\PS5ImageConverterPro</code>); you can also put an installer
   there yourself <strong>in addition</strong>. The older ones stay and remain
   selectable. The
-  program reads both folders when the page is built: the new version
+  program reads both folders every time the page is opened with the button: the new version
   then appears in the selection, the newest first (sorted
   by the numbers in the name: <em>0.10.0</em> comes after <em>0.9.0</em>). Nothing has to be changed
   for this. A file without a number in its name does not appear in the selection;

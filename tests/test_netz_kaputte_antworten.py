@@ -215,12 +215,10 @@ AUFRUFER_FAENGT_ALLES = {
     ("ps5_validator/utils/ps4pkg_updates.py", "_sony_oeffnen"),
     # Innerer Lader; ``_teil_laden`` darueber faengt HTTPException und wiederholt.
     ("ps5_validator/utils/ps5_updates.py", "_teil_einmal"),
-    # Netz-Klasse; ihre Aufrufer (``pruefen``, ``holen``) fangen Exception je Quelle bzw. Werkzeug.
-    ("ps5_validator/utils/werkzeug_updates.py", "abfragen"),
-    ("ps5_validator/utils/werkzeug_updates.py", "laden"),
-    ("ps5_validator/utils/werkzeug_updates.py", "bytes"),
-    # Aufrufer: webseite_abfragen im Faden der Seite "Y2JB Updater" (try/except Exception -> Meldung mit dem Grund der Schnittstelle)
-    ("ps5_validator/utils/werkzeug_updates.py", "_webseite"),
+    # Netz-Klasse: seit 30.12.2026 oeffnet nur noch ``_offen`` (Abbruch waehrend des Wartens). Alle Aufrufer von ``abfragen``,
+    # ``webseite_abfragen``, ``laden`` und ``bytes`` fangen Exception: je Quelle bzw. Werkzeug (``pruefen``, ``holen``), beim
+    # WebKit-Host oder in ihrem Faden (Seiten "Y2JB Updater" und "WebKit Autoloader").
+    ("ps5_validator/utils/werkzeug_updates.py", "_offen"),
 }
 _ALLES = {"Exception", "BaseException", "HTTPException", "<bare>"}
 

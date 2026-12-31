@@ -515,8 +515,16 @@ class FehlergrundTests(unittest.TestCase):
         start_zeile, knoten = treffer[0]
         meldung = zeilen_von(methode, "_fehlergrund_ermitteln")
         self.assertTrue(meldung)
-        self.assertLess(start_zeile, min(meldung),
+        self.assertLess(start_zeile, max(meldung),
                         "Die Messung startet erst nach der Fehlermeldung.")
+        # Seit dem 30.12.2026 gibt es davor eine zweite Meldung (das Entpacken eines ZIP scheitert). Sie darf keinen Messwert der
+        # vorigen Aufgabe nennen: STARTEN leert ihn.
+        if min(meldung) < start_zeile:
+            starten = next(k for k in ast.walk(baum) if isinstance(k, ast.FunctionDef) and k.name == "_launch_task")
+            geleert = [k for k in ast.walk(starten) if isinstance(k, ast.Assign) and isinstance(k.value, ast.Constant)
+                       and k.value.value is None and any(isinstance(z, ast.Attribute) and z.attr == "_speicher_tiefpunkt_mb"
+                                                         for z in k.targets)]
+            self.assertTrue(geleert, "Die fruehe Fehlermeldung nennt den Arbeitsspeicher der vorigen Aufgabe.")
 
     # -- MemoryError traegt keinen Text -----------------------------------
     #
@@ -639,21 +647,26 @@ class QuellgroesseMeldetUndBrichtAbTests(unittest.TestCase):
                         "die Stillstand-Uhr sieht nur die.")
 
     def test_der_abbruch_greift_mitten_im_vermessen(self):
-        import threading
-        import time
-
         app = self._app()
         app.is_running = True
         ganz = app._quellgroesse_mit_meldung(str(HAUPTDATEI.parent))
 
+        # Unterwegs, nicht nach einer festen Zeit: Unter Linux war der ganze Ordner in 0,3 s schon gezaehlt.
         app.is_running = True
+        gefragt = []
+        echt = app._get_path_size
 
-        def _stoppen():
-            time.sleep(0.3)
-            app.is_running = False
+        def _mit_klick(pfad, progress_cb=None, cancel_check=None):
+            def _abbruch():
+                gefragt.append(1)
+                if len(gefragt) == 3:
+                    app.is_running = False                  # der Klick auf ABBRECHEN
+                return cancel_check()
+            return echt(pfad, progress_cb=progress_cb, cancel_check=_abbruch)
 
-        threading.Thread(target=_stoppen, daemon=True).start()
+        app._get_path_size = _mit_klick
         teil = app._quellgroesse_mit_meldung(str(HAUPTDATEI.parent))
+        self.assertGreaterEqual(len(gefragt), 3)
         self.assertLess(teil, ganz,
                         "Der Abbruch wirkte nicht - der Lauf zaehlte zu Ende.")
 

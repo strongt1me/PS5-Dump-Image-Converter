@@ -83,6 +83,7 @@ class _Stub:
     # Der Riegel aller Index-Baustellen (``test_ampr_assets.AlleBaustellenTests``): echt, nur die Rueckfrage ist ersetzt.
     _AMPR_ASSET_DATEIEN = APP.PS5ConverterGUI._AMPR_ASSET_DATEIEN
     _AMPR_ASSET_ENDUNG = APP.PS5ConverterGUI._AMPR_ASSET_ENDUNG
+    _AMPR_ASSET_VORSILBE = APP.PS5ConverterGUI._AMPR_ASSET_VORSILBE
     _ist_ampr_asset_datei = classmethod(APP.PS5ConverterGUI._ist_ampr_asset_datei.__func__)
     _ampr_asset_pack_vorhanden = APP.PS5ConverterGUI._ampr_asset_pack_vorhanden
     _ampr_index_neubau_erlaubt = APP.PS5ConverterGUI._ampr_index_neubau_erlaubt

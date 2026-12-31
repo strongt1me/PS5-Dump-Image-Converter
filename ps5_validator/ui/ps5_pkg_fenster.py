@@ -59,6 +59,7 @@ from ps5_validator.ui import pkg_einbau_karte as einbau_ui
 from ps5_validator.ui import ps5_pkg_optionen as optionen_ui
 from ps5_validator.ui import pkg_datei_browser as browser_ui
 from ps5_validator.ui import spiel_detail_fenster as detail_ui
+from ps5_validator.ui import umwandeln_stand
 
 logger = logging.getLogger("PS5Converter.ui.ps5_pkg_fenster")
 
@@ -490,7 +491,7 @@ class Ps5PkgFenster:
         self.auftrag_var = tk.StringVar(value=t("ps5pkg.job_ready"))
 
         #: Fuer ``eng_setzen``: (Teil, "grid"/"pack", Abstand oben/unten normal, auf einem sehr niedrigen Bildschirm).
-        self._knapp = False
+        self._knapp = self._engste = False
         self._abstaende: "list[tuple]" = []
         # Statuszeile und Knopfleiste unten (zuerst packen - sonst quetscht sie die Mindesthoehe weg)
         # Wie bei den Aufgaben 1 bis 6 (``status_label``, ``telemetry_label``): der Text rechts unten, kursiv, darunter klein, was
@@ -545,11 +546,14 @@ class Ps5PkgFenster:
     def eng_setzen(self, stufe: int) -> None:
         """Sehr niedriger Bildschirm (Stufe 2, siehe ``pkg_fpkg_seite``): Die Abschnitte ruecken zusammen, das Protokoll
         verlangt nur noch zwei Zeilen und der Hinweis zum Zielformat darf breiter umbrechen - sonst verschwand das Protokoll
-        unter dem Rand (1080p bei 150 %)."""
-        knapp = stufe >= 2
-        if knapp == self._knapp:
+        unter dem Rand (1080p bei 150 %). Stufe 3: dazu der Hinweis zum Zielformat in einer Zeile, und die Haken teilen sich die
+        Zeilen (:meth:`_haken_anordnen`)."""
+        knapp, engste = stufe >= 2, stufe >= 3
+        if (knapp, engste) == (self._knapp, self._engste):
             return
-        self._knapp = knapp
+        self._knapp, self._engste = knapp, engste
+        self.einbau.hinweis_einzeilig_setzen(engste)
+        self.paket_playgo.configure(font=(self.F, 1) if engste else (self.F, self.pt(9), "bold"))      # ist immer leer
         for teil, art, normal, eng in self._abstaende:
             weg = not teil.winfo_manager()                      # ausgeblendet (``rest_zeigen``): danach wieder herausnehmen
             getattr(teil, art + "_configure")(pady=eng if knapp else normal)
@@ -1330,7 +1334,7 @@ class Ps5PkgFenster:
         self._exfat_lauf(
             self._exfat_edit_unpack_status,
             lambda abbruch, zeile: ew.exfat_entpacken(self._wurzeln(), quelle, ordner, zeile, abbruch, t=self.t),
-            self.t("ps5pkg.exfat_edit_ok_unpack", pfad=ordner))
+            self.t("ps5pkg.exfat_edit_ok_unpack", pfad=ordner), schreibt=ordner, liest=quelle)
 
     @staticmethod
     def _exfat_fehlertext(ausgabe: str, grenze: int = 400) -> str:
@@ -1347,7 +1351,8 @@ class Ps5PkgFenster:
             return "… " + text[-grenze:].lstrip()
         return text[:grenze].rstrip() + " …"
 
-    def _exfat_lauf(self, status: "tk.Label", arbeit: Callable[..., "tuple[bool, str]"], erfolg: str) -> None:
+    def _exfat_lauf(self, status: "tk.Label", arbeit: Callable[..., "tuple[bool, str]"], erfolg: str, *,
+                    schreibt: str = "", liest: str = "") -> None:
         """Fuehrt ``arbeit(abbruch, zeile)`` in einem Faden aus und zeigt das Ergebnis in ``status`` (Gesamtpruefung 03.12.2026, PF-4).
 
         Vorher lief MkPFS im Bedienfaden: Das Fenster stand bei einem grossen Abbild minutenlang still (Windows meldete "reagiert
@@ -1355,10 +1360,14 @@ class Ps5PkgFenster:
         Status, und das Schliessen des Fensters beendet den Lauf samt MkPFS-Prozess. Ein zweiter Lauf wird abgewiesen, solange einer geht.
 
         Eigenstaendig: auch fuer :class:`pkg_extras_fenster.PkgExtras`, das nur ``g``, ``t``, ``c``, ``F``, ``M``, ``pt`` und ``win`` kennt.
+        ``schreibt`` und ``liest`` nennen, woran der Lauf arbeitet: Was gerade woanders in Arbeit ist, wird nicht ueberschrieben, und
+        umgekehrt sieht es das uebrige Programm (30.12.2026).
         """
         rot = self.c.get("fg_error", "red")
         if getattr(self, "_exfat_lauf_aktiv", False):
             status.configure(text=self.t("ps5pkg.exfat_edit_err_busy"), fg=rot)
+            return
+        if schreibt and self.g._ordner_in_arbeit_melden(schreibt, self.win):
             return
         self._exfat_lauf_aktiv = True
         status.configure(text="…", fg=self.c["fg_secondary"])
@@ -1395,6 +1404,8 @@ class Ps5PkgFenster:
         faden = threading.Thread(target=_faden, name="exfat-bearbeiten", daemon=True)
         from ps5_validator.utils import exfat_werkzeuge as _ew
         _ew.faden_anmelden(faden)           # der Abbau des Programms wartet auf ihn (TK3-1)
+        if schreibt or liest:
+            self.g._werkzeug_orte_merken(faden, schreibt=[schreibt], liest=[liest])
         faden.start()
 
         def _abfragen() -> None:
@@ -1444,7 +1455,7 @@ class Ps5PkgFenster:
         self._exfat_lauf(
             self._exfat_edit_pack_status,
             lambda abbruch, zeile: ew.exfat_aufbauen(self._wurzeln(), ordner, ziel, zeile, abbruch, _befund_text, t=self.t),
-            self.t("ps5pkg.exfat_edit_ok_pack", pfad=ziel))
+            self.t("ps5pkg.exfat_edit_ok_pack", pfad=ziel), schreibt=ziel, liest=ordner)
 
     # -- FFPKG-Metadaten reparieren (Nr. 4) --
     def _ffpkg_rep_waehlen(self) -> None:
@@ -2265,10 +2276,10 @@ class Ps5PkgFenster:
         try:
             if konsole:
                 self.ziel_reihe.pack_forget()
-                self.fern_reihe.pack(fill="x", pady=(10, 0), after=self.aktion_reihe)
+                self.fern_reihe.pack(fill="x", pady=(0 if self._knapp else 10, 0), after=self.aktion_reihe)
             else:
                 self.fern_reihe.pack_forget()
-                self.ziel_reihe.pack(fill="x", pady=(10, 0), after=self.aktion_reihe)
+                self.ziel_reihe.pack(fill="x", pady=(0 if self._knapp else 10, 0), after=self.aktion_reihe)
             # "Vorhandenes ueberschreiben" gehoert zum Zielordner auf dem PC; die uebrigen Haken ruecken zusammen.
             self._ueberschreiben_zeigen = not konsole
             # Noch nicht angezeigt (Breite 1): eine Spalte; das erste <Configure> beim Anzeigen verteilt sie auf die wirkliche Breite.
@@ -3671,13 +3682,18 @@ class Ps5PkgFenster:
                 self._z["prozent"] = float(prozent)
                 self._z["schritt_text"] = datei
 
+        self.g._ergebnis_warnung_merken(info.pfad, False)
+
+        def geblieben(namen: "list[str]") -> None:
+            self._melden(self.t("pkgquelle.namen_geblieben", n=len(namen), beispiele=", ".join(namen[:3])))
+            self.g._ergebnis_warnung_merken(info.pfad, True)    # falsche Namen im Ergebnis: das Paket bleibt liegen
+
         try:
             schluss = wz.extrahieren(self._werkzeug(), info.pfad, ziel, passcode=self._passcode(),
                                      zeile=self._melden, fortschritt=fortschritt,
                                      abbruch=lambda: self._abbruch, popen_extra=self._popen_extra(),
                                      platz_pruefen=lambda gesamt: self._platz_fuer_entpacken(ziel, gesamt),
-                                     namen_geblieben=lambda namen: self._melden(self.t(
-                                         "pkgquelle.namen_geblieben", n=len(namen), beispiele=", ".join(namen[:3]))))
+                                     namen_geblieben=geblieben)
             ende = {"ok": True, "text": schluss, "ausgabe": ziel}
         except wz.Fehler as exc:
             ende = self._ende_bei_fehler(exc)
@@ -3817,6 +3833,7 @@ class Ps5PkgFenster:
             war = bool(var.get())
             var.set(False)
         try:
+            u["vorher"] = umwandeln_stand.merken(g)    # der Stand von UMWANDELN; ``_uebergabe_zurueckgeben`` stellt ihn wieder her
             # Beim Umschalten steht in Aufgabe 1 noch ihre alte (oder keine) Quelle. Die Haken PlayGo und DLC EMU, die Seite 7 fuer dieses
             # Spiel gesetzt und eben noch als Einbau angekuendigt hat, galten dabei als Rest des vorigen Spiels: Aufgabe 1 nahm sie
             # zurueck und fragte gleich danach "PlayGo einschalten?" (gemessen 17.12.2026 an Sniper Ghost Warrior Contracts 2).
@@ -3849,16 +3866,29 @@ class Ps5PkgFenster:
             return False
         u["faden"] = faden
         u["gesehen"] = True
+        g._format_gewaehlt = ""                        # was ab jetzt gewaehlt wird, gilt dem naechsten Lauf
+        u["gesetzt"] = {"quelle": str(g.source_path.get()), "ziel": str(g.dest_path.get())}
         if u.get("abgebrochen"):                       # ABBRECHEN, waehrend Aufgabe 1 noch nachfragte
             g._kill_task()
         return True
+
+    def _uebergabe_zurueckgeben(self, u: dict, *, aufgabe_lassen: bool = False) -> None:
+        """Gibt UMWANDELN nach der Uebergabe seinen Stand zurueck: Aufgabe, QUELLE, ZIEL, Zielformat und Sammelliste.
+
+        Bis zum 30.12.2026 blieb dort der Stand der Uebergabe stehen: der schon entfernte Arbeitsordner als QUELLE, der Zielordner der
+        Seite 7 als ZIEL. Was der Anwender waehrend des Laufs selbst gewaehlt hat, gilt weiter (``umwandeln_stand.herstellen``).
+        Nach einem Fehlschlag (``aufgabe_lassen``) bleibt Aufgabe 1 gewaehlt - ihr Protokoll nennt den Grund."""
+        if u.get("vorher"):
+            umwandeln_stand.herstellen(self.g, u["vorher"], u.get("gesetzt"), "pack_folder", aufgabe_lassen=aufgabe_lassen)
 
     def _uebergabe_nicht_begonnen(self) -> None:
         """Aufgabe 1 hat gar nicht angefangen (Rueckfrage verneint, Pruefung gescheitert, Start abgewiesen): sagen und aufraeumen.
 
         Die Quelle bleibt in jedem Fall liegen - "Quelle nach Erfolg loeschen" gilt nur nach einem eigenen, gelungenen Lauf."""
-        abgebrochen = bool((self._uebergabe or {}).get("abgebrochen"))
+        u = self._uebergabe or {}
+        abgebrochen = bool(u.get("abgebrochen"))
         self._uebergabe = None
+        self._uebergabe_zurueckgeben(u)
         self.datei_var.set("")
         self._status(self.t("ps5pkg.status_idle"))
         self.auftrag_var.set(self.t("ps4pkg.status_cancelled" if abgebrochen else "ps5pkg.job_failed"))
@@ -4247,6 +4277,8 @@ class Ps5PkgFenster:
                 return
             self._abbruch_ergebnis_wegraeumen(u)
             self._uebergabe = None
+            if eigener:
+                self._uebergabe_zurueckgeben(u)
             self.datei_var.set("")
             self._status(self.t("ps5pkg.status_idle"))
             self.auftrag_var.set(self.t("ps4pkg.status_cancelled"))
@@ -4259,6 +4291,8 @@ class Ps5PkgFenster:
             return                        # Aufgabe 1 raeumt noch auf - erst danach den Arbeitsordner entfernen
         ok = eigener and bool(u["gesehen"]) and bool(getattr(self.g, "_last_task_ok", False))
         self._uebergabe = None
+        if eigener:
+            self._uebergabe_zurueckgeben(u, aufgabe_lassen=not ok)
         self.datei_var.set("")
         self._status(self.t("ps5pkg.status_idle"))
         if ok:
@@ -4349,16 +4383,28 @@ class Ps5PkgFenster:
             return
         try:
             spalten = self._haken_spalten(sichtbar, breite)
-            ort = tuple(tuple(s) for s in spalten)
+            allein = ""
+            if self._engste and len(spalten) == 1:      # niedrigster Bildschirm: die langen links, die kurzen rechts
+                nach_laenge = sorted(sichtbar, key=lambda n: -int(haken[n].winfo_reqwidth()))
+                dicht = self._haken_spalten(nach_laenge, breite)
+                if len(dicht) == 1 and len(nach_laenge) > 2:        # (fr, it) der laengste bekommt eine Zeile fuer sich
+                    rest = self._haken_spalten(nach_laenge[1:], breite)
+                    if len(rest) > 1:
+                        allein, dicht = nach_laenge[0], rest
+                spalten = [sorted(s, key=sichtbar.index) for s in dicht]
+            ort = (allein, *(tuple(s) for s in spalten))
             if ort == getattr(self, "_haken_ort", None):
                 return
             self._haken_ort = ort
             for name, h in haken.items():
                 if name not in sichtbar:
                     h.grid_remove()
+            if allein:
+                haken[allein].grid(row=0, column=0, columnspan=len(spalten), sticky="w", padx=0, pady=0)
             for spalte, namen in enumerate(spalten):
-                for zeile, name in enumerate(namen):
-                    haken[name].grid(row=zeile, column=spalte, sticky="w", padx=(self.HAKEN_ABSTAND if spalte else 0, 0),
+                for zeile, name in enumerate(namen, 1 if allein else 0):
+                    haken[name].grid(row=zeile, column=spalte, columnspan=1, sticky="w",
+                                     padx=(self.HAKEN_ABSTAND if spalte else 0, 0),
                                      pady=((1 if self._knapp else 6) if zeile else 0, 0))
         except tk.TclError as exc:
             logger.debug("Haken nicht anordenbar: %s", exc)

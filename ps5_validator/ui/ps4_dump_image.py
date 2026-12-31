@@ -181,7 +181,14 @@ class Ps4DumpImageFenster:
     # ------------------------------------------------------------------
     def eng_setzen(self, stufe: int) -> None:
         """Sehr niedriger Bildschirm (Stufe 2, siehe ``pkg_fpkg_seite``): Die Abschnitte ruecken zusammen, damit das Protokoll
-        darunter sichtbar bleibt (1080p bei 150 %)."""
+        darunter sichtbar bleibt (1080p bei 150 %). Stufe 3: Dazu zeigt die Spieleliste zwei Zeilen weniger (sie rollt),
+        und Format, Stufe, Worker und Einbau ruecken zusammen - es, fr und it brachen sonst wegen weniger Pixel um."""
+        zeilen = 2 if stufe >= 3 else 4
+        if int(str(self.liste.cget("height"))) != zeilen:
+            self.liste.configure(height=zeilen)
+            self.format_box.configure(width=min(20, max(map(len, self._formate.values())) + 1) if stufe >= 3 else 20)
+            self.einstell.abstand_setzen(10 if stufe >= 3 else 24, 10)
+            self.playgo_hinweis.configure(font=(self.F, 1) if stufe >= 3 else (self.F, self.pt(9), "bold"))      # ist immer leer
         knapp = stufe >= 2
         if knapp == self._knapp:
             return
@@ -320,6 +327,7 @@ class Ps4DumpImageFenster:
         # Aufgabe 1: je eine Spalte mit kleiner Fettschrift ueber dem Feld. Bei der Mindestbreite bricht die Zeile um.
         einstell = raster.FlussZeile(konf, g._bibliothek_zeichner(), grund="bg_main", abstand=(24, 10))
         mit_abstand(einstell, (14, 0), (4, 0), fill="x", padx=0)
+        self.einstell = einstell
 
         def spalte(titel: str) -> tk.Frame:
             rahmen = tk.Frame(einstell, bg=c["bg_main"])

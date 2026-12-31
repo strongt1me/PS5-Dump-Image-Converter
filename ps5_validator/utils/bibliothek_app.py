@@ -402,6 +402,7 @@ class KopfKarte(tk.Frame):
         self._gemalt: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._nach: str | None = None
         self._ids: dict[str, int] = {}
+        self._raender, self._kompakt = (oben, aussen + z.px(6)), False
         self._kopf_bauen()
         self.titel_feld, self.unter_feld = KopfText(self, "titel"), KopfText(self, "unter")
         self.bind("<Configure>", self._groesse, add="+")
@@ -424,15 +425,61 @@ class KopfKarte(tk.Frame):
         self._ids["unter"] = c.create_text(x, y + titel_h + z.px(2), text=self._unter, anchor="nw", fill=GEDAEMPFT,
                                            font=z.schrift_angabe("kopf_unter"))
 
+    def kompakt_setzen(self, an: bool) -> None:
+        """Fuer niedrige Fenster: ohne Abzeichen, Titel und Zaehlzeile nebeneinander, schmale Raender oben und unten."""
+        if bool(an) == self._kompakt:
+            return
+        self._kompakt = bool(an)
+        z, c = self._z, self.kopf
+        rand = self._raender[1 if an else 0]
+        try:
+            c.configure(height=z.zeilenhoehe("kopf_titel") + z.px(12) if an else self._kopf_hoehe + z.px(18))
+            c.itemconfigure(self._ids["abzeichen"], state="hidden" if an else "normal")
+            c.pack_configure(pady=(rand, 0))
+            self.inhalt.pack_configure(pady=(0, rand))
+            self._schrift_setzen()
+        except tk.TclError:
+            pass
+        self._groesse()
+
+    def _schrift_setzen(self) -> None:
+        """Titel und Zaehlzeile an ihren Platz: untereinander neben dem Abzeichen, kompakt in einer Zeile."""
+        z, c = self._z, self.kopf
+        titel_h, unter_h = z.zeilenhoehe("kopf_titel"), z.zeilenhoehe("kopf_unter")
+        if self._kompakt:
+            c.coords(self._ids["titel"], 0, 0)
+            rechts = (c.bbox(self._ids["titel"]) or (0, 0, 0, 0))[2]
+            laenge = z.messen("kopf_unter", self._unter)
+            # Rechts laeuft das Bild in die Karte (44 % der Breite): Eine lange Zaehlzeile steht dann unter dem Titel.
+            darunter = c.winfo_width() > 1 and rechts + z.px(14) + laenge > 0.58 * c.winfo_width()
+            c.itemconfigure(self._ids["unter"], width=c.winfo_width() if darunter else 0)       # umbrechen statt abschneiden
+            if darunter:
+                c.coords(self._ids["unter"], 0, titel_h)
+            else:
+                c.coords(self._ids["unter"], rechts + z.px(14), max(0, titel_h - unter_h - z.px(3)))
+            unten = (c.bbox(self._ids["unter"]) or (0, 0, 0, 0))[3] if darunter else titel_h
+            hoehe = max(titel_h, unten) + z.px(12)
+            if int(str(c.cget("height"))) != hoehe:
+                c.configure(height=hoehe)
+        else:
+            x, y = z.px(48) + z.px(14), (self._kopf_hoehe - titel_h - z.px(2) - unter_h) // 2
+            c.itemconfigure(self._ids["unter"], width=max(0, c.winfo_width() - x))
+            c.coords(self._ids["titel"], x, y)
+            c.coords(self._ids["unter"], x, y + titel_h + z.px(2))
+
     def beschriften(self, titel: str | None = None, unter: str | None = None) -> None:
         """Setzt Titel und Zaehlzeile (``None`` laesst den Text, wie er ist)."""
         try:
             if titel is not None:
                 self._titel = titel
                 self.kopf.itemconfigure(self._ids["titel"], text=titel)
+                if self._kompakt:
+                    self._schrift_setzen()              # die Zaehlzeile steht rechts vom Titel
             if unter is not None:
                 self._unter = unter
                 self.kopf.itemconfigure(self._ids["unter"], text=unter)
+                if self._kompakt:
+                    self._schrift_setzen()              # eine lange steht darunter
         except (tk.TclError, KeyError):
             pass
 
@@ -485,6 +532,7 @@ class KopfKarte(tk.Frame):
         if (breite, hoehe) + band == self._gemalt:
             return
         self._gemalt = (breite, hoehe) + band
+        self._schrift_setzen()                          # haengt an der Breite
         self._foto = ImageTk.PhotoImage(self._z.kopf_bild(breite, hoehe, band, self._banner), master=self._z.wurzel)
         try:
             self._hintergrund.configure(image=self._foto)

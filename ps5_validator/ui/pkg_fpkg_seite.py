@@ -104,7 +104,7 @@ class PkgFpkgSeite:
         #: Die Hoehe des Fensters, bevor diese Seite es wachsen liess - darunter schrumpft es nicht (gp5 R12C-1).
         self._hoehe_vorher: "int | None" = None
         self._mindesthoehe_nach: "str | None" = None
-        #: Wie eng die Abstaende fuer einen niedrigen Bildschirm stehen (0 normal, 1 eng, 2 sehr eng), und die Rahmen in den
+        #: Wie eng die Abstaende fuer einen niedrigen Bildschirm stehen (0 normal, 1 eng, 2 sehr eng, 3 am engsten), und die Rahmen in den
         #: Karten, die das betrifft.
         self._eng = 0
         self._karten_innen: "list[tk.Frame]" = []
@@ -194,6 +194,7 @@ class PkgFpkgSeite:
         ordner = pw.Button(feld_zeile, text=t("ps5pkg.choose_folder"), command=self._ordner_waehlen, hoehe=36, fett=True)
         ordner.pack(side="left", padx=(8, 0))
         feld.bind("<Return>", lambda _e: self._quelle_eingegeben(), add="+")
+        feld.bind("<KP_Enter>", lambda _e: self._quelle_eingegeben(), add="+")
         self._hinweisfelder.append(hinweisfeld.Hinweisfeld(feld, self.quelle_var,
                                                            lambda: self.t("pkg_fpkg_seite.source_hint")))
         hinweis = tk.Label(zeile, text=self._hinweis_text, font=(F, pt(9)), bg=c["bg_main"],
@@ -256,7 +257,7 @@ class PkgFpkgSeite:
         return karte, innen
 
     #: Je Stufe (:meth:`_eng_setzen`): Polster in der Karte oben und unten.
-    _KARTEN_POLSTER = (30, 10, 2)
+    _KARTEN_POLSTER = (30, 10, 2, 0)
 
     def _karten_polster(self) -> int:
         return self._KARTEN_POLSTER[self._eng]
@@ -264,13 +265,17 @@ class PkgFpkgSeite:
     def _eng_setzen(self, eng: int) -> None:
         """Auf einem niedrigen Bildschirm ruecken die Teile zusammen, damit nichts unter den Rand faellt: Stufe 1 (1080p)
         Untertitel und Karte (64 px); Stufe 2 (1080p bei 150 %) dazu ohne Untertitel - den Bereich nennt auch die Zeile
-        unter dem Quellfeld - und ohne die Raender oben und unten (zusammen rund 130 px)."""
+        unter dem Quellfeld - und ohne die Raender oben und unten (zusammen rund 130 px); Stufe 3 (768 Zeilen bei 125 %, 1080p
+        bei 175 %) dazu ohne die Ueberschrift - die Aufgabe ist in der Seitenleiste markiert."""
         if eng == self._eng:
             return
         self._eng = eng
-        self._titel.grid_configure(pady=(0, 2) if eng == 2 else (6, 5))
-        self.inhalt.grid_configure(pady=(0, 0 if eng == 2 else 10))
-        if eng == 2:
+        self._titel.grid()
+        self._titel.grid_configure(pady=(0, 2) if eng >= 2 else (6, 5))
+        if eng >= 3:
+            self._titel.grid_remove()
+        self.inhalt.grid_configure(pady=(0, 0 if eng >= 2 else 10))
+        if eng >= 2:
             self._untertitel.grid_remove()
         else:
             self._untertitel.grid()
@@ -394,6 +399,9 @@ class PkgFpkgSeite:
     _HOEHE_REICHT = 1080
     #: Darunter (bei 125 %; 1080p oder 1200p mit 150 %) gilt die zweite, engste Stufe.
     _HOEHE_KNAPP = 960
+    #: Und darunter (bei 125 %; 768 Zeilen, oder 1080p mit 175 %) die dritte: STARTEN lag sonst bis zu 102 px unter dem Rand
+    #: (gemessen 30.12.2026).
+    _HOEHE_SEHR_KNAPP = 760
     #: Kleinster Faktor fuer diese beiden Hoehen: Der Bedarf schrumpft bei 100 % weniger als die Schrift (gemessen 16.12.2026:
     #: 946 px bei 1264 Breite, nicht 864) - auf 1280 x 1024 blieb vom Protokoll des PS4-Bereichs ein Punkt.
     _HOEHE_FAKTOR_MIN = 0.88
@@ -439,7 +447,8 @@ class PkgFpkgSeite:
             # kleiner, und das Fenster muss auf 1080p nicht die ganze Breite nehmen.
             faktor = float(root.tk.call("tk", "scaling")) / self._MASSE_BEI
             faktor_h = max(faktor, self._HOEHE_FAKTOR_MIN)
-            eng = sum(grenze < hoehe_ * faktor_h for hoehe_ in (self._HOEHE_REICHT, self._HOEHE_KNAPP))
+            eng = sum(grenze < hoehe_ * faktor_h for hoehe_ in (self._HOEHE_REICHT, self._HOEHE_KNAPP,
+                                                                         self._HOEHE_SEHR_KNAPP))
             self._eng_setzen(eng)
             for name in (ps4_dump_image.FENSTER_ATTRIBUT, ps5_pkg_fenster.FENSTER_ATTRIBUT):
                 fenster = getattr(g, name, None)            # auch ein inzwischen erst gebauter Bereich

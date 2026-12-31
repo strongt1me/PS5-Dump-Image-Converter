@@ -146,7 +146,7 @@ class QuelltextTests(unittest.TestCase):
 
     def test_im_fenster_nach_den_dateien_und_vor_den_bibliotheken(self) -> None:
         a = self.haupt.index("# ---- 2b) param.json")
-        self.assertLess(self.haupt.index("kandidaten(ordner)", self.haupt.index("def _backport_worker")), a)
+        self.assertLess(self.haupt.index("kandidaten(ordner, streng=True)", self.haupt.index("def _backport_worker")), a)
         self.assertLess(a, self.haupt.index("# ---- 3) Ersatzbibliotheken danebenlegen ----"))
 
 

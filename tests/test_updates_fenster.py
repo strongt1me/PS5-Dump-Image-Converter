@@ -366,6 +366,22 @@ class PruefenImFensterTests(FensterTestBasis):
         self.assertEqual("normal", str(f.pruefen_knopf.cget("state")))
 
 
+class StatuszeileTests(FensterTestBasis):
+
+    def test_die_statuszeile_folgt_der_sprache(self) -> None:
+        """Gesamtpruefung 30.12.2026: Nach einem Sprachwechsel stand das Ergebnis weiter in der alten Sprache da."""
+        fenster = self.oeffnen(automatisch=False)
+        fenster._status("updates.status_geholt", anzahl=3)
+        deutsch = str(fenster.status_zeile.cget("text"))
+        self.app._current_language = "en"
+        try:
+            fenster.sprache_nachziehen()
+            self.assertEqual(self.app._t("updates.status_geholt", anzahl=3), str(fenster.status_zeile.cget("text")))
+            self.assertNotEqual(deutsch, str(fenster.status_zeile.cget("text")))
+        finally:
+            self.app._current_language = "de"
+
+
 class AuswahlUndHolenTests(FensterTestBasis):
 
     def test_ankreuzen_zaehlt_und_beschriftet_den_knopf(self) -> None:
@@ -403,6 +419,12 @@ class AuswahlUndHolenTests(FensterTestBasis):
     def test_ein_klick_auf_die_haken_spalte_schaltet_um(self) -> None:
         f = self.oeffnen()
         self.warten()
+        # Ohne Fensterverwaltung (Xvfb) kommt das Fenster erst einen Augenblick spaeter auf den Schirm; bis dahin ist die Liste
+        # 1 x 1 Punkte gross und jeder Klick geht ins Leere.
+        ende = time.monotonic() + 5
+        while not f.liste.winfo_viewable() and time.monotonic() < ende:
+            _WURZEL.update()
+            time.sleep(0.02)
         f.liste.update_idletasks()
         f.liste.see("elfldr")
         _WURZEL.update()
@@ -446,7 +468,7 @@ class AuswahlUndHolenTests(FensterTestBasis):
                          (zeile["lokal"], zeile["neu"], zeile["status"], zeile["haken"]))
         self.assertEqual({"pkgmgr"}, {b.werkzeug.schluessel for b in f.befunde if b.ladbar},
                         "Das zweite neue Werkzeug bleibt ladbar")
-        self.assertEqual("Fertig: 1 Datei(en) geholt.", f.status_text())
+        self.assertEqual("Fertig: 1 Datei geholt.", f.status_text())
         protokoll = f.protokoll.get("1.0", "end")
         self.assertIn("[Updates] Lade elfldr …", protokoll)
         self.assertIn("[Updates] Abgelegt: " + ziel, protokoll)

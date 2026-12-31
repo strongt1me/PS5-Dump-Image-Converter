@@ -313,13 +313,16 @@ class DialogTests(unittest.TestCase):
         dialog.schliessen()
 
     def test_die_verborgenen_register_sind_gebaut_aber_nicht_zu_sehen(self) -> None:
+        """Seit 30.12.2026 steht immer nur das gewaehlte Register im Raster: Verdeckte rollten sonst mit dem Mausrad mit."""
         dialog = self._dialog()
+        gewaehlt = next(iter(dialog._register_tabs))
+        dialog.zeigen(gewaehlt)
         _pumpen(0.1)
         self.assertEqual({k for k, _t in ui.REGISTER}, set(dialog._register_rahmen))
         for schluessel, rahmen in dialog._register_rahmen.items():
             with self.subTest(register=schluessel):
-                self.assertEqual(schluessel in ui.SICHTBARE_REGISTER, rahmen.winfo_manager() == "grid",
-                                 "Nur die sichtbaren Register stehen im Dialog.")
+                self.assertEqual(schluessel == gewaehlt, rahmen.winfo_manager() == "grid",
+                                 "Nur das gewaehlte Register steht im Dialog.")
         dialog.schliessen()
 
     def test_speichern_erhaelt_die_werte_der_verborgenen_register(self) -> None:
@@ -360,26 +363,34 @@ class DialogTests(unittest.TestCase):
         Converter": gibt es noch weitere solche Stellen? Gemessen: Das Register "Bau"
         (~10 Abschnitte) reichte 948 px gegen 845 px sichtbar ueber den Rand hinaus - selbst
         nachdem sich der Dialog schon auf seinen Inhalt vergroessert hatte. Seit 17.11.2026 hat es nur noch die Einstellungen
-        von Dump Forge (549 px gegen 635 px): Der Inhalt passt, das Canvas bleibt fuer kleine Fenster. Die anderen
-        Register (z. B. "Ausgabe & Vorgaben": 805 px gegen 845 px) passten und bleiben
-        unveraendert ohne Canvas.
+        von Dump Forge (549 px gegen 635 px): Der Inhalt passt, das Canvas bleibt fuer kleine Fenster. "Ausgabe & Vorgaben"
+        (805 px gegen 845 px) rollt seit 30.12.2026 auch: Bei 125 % auf 768 Zeilen fehlten unten Felder.
         """
+        wurzel = self.f.g.root                                # unter X11 erscheint kein Fenster mit verborgenem Elternfenster
+        if not wurzel.winfo_viewable():
+            wurzel.deiconify()
+            self.addCleanup(wurzel.withdraw)
+            _pumpen(0.3)
         dialog = self._dialog()
         dialog.zeigen("bau")
         _pumpen(0.1)
         rahmen = dialog._register_rahmen["bau"]
         canvas = _rollbares_canvas(rahmen)
         self.assertIsNotNone(canvas, "Das Register Bau hat kein rollbares Canvas.")
-        rahmen.update_idletasks()
+        for _ in range(20):                                   # die Groesse kommt dort verzoegert
+            if canvas.winfo_height() > 1:
+                break
+            _pumpen(0.1)
         region = canvas.bbox("all")
         self.assertIsNotNone(region)
         self.assertLessEqual(region[3] - region[1], canvas.winfo_height(),
                              "Mit nur noch den Dump-Forge-Einstellungen passt das Register Bau ohne zu rollen.")
-        for schluessel in ("ausgabe", "bibliothek"):
-            dialog.zeigen(schluessel)
-            _pumpen(0.05)
-            self.assertIsNone(_rollbares_canvas(dialog._register_rahmen[schluessel]),
-                              "Register %s brauchte bislang kein Canvas." % schluessel)
+        dialog.zeigen("ausgabe")
+        _pumpen(0.05)
+        self.assertIsNotNone(_rollbares_canvas(dialog._register_rahmen["ausgabe"]))
+        dialog.zeigen("bibliothek")
+        _pumpen(0.05)
+        self.assertIsNone(_rollbares_canvas(dialog._register_rahmen["bibliothek"]), "Register bibliothek brauchte bislang kein Canvas.")
 
     def test_das_passcode_feld_ist_verdeckt_und_laesst_sich_anzeigen(self) -> None:
         dialog = self._dialog()

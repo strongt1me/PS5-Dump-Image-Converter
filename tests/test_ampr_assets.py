@@ -61,6 +61,7 @@ class _Attrappe:
 
     _AMPR_ASSET_DATEIEN = GUI._AMPR_ASSET_DATEIEN
     _AMPR_ASSET_ENDUNG = GUI._AMPR_ASSET_ENDUNG
+    _AMPR_ASSET_VORSILBE = GUI._AMPR_ASSET_VORSILBE
 
     # Als classmethod uebernehmen, nicht als Funktion: Sie liest die beiden
     # Konstanten ueber cls, und die stehen hier daneben.
@@ -92,14 +93,15 @@ class ErkennungTests(unittest.TestCase):
     def test_namen_werden_erkannt(self):
         for name in ("ampr_assets.index", "AMPR_ASSETS.INDEX",
                      "ampr_assets.index.runtime", "ampr_pack_0000.pak",
-                     "irgendwas.PAK", "/app0/ampr_assets.index",
+                     "AMPR_ZSTD-000.PAK", "/app0/ampr_assets.index",
                      r"C:\spiel\ampr_pack_0001.pak"):
             with self.subTest(name=name):
                 self.assertTrue(GUI._ist_ampr_asset_datei(name), name)
 
     def test_gegenprobe_normale_namen(self):
         """Sonst pruefte der Test oben nur, dass irgendetwas True liefert."""
-        for name in ("ampr_emu.index", "eboot.bin", "libSceAmpr.sprx",
+        # Eine .pak des Spiels (Capcom, Unreal) ist keine Schicht: Bis zum 30.12.2026 galt so ein Spiel als schon gepackt.
+        for name in ("re_chunk_000.pak", "pakchunk0-ps5.pak", "data.PAK", "ampr_emu.index", "eboot.bin", "libSceAmpr.sprx",
                      "param.json", "paket.pkg", "", "ampr_assets.index.crc"):
             with self.subTest(name=name):
                 self.assertFalse(GUI._ist_ampr_asset_datei(name), name)

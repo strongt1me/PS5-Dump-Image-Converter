@@ -522,6 +522,9 @@ a = Analysis(
         'PyQt6',
         'wx',
         'gi',
+        # Pillows ImageMath rechnet mit uebergebenen Ausdruecken und hat eine offene Schwachstelle; das Programm nutzt es nirgends.
+        'PIL.ImageMath',
+        'PIL._imagingmath',
         # Reine Windows-Nutzlast: UFS2Tool.exe, dessen Laufzeit und der
         # Dokan-Treiber, alle als Base64 hinterlegt. Unter macOS nicht
         # ausfuehrbar; die Aufrufwege dorthin steigen vorher mit einer

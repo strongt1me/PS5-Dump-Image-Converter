@@ -2585,7 +2585,7 @@ class BackportAbbruchTests(_TempTest):
         self._dump()
         laeuft = {"aktiv": True, "backport": True, "abbruch": False}
 
-        def _kandidaten(ordner):
+        def _kandidaten(ordner, **_k):
             laeuft["abbruch"] = True
             return [os.path.join(ordner, "eboot.bin")]
 
@@ -4507,16 +4507,15 @@ class AufgabeSiebenZstdPackNurNgTests(_TempTest):
                 shutil.rmtree(self.basis)
                 os.makedirs(self.basis)
 
-    def test_ng_nur_im_alten_ordner_sperrt_das_entfernen_nicht(self) -> None:
-        """R7-4: Entfernen loescht nur im Schreibordner (fakelib) - NG in fakelib2 bleibt davon unberuehrt, also gibt es nichts zu sperren."""
+    def test_ng_im_alten_ordner_sperrt_das_entfernen_auch(self) -> None:
+        """Seit dem 30.12.2026 raeumt Entfernen auch fakelib2 (ShadowMount+ liest es zuerst) - also gilt die Sperre auch dort."""
         spiel, lib = self._spiel()
         os.remove(lib)
         zwei = _schreiben(os.path.join(spiel, "fakelib2", "libSceAmpr.sprx"), b"NG " + GUI._AMPR_NG_KENNZEICHEN + b"\0" * 1000)
         ok, protokoll, _g, _h = self._lauf(spiel, {"action": "ampr_remove", "ampr_libs": ["libSceAmpr.sprx"]})
-        self.assertTrue(os.path.isfile(zwei), "fakelib2 wurde angefasst")
-        self.assertNotIn(_app()._t("ampr_zstd.pack_nur_ng_raus"), protokoll)
-        self.assertIn(_app()._t("ampr.nothing_removed"), protokoll, "".join(map(str, protokoll)))
         self.assertFalse(ok)
+        self.assertTrue(os.path.isfile(zwei), "NG ist weg, das zstd-Pack liest dann nichts mehr")
+        self.assertIn(_app()._t("ampr_zstd.pack_nur_ng_raus"), protokoll, "".join(map(str, protokoll)))
 
     def test_wiederherstellen_sperrt_nur_wo_die_sicherung_liegt(self) -> None:
         """R7-4: NG im Schreibordner, die Sicherung (.orig) nur in fakelib2 - Wiederherstellen spielt sie in fakelib2 zurueck und laesst

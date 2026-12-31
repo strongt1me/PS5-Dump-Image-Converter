@@ -345,9 +345,6 @@ RELEASES = {
         ('v1.4.0', False, '2026-11-22', ['ntfs-browser-v1.4.0.zip', 'ntfs-browser.elf', 'SHA256SUMS']),
         ('v1.3.0', False, '2026-11-22', ['ntfs-browser-v1.3.0.zip', 'ntfs-browser.elf', 'SHA256SUMS']),
     ],
-    'zerodayofficial/NoUpdate': [
-        ('v1.0.0', False, '2026-11-21', ['NoUpdate.elf', 'SHA256SUMS.txt']),
-    ],
     'abrocoma/PS5-Linux-Flasher': [
         ('v1.6.4', False, '2026-11-21', ['Linux_Flasher.elf']),
     ],
@@ -1176,8 +1173,9 @@ class UrteilTests(unittest.TestCase):
         self.assertEqual(3, zaehler.get(wu.STATUS_NEUER))
         self.assertNotIn(wu.STATUS_UNKLAR, zaehler)                        # DPI v2 (keine Freigabe) wird seit 23.11.2026 nicht gefragt
         # davon YT-Blocker (Sammlung, kein Einzel-ELF), Byepervisor Reborn (kein Release), ps5-ultrapack (bleibt bewusst auf 2.5.1) und
-        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0), seit 25.12.2026 NP Fake Signin (bleibt auf 1.4)
-        self.assertEqual(16, zaehler.get(wu.STATUS_OHNE_QUELLE))
+        # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0), seit 25.12.2026 NP Fake Signin (bleibt auf 1.4),
+        # seit 30.12.2026 NoUpdate (Projektseite des Autors verschwunden)
+        self.assertEqual(17, zaehler.get(wu.STATUS_OHNE_QUELLE))
         self.assertGreaterEqual(zaehler.get(wu.STATUS_NEU_HINWEIS, 0), 1)  # 7-Zip 26.04
         self.assertNotIn(wu.STATUS_FEHLER, zaehler)
         self.assertNotIn(wu.STATUS_NEU, zaehler)
@@ -2224,7 +2222,7 @@ class NetzTests(unittest.TestCase):
         insgesamt = sum(1 for k in ast.walk(baum) if isinstance(k, ast.Attribute) and k.attr == "urlopen")
         in_netz = sum(1 for klasse in baum.body if isinstance(klasse, ast.ClassDef) and klasse.name == "Netz"
                       for k in ast.walk(klasse) if isinstance(k, ast.Attribute) and k.attr == "urlopen")
-        self.assertGreaterEqual(insgesamt, 3)
+        self.assertGreaterEqual(insgesamt, 1, "seit 30.12.2026 gibt es nur noch die eine Stelle (Netz._offen)")
         self.assertEqual(insgesamt, in_netz, "urlopen ausserhalb der Klasse Netz")
 
 

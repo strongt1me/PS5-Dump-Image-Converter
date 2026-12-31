@@ -357,7 +357,7 @@ class EinstellungenTests(_Ablage):
         zeilen = [z for z in g._log if "einstellungen.nicht_gespeichert" in z]
         self.assertEqual(1, len(zeilen), g._log)
         self.assertIn("gesperrt", zeilen[0])
-        self.assertEqual([], os.listdir(self.t))
+        self.assertEqual(["paths.json.sperre"], os.listdir(self.t), "kein Rest ausser der Sperrdatei (dateisperre)")
         g._konfiguration_schreiben({"a": 3})
         self.assertEqual({"a": 3}, json.loads(Path(ziel).read_text(encoding="utf-8")))
         for sprache in SPRACHEN:

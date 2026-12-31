@@ -34,7 +34,7 @@ except Exception:                                    # pragma: no cover - ohne A
 
 from ps5_validator.ui import ps4_dump_image as fenster_modul   # noqa: E402
 from ps5_validator.utils import ps4_abbild as ab               # noqa: E402
-from ps5_validator.utils.i18n import STRINGS                   # noqa: E402
+from ps5_validator.utils.i18n import STRINGS, translate                   # noqa: E402
 
 
 class _Probe:
@@ -241,7 +241,7 @@ class FensterTests(unittest.TestCase):
                 with self.subTest(verfahren=name):
                     s = self._backup(tmp, dateien, title_id="CUSA0000%d" % (1 if name == "LZ4" else 2))
                     text = f._pruefe_spiel(s, ab.FORMAT_PKG)
-                    self.assertEqual(STRINGS["ps4dib.dump_gepackt"]["de"].format(title_id=s.title_id, verfahren=name), text,
+                    self.assertEqual(translate("de", "ps4dib.dump_gepackt", title_id=s.title_id, verfahren=name), text,
                                      "die Sperre geht der Absage 'nur Abbild' voraus")
 
     def test_ein_abbild_aus_dem_gepackten_backup_ist_nicht_gesperrt(self) -> None:
@@ -291,10 +291,10 @@ class FensterTests(unittest.TestCase):
                              app_ver="01.03", content_id="")
         s = ab.Spiel(title_id="CUSA00005", titel="T", basis=basis, updates=[alt])
         with mock.patch.object(fenster_modul.orbispkg, "verfuegbar", return_value=True):
-            self.assertEqual(STRINGS["ps4dib.pkg_update_aelter"]["de"].format(title_id="CUSA00005", basis="01.05"),
+            self.assertEqual(translate("de", "ps4dib.pkg_update_aelter", title_id="CUSA00005", basis="01.05"),
                              f._pruefe_spiel(s, ab.FORMAT_PKG))
             ohne = ab.Spiel(title_id="CUSA00005", titel="T", basis=basis)
-            self.assertEqual(STRINGS["ps4dib.pkg_ohne_update"]["de"].format(title_id="CUSA00005"),
+            self.assertEqual(translate("de", "ps4dib.pkg_ohne_update", title_id="CUSA00005"),
                              f._pruefe_spiel(ohne, ab.FORMAT_PKG), "Gegenprobe: ohne jedes Update bleibt die bisherige Meldung")
 
     def test_der_start_zeigt_die_meldung_und_baut_nichts(self) -> None:
@@ -310,7 +310,7 @@ class FensterTests(unittest.TestCase):
                     mock.patch.object(fenster_modul.messagebox, "showwarning") as warnung:
                 f._starten()
             warnung.assert_called_once()
-            self.assertEqual(STRINGS["ps4dib.dump_gepackt"]["de"].format(title_id=s.title_id, verfahren="LZ4"), warnung.call_args[0][1])
+            self.assertEqual(translate("de", "ps4dib.dump_gepackt", title_id=s.title_id, verfahren="LZ4"), warnung.call_args[0][1])
             self.assertEqual(vorher, len(f.warteschlange.schnappschuss()), "keine Aufgabe entstanden")
 
     def test_der_text_nennt_das_verfahren_in_allen_sprachen(self) -> None:
@@ -385,8 +385,8 @@ class FensterTests(unittest.TestCase):
         self.assertEqual("0 %", f.prozent_var.get())
         self.assertEqual(0.0, float(f.balken.cget("value")))
         text = f.protokoll.get("1.0", "end")
-        self.assertIn(STRINGS["ps4dib.nicht_ps4_header"]["de"].format(anzahl=1), text)
-        self.assertIn(STRINGS["ps4pkg.rejected_header"]["de"].format(anzahl=1), text)
+        self.assertIn(translate("de", "ps4dib.nicht_ps4_header", anzahl=1), text)
+        self.assertIn(translate("de", "ps4pkg.rejected_header", anzahl=1), text)
 
     def test_ein_fehler_beim_einlesen_setzt_den_balken_zurueck(self) -> None:
         f = self._fenster()
@@ -403,8 +403,8 @@ class FensterTests(unittest.TestCase):
         f._z.update(scan_fertig=True, scan_fehler="", scan_ergebnis=([ps5], {"ps4": [], "ps5": ["ps5spiel.pkg"], "fremd": []}))
         f._scan_fertig()
         text = f.protokoll.get("1.0", "end")
-        self.assertIn(STRINGS["ps4pkg.ps5_packages"]["de"].format(anzahl=1), text)
-        self.assertNotIn(STRINGS["ps4dib.nicht_ps4_header"]["de"].format(anzahl=1), text)
+        self.assertIn(translate("de", "ps4pkg.ps5_packages", anzahl=1), text)
+        self.assertNotIn(translate("de", "ps4dib.nicht_ps4_header", anzahl=1), text)
 
     def test_die_gespeicherte_kompressionsstufe_0_bleibt_0(self) -> None:
         """Gesamtpruefung 01.12.2026 (W7): Stufe 0 (store) wurde beim Oeffnen zur Vorgabe 7; Worker 0 heisst weiter "selbst"."""
@@ -483,7 +483,7 @@ class FensterTests(unittest.TestCase):
         a.abbruch.set()
         f._stapel_anzeigen([a.kopie()])
         text = f.status_var.get()
-        self.assertEqual(STRINGS["ps4dib.status_abbruch"]["de"].format(titel="Testspiel", text="Räume auf …"), text)
+        self.assertEqual(translate("de", "ps4dib.status_abbruch", titel="Testspiel", text="Räume auf …"), text)
         self.assertNotIn("Rest", text)
 
     def test_ein_abgebrochener_oder_gescheiterter_stapel_steht_bei_null(self) -> None:
@@ -491,7 +491,7 @@ class FensterTests(unittest.TestCase):
         from ps5_validator.utils import ps4pkg_aufgaben as au
         f = self._fenster()
         for status, text in ((au.ABGEBROCHEN, STRINGS["ps4pkg.status_cancelled"]["de"]),
-                             (au.FEHLER, STRINGS["ps4dib.status_mit_fehlern"]["de"].format(fehler=1, gesamt=1))):
+                             (au.FEHLER, translate("de", "ps4dib.status_mit_fehlern", fehler=1, gesamt=1))):
             with self.subTest(status=status):
                 a = au.Aufgabe(kennung=5, art="abbild", titel="Testspiel", status=status, fehler="x")
                 f._batch, f._gemeldet = [5], set()
@@ -503,7 +503,7 @@ class FensterTests(unittest.TestCase):
         f._batch, f._gemeldet = [6], set()
         f._stapel_anzeigen([a.kopie()])
         self.assertEqual("100 %", f.prozent_var.get())
-        self.assertEqual(STRINGS["ps4dib.status_fertig"]["de"].format(path="E:/CUSA00775"), f.status_var.get(),
+        self.assertEqual(translate("de", "ps4dib.status_fertig", path="E:/CUSA00775"), f.status_var.get(),
                          "ein Dump-Ordner ist kein Abbild")
 
     def test_programmende_bricht_die_warteschlange_ab(self) -> None:
@@ -531,7 +531,7 @@ class FensterTests(unittest.TestCase):
         a = au.Aufgabe(kennung=4, art="update", titel="Update", status=au.LAEUFT, text="lade")
         a.abbruch.set()
         f._kurz_laeuft(a.kopie())
-        self.assertEqual(STRINGS["ps4dib.status_abbruch"]["de"].format(titel="Update", text="lade"),
+        self.assertEqual(translate("de", "ps4dib.status_abbruch", titel="Update", text="lade"),
                          f.status_var.get())
 
     def test_die_texte_zum_abbruch_sind_zweisprachig(self) -> None:

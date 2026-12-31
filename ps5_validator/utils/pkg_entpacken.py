@@ -28,6 +28,8 @@ import subprocess
 import sys
 from typing import Any, Callable
 
+from . import ps4pkg_namen
+
 MAGIC_PS4 = b"\x7fCNT"
 MAGIC_PS5 = b"\x7fFIH"
 #: PS5-Update-Paket (Delta) - Herkunft und Grenzen siehe ``pkg_reader.LIH_MAGIC``.
@@ -45,8 +47,8 @@ MAX_ZIELPFAD = 140
 #: Alle Kennungen, die :func:`entpacken` unter ``grund`` liefern kann. Die
 #: Oberflaeche braucht zu jeder ausser ``abgebrochen`` einen Text
 #: ``pkgentpacken.grund_<kennung>`` (test_pkg_entpacken haelt das fest).
-GRUENDE = ("ziel_existiert", "pfad_zu_lang", "abgebrochen", "kein_platz",
-           "werkzeug_fehler", "unvollstaendig")
+GRUENDE = ("ziel_existiert", "pfad_zu_lang", "unsicherer_name", "abgebrochen",
+           "kein_platz", "werkzeug_fehler", "unvollstaendig")
 
 #: Windows-Rueckgabewert eines Stapelueberlaufs. Der Entpacker stuerzt so ab,
 #: wenn er beim Pruefen die Pruefsumme rechnet - deshalb immer ``--fast``.
@@ -188,21 +190,21 @@ def entpacken(entpacker: str, paket: str, ziel: str,
         fortschritt: Bekommt jedes Fortschrittsereignis als dict
             (``extract_start``/``extract_progress``/``extract_complete`` mit
             ``bytes_current``, ``bytes_total``, ``files_current``,
-            ``files_total``) und die eigenen Schritte ``cleanup`` und
-            ``finish``.
+            ``files_total``) und die eigenen Schritte ``namen_ungeprueft``,
+            ``cleanup`` und ``finish``.
         prozess_ablage: Nimmt den laufenden Prozess unter ``"prozess"`` auf,
             damit ein Abbruch ihn beenden kann.
         abbruch: Wird je Zeile gefragt; ``True`` beendet den Lauf.
 
     Returns:
         ``{"ok": bool, "grund": str, "rc": int, "dateien": int,
-        "bytes": int, "ziel": str, "noetig": int, "frei": int}``.
-        ``grund`` ist ``""`` bei Erfolg, sonst ``ziel_existiert``,
-        ``pfad_zu_lang``, ``abgebrochen``, ``kein_platz``,
-        ``werkzeug_fehler`` oder ``unvollstaendig``.
+        "bytes": int, "ziel": str, "noetig": int, "frei": int, "name": str}``.
+        ``grund`` ist ``""`` bei Erfolg, sonst eine Kennung aus
+        :data:`GRUENDE`; ``name`` ist der Pfad im Paket zu
+        ``unsicherer_name`` (siehe ``ps4pkg_namen``).
     """
     ergebnis = {"ok": False, "grund": "", "rc": 0, "dateien": 0,
-                "bytes": 0, "ziel": ziel, "noetig": 0, "frei": 0}
+                "bytes": 0, "ziel": ziel, "noetig": 0, "frei": 0, "name": ""}
     ziel = os.path.abspath(ziel)
     ergebnis["ziel"] = ziel
     if os.path.exists(ziel):
@@ -211,6 +213,13 @@ def entpacken(entpacker: str, paket: str, ziel: str,
     if sys.platform == "win32" and len(ziel) > MAX_ZIELPFAD:
         ergebnis["grund"] = "pfad_zu_lang"
         return ergebnis
+    urteil, was = ps4pkg_namen.pruefen(paket)
+    if urteil == ps4pkg_namen.UNSICHER:
+        # Der Entpacker schriebe neben den Zielordner und meldete Erfolg.
+        ergebnis["grund"], ergebnis["name"] = "unsicherer_name", was
+        return ergebnis
+    if urteil == ps4pkg_namen.UNLESBAR and fortschritt is not None:
+        fortschritt({"event": "namen_ungeprueft", "path": paket})
 
     teilstand = ziel + ".partial"
     _teilstand_entfernen(teilstand, fortschritt)

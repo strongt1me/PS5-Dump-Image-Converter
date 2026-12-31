@@ -206,6 +206,11 @@ nennt (`GetSystemDirectoryW`); lässt er sich nicht bestimmen, bleibt es beim bl
 die Funktion derzeit niemand auf (in der Vorlage tut es die Qt-Oberfläche) – angepasst ist sie trotzdem, damit sie
 nicht später unbemerkt in Gebrauch kommt. Der Wächter `tests/test_gp7_sicherheit.py` liest seitdem auch diesen Ordner.
 
+### `mkpfs_1_0_0/mkpfs/gather.py` und `pfs.py` – seit 30.12.2026
+
+Ein unlesbarer Ordner in der Quelle bricht den Bau jetzt mit einer Meldung ab, statt still im Abbild zu fehlen, und
+`_LogicalFileView._decode_block` prüft die Blockgröße. Beides wie in `MkPFS-1.1.0`, dort in der `UPSTREAM.md` beschrieben.
+
 ## Plattformen
 
 Der Hersteller liefert fertige Programmdateien nur für **Windows x64** und

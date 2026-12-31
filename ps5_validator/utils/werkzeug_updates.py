@@ -14,7 +14,8 @@ zur Auswahl angeboten und auf Wunsch geholt.
   uebereinstimmen).
 * **Das Holen** - die Abfrage und das Laden stecken in :class:`Netz`, das der Aufrufer mitbringt. Tests geben eine
   Nachbildung mit. Nichts in diesem Modul faengt von selbst an: **Netzzugriff nur auf Knopfdruck** (Regel seit
-  v1.8.74). :class:`Netz` ist die einzige Stelle, die hier ins Netz geht.
+  v1.8.74); seit 30.12.2026 zaehlt dazu auch das Oeffnen der Seite "WebKit Autoloader" (:func:`webkit_neueste_holen`).
+  :class:`Netz` ist die einzige Stelle, die hier ins Netz geht.
 
 **Was geholt wird, landet nie im mitgelieferten Bestand.** Neue Dateien kommen in den Ordner
 ``<Einstellungsordner>/Werkzeug-Updates/<Ort>/`` (immer beschreibbar, ueberlebt neue Programmfassungen); das Programm
@@ -46,7 +47,9 @@ ueber ``melden("frisch", ...)``. Scheitert eine Quelle (Netz weg, Grenze erreich
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
+import errno
 import fnmatch
 import hashlib
 import html
@@ -56,6 +59,7 @@ import logging
 import os
 import re
 import shutil
+import ssl
 import threading
 import time
 import urllib.error
@@ -64,10 +68,11 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any, Callable, NamedTuple, Sequence
+from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 from ps5_validator.utils import ampr_updates
 from ps5_validator.utils import konsole_ftp
+from ps5_validator.utils import netz_abbruch
 from ps5_validator.utils.werkzeugstaende import SPIEGEL_ADRESSE
 
 logger = logging.getLogger("PS5Converter.utils.werkzeug_updates")
@@ -710,7 +715,8 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     # im Namen (ausser PS5 Cleanup); hier auf das Namensschema des Ordners umbenannt.
     _p("ntfs-browser", "NTFS Browser", "abcde6543/PS5-NTFS-BROWSER", "ntfs-browser_v*.elf",
        _d("ntfs-browser.elf", "ntfs-browser_v{f}.elf")),
-    _p("noupdate", "NoUpdate", "zerodayofficial/NoUpdate", "NoUpdate_v*.elf", _d("NoUpdate.elf", "NoUpdate_v{f}.elf")),
+    # Projekt und Konto des Autors gibt es auf GitHub nicht mehr (geprueft 30.12.2026) - jede Suche meldete bis dahin einen Fehler.
+    _ohne("noupdate", "NoUpdate", "NoUpdate_v*.elf", "updates.hinweis_projekt_weg"),
     _p("linux-flasher", "Linux Flasher", "abrocoma/PS5-Linux-Flasher", "Linux_Flasher_v*.elf",
        _d("Linux_Flasher.elf", "Linux_Flasher_v{f}.elf")),
     _p("ps5cleanup", "PS5 Cleanup", "xXBneutzerNameXx/PS5-Cleanup", "ps5cleanup_v*.elf", _d("ps5cleanup_v{f}.elf")),
@@ -1377,6 +1383,36 @@ class Netz:
         # gleichzeitig - die Sperre laesst nur einen lesen, die anderen nehmen seine Antwort).
         self._spiegel_sperre = threading.Lock()
         self._spiegel: "tuple[float, Any, int, str] | None" = None      # (Zeitpunkt, Liste, Status, Fehlertext)
+        self._abbruch: "threading.Event | None" = None
+
+    def abbruch_setzen(self, abbruch: "threading.Event | None") -> None:
+        """Das Ereignis, das alle folgenden Zugriffe beendet (:func:`pruefen`, :func:`holen` und die WebKit-Wege reichen ihres herein)."""
+        self._abbruch = abbruch
+
+    @contextlib.contextmanager
+    def _offen(self, anfrage: "urllib.request.Request", abbruch: "threading.Event | None" = None) -> Iterator[Any]:
+        """Eine geoeffnete Antwort, die auf den Abbruch sofort endet - auch wenn der Server schweigt.
+
+        Bis zum 30.12.2026 sah nur :meth:`laden` zwischen zwei Bloecken nach dem Abbruch; ein Server, der nicht antwortete, hielt
+        "Abbrechen" bis zur Zeitgrenze (:data:`FRIST`) fest. Jetzt wie bei den uebrigen Downloads (``netz_abbruch``).
+
+        Raises:
+            Abgebrochen: Das Ereignis ist gesetzt - auch wenn der getrennte Leser dabei einen Netzfehler wirft.
+        """
+        ereignis = abbruch if abbruch is not None else self._abbruch
+        frage = ereignis.is_set if ereignis is not None else None
+        if frage is not None and frage():
+            raise Abgebrochen()
+        antwort = netz_abbruch.oeffnen(lambda: urllib.request.urlopen(anfrage, timeout=FRIST), frage, Abgebrochen)
+        with antwort as offen, netz_abbruch.wache(offen, frage):
+            try:
+                yield offen
+            except Exception:
+                if frage is not None and frage():
+                    raise Abgebrochen() from None
+                raise
+        if frage is not None and frage():
+            raise Abgebrochen()                   # die Antwort kann mitten im Lesen getrennt worden sein
 
     def abfragen(self, quelle: str, etag: str = "", anzahl: int = FREIGABEN_JE_QUELLE) -> Antwort:
         """Die Freigaben einer Quelle. Mit ``etag`` fragt es bedingt nach (Antwort 304 = unveraendert).
@@ -1397,7 +1433,7 @@ class Netz:
             kopf["If-None-Match"] = etag
         anfrage = urllib.request.Request(adresse, headers=kopf)
         try:
-            with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+            with self._offen(anfrage) as antwort:
                 return Antwort(int(getattr(antwort, "status", 200) or 200), antwort.read().decode("utf-8", "replace"),
                                antwort.headers.get("ETag", "") or "")
         except urllib.error.HTTPError as fehler:
@@ -1425,7 +1461,7 @@ class Netz:
 
     def _webseite(self, adresse: str) -> str:
         anfrage = urllib.request.Request(adresse, headers={"User-Agent": self.AGENT, "Accept": "text/html"})
-        with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+        with self._offen(anfrage) as antwort:
             return begrenzt_lesen(antwort, _WEBSEITE_GRENZE).decode("utf-8", "replace")
 
     def webseite_abfragen(self, quelle: str) -> Antwort:
@@ -1479,7 +1515,7 @@ class Netz:
             status, fehlertext = 0, ""
             anfrage = urllib.request.Request(SPIEGEL_ADRESSE, headers={"User-Agent": self.AGENT, "Accept": "application/json"})
             try:
-                with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+                with self._offen(anfrage) as antwort:
                     status = int(getattr(antwort, "status", 200) or 200)
                     daten = antwort.read(SPIEGEL_GRENZE + 1)
                 if status == 200 and len(daten) <= SPIEGEL_GRENZE:
@@ -1536,17 +1572,18 @@ class Netz:
                                                             "Accept": "application/octet-stream"})
         summe = hashlib.sha256()
         gelesen = 0
-        with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort, open(pfad, "wb") as ziel:
+        with self._offen(anfrage, abbruch) as antwort, open(pfad, "wb") as ziel:
             try:
                 gesamt = int(antwort.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
                 gesamt = 0
             if gesamt > grenze:
                 raise LadeFehler("wu_zu_gross", ist=gesamt)
+            frage = abbruch.is_set if abbruch is not None else None
             while True:
-                if abbruch is not None and abbruch.is_set():
-                    raise Abgebrochen()
-                block = antwort.read(1 << 17)
+                # Ohne Abbruch volle Bloecke: ``read1`` liefert bei TLS hoechstens 16 KiB, der Fortschritt meldete sich achtmal so oft.
+                block = (netz_abbruch.stueck_lesen(antwort, frage, Abgebrochen, 1 << 17) if frage is not None
+                         else antwort.read(1 << 17))
                 if not block:
                     break
                 gelesen += len(block)
@@ -1562,13 +1599,17 @@ class Netz:
         """Eine kleine Datei im Speicher (Pruefsummen, AMPR-Bibliotheken)."""
         anfrage = urllib.request.Request(adresse, headers={"User-Agent": self.AGENT,
                                                             "Accept": "application/octet-stream"})
-        with urllib.request.urlopen(anfrage, timeout=FRIST) as antwort:
+        with self._offen(anfrage) as antwort:
             return begrenzt_lesen(antwort, grenze)
 
 
+def _grund(fehler: BaseException) -> str:
+    """Der Text einer Ausnahme, einzeilig und gekuerzt."""
+    return str(fehler).strip().replace("\n", " ")[:160] or type(fehler).__name__
+
+
 def _kurz(fehler: BaseException) -> str:
-    text = str(fehler).strip().replace("\n", " ")
-    return "%s: %s" % (MELDUNG_NETZ, text[:160] or type(fehler).__name__)
+    return "%s: %s" % (MELDUNG_NETZ, _grund(fehler))
 
 
 def begrenzt_lesen(antwort, grenze: int) -> "bytes":
@@ -1601,6 +1642,13 @@ def ziel_erlaubt(name: str) -> bool:
 # Pruefen
 # ---------------------------------------------------------------------------
 Melder = Callable[..., None]
+
+
+def _abbruch_melden(netz: Any, abbruch: "threading.Event | None") -> None:
+    """Reicht das Ereignis an ``netz`` weiter (eine Nachbildung in den Tests kennt :meth:`Netz.abbruch_setzen` nicht)."""
+    setzen = getattr(netz, "abbruch_setzen", None)
+    if callable(setzen):
+        setzen(abbruch)
 
 
 def quellen(werkzeuge: Sequence[Werkzeug]) -> list[str]:
@@ -1656,7 +1704,8 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
         frisch_sekunden: Eigene Frist statt :data:`FRISCH_SEKUNDEN`; 0 fragt jede Quelle. Fuer Aufrufer, die angemeldet
             fragen (der Tagescheck des Projekts mit Token: 5000 Anfragen je Stunde) und ohne ``melden`` sonst still den
             gespeicherten Stand berichteten (Gesamtpruefung 01.12.2026, Runde 3).
-        abbruch: Wird sie gesetzt, werden keine weiteren Quellen gefragt; fuer sie gilt der Zwischenspeicher.
+        abbruch: Wird sie gesetzt, enden die laufenden Anfragen, und es werden keine weiteren Quellen gefragt; fuer beide gilt der
+            Zwischenspeicher.
         ampr_vorhanden: Rueckruf fuer die Paare ``(Fassung, Variante)`` im AMPR-Bestand.
         ampr_ordner: Der Ordner "AMPR EMU updates".
         heute: Nur fuer Tests - das Datum, das als Stand gespeichert wird.
@@ -1666,6 +1715,7 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
     Returns:
         ``(Befunde in Tabellenreihenfolge, neuer Zwischenspeicher)``.
     """
+    _abbruch_melden(netz, abbruch)
     heute = heute or datetime.date.today().isoformat()
     jetzt = time.time() if jetzt is None else jetzt
     alle = quellen(werkzeuge)
@@ -1698,6 +1748,8 @@ def pruefen(werkzeuge: Sequence[Werkzeug], bestand: Bestand, netz: Any, speicher
             return quelle, None, MELDUNG_ABGEBROCHEN
         try:
             return quelle, netz.abfragen(quelle, etags[quelle]), ""
+        except Abgebrochen:
+            return quelle, None, MELDUNG_ABGEBROCHEN
         except Exception as exc:  # noqa: BLE001
             return quelle, None, _kurz(exc)
 
@@ -1815,7 +1867,9 @@ def _ablegen_alle(geladen: "Sequence[tuple[Teil, str]]", basis: str) -> list[str
                 ordner = os.path.join(update_ordner(basis), ort)
                 os.makedirs(ordner, exist_ok=True)
                 ziel = os.path.join(ordner, teil.ziel)
-                zwischen = ziel + ".teil"
+                # Eigener Name je Lauf: Die Seite "WebKit Autoloader" und das Fenster "Updates" (oder zwei Programmfenster)
+                # koennen dieselbe Datei zugleich holen (Gesamtpruefung 30.12.2026).
+                zwischen = "%s.%s.teil" % (ziel, uuid.uuid4().hex[:8])
                 vorbereitet.append((zwischen, ziel))
                 shutil.copyfile(vorlaeufig, zwischen)
     except BaseException:
@@ -1874,6 +1928,7 @@ def holen(befunde: Sequence[Befund], basis: str, netz: Any, melden: "Melder | No
             ``melden("abgelegt", name=..., text=Pfad)``, ``melden("fehler", name=..., text=Grund)`` und
             ``melden("ohne_summe", name=..., text=Datei)``.
     """
+    _abbruch_melden(netz, abbruch)
     ergebnis = Ergebnis()
     ordner = update_ordner(basis)
     for befund in befunde:
@@ -1923,7 +1978,7 @@ def holen(befunde: Sequence[Befund], basis: str, netz: Any, melden: "Melder | No
             break
         except Exception as exc:  # noqa: BLE001
             grund = konsole_ftp.Meldung(str(exc).strip() or type(exc).__name__, exc)
-            ergebnis.fehler.append("%s: %s" % (name, grund))
+            ergebnis.fehler.append(konsole_ftp.Meldung("%s: %s" % (name, grund), exc, "%s: " % name))
             if melden is not None:
                 melden("fehler", name=name, text=grund)
         finally:
@@ -1948,10 +2003,35 @@ HOST_KEINE_FREIGABE = "keine_freigabe"
 HOST_KEINE_DATEI = "keine_datei"
 HOST_OHNE_SUMME = "ohne_summe"
 HOST_PRUEFSUMME = "pruefsumme"
+HOST_ABLAGE = "ablage"
 HOST_ABGEBROCHEN = "abgebrochen"
 HOST_SONST = "sonst"
 HOST_GRUENDE = (HOST_NETZ, HOST_LIMIT, HOST_KEINE_FREIGABE, HOST_KEINE_DATEI, HOST_OHNE_SUMME, HOST_PRUEFSUMME,
-                HOST_ABGEBROCHEN, HOST_SONST)
+                HOST_ABLAGE, HOST_ABGEBROCHEN, HOST_SONST)
+
+#: Fehlernummern, die von der eigenen Platte kommen (voll, gesperrt, schreibgeschuetzt, Ordner weg) - nicht aus dem Netz.
+_ABLAGE_ERRNO = frozenset(getattr(errno, n) for n in ("ENOSPC", "EACCES", "EPERM", "EROFS", "ENOENT", "ENOTDIR", "EISDIR",
+                                                      "EIO", "EDQUOT", "EFBIG", "EMFILE", "ENAMETOOLONG") if hasattr(errno, n))
+
+
+def _lade_grund(ergebnis: Ergebnis) -> tuple[str, str]:
+    """``(HOST_*-Grund, Rohtext)`` eines gescheiterten :func:`holen` mit einem Werkzeug.
+
+    Bis zum 30.12.2026 hiess alles, was keine Pruefsumme nannte, "Keine Verbindung zu GitHub" - auch eine volle Platte oder ein
+    gesperrter Ordner (Gesamtpruefung, W4). Der Rohtext behaelt seine Ausnahme: Die Oberflaeche uebersetzt ihn
+    (``konsole_ftp.meldung_text``).
+    """
+    ursache = getattr(ergebnis.fehler[0], "ursache", None) if ergebnis.fehler else None
+    if ursache is None:
+        return HOST_SONST, "; ".join(ergebnis.fehler) or "nichts abgelegt"
+    text = konsole_ftp.Meldung(_grund(ursache), ursache)
+    if isinstance(ursache, LadeFehler):
+        return HOST_PRUEFSUMME if ursache.art in ("wu_sha", "wu_groesse") else HOST_SONST, text
+    # ``ssl.SSLError`` ist auch ein ``OSError``, zaehlt aber nach eigenen Nummern (1 = Protokollfehler, sonst EPERM).
+    if isinstance(ursache, OSError) and not isinstance(ursache, (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLError)) \
+            and ursache.errno in _ABLAGE_ERRNO:
+        return HOST_ABLAGE, text
+    return HOST_NETZ, text
 
 
 class HostErgebnis(NamedTuple):
@@ -1988,7 +2068,7 @@ def webkit_host_holen(art: str, fassung: str, basis: str, netz: Any, melden: "Me
         # 100 Freigaben statt der ueblichen 12 (Gesamtpruefung 27.11.2026 - sonst hiess es "keine Freigabe", obwohl es sie gibt).
         antwort = netz.abfragen(w.quelle, anzahl=WEBKIT_HOST_FREIGABEN)
     except Exception as exc:  # noqa: BLE001
-        return HostErgebnis("", HOST_NETZ, _kurz(exc))
+        return HostErgebnis("", HOST_NETZ, _grund(exc))
     if antwort.status == 429:
         return HostErgebnis("", HOST_LIMIT, "HTTP 429")
     if antwort.status != 200:
@@ -2011,8 +2091,7 @@ def webkit_host_holen(art: str, fassung: str, basis: str, netz: Any, melden: "Me
     if ergebnis.abgebrochen:
         return HostErgebnis("", HOST_ABGEBROCHEN, "")
     if ergebnis.fehler or not ergebnis.abgelegt:
-        grund = "; ".join(ergebnis.fehler) or "nichts abgelegt"
-        return HostErgebnis("", HOST_PRUEFSUMME if ("SHA-256" in grund or "Bytes" in grund) else HOST_NETZ, grund)
+        return HostErgebnis("", *_lade_grund(ergebnis))
     if ergebnis.ohne_summe:                      # nicht vorgesehen (oben ausgeschlossen) - trotzdem nie behalten
         for pfad in ergebnis.abgelegt:
             try:
@@ -2021,6 +2100,100 @@ def webkit_host_holen(art: str, fassung: str, basis: str, netz: Any, melden: "Me
                 pass
         return HostErgebnis("", HOST_OHNE_SUMME, teil.ziel)
     return HostErgebnis(ergebnis.abgelegt[0], "", "")
+
+
+#: Der Installer - das Teil, das :func:`webkit_neueste_holen` von selbst holt (in den WebKit-Ordner und zu den Payloads).
+WEBKIT_INSTALLER_ANHANG = "webkit-autoloader-installer_v{f}.elf"
+_WEBKIT_FASSUNG = re.compile(r"\d+(?:\.\d+)*")
+
+
+class WebkitStand(NamedTuple):
+    #: Die neueste fertige Fassung des Autors; leer, wenn sie nicht zu erfahren war.
+    neueste: str = ""
+    #: Pfad des eben geholten Installers; leer, wenn nichts zu holen war.
+    pfad: str = ""
+    #: Einer der ``HOST_*``-Werte, leer ohne Fehler (auch dann kann ``neueste`` bekannt sein: Das Laden schlug fehl).
+    fehler: str = ""
+    #: Rohtext des Grundes (fuer das Protokoll).
+    detail: str = ""
+
+
+def _webkit_freigaben(quelle: str, basis: str, netz: Any, jetzt: float) -> "tuple[list[Freigabe] | None, str, str]":
+    """Die Freigaben des WebKit Autoloaders: ``(Freigaben, HOST_*-Grund, Rohtext)``.
+
+    Aus dem gemeinsamen Zwischenspeicher, solange er frisch ist (:data:`FRISCH_SEKUNDEN`) - die Seite darf beliebig oft
+    aufgehen, ohne GitHubs 60 Anfragen je Stunde zu verbrauchen. Nimmt die Schnittstelle nichts mehr an, antwortet die
+    Webseite; sie zaehlt nicht mit (wie beim Y2JB Updater). Auch ihre Antwort gilt eine Stunde - ohne ETag, danach wird die
+    Schnittstelle wieder ganz gefragt.
+    """
+    speicher = speicher_lesen(basis)
+    if _frisch(speicher.get(quelle), jetzt) is not None:
+        return _aus_speicher(speicher, quelle)[0], "", ""
+    try:
+        antwort = netz.abfragen(quelle, str((speicher.get(quelle) or {}).get("etag") or ""))
+    except Exception as exc:  # noqa: BLE001
+        return None, HOST_NETZ, _grund(exc)
+    freigaben: "list[Freigabe] | None" = None
+    eintrag: dict[str, Any] = {}
+    if antwort.status == 200 and _ist_liste(antwort.text):
+        freigaben = freigaben_lesen(antwort.text)
+        eintrag = {"etag": antwort.etag, "freigaben": freigaben_als_daten(freigaben)}
+    elif antwort.status == 304:
+        freigaben = _aus_speicher(speicher, quelle)[0]
+        eintrag = dict(speicher.get(quelle) or {})
+    if freigaben is None:
+        try:
+            freigaben = freigaben_lesen(netz.webseite_abfragen(quelle).text)
+            eintrag = {"etag": "", "freigaben": freigaben_als_daten(freigaben)}
+        except Exception as exc:  # noqa: BLE001
+            logger.info("WebKit Autoloader: auch die GitHub-Webseite war nicht lesbar: %s", exc)
+    if freigaben is not None:
+        # Neu lesen: Waehrend der Anfrage kann das Fenster "Updates" seine Antworten geschrieben haben.
+        speicher = speicher_lesen(basis)
+        speicher[quelle] = {**eintrag, "stand": datetime.date.today().isoformat(), "zeit": int(jetzt)}
+        speicher_schreiben(basis, speicher)
+        return freigaben, "", ""
+    return None, HOST_LIMIT if antwort.status == 429 else HOST_NETZ, "HTTP %s" % antwort.status
+
+
+def webkit_neueste_holen(basis: str, vorhanden: Sequence[str], netz: Any, melden: "Melder | None" = None,
+                         abbruch: "threading.Event | None" = None, jetzt: "float | None" = None) -> WebkitStand:
+    """Sieht nach der neuesten Fassung des WebKit Autoloaders und holt ihren Installer, wenn er noch fehlt.
+
+    Nutzerwunsch 30.12.2026: Auf der Seite "WebKit Autoloader" soll immer die aktuelle Fassung stehen. Bis dahin las sie nur die
+    Ordner, und "(neueste)" hiess: die neueste, die zufaellig vorliegt (v0.9.0, als es v0.9.1 schon gab). Geholt wird nur der
+    Installer (2 MB); die Hosts kommen weiter beim ersten Start (:func:`webkit_host_holen`). Vorabfassungen zaehlen nicht, und
+    es gilt die hoechste Nummer, nicht die oberste Freigabe. **Ohne Pruefsumme in der Freigabe wird nichts geladen.**
+
+    Args:
+        vorhanden: Die Fassungen, deren Installer vorliegt.
+        jetzt: Nur fuer Tests - die Unix-Zeit, gegen die das Alter der gespeicherten Antwort gemessen wird.
+    """
+    w = werkzeug("webkit")
+    if w is None or not w.quelle:
+        return WebkitStand(fehler=HOST_SONST, detail="keine Quelle")
+    freigaben, fehler, detail = _webkit_freigaben(w.quelle, basis, netz, time.time() if jetzt is None else jetzt)
+    if freigaben is None:
+        return WebkitStand(fehler=fehler, detail=detail)
+    einzeln = Werkzeug(w.schluessel, w.name, w.gruppe, w.quelle, ordner=w.ordner, muster=w.muster,
+                       dateien=(Datei(WEBKIT_INSTALLER_ANHANG, WEBKIT_INSTALLER_ANHANG, (ORT_WEBKIT, ORT_PAYLOADS)),))
+    fertige = [f for f in freigaben if not f.entwurf and not f.vorab]
+    treffer = [k for k in (_kandidat(einzeln, [f]) for f in fertige)
+               if k is not None and _WEBKIT_FASSUNG.fullmatch(k[1])]
+    if not treffer:
+        return WebkitStand(fehler=HOST_KEINE_DATEI if fertige else HOST_KEINE_FREIGABE,
+                           detail=WEBKIT_INSTALLER_ANHANG.replace("{f}", "...") if fertige else w.name)
+    _freigabe, neueste, teile = max(treffer, key=lambda k: fassungsschluessel(k[1]))
+    if any(vergleichen(f, neueste) in ("aktuell", "neuer") for f in vorhanden):
+        return WebkitStand(neueste)
+    if not teile[0].digest and not teile[0].pruefsumme_adresse:
+        return WebkitStand(neueste, "", HOST_OHNE_SUMME, teile[0].ziel)
+    ergebnis = holen([Befund(werkzeug=einzeln, status=STATUS_NEU, neu=neueste, teile=teile)], basis, netz, melden, abbruch)
+    if ergebnis.abgebrochen:
+        return WebkitStand(neueste, "", HOST_ABGEBROCHEN, "")
+    if ergebnis.fehler or not ergebnis.abgelegt:
+        return WebkitStand(neueste, "", *_lade_grund(ergebnis))
+    return WebkitStand(neueste, ergebnis.abgelegt[0], "", "")
 
 
 #: Ergebnisse von :func:`webkit_host_pruefen`.
@@ -2055,7 +2228,7 @@ def webkit_host_pruefen(art: str, fassung: str, pfad: str, netz: Any) -> "tuple[
     try:
         antwort = netz.abfragen(w.quelle, anzahl=WEBKIT_HOST_FREIGABEN)
     except Exception as exc:  # noqa: BLE001
-        return HOST_UNBEKANNT, HOST_NETZ, _kurz(exc)
+        return HOST_UNBEKANNT, HOST_NETZ, _grund(exc)
     if antwort.status == 429:
         return HOST_UNBEKANNT, HOST_LIMIT, "HTTP 429"
     if antwort.status != 200:
@@ -2073,7 +2246,7 @@ def webkit_host_pruefen(art: str, fassung: str, pfad: str, netz: Any) -> "tuple[
     try:
         soll = _soll_summe(teile[0], netz)
     except Exception as exc:  # noqa: BLE001 - die danebenliegende .sha256 war nicht zu holen
-        return HOST_UNBEKANNT, HOST_NETZ, _kurz(exc)
+        return HOST_UNBEKANNT, HOST_NETZ, _grund(exc)
     if not soll:
         return HOST_ANDERS, HOST_OHNE_SUMME, teile[0].ziel
     summe = hashlib.sha256()

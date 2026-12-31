@@ -31,6 +31,8 @@ import glob
 import logging
 import os
 import subprocess
+import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -108,7 +110,35 @@ def _dienst_start_lesen() -> "int | None":
         return None
 
 
+#: Eine angestossene Abfrage des Treiberspeichers: ``(Beginn, Faden, Ergebnis)`` - siehe :func:`treiberspeicher_vorab_lesen`.
+_vorab: "list[tuple[float, threading.Thread, dict]]" = []
+#: Aelter darf die vorgezogene Antwort nicht sein - nach einer Treiberinstallation waere sie sonst falsch.
+_VORAB_GILT_S = 10.0
+
+
+def treiberspeicher_vorab_lesen() -> None:
+    """Fragt den Treiberspeicher schon im Hintergrund ab; die naechste Auswertung holt sich die Antwort.
+
+    ``pnputil`` braucht rund 0,2 s - ein Fuenftel der Zeit, die der Diagnosebericht das Fenster belegt (gemessen 30.12.2026). Der Bericht
+    stoesst die Abfrage zu Beginn an und hat bis zu seiner OSFMount-Zeile genug anderes zu tun.
+    """
+    ergebnis: dict = {}
+    faden = threading.Thread(target=lambda: ergebnis.update(wert=_treiberspeicher_abfragen()), daemon=True, name="treiberspeicher")
+    _vorab[:] = [(time.monotonic(), faden, ergebnis)]
+    faden.start()
+
+
 def _im_treiberspeicher_lesen() -> "bool | None":
+    angestossen, _vorab[:] = _vorab[:], []
+    for beginn, faden, ergebnis in angestossen:
+        if time.monotonic() - beginn <= _VORAB_GILT_S:
+            faden.join(25)
+            if "wert" in ergebnis:
+                return ergebnis["wert"]
+    return _treiberspeicher_abfragen()
+
+
+def _treiberspeicher_abfragen() -> "bool | None":
     """Steht ein osfdisk-Paket im Treiberspeicher? None, wenn nicht abfragbar.
 
     Die Ausgabe von ``pnputil`` ist uebersetzt ("Originalname", "Original

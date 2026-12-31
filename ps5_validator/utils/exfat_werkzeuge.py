@@ -45,6 +45,7 @@ SAETZE = {
     "ziel_ist_ordner": "Das Ziel ist ein Ordner: {ziel}",
     "kein_abbild": "MkPFS hat kein Abbild geschrieben.",
     "namen_kollidieren": "{count} Namen kollidieren unter Windows: {names}",
+    "namen_gekuerzt": "{count} Namen enden mit Punkt oder Leerzeichen, Windows wuerde sie umbenennen: {names}",
 }
 
 
@@ -332,11 +333,8 @@ def _mkpfs_ausfuehren(
     return prozess.returncode == 0, ausgabe
 
 
-def namenskollisionen(mkpfs_eltern: str, quelle: str) -> list[str]:
-    """Pfade im exFAT-Abbild, die Windows als denselben Namen ansieht; leer, wenn keine oder das Abbild hier nicht lesbar ist
-    (dann meldet MkPFS den Lesefehler selbst).
-
-    ``mkpfs unpack`` prueft das nicht und ueberschreibt die zweite Datei still mit der ersten (Gesamtpruefung 08.12.2026, R2H-1).
+def abbild_pfade(mkpfs_eltern: str, quelle: str) -> list[str]:
+    """Alle Pfade im exFAT-Abbild; leer, wenn es hier nicht lesbar ist (dann meldet MkPFS den Lesefehler selbst).
 
     Auf ``sys.path`` gehoert der ``MkPFS-*``-Ordner selbst (darin liegt das Paket ``mkpfs``), nicht ``mkpfs_eltern``: Bis R3U-1
     liess sich der Leser in einem frischen Prozess (Start aus dem Quelltext) nicht laden, die Pruefung lieferte still ``[]``.
@@ -364,8 +362,22 @@ def namenskollisionen(mkpfs_eltern: str, quelle: str) -> list[str]:
     finally:
         if not bekannt and mkpfs_ordner in sys.path:
             sys.path.remove(mkpfs_ordner)
+    return pfade
+
+
+def namenskollisionen(mkpfs_eltern: str, quelle: str) -> list[str]:
+    """Pfade im exFAT-Abbild, die Windows als denselben Namen ansieht (``ufs2_dateisystem.namenskollisionen_pfade``).
+
+    ``mkpfs unpack`` prueft das nicht und ueberschreibt die zweite Datei still mit der ersten (Gesamtpruefung 08.12.2026, R2H-1).
+    """
     from ps5_validator.utils import ufs2_dateisystem  # noqa: PLC0415
-    return ufs2_dateisystem.namenskollisionen_pfade(pfade)
+    return ufs2_dateisystem.namenskollisionen_pfade(abbild_pfade(mkpfs_eltern, quelle))
+
+
+def namen_gekuerzt(mkpfs_eltern: str, quelle: str) -> list[str]:
+    """Pfade im exFAT-Abbild, denen Windows das letzte Zeichen naehme (``ufs2_dateisystem.namen_die_windows_kuerzt``)."""
+    from ps5_validator.utils import ufs2_dateisystem  # noqa: PLC0415
+    return ufs2_dateisystem.namen_die_windows_kuerzt(abbild_pfade(mkpfs_eltern, quelle))
 
 
 def exfat_entpacken(
@@ -383,12 +395,12 @@ def exfat_entpacken(
     eltern = mkpfs_eltern_suchen(wurzeln)
     if not eltern:
         return False, _satz(t, "mkpfs_fehlt")
-    kollisionen = namenskollisionen(eltern, quelle)
-    if kollisionen:
-        # Kernaussage vorn, hoechstens drei gekuerzte Beispiele hinten: Die Statuszeile des Fensters ist begrenzt (R3S-2).
-        beispiele = ", ".join(repr(n if len(n) <= 60 else "…" + n[-59:]) for n in kollisionen[:3])
-        return False, _satz(t, "namen_kollidieren", count=len(kollisionen),
-                            names=beispiele + (", …" if len(kollisionen) > 3 else ""))
+    for art, pruefen in (("namen_kollidieren", namenskollisionen), ("namen_gekuerzt", namen_gekuerzt)):
+        betroffen = pruefen(eltern, quelle)
+        if betroffen:
+            # Kernaussage vorn, hoechstens drei gekuerzte Beispiele hinten: Die Statuszeile des Fensters ist begrenzt (R3S-2).
+            beispiele = ", ".join(repr(n if len(n) <= 60 else "…" + n[-59:]) for n in betroffen[:3])
+            return False, _satz(t, art, count=len(betroffen), names=beispiele + (", …" if len(betroffen) > 3 else ""))
     try:
         groesse = os.path.getsize(quelle)
     except OSError:
