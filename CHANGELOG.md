@@ -12,6 +12,8 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Geändert:** Ein PS5-DLC, der nur aus seinem Schlüssel besteht, wird ein Paket ohne Abbild. Das Programm erkennt solche Pakete als PS5-Zusatzinhalt und nicht als PS4-Paket.
 - **Geändert:** Die neuen Meldungen von Dump Forge 0.7.4 und die Zeilen zum DLC-Schlüssel stehen im Protokoll in deiner Sprache.
 - **Aktualisiert:** 7-Zip 26.06 → 26.07 (entpackt Archive als Quelle). Laut Autor sind Fehler und Sicherheitslücken behoben.
+- **Aktualisiert:** ps5upload 14.0.23 → 14.0.25: Wer eine abgebrochene Übertragung neu startet, bekommt keine falsche oder fehlende Datei mehr, und Ordner mit vielen kleinen Dateien laden schneller.
+- **Behoben:** Lehnt Dump Forge ein PS4-Spiel ab, weil es kein normales Spiel ist (zum Beispiel ein PS2-Klassiker), steht der Grund jetzt in deiner Sprache im Protokoll statt auf Englisch.
 
 ---
 

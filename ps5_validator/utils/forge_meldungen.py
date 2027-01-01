@@ -735,6 +735,8 @@ FEHLER_FOLGE = (
     (r"^eboot\.bin is missing at the game root$", "ps5pkg.forge_vorab_eboot_fehlt", "", ()),
     (r"^additional content \(no eboot\.bin\) can only be packaged as fpkg or written to a folder$", "ps5pkg.forge_vorab_zusatzinhalt", "", ()),
     (r"^a PS4 game needs an eboot\.bin in its root$", "ps5pkg.forge_vorab_ps4_eboot", "", ()),
+    (r"^this isn't a PS4 game: its param\.sfo says CATEGORY \"(?P<art>[^\"]*)\", where a game says \"(?P<soll>[^\"]+)\"$",
+     "ps5pkg.forge_vorab_ps4_kategorie", "", ()),
     (r"^a PS4 add-on's files go into a folder only$", "ps5pkg.forge_vorab_ps4_zusatz", "", ()),
     (r"^the game's param\.sfo has no usable CONTENT_ID \((?P<soll>\d+) characters, like (?P<beispiel>[^()]+)\), which a"
      r" package is named and keyed by$",

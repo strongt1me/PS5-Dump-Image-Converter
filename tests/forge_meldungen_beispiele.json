@@ -683,6 +683,10 @@
 "ps5pkg.forge_vorab_ps4_eboot"
 ],
 [
+"this isn't a PS4 game: its param.sfo says CATEGORY \"gdo\", where a game says \"gd\"",
+"ps5pkg.forge_vorab_ps4_kategorie"
+],
+[
 "a PS4 add-on's files go into a folder only",
 "ps5pkg.forge_vorab_ps4_zusatz"
 ],
