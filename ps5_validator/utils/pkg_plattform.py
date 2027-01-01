@@ -10,6 +10,8 @@ Gemessen am 30.10.2026 an 49 Paketen auf den Platten des Nutzers (36 mit ``\\x7f
   Homebrew (Itemzflow, FPKGi, PS5-Xplorer, Homebrew Store) ist PS4-Format; der Name sagt nur, wofuer es gedacht ist.
 * Ausnahme: ein ``\\x7fCNT``-Paket nur mit Metadaten fuer die PS5 hat ``param.json`` und kein ``param.sfo``, oder eine
   PS5-Titelkennung (``PPSA``/``PPSS``) in der Content-ID - das ist PS5.
+* Ebenso ein PS5-DLC, der nur aus seinem Schluessel besteht: Dump Forge baut ihn seit 0.7.4 wie Sonys Werkzeuge als blossen
+  ``\\x7fCNT``-Behaelter mit dem Inhaltstyp ``0x22`` (gemessen 01.01.2027; PS4-Pakete tragen ``0x1a`` bis ``0x1e``).
 
 Ordner: ``sce_sys/param.json`` heisst PS5-Spielordner, ``sce_sys/param.sfo`` (ohne JSON) entpacktes PS4-Spiel; **liegen beide
 da, entscheidet ``ps5_backport.ps4_titel``** (SDK der ``eboot.bin``, ersatzweise die Title-ID) - ein PS4-Spiel traegt neben
@@ -48,6 +50,8 @@ _EINTRAG = 0x20
 _MAX_EINTRAEGE = 0x10000
 _ID_PARAM_SFO = 0x1000
 _ID_PARAM_JSON = 0x2000
+#: Inhaltstyp (Kopf ab ``0x74``) eines PS5-DLC ohne Daten: nur der Schluessel, ``param.json`` und ``icon0.png``, kein Abbild.
+_TYP_NUR_SCHLUESSEL = 0x22
 _PS5_TITEL = ("PPSA", "PPSS")
 #: So viele ``.pkg`` aus einem Ordner werden gelesen (der Kopf ist klein; mehr braucht die Entscheidung nicht).
 _MAX_DATEIEN = 400
@@ -91,6 +95,15 @@ def datei_plattform(pfad: str) -> "tuple[str | None, str]":
     return paket_plattform(pfad)
 
 
+def _nur_schluessel(kopf: bytes) -> bool:
+    return kopf[:4] == CNT_MAGIC and len(kopf) >= 0x78 and struct.unpack_from(">I", kopf, 0x74)[0] == _TYP_NUR_SCHLUESSEL
+
+
+def ist_schluesselpaket(pfad: str) -> bool:
+    """Ist die Datei ein PS5-DLC, der nur aus seinem Schluessel besteht (``\\x7fCNT``, Inhaltstyp ``0x22``, kein Abbild)?"""
+    return _nur_schluessel(_lesen(pfad, 0x78))
+
+
 def paket_plattform(pfad: str) -> "tuple[str | None, str]":
     """Die Plattform einer ``.pkg``-Datei und der Grund - ``(None, Grund)`` bei einer Datei ohne bekannte Magic."""
     kopf = _lesen(pfad, _KOPF_GROESSE)
@@ -101,6 +114,8 @@ def paket_plattform(pfad: str) -> "tuple[str | None, str]":
         return PS5, "Magic %s" % magic[1:].decode("ascii")
     if magic != CNT_MAGIC:
         return None, "keine bekannte Paket-Magic"
+    if _nur_schluessel(kopf):
+        return PS5, "Magic CNT, Inhaltstyp 0x22 (PS5-DLC, nur der Schluessel)"
     # CNT: meist PS4; PS5-Meta-Pakete tragen param.json statt param.sfo oder eine PS5-Titelkennung.
     inhalt_id = kopf[0x40:0x64].split(b"\x00", 1)[0].decode("ascii", errors="replace").upper()
     # Nur die Titelkennung zaehlt (``UP9000-PPSA01234_00-LABEL``), nicht das Label: Ein PS4-Paket

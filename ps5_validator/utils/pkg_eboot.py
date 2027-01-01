@@ -179,7 +179,7 @@ def _kopf_lesen(paket: _Paket) -> _Kopf:
     kopf = paket.lesen(0, _FIH_LEN)
     magie = kopf[:4]
     if magie == b"\x7fCNT":
-        raise PaketFehler("kein-ps5", "ein PS4-Paket")
+        raise PaketFehler("kein-ps5", "ein PS4-Paket oder ein DLC, der nur aus dem Schluessel besteht (beide ohne PS5-Abbild)")
     if magie == b"\x7fLIH":
         raise PaketFehler("update", "ein Update-Paket (LIH)")
     if magie != b"\x7fFIH":

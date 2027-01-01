@@ -1051,17 +1051,18 @@ class Pruefstand:
             except OSError as exc:
                 result["detail"] = self._t("verify.size_unreadable", error=exc)
                 return result
-            if kopf == pkg_plattform.CNT_MAGIC:
+            ps4 = kopf == pkg_plattform.CNT_MAGIC and pkg_plattform.paket_plattform(final_path)[0] == pkg_plattform.PS4
+            if ps4:
                 try:
                     ps4pkg_bibliothek.param_sfo_roh(final_path)
                 except (OSError, ValueError, struct.error) as exc:
                     result["detail"] = self._t("verify.pkg_ps4_unlesbar", error=exc)
                     return result
-            elif kopf != pkg_plattform.FIH_MAGIC:
+            elif kopf != pkg_plattform.FIH_MAGIC and not pkg_plattform.ist_schluesselpaket(final_path):
                 result["detail"] = self._t("verify.pkg_kein_kopf")
                 return result
             result["ok"] = True
-            result["detail"] = self._t("verify.pkg_ok" if kopf == pkg_plattform.FIH_MAGIC else "verify.pkg_ok_ps4")
+            result["detail"] = self._t("verify.pkg_ok_ps4" if ps4 else "verify.pkg_ok")
             return result
 
         if os.path.splitext(final_path)[1].lower() == ".ffpkg":

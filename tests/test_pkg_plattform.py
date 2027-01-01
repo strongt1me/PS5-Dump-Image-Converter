@@ -86,6 +86,19 @@ class PaketTests(unittest.TestCase):
         # Gegenprobe: mit param.sfo daneben bleibt es PS4 (so sahen alle gemessenen CNT-Pakete aus).
         self.assertEqual(pp.PS4, pp.paket_plattform(cnt_paket(self.p("b.pkg"), eintraege=(0x2000, 0x1000)))[0])
 
+    def test_ein_dlc_nur_mit_schluessel_ist_ps5(self) -> None:
+        """Dump Forge 0.7.4 (gemessen 01.01.2027): ``\\x7fCNT`` mit dem Inhaltstyp 0x22. PS4-Pakete tragen 0x1a bis 0x1e."""
+        pfad = cnt_paket(self.p("dlc.pkg"), eintraege=(0x1000,))
+        for typ in (0x1A, 0x1B, 0x1C, 0x1E, 0x22):
+            with open(pfad, "r+b") as f:
+                f.seek(0x74)
+                f.write(struct.pack(">I", typ))
+            with self.subTest(typ=hex(typ)):
+                self.assertEqual(pp.PS5 if typ == 0x22 else pp.PS4, pp.paket_plattform(pfad)[0], "der Typ allein entscheidet")
+                self.assertIs(typ == 0x22, pp.ist_schluesselpaket(pfad))
+        self.assertFalse(pp.ist_schluesselpaket(fih_paket(self.p("f.pkg"))))
+        self.assertFalse(pp.ist_schluesselpaket(self.p("gibt-es-nicht.pkg")))
+
     def test_keine_gueltige_magic_ist_nichts(self) -> None:
         for name, inhalt in (("zufall.pkg", os.urandom(0x700)), ("kurz.pkg", b"\x7fCN"), ("leer.pkg", b""),
                              ("text.pkg", b"Das ist keine Paketdatei." * 80),

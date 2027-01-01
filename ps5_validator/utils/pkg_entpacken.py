@@ -28,7 +28,7 @@ import subprocess
 import sys
 from typing import Any, Callable
 
-from . import ps4pkg_namen
+from . import pkg_plattform, ps4pkg_namen
 
 MAGIC_PS4 = b"\x7fCNT"
 MAGIC_PS5 = b"\x7fFIH"
@@ -56,7 +56,10 @@ _STAPELUEBERLAUF = 0xC00000FD
 
 
 def paket_art(pfad: str) -> str:
-    """Liest die Konsole aus den ersten vier Bytes.
+    """Liest die Konsole aus dem Kopf der Datei.
+
+    Ein ``\\x7fCNT``-Behaelter ist meist ein PS4-Paket, aber nicht immer: Ein PS5-DLC, der nur aus seinem Schluessel besteht, beginnt
+    genauso (:func:`pkg_plattform.paket_plattform`).
 
     Returns:
         ``"ps4"``, ``"ps5"``, ``"ps5_delta"`` (Update-Paket) oder ``""``
@@ -68,7 +71,7 @@ def paket_art(pfad: str) -> str:
     except OSError:
         return ""
     if magic == MAGIC_PS4:
-        return "ps4"
+        return "ps5" if pkg_plattform.paket_plattform(pfad)[0] == pkg_plattform.PS5 else "ps4"
     if magic == MAGIC_PS5:
         return "ps5"
     if magic == MAGIC_PS5_DELTA:

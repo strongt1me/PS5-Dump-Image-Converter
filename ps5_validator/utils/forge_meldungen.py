@@ -11,6 +11,8 @@ Eine zweite Messung am selben Tag (12 831 Ausgabezeilen, 539 verschiedene Wortla
 Eintrag in :data:`FEHLER`; ein Grund, den keine Liste kennt, bleibt englisch - ebenso ein Text des Betriebssystems, der in der
 Sprache des Systems kommt.
 
+Die Wortlaute von Dump Forge 0.7.4 (PlayGo-Teile und Trophaeen im PS4-Paket, DLC nur mit Schluessel) sind am 01.01.2027 gemessen.
+
 Die Tabellen sind Daten: ``(Muster, Textschluessel, Gruppe mit dem Grund, Gruende)``. Trifft ein Muster, fuellen seine Gruppen die
 Platzhalter des Texts; steht in der genannten Gruppe einer der bekannten Gruende, tritt dessen Text an ihre Stelle, sonst bleibt dort
 Forges Wortlaut. Die Reihenfolge zaehlt: Das erste Muster gilt, der Auffang fuer ``check: ...`` steht deshalb zuletzt. Seine Gruende
@@ -80,6 +82,7 @@ _PAKET_GRUENDE = (
     (r"^no \\x7FFIH magic at offset 0$", "ps5pkg.forge_paket_grund_kennung"),
     (r"^(?P<n>\d+) bytes, shorter than a package header$", "ps5pkg.forge_paket_grund_zu_kurz"),
     (r"^this is a PS4 package \(\\x7FCNT at offset 0\)$", "ps5pkg.forge_paket_grund_ps4"),
+    (r"^a licence-only DLC package has no image$", "ps5pkg.forge_paket_grund_schluesselpaket"),
 )
 _NAME_GRUENDE = (
     (r"^non-ASCII name \(PFS images hold ASCII names only\)$", "ps5pkg.forge_name_grund_nicht_ascii"),
@@ -170,6 +173,8 @@ _PAKET_PRUEFSCHRITTE = (
     (_PV + r"outer blocks (?:match|decrypt to) their imagedigs entry (?P<schlecht>\d+) of (?P<n>\d+) failed$", "ps5pkg.forge_pv_bloecke_alle"),
     (_PV + r"outer uroot holds pfs_image\.dat and naps_pkg_layout\.dat (?P<liste>.+)$", "ps5pkg.forge_pv_uroot"),
     (_PV + r"outer flat-path table hashes the uroot names (?P<n>\d+) name\(s\), (?P<eintraege>\d+) table entries$", "ps5pkg.forge_pv_flt"),
+    (_PV + r"license\.info names the content and the licence-only type$", "ps5pkg.forge_pv_lizenz"),
+    (_PV + r"si playgo-chunk\.crc$", "ps5pkg.forge_pv_si_crc_ohne"),
     (_PV + r"si playgo-chunk\.crc (?P<n>\d+) bytes$", "ps5pkg.forge_pv_si_crc"),
 )
 #: Was Forge nach dem Schreiben eines Abbilds prueft (``check: ...``); in einer ``.ffpfsc`` dasselbe noch einmal fuer das Abbild darin.
@@ -456,6 +461,11 @@ _ABBILD_GRUENDE = (
     (r"^this PS4 update is a delta update: it holds differences from the previous version, not files, so it can't be re"
      r"ad or merged here$",
      "ps5pkg.forge_abbild_grund_ps4_delta"),
+    (r"^a licence-only package has no image$", "ps5pkg.forge_abbild_grund_schluesselpaket"),
+    (r"^not a licence-only package$", "ps5pkg.forge_abbild_grund_kein_schluesselpaket"),
+    (r"^the licence-only package has no license\.info$", "ps5pkg.forge_abbild_grund_ohne_lizenz"),
+    (r"^license\.info is too short to hold a key$", "ps5pkg.forge_abbild_grund_lizenz_kurz"),
+    (r"^license\.info: it is encrypted with a passcode other than the one used to open it$", "ps5pkg.forge_abbild_grund_lizenz_passcode"),
     (r"^not a PS5 package \(no \\x7FFIH header\)$", "ps5pkg.forge_abbild_grund_kein_ps5_paket"),
     (r"^not a finalized PS5 package \(no \\x7FFIH magic\)$", "ps5pkg.forge_abbild_grund_kein_fertiges_paket"),
 )
@@ -531,6 +541,24 @@ ZEILEN = (
     (r"^metadata: a \.pkg writes PlayGo tables of its own; it takes the languages of Sony's playgo-chunk\.dat$",
      "ps5pkg.forge_metadaten_playgo_eigen", "", ()),
     (r"^PS4 package: read back (?P<n>\d+) files: match$", "ps5pkg.forge_ps4_zurueckgelesen", "", ()),
+    (r"^PS4 package: PlayGo: (?P<n>\d+) chunks?$", "ps5pkg.forge_ps4_playgo_chunks", "", ()),
+    (r"^PS4 package: left out (?P<pfad>.+), an extra trophy file added by the dump$", "ps5pkg.forge_ps4_trophaee_raus", "", ()),
+    (r"^fpkg: entitlement key from the source package's licence$", "ps5pkg.forge_schluessel_aus_paket", "", ()),
+    (r"^fpkg: entitlement key from (?P<datei>.+)$", "ps5pkg.forge_schluessel_aus", "", ()),
+    (r"^fpkg: (?P<datei>.+) ignored: this is not additional content$", "ps5pkg.forge_schluessel_ignoriert", "", ()),
+    (r"^fpkg: licence-only package: an entitlement key and no data, so no image to mount$", "ps5pkg.forge_schluesselpaket", "", ()),
+    (r"^fpkg: licence-only package: leaving out (?P<liste>.+) \(it holds param\.json and icon0\.png only\)$",
+     "ps5pkg.forge_schluesselpaket_ohne_dateien", "", ()),
+    (r"^fpkg: licence-only package: param\.json goes without (?P<liste>.+) \(not part of one\)$",
+     "ps5pkg.forge_schluesselpaket_felder", "", ()),
+    (r"^fpkg: licence-only package: param\.json names no requiredSystemSoftwareVersion, (?P<wert>0x[0-9a-fA-F]+) written$",
+     "ps5pkg.forge_schluesselpaket_firmware_ergaenzt", "", ()),
+    (r"^fpkg: warning: licence-only package: param\.json's requiredSystemSoftwareVersion is under (?P<grenze>[\d.]+) \(Sony's tools refuse that\); kept$",
+     "ps5pkg.forge_schluesselpaket_firmware_niedrig", "", ()),
+    (r"^fpkg: warning: licence-only package: param\.json has no conceptId \(Sony's tools refuse a package without one\); none is written$",
+     "ps5pkg.forge_schluesselpaket_ohne_conceptid", "", ()),
+    (r"^fpkg: warning: licence-only package: (?P<pfad>\S+) is not a 512x512 RGB PNG without alpha \(Sony's tools refuse any other\); written as it is$",
+     "ps5pkg.forge_schluesselpaket_icon_art", "", ()),
     (r"^PS4 package: blanked malformed (?P<felder>.+) in param\.sfo$", "ps5pkg.forge_ps4_sfo_geleert", "", ()),
     (r"^PS4 package: (?P<cid>\S{36})$", "ps5pkg.forge_ps4_paket_cid", "", ()),
     (r"^fpkg: size check: (?P<gib>[\d.]+) GiB uncompressed, (?P<grenze>[\d.]+) GiB the most PS5 firmware (?P<fw>\S+) op"
@@ -621,6 +649,15 @@ BEFUNDE = (
 )
 #: Fehlertexte aus einer Zeile.
 FEHLER = (
+    (r"^(?:\w+: )?(?P<datei>\S*entitlement_key\.dat): not 16 bytes or 32 hex digits$", "ps5pkg.forge_schluessel_ungueltig", "", ()),
+    (r"^(?:\w+: )?(?:preparing the package: )?a licence-only package \(an entitlement key, no data\) needs (?P<pfad>\S+): add a 512x512 RGB PNG$",
+     "ps5pkg.forge_schluesselpaket_icon_fehlt", "", ()),
+    (r"^(?:\w+: )?(?:preparing the package: )?sce_sys/param\.json does not read as a JSON object$",
+     "ps5pkg.forge_schluesselpaket_param_kaputt", "", ()),
+    (r"^(?:\w+: )?(?:(?:preparing|writing) the package: )?content id must be (?P<soll>\d+) ASCII characters$",
+     "ps5pkg.forge_cid_36_zeichen", "", ()),
+    (r"^(?:\w+: )?(?:writing the PS4 package: )?the game's sce_sys files are too large for a package's container \((?P<n>\d+) bytes\)$",
+     "ps5pkg.forge_ps4_sce_sys_gross", "", ()),
     (r"^(?:\w+: )?(?:writing the PS4 package: )?a PS4 package can only hold names in plain ASCII, and this game has the"
      r" folder (?P<name>.+)$",
      "ps5pkg.forge_ps4_ascii_ordner", "", ()),
@@ -783,6 +820,9 @@ NUR_GELESEN = (
     "ps5pkg.forge_aendern_grund_ordner", "ps5pkg.forge_aendern_grund_utf8",
     # Nebenbefunde vom 28.12.2026 (ein Protokoll mit gueltiger Pruefsumme und falschem Inhalt laesst sich nicht herstellen):
     "ps5pkg.forge_journal_grund_unstimmig",
+    # Aus Forges Quelltext (0.7.4): nur das Aendern am Abbild oder ein Leser fuer andere Pakete kaeme dahin.
+    "ps5pkg.forge_paket_grund_schluesselpaket", "ps5pkg.forge_abbild_grund_schluesselpaket",
+    "ps5pkg.forge_abbild_grund_kein_schluesselpaket",
     # Zweite Messung (28.12.2026): was sich auch mit beschaedigten Abbildern, Paketen und Packs nicht ausloesen liess.
     "ps5pkg.forge_index_grund_zu_gross", "ps5pkg.forge_index_grund_unerreichbar", "ps5pkg.forge_doppelt_gleich",
     "ps5pkg.forge_abbild_grund_kein_ps5_paket", "ps5pkg.forge_abbild_grund_kein_fertiges_paket", "ps5pkg.forge_sonder_verknuepfung",

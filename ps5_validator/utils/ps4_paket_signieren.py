@@ -30,12 +30,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from ps5_validator.utils import (
-    fake_signieren, forge_cli, konsole_ftp, param_check, plattform, ps4pkg_bibliothek, ps5_backport, spielbaum,
+    fake_signieren, forge_cli, konsole_ftp, param_check, pkg_plattform, plattform, ps4pkg_bibliothek, ps5_backport, spielbaum,
     werkzeuge_bereitstellen)
 from ps5_validator.utils import ps5_pkg_werkzeug as wz
 
-#: Womit ein PS4-Paket beginnt (ein PS5-Paket: ``\\x7fFIH`` oder ``\\x7fLIH``).
-KENNUNG_PS4 = b"\x7fCNT"
 #: Was neben dem zweiten Paket auf dem Laufwerk frei bleiben soll.
 PLATZ_RESERVE = 64 * 1024 * 1024
 _ARBEIT = "ps5conv_ps4sign_"
@@ -63,12 +61,8 @@ class Nachtrag:
 
 
 def ist_ps4_datei(paket: str) -> bool:
-    """Beginnt die Datei wie ein PS4-Paket?"""
-    try:
-        with open(paket, "rb") as fh:
-            return fh.read(4) == KENNUNG_PS4
-    except OSError:
-        return False
+    """Ist die Datei ein PS4-Paket? Die Kennung allein reicht nicht: Ein PS5-DLC nur mit Schluessel beginnt genauso."""
+    return pkg_plattform.paket_plattform(paket)[0] == pkg_plattform.PS4
 
 
 def _quellbaum(quelle: str) -> Any:

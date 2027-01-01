@@ -224,6 +224,9 @@ def lesen(pfad: str) -> Paket:
     if plattform == PS5:
         # Ein CNT-Paket nur mit Metadaten fuer die PS5 (param.json, kein param.sfo): kein Spiel.
         paket.plattform, paket.grund = PS5, GRUND_PS5_META
+        if pkg_plattform.ist_schluesselpaket(paket.pfad):
+            # Ein DLC, der nur aus seinem Schluessel besteht (so baut ihn Dump Forge seit 0.7.4).
+            paket.art, paket.grund = ART_ZUSATZ, GRUND_PS5_ZUSATZ
         _ps5_angaben(paket)
         return paket
     paket.plattform = PS4

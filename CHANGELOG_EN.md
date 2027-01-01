@@ -6,6 +6,14 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.16 – in preparation
+
+- **Updated:** Dump Forge 0.7.3 → 0.7.4, on the computer and on the PS5. PS4 packages (`.pkg`) now keep the game's PlayGo parts and its trophies. An extra `trophy00.trp` added by the dump is left out.
+- **Changed:** A PS5 DLC that consists only of its key becomes a package without an image. The program recognises such packages as PS5 additional content and not as a PS4 package.
+- **Changed:** The new messages of Dump Forge 0.7.4 and the lines about the DLC key appear in the log in your language.
+
+---
+
 ## v2.0.15 – 2027-01-01
 
 - **New:** When opened, the “WebKit Autoloader” page checks itsPLK for the latest version, downloads its installer, verifies it (SHA-256) and preselects it. Before, it only showed what was bundled. An older version that you choose yourself stays selected.

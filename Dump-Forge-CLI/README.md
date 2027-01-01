@@ -17,27 +17,40 @@ Der Fortschritt kommt als eine JSON-Zeile je Ereignis auf stdout (`stages`, `pro
 
 ## Fassung und Herkunft
 
-**Dump Forge v0.7.3**, Freigabe vom 27.12.2026 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.7.3>).
+**Dump Forge v0.7.4**, Freigabe vom 01.01.2027 (Quelltext: <https://github.com/quer3q/ps5-dump-forge/tree/v0.7.4>).
 Seit 0.6.0 liefert der Autor keine Archive mehr, sondern je Betriebssystem und Architektur eine blanke Datei
 (`ps5-dump-forge-cli-<Fassung>-…`). Die Dateien hier sind diese Anhänge, unverändert und nur umbenannt. Bei allen sechs stimmt
-die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (28.12.2026).
+die SHA-256 mit `SHA256SUMS` der Freigabe und mit dem Digest überein, den GitHub für den Anhang meldet (01.01.2027).
 
 | Ordner | Datei | SHA-256 der Datei | Anhang der Freigabe |
 |---|---|---|---|
-| `win-x64/` | `ps5-dump-forge.exe` | `1660e3aaa57be874b203285ccc62cc1a16508c3d6cc1584aa4cb32993eceba03` | `ps5-dump-forge-cli-0.7.3-windows-x86-64.exe` |
-| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `8beb296812fed0fc9862aee3c93d7fda2c5ab120d77e69c2fde9b0e3d9c76e5d` | `ps5-dump-forge-cli-0.7.3-macos-arm64` |
-| `macos-x64/` | `ps5-dump-forge` (Intel) | `21aa4485bc4aeb31012b983f5378963c62d219f99a0cc404c808922349b4cf6b` | `ps5-dump-forge-cli-0.7.3-macos-x86-64` |
-| `linux-x64/` | `ps5-dump-forge` (statisch) | `b2f452c3da3c600b95396a3b38b77ef6094ac67122bbb5aba185f89284925e14` | `ps5-dump-forge-cli-0.7.3-linux-x86-64` |
-| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `6b39025fb5f294974719871bb3f34032ec49b36e7e8b05f32af46a00dbac864f` | `ps5-dump-forge-cli-0.7.3-windows-arm64.exe` |
-| `linux-arm64/` | `ps5-dump-forge` (statisch) | `e389d6c94aae731917cc4f658ca9259d20841c08c9d4c8e2dddb4c6d3a1f565e` | `ps5-dump-forge-cli-0.7.3-linux-arm64` |
+| `win-x64/` | `ps5-dump-forge.exe` | `99b2900c1f9e892c6beceb4eeee538f0db13dc54c73b1fa809439df62542f988` | `ps5-dump-forge-cli-0.7.4-windows-x86-64.exe` |
+| `macos-arm64/` | `ps5-dump-forge` (Apple Silicon) | `a21782b3216c8286f47a19c5218547869f9afc21b1800fba77f7fb52c65cace2` | `ps5-dump-forge-cli-0.7.4-macos-arm64` |
+| `macos-x64/` | `ps5-dump-forge` (Intel) | `309e459efd0edbd652a47968eb540c0ad9d52364876f01c374fc10603222693a` | `ps5-dump-forge-cli-0.7.4-macos-x86-64` |
+| `linux-x64/` | `ps5-dump-forge` (statisch) | `e948979bef68eb50fea172678528bda7560bc5d8972489789539ef11a31cefd6` | `ps5-dump-forge-cli-0.7.4-linux-x86-64` |
+| `win-arm64/` | `ps5-dump-forge.exe` (nativ arm64) | `8feacdc1884bf1169e4aa7aa0943b84e31e68d02425afa219e1046642310445c` | `ps5-dump-forge-cli-0.7.4-windows-arm64.exe` |
+| `linux-arm64/` | `ps5-dump-forge` (statisch) | `2f36fa06568dc72edd7b221a781cb62c2dac4e08e4d77c07c6e48cb2a4f06800` | `ps5-dump-forge-cli-0.7.4-linux-arm64` |
 
 `LICENSE` (GPL-3.0) und `THIRD-PARTY-NOTICES.md` (die Hinweise zu den in Forge enthaltenen Fremdteilen: ps5upload-Engine,
-ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.7.3` (beide gleich wie in `v0.7.1` und `v0.7.2`).
+ampr-emu-ng, LZ4 und andere) liegen der Freigabe nicht mehr als Anhang bei; sie stammen aus dem Quelltext der Marke `v0.7.4` (in den Hinweisen
+ist gegenüber `v0.7.3` nur die Zeile zu Tauri anders: rfd statt des Dialog-Zusatzes).
 Die Lizenz ist seit `v0.6.0` unverändert; die Hinweise nennen ps5upload v12.6.30 und seit `v0.7.1` ampr-emu-ng v0.5.4 (vorher v0.5.1; das bis 0.5.7
 beiliegende ampr_emu 0.4.2.1 ist entfallen). Mit 0.6.2 gemessen (05.12.2026): Beim Umwandeln in
 einen Ordner setzt Forge eine `libSceAmpr.sprx` ein, die byte-gleich mit `PlayGo & AMPR_EMU/AMPR_EMU/0.5.1 ng/` ist. 0.6.3,
-0.6.4 und 0.7.0 brachten laut Quelltext dieselbe mit; 0.7.1, 0.7.2 und 0.7.3 bringen die 0.5.4 mit. Das Programm tauscht nach jedem Abbild nur noch, wenn im
+0.6.4 und 0.7.0 brachten laut Quelltext dieselbe mit; 0.7.1 bis 0.7.4 bringen die 0.5.4 mit. Das Programm tauscht nach jedem Abbild nur noch, wenn im
 Versionsspeicher eine neuere NG liegt.
+
+**Was 0.7.4 ändert** (01.01.2027): In den Hilfetexten ändert sich nur die Beschreibung von `--entitlement-key`; kein Schalter kommt hinzu, keiner entfällt.
+**PS5 gemessen alt gegen neu (01.01.2027):** Ein Testspiel wird als `.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc` und `.pkg` gleich groß, mit denselben
+Protokollzeilen; `.ffpfs` und `.pkg` sind byte-gleich. `inspect --json` ist Feld für Feld gleich (42 Felder).
+**PS4 gemessen alt gegen neu (01.01.2027):** Bringt der Dump eine `sce_sys/playgo-chunk.dat` mit, behält das `.pkg` deren Chunks (Testspiel mit 5
+Chunks: 0.7.3 schrieb 1, 0.7.4 schreibt 5). Die Trophäen liegen jetzt auch als Einträge im Behälter des Pakets, mit 0.7.3 fehlten sie dort. Eine
+überzählige `trophy00.trp`, die ein Dumper als Kopie danebenlegt, lässt Forge weg und nennt sie.
+**DLC nur mit Schlüssel, gemessen (01.01.2027):** Ein Zusatzinhalt mit Schlüssel und ohne eigene Daten wird ein Paket ohne Abbild (`\x7fCNT`, Inhaltstyp
+0x22); es braucht eine `sce_sys/icon0.png`. Mit 0.7.3 entstand ein Paket mit leerem Abbild. So beginnt sonst nur ein PS4-Paket: Das Programm unterscheidet
+beide am Inhaltstyp (`pkg_plattform.ist_schluesselpaket`). Den Schalter `--entitlement-key` setzt es nicht; den Schlüssel findet Forge selbst in einer
+`entitlement_key.dat` oder in der Lizenz des Quellpakets.
+An der Konsole ist 0.7.4 nicht geprüft.
 
 **Was 0.7.3 ändert** (27.12.2026): In den Hilfetexten kommt nur `--whole-game` hinzu („ein PS4-Ordner oder -Abbild, dessen `param.sfo` ein
 Update nennt, ist das ganze Spiel mit eingespieltem Update“). Das Programm setzt den Schalter nicht; Forges Absage an ein solches Update

@@ -7,6 +7,7 @@ beiliegt - Ende zu Ende mit dem echten ``ps5-dump-forge``: aus Ordner und jedem 
 """
 from __future__ import annotations
 
+import json
 import os
 import struct
 import subprocess
@@ -26,6 +27,7 @@ for _pfad in (str(PROJEKT), str(TESTS)):
 import pruefumgebung                                        # noqa: E402
 pruefumgebung.umlenken("ps4sign")
 
+from ps5_validator.utils import abbild_pruefen, pkg_entpacken, pkg_quelle, ps4pkg_bibliothek  # noqa: E402
 from ps5_validator.utils import fake_signieren as fs         # noqa: E402
 from ps5_validator.utils import forge_cli as fc              # noqa: E402
 from ps5_validator.utils import ps4_paket_signieren as ps    # noqa: E402
@@ -66,6 +68,29 @@ def _spiel(ordner: Path) -> "dict[str, bytes]":
         ziel.parent.mkdir(parents=True, exist_ok=True)
         ziel.write_bytes(daten)
     return dateien
+
+
+def _playgo_ps4(chunks: int) -> bytes:
+    """Eine ``playgo-chunk.dat`` der PS4 (``plgo``) mit so vielen Chunks und einem Szenario, nach dem Aufbau aus Forges Quelltext."""
+    namen = [b"Chunk #%d\0" % i for i in range(chunks)]
+    saetze = b"".join(struct.pack("<B1xB11xHQII", 0x80, 3, 1, (1 << 64) - 1, i * 2, sum(map(len, namen[:i]))) for i in range(chunks))
+    nummern = b"".join(struct.pack("<H", i) for i in range(chunks))
+    lagen = b"".join(struct.pack("<QQ", i << 16, 1 << 16) for i in range(chunks))
+    szenario = struct.pack("<B19xHHII", 1, chunks, chunks, 0, 0)
+    daten = bytearray(0x100)
+    daten[0:4] = b"plgo"
+    struct.pack_into("<HHHH", daten, 8, 1, chunks, chunks, 1)
+    struct.pack_into("<H", daten, 0x16, 1)
+    daten[0x20:0x40] = b"\xff" * 32
+    daten[0x40:0x64] = b"UP0000-CUSA00001_00-PROBE00000000000"
+    for platz, teil in ((0, saetze), (1, nummern), (2, b"".join(namen)), (3, lagen), (7, lagen), (4, szenario), (5, nummern),
+                        (6, b"Scenario #0\0")):
+        daten += bytes(-len(daten) % 16)
+        struct.pack_into("<II", daten, 0xC0 + 8 * platz, len(daten), len(teil))
+        daten += teil
+    daten += bytes(-len(daten) % 16)
+    struct.pack_into("<I", daten, 0x10, len(daten))
+    return bytes(daten)
 
 
 PROGRAMME = ["decrypted/eigen.prx", "eboot.bin", "programm.elf", "sce_module/libc.prx", "sce_module/tief/zwei.prx"]
@@ -512,6 +537,61 @@ class EchteBefehlszeileTests(unittest.TestCase):
                 self.assertEqual([[], []], [ps.falsche_kennungen(str(quelle)), ps.falsche_kennungen(str(paket))])
         self.assertEqual(self.dateien, {p.relative_to(self.spiel).as_posix(): p.read_bytes()
                                         for p in self.spiel.rglob("*") if p.is_file()}, "die Quelle bleibt, wie sie war")
+
+    def test_ein_ps4_paket_behaelt_playgo_teile_und_trophaeen(self) -> None:
+        """Seit 0.7.4 (gemessen 01.01.2027): bis 0.7.3 trug das Paket immer einen Chunk und keine Trophaeen als Eintrag; eine Kopie, die
+        ein Dumper als ``trophy00.trp`` danebenlegt, bleibt weg."""
+        trophaee = b"\xDC\xA2\x4D\x00" + b"trophaeen" * 500
+        for name, chunks, trp in (("ohne", 0, ("trophy00.trp",)), ("fuenf", 5, ("trophy00.trp",)),
+                                  ("kopie", 5, ("trophy00.trp", "trophy01.trp"))):
+            with self.subTest(fall=name):
+                spiel = self.t / ("Teile_" + name)
+                _spiel(spiel)
+                (spiel / "sce_sys" / "trophy").mkdir()
+                for datei in trp:
+                    (spiel / "sce_sys" / "trophy" / datei).write_bytes(trophaee)
+                (spiel / "sce_sys" / "npbind.dat").write_bytes(bytes(64) + b"NPWR01234_00" + bytes(64))
+                if chunks:
+                    (spiel / "sce_sys" / "playgo-chunk.dat").write_bytes(_playgo_ps4(chunks))
+                zeilen: "list[str]" = []
+                erg = fc.bauen(_EXE, str(spiel), str(self.t / ("teile_%s.pkg" % name)), zeile=zeilen.append)
+                eintraege = {e["kennung"]: e for e in ps4pkg_bibliothek.lese_eintragsliste(erg.pfad)}
+                ab = eintraege[0x1001]["offset"]
+                with open(erg.pfad, "rb") as fh:
+                    fh.seek(ab + 0x0A)
+                    self.assertEqual(chunks or 1, struct.unpack("<H", fh.read(2))[0])
+                self.assertEqual([0x1400 + int(trp[-1][6:8])], sorted(k for k in eintraege if 0x1400 <= k < 0x1480))
+                de = [fc.zeile_verstaendlich(z, lambda s, **w: STRINGS[s]["de"].format(**w)) for z in zeilen]
+                self.assertTrue([z for z in de if STRINGS["ps5pkg.forge_ps4_playgo_chunks"]["de"].format(n=chunks or 1) in z], zeilen)
+
+    def test_ein_dlc_nur_mit_schluessel_gilt_ueberall_als_ps5(self) -> None:
+        """Seit 0.7.4 baut Forge ihn als blossen ``\\x7fCNT``-Behaelter - so beginnt sonst nur ein PS4-Paket. Gemessen 01.01.2027: Die
+        Leser des Programms hielten ihn dafuer, das Nachsignieren und die Abschlusspruefung ebenso."""
+        import PS5ImageConverter_Pro_FINAL_revised as haupt
+        dlc = self.t / "Schluessel"
+        (dlc / "sce_sys").mkdir(parents=True)
+        (dlc / "sce_sys" / "param.json").write_text(json.dumps({
+            "contentId": "EP9999-PPSA99999_00-SCHLUESSEL000001", "titleId": "PPSA99999", "conceptId": "10001234", "masterVersion": "01.00",
+            "requiredSystemSoftwareVersion": "0x0500000000000000",
+            "localizedParameters": {"defaultLanguage": "de-DE", "de-DE": {"titleName": "Schluessel"}}}), encoding="utf-8")
+        (dlc / "entitlement_key.dat").write_text("00112233445566778899aabbccddeeff", encoding="ascii")
+        ziel = self.t / "schluessel.pkg"
+        with self.assertRaises(wz.Fehler) as ctx:                   # ohne Bild sagt Forge, was fehlt
+            fc.bauen(_EXE, str(dlc), str(ziel))
+        self.assertEqual(STRINGS["ps5pkg.forge_schluesselpaket_icon_fehlt"]["de"].format(pfad="sce_sys/icon0.png"),
+                         fc.fehler_verstaendlich(str(ctx.exception), lambda s, **w: STRINGS[s]["de"].format(**w)))
+        (dlc / "sce_sys" / "icon0.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(64))
+        paket = fc.bauen(_EXE, str(dlc), str(ziel)).pfad
+        self.assertEqual(b"\x7fCNT", Path(paket).read_bytes()[:4], "sonst misst der Test nichts")
+        self.assertEqual("ps5", pkg_entpacken.paket_art(paket))
+        self.assertFalse(ps.ist_ps4_datei(paket))
+        self.assertEqual(ps.Nachtrag(), ps.nachtragen(_EXE, paket, str(dlc), kraken="fast"))
+        gelesen = pkg_quelle.lesen(paket)
+        self.assertEqual((pkg_quelle.PS5, pkg_quelle.ART_ZUSATZ, pkg_quelle.GRUND_PS5_ZUSATZ), (gelesen.plattform, gelesen.art, gelesen.grund))
+        self.assertEqual("ps5", haupt.PS5ConverterGUI._pkg_konsole_am_magic(SimpleNamespace(_PKG_MAGIC_PS4=b"\x7fCNT", _PKG_MAGIC_PS5=b"\x7fFIH"), paket))
+        stand = SimpleNamespace(_t=lambda s, **w: STRINGS[s]["de"].format(**w))
+        erg = abbild_pruefen.Pruefstand._verify_output_artifact(stand, "universal_convert", paket)
+        self.assertEqual((True, STRINGS["verify.pkg_ok"]["de"]), (erg["ok"], erg["detail"]))
 
     def test_ein_ps4_update_lehnt_forge_ab_und_das_programm_sagt_warum(self) -> None:
         """``CATEGORY`` "gp" (gemessen 28.12.2026 mit 0.7.2 und 0.7.3): kein Paket, kein Abbild - der Grund kommt uebersetzt an."""

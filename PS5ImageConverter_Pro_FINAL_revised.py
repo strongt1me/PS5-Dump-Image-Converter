@@ -74448,7 +74448,8 @@ class PS5ConverterGUI:
             logger.debug("PKG-Kopf nicht lesbar (%s): %s", pfad, exc)
             return ""
         if magic == self._PKG_MAGIC_PS4:
-            return "ps4"
+            # Ein PS5-DLC, der nur aus seinem Schluessel besteht, beginnt genauso (Dump Forge 0.7.4, gemessen 01.01.2027).
+            return pkg_plattform.paket_plattform(pfad)[0] or "ps4"
         if magic == self._PKG_MAGIC_PS5:
             return "ps5"
         return ""

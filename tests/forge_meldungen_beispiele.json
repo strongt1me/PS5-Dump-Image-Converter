@@ -423,6 +423,54 @@
 [
 "LZ4: 1 files both packed and on disk: 1 different (packed copy used): assets/gross1.dat",
 "ps5pkg.forge_packs_doppelt"
+],
+[
+"PS4 package: PlayGo: 1 chunk",
+"ps5pkg.forge_ps4_playgo_chunks"
+],
+[
+"PS4 package: PlayGo: 5 chunks",
+"ps5pkg.forge_ps4_playgo_chunks"
+],
+[
+"PS4 package: left out sce_sys/trophy/trophy00.trp, an extra trophy file added by the dump",
+"ps5pkg.forge_ps4_trophaee_raus"
+],
+[
+"fpkg: licence-only package: an entitlement key and no data, so no image to mount",
+"ps5pkg.forge_schluesselpaket"
+],
+[
+"fpkg: licence-only package: leaving out sce_sys/pic0.png, sce_sys/uds/uds00.ucp (it holds param.json and icon0.png only)",
+"ps5pkg.forge_schluesselpaket_ohne_dateien"
+],
+[
+"fpkg: licence-only package: param.json goes without attribute, contentVersion (not part of one)",
+"ps5pkg.forge_schluesselpaket_felder"
+],
+[
+"fpkg: licence-only package: param.json names no requiredSystemSoftwareVersion, 0x0500000000000000 written",
+"ps5pkg.forge_schluesselpaket_firmware_ergaenzt"
+],
+[
+"fpkg: warning: licence-only package: param.json's requiredSystemSoftwareVersion is under 5.00 (Sony's tools refuse that); kept",
+"ps5pkg.forge_schluesselpaket_firmware_niedrig"
+],
+[
+"fpkg: warning: licence-only package: param.json has no conceptId (Sony's tools refuse a package without one); none is written",
+"ps5pkg.forge_schluesselpaket_ohne_conceptid"
+],
+[
+"fpkg: warning: licence-only package: sce_sys/icon0.png is not a 512x512 RGB PNG without alpha (Sony's tools refuse any other); written as it is",
+"ps5pkg.forge_schluesselpaket_icon_art"
+],
+[
+"fpkg: entitlement key from the source package's licence",
+"ps5pkg.forge_schluessel_aus_paket"
+],
+[
+"fpkg: entitlement key from entitlement_key.dat",
+"ps5pkg.forge_schluessel_aus"
 ]
 ],
 "befunde": [
@@ -591,6 +639,14 @@
 [
 "a patch package (LIH) can be browsed and extracted from, not edited",
 "ps5pkg.forge_aendern_patchpaket"
+],
+[
+"preparing the package: a licence-only package (an entitlement key, no data) needs sce_sys/icon0.png: add a 512x512 RGB PNG",
+"ps5pkg.forge_schluesselpaket_icon_fehlt"
+],
+[
+"entitlement_key.dat: not 16 bytes or 32 hex digits",
+"ps5pkg.forge_schluessel_ungueltig"
 ]
 ],
 "folgezeilen": [
@@ -3182,6 +3238,62 @@ false
 "ps5pkg.forge_bereit_warnung",
 "ps5pkg.forge_punkt_ampr_index_beanstandet",
 false
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: the licence-only package has no license.info",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_ohne_lizenz",
+true
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: license.info is too short to hold a key",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_lizenz_kurz",
+true
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: license.info: it is encrypted with a passcode other than the one used to open it",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_lizenz_passcode",
+true
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: a licence-only package has no image",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_schluesselpaket",
+false
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: not a licence-only package",
+"ps5pkg.forge_abbild_grund",
+"ps5pkg.forge_abbild_grund_kein_schluesselpaket",
+false
+],
+[
+"fehler",
+"D:\\Spiele\\dlc.pkg: not a PS5 package: a licence-only DLC package has no image",
+"ps5pkg.forge_kein_ps5_paket",
+"ps5pkg.forge_paket_grund_schluesselpaket",
+false
+],
+[
+"zeilen",
+"check: fpkg verify: license.info names the content and the licence-only type",
+"ps5pkg.forge_check",
+"ps5pkg.forge_pv_lizenz",
+true
+],
+[
+"zeilen",
+"check: fpkg verify: si playgo-chunk.crc",
+"ps5pkg.forge_check",
+"ps5pkg.forge_pv_si_crc_ohne",
+true
 ]
 ],
 "gelesen": [
@@ -3319,6 +3431,26 @@ false
 "fehler",
 "install: D:\\x\\spiel.pkg is not a PS5 package (no \\x7FFIH, \\x7FCNT or \\x7FLIH header)",
 "ps5pkg.forge_kein_ps5_paket_kopf"
+],
+[
+"fehler",
+"preparing the package: sce_sys/param.json does not read as a JSON object",
+"ps5pkg.forge_schluesselpaket_param_kaputt"
+],
+[
+"fehler",
+"writing the package: content id must be 36 ASCII characters",
+"ps5pkg.forge_cid_36_zeichen"
+],
+[
+"fehler",
+"writing the PS4 package: the game's sce_sys files are too large for a package's container (536870913 bytes)",
+"ps5pkg.forge_ps4_sce_sys_gross"
+],
+[
+"zeilen",
+"fpkg: entitlement_key.dat ignored: this is not additional content",
+"ps5pkg.forge_schluessel_ignoriert"
 ]
 ]
 }
