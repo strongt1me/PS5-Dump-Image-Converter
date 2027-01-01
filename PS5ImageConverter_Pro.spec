@@ -528,7 +528,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='PS5_Dump_Image_Converter_v2.0.15',
+    name='PS5_Dump_Image_Converter_v2.0.16',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

@@ -2,11 +2,11 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.15):** Die Seite „WebKit Autoloader“ holt selbst die neueste Fassung, neue Fassungen vieler Payloads, Spiele mit eigener `.pak`-Datei bekommen den AMPR-Index, und viele Korrekturen, vor allem bei parallelen Aufgaben und auf kleinen Bildschirmen.
+> **Kurz zum aktuellen Stand (v2.0.16):** Dump Forge 0.7.4 behält in PS4-Paketen die PlayGo-Teile und Trophäen, PS5-DLCs nur mit Schlüssel werden richtig erkannt, und 7-Zip sowie ps5upload sind auf dem neuesten Stand.
 
 ---
 
-## v2.0.16 – in Vorbereitung
+## v2.0.16 – 01.01.2027
 
 - **Aktualisiert:** Dump Forge 0.7.3 → 0.7.4, am Rechner und auf der PS5. PS4-Pakete (`.pkg`) behalten jetzt die PlayGo-Teile des Spiels und seine Trophäen. Eine überzählige `trophy00.trp`, die beim Dumpen dazukam, bleibt weg.
 - **Geändert:** Ein PS5-DLC, der nur aus seinem Schlüssel besteht, wird ein Paket ohne Abbild. Das Programm erkennt solche Pakete als PS5-Zusatzinhalt und nicht als PS4-Paket.

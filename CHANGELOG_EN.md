@@ -2,18 +2,18 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.15):** The “WebKit Autoloader” page fetches the latest version by itself, new versions of many payloads, games with a `.pak` file of their own get the AMPR index, and many fixes, above all for tasks running side by side and on small screens.
+> **In short (v2.0.16):** Dump Forge 0.7.4 keeps the PlayGo parts and trophies in PS4 packages, PS5 DLCs that consist only of a key are recognised correctly, and 7-Zip and ps5upload are up to date.
 
 ---
 
-## v2.0.16 – in preparation
+## v2.0.16 – 2027-01-01
 
 - **Updated:** Dump Forge 0.7.3 → 0.7.4, on the computer and on the PS5. PS4 packages (`.pkg`) now keep the game's PlayGo parts and its trophies. An extra `trophy00.trp` added by the dump is left out.
 - **Changed:** A PS5 DLC that consists only of its key becomes a package without an image. The program recognises such packages as PS5 additional content and not as a PS4 package.
 - **Changed:** The new messages of Dump Forge 0.7.4 and the lines about the DLC key appear in the log in your language.
 - **Updated:** 7-Zip 26.06 → 26.07 (unpacks archives used as a source). According to the author, bugs and vulnerabilities were fixed.
 - **Updated:** ps5upload 14.0.23 → 14.0.25: restarting an interrupted transfer no longer leaves a wrong or missing file, and folders with many small files download faster.
-- **Fixed:** when Dump Forge refuses a PS4 game because it is not a regular game (for example a PS2 classic), the reason now appears in your language instead of always in English.
+- **Fixed:** When Dump Forge refuses a PS4 game because it is not a regular game (for example a PS2 classic), the reason now appears in your language instead of always in English.
 
 ---
 
