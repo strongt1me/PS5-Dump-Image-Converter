@@ -2,22 +2,22 @@
 
 This English changelog starts with v2.0.0 and describes in plain language what changed for you as a user. The newest version is at the top. Earlier versions are listed in German in [CHANGELOG.md](CHANGELOG.md). Purely technical changes (for example to the build process or internal tests) are left out on purpose.
 
-> **In short (v2.0.14):** Dump Forge 0.7.3 keeps the game's own PlayGo layout, new versions of many payloads, designs that are easier to read and many fixes, above all for umlauts in file names, deleting the source and the library.
+> **In short (v2.0.15):** The “WebKit Autoloader” page fetches the latest version by itself, new versions of many payloads, games with a `.pak` file of their own get the AMPR index, and many fixes, above all for tasks running side by side and on small screens.
 
 ---
 
-## v2.0.15 – in preparation
+## v2.0.15 – 2027-01-01
 
-- **New:** When opened, the “WebKit Autoloader” page checks itsPLK for the latest version, downloads its installer, verifies it (SHA-256) and preselects it. Before, it only showed what was bundled and called that “latest”. An older version that you choose yourself stays selected.
+- **New:** When opened, the “WebKit Autoloader” page checks itsPLK for the latest version, downloads its installer, verifies it (SHA-256) and preselects it. Before, it only showed what was bundled. An older version that you choose yourself stays selected.
 - **Updated:** WebKit Autoloader 0.9.0 → 0.9.1: according to the author ELF files load faster, with ps5-elfldr 0.28.1 and Payload Manager 0.6.7.
 - **Updated:** Kraken Mount 0.6.4 → 0.6.5: installed games can be hidden, the “Files” tab shows them if you want, and it now rests completely in rest mode.
-- **Updated:** kstuff-ng-p2k 1.06.2 → 1.06.4: faster start on firmware 11.60 to 14.42, missing licenses of add-ons are restored, shutdown and rest mode are cleaner.
-- **Updated:** NeoEnabler 0.8.1 → 0.9.1: data for 63 firmware versions from 1.00 to 13.60, untested ones count as experimental. Note: on 13.20 and 13.60 it turns GPU Boost and CPU Boost on, on the first start even if they were off. Restart the console before switching.
+- **Updated:** kstuff-ng-p2k 1.06.2 → 1.06.5: faster start on firmware 11.60 to 14.42, missing licenses of add-ons are restored, and according to the author games such as “Silent Hill f” no longer crash with their add-ons.
+- **Updated:** NeoEnabler 0.8.1 → 0.9.1: data for 63 firmware versions from 1.00 to 13.60, untested ones count as experimental. Note: on 13.20 and 13.60 it turns GPU Boost and CPU Boost on. Restart the console before switching.
 - **Updated:** PS5 Cleanup 1.9 → 2.0: firmware 14.00 to 14.42 (with kstuff there), tiles instead of a long list, pictures and videos can be selected one by one.
-- **Updated:** ps5upload 14.0.14 → 14.0.21: cheats no longer stop with “module … is not loaded”, large transfers get through even on a bad connection, uninstalling removes a game installed from a package completely.
+- **Updated:** ps5upload 14.0.14 → 14.0.23: cheats no longer stop with “module … is not loaded”, large transfers get through even on a bad connection, and it no longer writes to the drive before rest mode.
 - **Updated:** PatchDL 0.3.19 → 0.3.20: updates up to 512 GiB. zftpd 1.8.1 → 1.9.0: install packages from the web interface. Web File Manager 1.18 → 1.19: control with the DualSense, large folders are faster.
-- **Updated:** garlic-savemgr 2.0.12 → 2.0.16 (several PS5 saves at once, search), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (firmware 14.00 to 14.42), PS4Mount 0.8.0 → 0.8.1 (games without a `CUSA` id too), Linux Flasher 2.1.2 → 2.2.0.
-- **Updated:** PS5 Cooling & System Center 2.17.6 → 2.17.7, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 and Unified Autoloader 0.1.8 → 0.1.9.
+- **Updated:** garlic-savemgr 2.0.12 → 2.0.21 (several PS5 saves at once, search, plugins), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (firmware 14.00 to 14.42), PS4Mount 0.8.0 → 0.8.1 (games without a `CUSA` id too), Linux Flasher 2.1.2 → 2.2.0.
+- **Updated:** PS5 Cooling & System Center 2.17.6 → 2.17.8, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 and Unified Autoloader 0.1.8 → 0.1.9.
 - **Fixed:** A WebKit Autoloader version fetched with “Updates” appears in the list right away, not only after restarting the program.
 - **Fixed:** Batch conversion: choosing the next games right after START could change the list of the running job, even with “Delete source after success”. Now the selection made at the start applies, and waiting games stay protected from being moved or renamed.
 - **Fixed:** An unreadable subfolder was missing from `.ffpfs` images (and from `.ffpfsc` with the PFS layout) while the job still reported success. Now it ends and names the folder. The same goes for the AMPR EMU index and for BACKPORT.
@@ -47,7 +47,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Fixed:** With a single very large file, the bar and the size keep moving. A target file that is still growing no longer shows “remaining: 0”.
 - **Fixed:** The command line now also checks in advance whether there is enough space for a game folder. If OSFMount does not answer, the run ends after 60 seconds with a message instead of waiting forever.
 - **Fixed:** Questions and selection windows get the keyboard: Esc closes them, and Enter or the space bar no longer trigger the button behind them. With many leftovers from earlier runs, “Keep” and “Remove” stay visible.
-- **Changed:** The German interface now uses the informal “du” throughout. Corrected texts: tooltip of the “PlayGo” box, “AMPR EMU” instead of “APR-EMU”, accents while packing with zstd, and the “Updates” window follows a language change completely. Counts read “1 file” instead of “1 files” or “1 file(s)”, and the notes of the MkPFS check appear in the program's language.
+- **Changed:** The German interface now uses the informal “du” throughout. Corrected texts: “AMPR EMU” instead of “APR-EMU”, accents while packing with zstd, “1 file” instead of “1 file(s)”. The “Updates” window and the MkPFS check show everything in the program's language.
 
 ---
 

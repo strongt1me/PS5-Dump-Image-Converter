@@ -2,24 +2,24 @@
 
 Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Versionen für dich als Nutzer verändert hat. Neuste Version steht oben. Rein technische Änderungen (z. B. am Bauprozess oder an internen Tests) sind hier bewusst weggelassen.
 
-> **Kurz zum aktuellen Stand (v2.0.14):** Dump Forge 0.7.3 behält die PlayGo-Aufteilung des Spiels, neue Fassungen vieler Payloads, besser lesbare Designs und viele Korrekturen, vor allem bei Umlauten in Dateinamen, beim Löschen der Quelle und in der Bibliothek.
+> **Kurz zum aktuellen Stand (v2.0.15):** Die Seite „WebKit Autoloader“ holt selbst die neueste Fassung, neue Fassungen vieler Payloads, Spiele mit eigener `.pak`-Datei bekommen den AMPR-Index, und viele Korrekturen, vor allem bei parallelen Aufgaben und auf kleinen Bildschirmen.
 
 ---
 
-## v2.0.15 – in Vorbereitung
+## v2.0.15 – 01.01.2027
 
-- **Neu:** Die Seite „WebKit Autoloader“ sieht beim Öffnen bei itsPLK nach der neuesten Fassung, lädt ihren Installer, prüft ihn (SHA-256) und wählt sie vor. Vorher zeigte sie nur, was mitgeliefert war, und nannte es „neueste“. Eine ältere Fassung, die du selbst wählst, bleibt gewählt.
+- **Neu:** Die Seite „WebKit Autoloader“ sieht beim Öffnen bei itsPLK nach der neuesten Fassung, lädt ihren Installer, prüft ihn (SHA-256) und wählt sie vor. Vorher zeigte sie nur, was mitgeliefert war. Eine ältere Fassung, die du selbst wählst, bleibt gewählt.
 - **Aktualisiert:** WebKit Autoloader 0.9.0 → 0.9.1: ELF-Dateien laden laut Autor schneller, mit ps5-elfldr 0.28.1 und Payload Manager 0.6.7.
 - **Aktualisiert:** Kraken Mount 0.6.4 → 0.6.5: installierte Spiele lassen sich ausblenden, der Reiter „Files“ zeigt sie auf Wunsch, und im Ruhemodus ruht es jetzt ganz.
-- **Aktualisiert:** kstuff-ng-p2k 1.06.2 → 1.06.4: schnellerer Start auf Firmware 11.60 bis 14.42, fehlende Lizenzen von Zusatzinhalten werden wiederhergestellt, Ausschalten und Ruhemodus laufen sauberer.
-- **Aktualisiert:** NeoEnabler 0.8.1 → 0.9.1: Daten für 63 Firmware-Fassungen von 1.00 bis 13.60, ungeprüfte gelten als experimentell. Achtung: Auf 13.20 und 13.60 schaltet er GPU Boost und CPU Boost ein, beim ersten Start auch, wenn sie aus waren. Starte die Konsole vor dem Wechsel neu.
+- **Aktualisiert:** kstuff-ng-p2k 1.06.2 → 1.06.5: schnellerer Start auf Firmware 11.60 bis 14.42, fehlende Lizenzen von Zusatzinhalten werden wiederhergestellt, und Spiele wie „Silent Hill f“ stürzen mit ihren Zusatzinhalten laut Autor nicht mehr ab.
+- **Aktualisiert:** NeoEnabler 0.8.1 → 0.9.1: Daten für 63 Firmware-Fassungen von 1.00 bis 13.60, ungeprüfte gelten als experimentell. Achtung: Auf 13.20 und 13.60 schaltet er GPU Boost und CPU Boost ein. Starte die Konsole vor dem Wechsel neu.
 - **Aktualisiert:** PS5 Cleanup 1.9 → 2.0: Firmware 14.00 bis 14.42 (dort mit kstuff), Kacheln statt langer Liste, Bilder und Videos einzeln wählbar.
-- **Aktualisiert:** ps5upload 14.0.14 → 14.0.21: Cheats brechen nicht mehr mit „module … is not loaded“ ab, große Übertragungen kommen auch bei schlechter Verbindung an, Deinstallieren entfernt ein Spiel aus einem Paket ganz.
+- **Aktualisiert:** ps5upload 14.0.14 → 14.0.23: Cheats brechen nicht mehr mit „module … is not loaded“ ab, große Übertragungen kommen auch bei schlechter Verbindung an, und vor dem Ruhemodus schreibt es nicht mehr auf das Laufwerk.
 - **Aktualisiert:** PatchDL 0.3.19 → 0.3.20: Updates bis 512 GiB. zftpd 1.8.1 → 1.9.0: Pakete aus der Weboberfläche installieren. Web File Manager 1.18 → 1.19: Bedienung mit dem DualSense, große Ordner schneller.
-- **Aktualisiert:** garlic-savemgr 2.0.12 → 2.0.16 (mehrere PS5-Spielstände auf einmal, Suche), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (Firmware 14.00 bis 14.42), PS4Mount 0.8.0 → 0.8.1 (auch Spiele ohne `CUSA`-Kennung), Linux Flasher 2.1.2 → 2.2.0.
-- **Aktualisiert:** PS5 Cooling & System Center 2.17.6 → 2.17.7, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 und Unified Autoloader 0.1.8 → 0.1.9.
+- **Aktualisiert:** garlic-savemgr 2.0.12 → 2.0.21 (mehrere PS5-Spielstände auf einmal, Suche, Erweiterungen), PS5 Disk Space Analyzer 1.6.2 → 1.7.0 (Firmware 14.00 bis 14.42), PS4Mount 0.8.0 → 0.8.1 (auch Spiele ohne `CUSA`-Kennung), Linux Flasher 2.1.2 → 2.2.0.
+- **Aktualisiert:** PS5 Cooling & System Center 2.17.6 → 2.17.8, Payload Manager 0.6.6 → 0.6.7, PKG Manager 1.5.1 → 1.5.2 und Unified Autoloader 0.1.8 → 0.1.9.
 - **Behoben:** Eine über „Updates“ geholte Fassung des WebKit Autoloaders steht sofort in der Auswahl, nicht erst nach einem Neustart des Programms.
-- **Behoben:** Sammelkonvertierung: Wer gleich nach STARTEN die nächsten Spiele auswählte, konnte die Liste des laufenden Laufs ändern, auch mit „Quelle nach Erfolg löschen“. Jetzt gilt die Auswahl vom Start, und die wartenden Spiele bleiben vor Verschieben und Umbenennen geschützt.
+- **Behoben:** Sammelkonvertierung: Wer gleich nach STARTEN die nächsten Spiele auswählte, konnte die Liste des laufenden Laufs ändern, auch mit „Quelle nach Erfolg löschen“. Jetzt gilt die Auswahl vom Start, und wartende Spiele lassen sich nicht verschieben oder umbenennen.
 - **Behoben:** Ein nicht lesbarer Unterordner fehlte in `.ffpfs`-Abbildern (und in `.ffpfsc` mit der Bauform PFS), und der Lauf meldete trotzdem Erfolg. Jetzt endet er mit dem Namen des Ordners. Ebenso beim Index von AMPR EMU und beim BACKPORT.
 - **Behoben:** Spiele mit einer eigenen `.pak`-Datei im Spielordner galten als „Asset-Pack schon eingebaut“. AMPR EMU kam dann ohne seinen Index ins Ergebnis, und Asset-Packs wurden nicht gebaut.
 - **Behoben:** Strg+B und Esc wirken nur noch dort, wo STARTEN und ABBRECHEN zu sehen sind. Vorher brach Esc in der Ansicht KONSOLE die laufende Umwandlung ab, und Strg+B startete eine aus Suchfeldern, Werkzeugfenstern und offenen Rückfragen.
@@ -43,11 +43,11 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Behoben:** Zwei Programmfenster überschreiben sich weder Einstellungen noch Protokollzeilen noch Bilder und Titel der Bibliothek. Kann beim Umbenennen eines Spiels sein Packprofil nicht mit umziehen, sagt es das Programm.
 - **Geändert:** Schneller: Die Suche in einer großen Bibliothek stockt beim Tippen nicht mehr, die Einstellungen, ein Designwechsel und der Diagnosebericht sind zügiger, und auf langsamen Laufwerken steht das Fenster beim Wählen der Quelle nicht mehr so lange.
 - **Behoben:** „Ergebnis senden“ hat bei vielen Ergebnissen eine Rollfläche; vorher waren die unteren nicht zu sehen, aber angehakt. Vier weitere Fenster schließen mit Esc, und lange Ordnerpfade stehen überall linksbündig.
-- **Behoben:** Kleiner Bildschirm mit 125 % (etwa 1366×768): In der Bibliothek waren weder Karten noch Liste zu sehen, auf der Seite „PKG / FPKG“ lag STARTEN unter dem Rand, und in ihren Optionen fehlten Felder. Jetzt ist alles erreichbar; in der Bibliothek klappt dort der Knopf „Ordner“ die Scan-Ordner auf.
+- **Behoben:** Kleiner Bildschirm mit 125 % (etwa 1366×768): In der Bibliothek fehlten Karten und Liste, auf der Seite „PKG / FPKG“ lag STARTEN unter dem Rand. Jetzt ist alles erreichbar; der Knopf „Ordner“ klappt in der Bibliothek die Scan-Ordner auf.
 - **Behoben:** Bei einer einzelnen sehr großen Datei laufen Balken und Größe weiter mit. Eine Zieldatei, die noch wächst, zeigt nicht mehr „Rest: 0“.
 - **Behoben:** Auch auf der Kommandozeile prüft das Programm bei einem Spielordner vorher, ob der Platz reicht. Antwortet OSFMount nicht, endet der Lauf nach 60 Sekunden mit einer Meldung, statt für immer zu warten.
 - **Behoben:** Rückfragen und Auswahlfenster bekommen die Tastatur: Esc schließt sie, und Enter oder die Leertaste lösen nicht mehr den Knopf dahinter aus. Bei vielen Resten früherer Läufe bleiben „Behalten“ und „Entfernen“ sichtbar.
-- **Geändert:** Das Programm sagt durchgehend „du“. Dazu berichtigte Texte: Kurzhilfe am Haken „PlayGo“, „AMPR EMU“ statt „APR-EMU“, Umlaute und Akzente beim zstd-Packen, und das Fenster „Updates“ folgt einem Sprachwechsel ganz. Bei Zahlen steht „1 Datei“ statt „1 Dateien“ oder „1 Datei(en)“, und die Hinweise der MkPFS-Prüfung erscheinen in der Sprache des Programms.
+- **Geändert:** Das Programm sagt durchgehend „du“. Dazu berichtigte Texte: Kurzhilfe am Haken „PlayGo“, „AMPR EMU“ statt „APR-EMU“, Umlaute beim zstd-Packen und „1 Datei“ statt „1 Datei(en)“. Das Fenster „Updates“ und die MkPFS-Prüfung zeigen alles in der Sprache des Programms.
 
 ---
 

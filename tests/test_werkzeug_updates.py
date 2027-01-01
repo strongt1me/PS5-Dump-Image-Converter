@@ -1166,6 +1166,16 @@ class UrteilTests(unittest.TestCase):
         self.assertNotIn("earthonion/np-fake-signin", wu.quellen(wu.WERKZEUGE))
         self.assertTrue(befund.seite.startswith("https://git.etawen.dev/"), "der Link fuehrt nicht zur v1.5 auf GitHub")
 
+    def test_etahen_3_0b_wird_nicht_angeboten(self) -> None:
+        """01.01.2027: 3.0B ist eine Beta nur fuer Firmware 14.00 bis 14.42; bis 13.60 raet der Autor zu 2.5B. Der Grund steht in der Zeile."""
+        w, befund = wu.werkzeug("etahen"), self.nach["etahen"]
+        self.assertEqual((wu.ART_KEINE, "", "updates.hinweis_etahen"), (w.art, w.quelle, w.hinweis))
+        self.assertEqual((wu.STATUS_OHNE_QUELLE, False), (befund.status, befund.ladbar))
+        self.assertEqual("https://github.com/etaHEN/etaHEN/releases", befund.seite)
+        from ps5_validator.utils.i18n import STRINGS
+        for sprache, text in STRINGS["updates.hinweis_etahen"].items():
+            self.assertTrue(all(zahl in text for zahl in ("2.5B", "3.0B", "13.60", "14.42")), sprache)
+
     def test_zusammenfassung_zaehlt_je_status(self) -> None:
         zaehler = wu.zusammenfassung(self.befunde)
         self.assertEqual(len(self.befunde), sum(zaehler.values()))
@@ -1174,8 +1184,8 @@ class UrteilTests(unittest.TestCase):
         self.assertNotIn(wu.STATUS_UNKLAR, zaehler)                        # DPI v2 (keine Freigabe) wird seit 23.11.2026 nicht gefragt
         # davon YT-Blocker (Sammlung, kein Einzel-ELF), Byepervisor Reborn (kein Release), ps5-ultrapack (bleibt bewusst auf 2.5.1) und
         # seit 23.11.2026 DPI v2 (Repo ohne Freigabe und Tags), seit 10.12.2026 OnionHEN (bleibt auf 0.9.0), seit 25.12.2026 NP Fake Signin (bleibt auf 1.4),
-        # seit 30.12.2026 NoUpdate (Projektseite des Autors verschwunden)
-        self.assertEqual(17, zaehler.get(wu.STATUS_OHNE_QUELLE))
+        # seit 30.12.2026 NoUpdate (Projektseite des Autors verschwunden), seit 01.01.2027 etaHEN (bleibt auf 2.5B)
+        self.assertEqual(18, zaehler.get(wu.STATUS_OHNE_QUELLE))
         self.assertGreaterEqual(zaehler.get(wu.STATUS_NEU_HINWEIS, 0), 1)  # 7-Zip 26.04
         self.assertNotIn(wu.STATUS_FEHLER, zaehler)
         self.assertNotIn(wu.STATUS_NEU, zaehler)
@@ -2253,6 +2263,9 @@ SPIEGEL_LISTE = [
 #: kstuff-ng, wie es bis zum 26.12.2026 in der Tabelle stand (seit 1.06 fragt das Programm den Autor direkt) - die Probe fuer das Abfragen.
 KSTUFF_SPIEGEL = wu.Werkzeug("kstuff-ng", "kstuff-ng", wu.GRUPPE_PAYLOAD, "spiegel:kstuff-ng@EchoStretch/kstuff-ng", muster="kstuff-ng_v*.elf",
                              dateien=(wu.Datei("kstuff.elf", "kstuff-ng_v{f}.elf"),), hinweis="updates.hinweis_spiegel")
+#: etaHEN, wie es bis zum 01.01.2027 in der Tabelle stand (seither bleibt es auf 2.5B) - die Probe fuer Marken mit Buchstabe am Ende.
+ETAHEN_SPIEGEL = wu.Werkzeug("etahen", "etaHEN", wu.GRUPPE_PAYLOAD, "spiegel:etaHEN@etaHEN/etaHEN", muster="etaHEN-*.elf", modus="tag",
+                             dateien=(wu.Datei("etaHEN-{f}.bin", "etaHEN-{f}.elf"),), hinweis="updates.hinweis_spiegel")
 BESTAND_SPIEGEL = [n for n in HELLOWORLD if not n.startswith("kstuff-ng_")] + ["kstuff-ng_v1.02.elf"]
 
 
@@ -2283,7 +2296,7 @@ class SpiegelTests(unittest.TestCase):
         self.assertIsNone(wu.spiegel_als_freigaben(SPIEGEL_LISTE, "spiegel:kstuff-ng"), "ohne Repo")
 
     def test_das_urteil_aus_dem_spiegel(self) -> None:
-        etahen = wu.werkzeug("etahen")
+        etahen = ETAHEN_SPIEGEL
         freigaben = wu.freigaben_lesen(wu.spiegel_als_freigaben(SPIEGEL_LISTE, etahen.quelle))
         self.assertEqual(wu.STATUS_AKTUELL, wu.beurteilen(etahen, wu.Lokal("2.5B"), freigaben).status)
         self.assertEqual(wu.STATUS_UNKLAR, wu.beurteilen(etahen, wu.Lokal("2.5A"), freigaben).status,
@@ -2340,7 +2353,7 @@ class SpiegelTests(unittest.TestCase):
                 zaehler.append(anfrage.full_url)
             time.sleep(0.05)                                                # die anderen Faeden warten derweil an der Sperre
             return _Antwort(roh)
-        werkzeuge = [KSTUFF_SPIEGEL, wu.werkzeug("etahen"), wu.werkzeug("liveshell")]
+        werkzeuge = [KSTUFF_SPIEGEL, ETAHEN_SPIEGEL, wu.werkzeug("liveshell")]
         with mock.patch.object(wu.urllib.request, "urlopen", urlopen):
             befunde, speicher = wu.pruefen(werkzeuge, bestand_aus(BESTAND_SPIEGEL), wu.Netz(), {}, heute="2026-12-03", parallel=6)
         self.assertEqual([wu.SPIEGEL_ADRESSE], zaehler)
@@ -2418,7 +2431,7 @@ class SpiegelTests(unittest.TestCase):
             zaehler.append(anfrage.full_url)
             raise http.client.IncompleteRead(b"", 10)
         spiegel = [w for w in wu.WERKZEUGE if w.quelle.startswith(wu.SPIEGEL_PRAEFIX)]
-        self.assertGreaterEqual(len(spiegel), 12)                             # 13 bis zum 26.12.2026 (kstuff-ng fragt seitdem den Autor)
+        self.assertGreaterEqual(len(spiegel), 11)                             # 13 bis 26.12.2026 (kstuff-ng), 12 bis 01.01.2027 (etaHEN)
         with mock.patch.object(wu.urllib.request, "urlopen", bricht):
             befunde, _s = wu.pruefen(spiegel, bestand_aus(), wu.Netz(), {}, heute="2026-12-03", parallel=6)
         self.assertEqual(1, len(zaehler))

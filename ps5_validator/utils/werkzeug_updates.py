@@ -726,8 +726,7 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _ohne("onionhen", "OnionHEN", "OnionHEN_v*.elf", "updates.hinweis_bleibt", seite=_SEITEN["github"] % "aydencharles/onionHEN"),
     # --- Seit 03.12.2026 aus dem itsPLK-Spiegel (``spiegel:<Name>@<Repo des Autors>``): Die Fassung steht in dessen Liste, geladen wird
     # die Datei des Autors. Keine Anfrage an die GitHub-Schnittstelle - die Tabelle bliebe sonst nicht unter 60 je Stunde. Die Zielnamen
-    # folgen den Dateinamen des Spiegels (``werkzeugstaende`` gleicht so ohne Sonderfall ab); nur etaHEN liegt als ``.elf`` statt ``.bin``
-    # (abgelegt werden nur .elf/.exe/.py; die Datei ist ein ELF). Modus "tag", wo die Marke keine Punktzahl traegt oder einen Buchstaben
+    # folgen den Dateinamen des Spiegels (``werkzeugstaende`` gleicht so ohne Sonderfall ab). Modus "tag", wo die Marke keine Punktzahl traegt oder einen Buchstaben
     # hinter der Zahl ("v4", "v0.1b", "2.5B", die Lauf-Nummer "38108724867").
     _p("disk-space-analyzer", "PS5 Disk Space Analyzer", "spiegel:ps5-disk-space-analyzer@igorwojda/ps5-disk-space-analyzer",
        "ps5-disk-space-analyzer_v*.elf", _d("disk-space-analyzer-v{f}.elf", "ps5-disk-space-analyzer_v{f}.elf"),
@@ -755,8 +754,9 @@ WERKZEUGE: tuple[Werkzeug, ...] = (
     _p("ps-patch-system", "PS Patch System (Loader)", "spiegel:ps-patch-system@illusionyy/ps-patch-system",
        "ps-patch-system_*.elf", _d("patch-bundle-loader-prospero.elf", "ps-patch-system_{f}.elf"), modus="tag",
        hinweis="updates.hinweis_spiegel"),
-    _p("etahen", "etaHEN", "spiegel:etaHEN@etaHEN/etaHEN", "etaHEN-*.elf", _d("etaHEN-{f}.bin", "etaHEN-{f}.elf"), modus="tag",
-       hinweis="updates.hinweis_spiegel"),
+    # Bleibt auf 2.5B (01.01.2027): 3.0B ist laut Autor eine Beta, ihr kstuff gilt nur fuer Firmware 14.00 bis 14.42, und sie warnt vor
+    # Abstuerzen und Datenverlust im Ruhemodus. Bis 13.60 raet er selbst zu 2.5B - ein Austausch naehme den meisten die passende Datei.
+    _ohne("etahen", "etaHEN", "etaHEN-*.elf", "updates.hinweis_etahen", modus="tag", seite=_SEITEN["github"] % "etaHEN/etaHEN"),
     # Bleibt auf 1.4 (Nutzer 25.12.2026): Die v1.5 auf GitHub ist aus dem oeffentlichen Quelltext gebaut, in dem der HMAC-Schluessel nur
     # aus Nullen besteht (nachgerechnet: Die Signatur ihrer auth.dat passt zum Nullschluessel, die der 1.4 nicht). Das Projekt liegt
     # laut README jetzt auf git.etawen.dev; diese Seite fragt das Programm nicht ab.
