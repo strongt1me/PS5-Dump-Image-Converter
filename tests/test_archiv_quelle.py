@@ -33,6 +33,17 @@ def _spiel(wurzel: Path) -> None:
 
 class SiebenzipTests(unittest.TestCase):
 
+    @unittest.skipUnless(SIEBENZIP, "7-Zip nicht gefunden")
+    def test_die_pruefung_des_gebauten_programms(self) -> None:
+        """``scripts/siebenzip_im_buendel.py`` prueft im macOS-Lauf das 7-Zip im Buendel. Ein 7-Zip des Systems zaehlt dort nicht."""
+        skript = str(PROJEKT / "scripts" / "siebenzip_im_buendel.py")
+        with tempfile.TemporaryDirectory() as leer:
+            for ordner, soll in ((str(PROJEKT), 0), (leer, 2)):
+                with self.subTest(soll=soll):
+                    erg = subprocess.run([sys.executable, skript, ordner], capture_output=True, stdin=subprocess.DEVNULL, timeout=120,
+                                         env={**os.environ, "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    self.assertEqual(soll, erg.returncode, erg.stdout.decode("utf-8", "replace") + erg.stderr.decode("utf-8", "replace"))
+
     def test_das_mitgelieferte_siebenzip_wird_gefunden(self) -> None:
         wurzel = [str(PROJEKT)]
         gefunden = archiv_quelle.siebenzip_suchen(wurzel)
