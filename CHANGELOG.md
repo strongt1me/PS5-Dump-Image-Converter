@@ -11,6 +11,7 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 - **Aktualisiert:** Dump Forge 0.7.3 → 0.7.4, am Rechner und auf der PS5. PS4-Pakete (`.pkg`) behalten jetzt die PlayGo-Teile des Spiels und seine Trophäen. Eine überzählige `trophy00.trp`, die beim Dumpen dazukam, bleibt weg.
 - **Geändert:** Ein PS5-DLC, der nur aus seinem Schlüssel besteht, wird ein Paket ohne Abbild. Das Programm erkennt solche Pakete als PS5-Zusatzinhalt und nicht als PS4-Paket.
 - **Geändert:** Die neuen Meldungen von Dump Forge 0.7.4 und die Zeilen zum DLC-Schlüssel stehen im Protokoll in deiner Sprache.
+- **Aktualisiert:** 7-Zip 26.06 → 26.07 (entpackt Archive als Quelle). Laut Autor sind Fehler und Sicherheitslücken behoben.
 
 ---
 

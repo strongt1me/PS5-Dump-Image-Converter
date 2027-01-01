@@ -104,7 +104,7 @@ on:
       - 'credits/**'
       - 'UFS2Tool-4.1/**'
       - 'helloworld/**'
-      - '7-Zip-26.06/**'
+      - '7-Zip-26.07/**'
       - 'PS5-PKG-Tool/**'
       - 'Dump-Forge-CLI/**'
       - 'Backport_Fakelibs/**'

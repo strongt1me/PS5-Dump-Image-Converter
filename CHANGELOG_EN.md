@@ -11,6 +11,7 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 - **Updated:** Dump Forge 0.7.3 → 0.7.4, on the computer and on the PS5. PS4 packages (`.pkg`) now keep the game's PlayGo parts and its trophies. An extra `trophy00.trp` added by the dump is left out.
 - **Changed:** A PS5 DLC that consists only of its key becomes a package without an image. The program recognises such packages as PS5 additional content and not as a PS4 package.
 - **Changed:** The new messages of Dump Forge 0.7.4 and the lines about the DLC key appear in the log in your language.
+- **Updated:** 7-Zip 26.06 → 26.07 (unpacks archives used as a source). According to the author, bugs and vulnerabilities were fixed.
 
 ---
 
