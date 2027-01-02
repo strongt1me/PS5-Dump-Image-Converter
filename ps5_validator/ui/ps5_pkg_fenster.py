@@ -2609,7 +2609,7 @@ class Ps5PkgFenster:
                 self._fehler(self.t("ps5pkg.err_no_tool"))
                 return
             if not wz.dotnet_ordner():
-                self._fehler(self.t("ps5pkg.err_no_dotnet"))
+                self._fehler(ftp.fehler_text(wz.dotnet_fehler(), self.t))
                 return
         if aktion == AKTION_PRUEFEN:
             self._job_starten("pruefen", self._lauf_pruefen, info, "")

@@ -69,6 +69,10 @@ SAETZE = {
     "pkgwz_param_form": "param.json hat nicht die erwartete Form",
     "pkgwz_ohne_text": "kein Text",
     "pkgwz_passcode": "der Passcode passt nicht",
+    # Die .NET-Laufzeit 10 fehlt (Forenmeldung 02.01.2027): je System der Weg, sie zu holen (``dotnet_fehler``).
+    "pkgwz_dotnet_linux": "die .NET-Laufzeit 10 fehlt; Ubuntu: sudo apt install dotnet-runtime-10.0, sonst {adresse}",
+    "pkgwz_dotnet_windows": "die .NET-Laufzeit 10 fehlt; zu holen unter {adresse}",
+    "pkgwz_dotnet_mac": "die .NET-Laufzeit 10 fehlt; zu holen unter {adresse}",
     "pkgwz_zweimal": "{erst} ({dann})",     # zwei Fehler nacheinander; die Teile uebersetzen sich einzeln
 }
 
@@ -130,6 +134,26 @@ def dotnet_ordner() -> str:
         if os.path.isdir(kandidat):
             return kandidat
     return ""
+
+
+#: Die Seite von Microsoft mit der .NET-Laufzeit 10 fuer jedes System.
+DOTNET_ADRESSE = "https://dotnet.microsoft.com/download/dotnet/10.0"
+
+#: So endet ein .NET-Programm, dessen Laufzeit fehlt (gemessen am 02.01.2027 unter Ubuntu 26.04, Rueckgabe 131): "You must install
+#: .NET to run this application.", mit einer zu alten "You must install or update .NET ...". Die letzte Zeile ist ein Verweis auf
+#: aka.ms - und nur den zeigte das Programm beim Lesen eines Pakets.
+_DOTNET_FEHLT = re.compile(r"You must install (?:or update )?\.NET|aka\.ms/dotnet(?:-core-applaunch|/app-launch-failed)")
+
+
+def dotnet_fehlt(ausgabe: str) -> bool:
+    """Ob das Werkzeug nicht anlief, weil die passende .NET-Laufzeit fehlt."""
+    return bool(_DOTNET_FEHLT.search(ausgabe))
+
+
+def dotnet_fehler() -> Fehler:
+    """Der Fehler "die .NET-Laufzeit 10 fehlt" mit dem Weg, sie auf diesem System zu holen."""
+    system = {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux")
+    return Fehler.aus("pkgwz_dotnet_" + system, adresse=DOTNET_ADRESSE)
 
 
 def _umgebung(temp: str | None = None) -> dict[str, str]:
@@ -377,6 +401,8 @@ def _lauf_fehler(ausgabe: str) -> Fehler:
         return Fehler.aus("pkgwz_ohne_text")
     if passcode_passt_nicht(ausgabe):
         return Fehler.aus("pkgwz_passcode")
+    if dotnet_fehlt(ausgabe):
+        return dotnet_fehler()
     return Fehler(_fehlertext(ausgabe))
 
 
@@ -1038,6 +1064,8 @@ def extrahieren(werkzeug: str, paket: str, ziel: str, *, passcode: str = "", zei
         if rc == -1:
             raise Fehler("abgebrochen")
         ok = [z for z in aus.splitlines() if z.startswith("OK")]
+        if rc != 0 and dotnet_fehlt(aus):
+            raise dotnet_fehler()                         # der volle Entpack braucht dieselbe Laufzeit
         if (rc != 0 or not ok) and liste:
             if zeile:
                 zeile("[info] Entpacken je Datei gescheitert (%s) - voller Entpack" % _fehlertext(aus))

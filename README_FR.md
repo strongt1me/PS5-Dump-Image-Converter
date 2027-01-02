@@ -185,6 +185,8 @@ Sous macOS, `Erste Installation.command` place l'application au bon endroit et r
   rien monter – sur tous les systèmes. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   n'est qu'un recours pour les images inhabituelles sous Windows ; s'il est nécessaire, le programme le signale
   et peut l'installer lui-même
+- **Runtime .NET 10** – seulement pour ouvrir, vérifier ou extraire des paquets PS5 (`.pkg`) sur la page « PKG / FPKG ». Ubuntu :
+  `sudo apt install dotnet-runtime-10.0` ; autres systèmes : [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0)
 - **À partir du code source :** Python 3.11+ et `pip`
 
 ## Utilisation

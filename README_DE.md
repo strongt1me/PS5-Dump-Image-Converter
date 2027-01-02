@@ -181,6 +181,8 @@ Unter macOS legt `Erste Installation.command` die App ab und entfernt die Quaran
   etwas einzuhängen – auf jedem System. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   ist nur der Rückfall für ungewöhnliche Abbilder unter Windows; wird er gebraucht, sagt das Programm es
   und kann ihn selbst installieren
+- **.NET-Laufzeit 10** – nur um PS5-Pakete (`.pkg`) auf der Seite „PKG / FPKG“ zu öffnen, zu prüfen oder zu entpacken. Ubuntu:
+  `sudo apt install dotnet-runtime-10.0`; andere Systeme: [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0)
 - **Aus dem Quelltext:** Python 3.11+ und `pip`
 
 ## Bedienung

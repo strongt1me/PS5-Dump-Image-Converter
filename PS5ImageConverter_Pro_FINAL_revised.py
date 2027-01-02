@@ -38732,7 +38732,8 @@ class PS5ConverterGUI:
             self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_pkg_tool")))
             return False
         if not ps5_pkg_werkzeug.dotnet_ordner():
-            self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_dotnet")))
+            fehlt = konsole_ftp.fehler_text(ps5_pkg_werkzeug.dotnet_fehler(), self._t)
+            self._append_to_log(self._t('log.auto.0088', v0=fehlt + " " + self._t("pkgquelle.kein_dotnet")))
             return False
         try:
             arbeit = self._mkdtemp(prefix="ps5conv_pkg_", dir_path=self._dump_ordner_basis(dst))

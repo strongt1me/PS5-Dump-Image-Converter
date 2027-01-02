@@ -1376,6 +1376,7 @@ class FensterTests(unittest.TestCase):
             f._starten()
         lauf.assert_not_called()
         self.assertEqual(1, len(self.dialoge["fehler"]))
+        self.assertIn(wz.DOTNET_ADRESSE, str(self.dialoge["fehler"][0]))
 
     def test_ohne_werkzeug_wird_nicht_gestartet(self) -> None:
         self._laden("alpha.pkg")

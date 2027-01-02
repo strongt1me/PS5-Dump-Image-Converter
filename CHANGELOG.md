@@ -6,6 +6,12 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ---
 
+## v2.0.17 – in Vorbereitung
+
+- **Behoben:** Fehlt die .NET-Laufzeit 10, sagt das Programm beim Öffnen eines PS5-Pakets genau das und wie du sie bekommst, unter Ubuntu mit dem Befehl. Vorher stand dort nur ein Link.
+
+---
+
 ## v2.0.16 – 01.01.2027
 
 - **Aktualisiert:** Dump Forge 0.7.3 → 0.7.4, am Rechner und auf der PS5. PS4-Pakete (`.pkg`) behalten jetzt die PlayGo-Teile des Spiels und seine Trophäen. Eine überzählige `trophy00.trp`, die beim Dumpen dazukam, bleibt weg.

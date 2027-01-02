@@ -6,6 +6,12 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ---
 
+## v2.0.17 – in preparation
+
+- **Fixed:** If the .NET 10 runtime is missing, the program now says so when you open a PS5 package and tells you how to get it, on Ubuntu with the command. Before, it only showed a link.
+
+---
+
 ## v2.0.16 – 2027-01-01
 
 - **Updated:** Dump Forge 0.7.3 → 0.7.4, on the computer and on the PS5. PS4 packages (`.pkg`) now keep the game's PlayGo parts and its trophies. An extra `trophy00.trp` added by the dump is left out.
