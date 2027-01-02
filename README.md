@@ -183,9 +183,8 @@ On macOS, `Erste Installation.command` places the app and removes the quarantine
   mounting anything – on every system. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   is only the fallback for unusual images on Windows; if it is needed, the program says so
   and can install it itself
-- **.NET 10 runtime** – only to open, check or unpack PS5 packages (`.pkg`) on the page “PKG / FPKG”. Ubuntu:
-  `sudo apt install dotnet-runtime-10.0`; other systems: [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0)
-- **From source:** Python 3.11+ and `pip`
+- **From source:** Python 3.11+ and `pip`; for PS5 packages (`.pkg`) also the .NET 10 runtime, which the finished programs already include.
+  `python scripts/dotnet_laufzeit_holen.py` fetches it, or install it yourself ([Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0))
 
 ## Usage
 

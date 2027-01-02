@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 PROJEKT = Path(__file__).resolve().parent.parent
@@ -223,7 +224,7 @@ class SpecAusfuehrungTests(unittest.TestCase):
         cls.aufrufe = cls._ausfuehren(SPEC_MACOS)
 
     @staticmethod
-    def _ausfuehren(pfad: Path) -> dict[str, list[tuple]]:
+    def _ausfuehren(pfad: Path, laufzeit: bool = True) -> dict[str, list[tuple]]:
         aufrufe: dict[str, list[tuple]] = {}
 
         class Ergebnis:
@@ -249,8 +250,25 @@ class SpecAusfuehrungTests(unittest.TestCase):
             "COLLECT": Attrappe("COLLECT"),
             "BUNDLE": Attrappe("BUNDLE"),
         }
-        exec(compile(pfad.read_text(encoding="utf-8"), str(pfad), "exec"), namensraum)
+        # Die .NET-Laufzeit holt erst das Bauskript (``scripts/dotnet_laufzeit_holen.py``); hier gilt sie als da oder als fehlend.
+        echt = os.path.isdir
+
+        def isdir(ordner) -> bool:
+            return laufzeit if "/PS5-PKG-Tool/dotnet/" in str(ordner).replace("\\", "/") else echt(ordner)
+
+        with mock.patch.object(os.path, "isdir", isdir):
+            exec(compile(pfad.read_text(encoding="utf-8"), str(pfad), "exec"), namensraum)
         return aufrufe
+
+    def test_ohne_dotnet_laufzeit_wird_nicht_gebaut(self):
+        with self.assertRaises(SystemExit) as gefangen:
+            self._ausfuehren(SPEC_MACOS, laufzeit=False)
+        self.assertIn("dotnet_laufzeit_holen.py", str(gefangen.exception))
+
+    def test_die_dotnet_laufzeit_liegt_neben_dem_werkzeug(self):
+        ziele = [z for _q, z in self._kwargs("Analysis")["datas"] if z.startswith("PS5-PKG-Tool/dotnet/")]
+        self.assertEqual(1, len(ziele))
+        self.assertIn(ziele[0].replace("dotnet/", ""), [z for _q, z in self._kwargs("Analysis")["datas"]])
 
     def _kwargs(self, aufruf: str) -> dict:
         self.assertIn(aufruf, self.aufrufe, f"{aufruf}() wurde nicht aufgerufen")
@@ -270,7 +288,9 @@ class SpecAusfuehrungTests(unittest.TestCase):
         """
         datas = self._kwargs("Analysis")["datas"]
         self.assertTrue(datas, "datas ist leer")
-        for quelle, _ziel in datas:
+        for quelle, ziel in datas:
+            if ziel.startswith("PS5-PKG-Tool/dotnet/"):
+                continue                # holt das Bauskript, siehe ``_ausfuehren``
             with self.subTest(quelle=quelle):
                 self.assertTrue(os.path.exists(quelle), f"{quelle} gibt es nicht")
 

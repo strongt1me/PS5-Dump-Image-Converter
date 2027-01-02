@@ -183,9 +183,8 @@ Su macOS, `Erste Installation.command` copia l'app nella posizione prevista e ri
   integrato, senza montare nulla – su qualsiasi sistema. [OSFMount](https://www.osforensics.com/tools/mount-disk-images.html)
   è solo la soluzione di ripiego per immagini insolite su Windows; se serve, il programma lo segnala
   e può installarlo autonomamente
-- **Runtime .NET 10** – solo per aprire, controllare o estrarre pacchetti PS5 (`.pkg`) nella pagina «PKG / FPKG». Ubuntu:
-  `sudo apt install dotnet-runtime-10.0`; altri sistemi: [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0)
-- **Dal codice sorgente:** Python 3.11+ e `pip`
+- **Dal codice sorgente:** Python 3.11+ e `pip`; per i pacchetti PS5 (`.pkg`) anche il runtime .NET 10, già incluso nei programmi finiti.
+  `python scripts/dotnet_laufzeit_holen.py` lo scarica, oppure si installa a mano ([Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0))
 
 ## Utilizzo
 

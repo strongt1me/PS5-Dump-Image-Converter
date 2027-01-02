@@ -538,11 +538,19 @@ Grund erlaubt. Auf die vier Dateien mit eigenen Verträgen aus Issue #108905 am
 `System.Private.CoreLib` und `coreclr` stehen darin, die Abwesenheit ist also ein
 Befund und kein Messfehler. Gebaut ist `net10.0-windows` ohne Windows Forms und ohne WPF.
 
-**Nicht betroffen:** `ProsperoPkg-2.5` ist bewusst framework-abhängig gebaut
-(`--self-contained false`) und enthält keine Laufzeit – nachgemessen: 1,3 MB
-je Plattform, keine einzige `coreclr`-Marke. Es verlangt ein installiertes
-.NET 10 und sagt das beim Fehlen auch. Ebenso wenig betroffen sind `MkPFS`
-und `PS4FFPFSC`; beide bringen ihre eigenen Lizenztexte mit.
+**Die vollständige Laufzeit in den fertigen Programmen** (seit v2.0.17): Für
+`PS5-PKG-Tool` und `ProsperoPkg-2.5` – beide framework-abhängig gebaut, ohne eigene
+Laufzeit – liegt Microsofts .NET **10.0.16** unter `PS5-PKG-Tool/dotnet/` bei:
+`host/fxr` und `shared/Microsoft.NETCore.App` unverändert aus
+`dotnet-runtime-10.0.16-<Plattform>` von `builds.dotnet.microsoft.com`, SHA-512 gegen
+Microsofts Freigabeliste geprüft (`scripts/dotnet_laufzeit_holen.py`), dazu Microsofts
+`LICENSE.txt` und `ThirdPartyNotices.txt`. Es gilt dasselbe wie oben: unter Linux und
+macOS MIT, unter Windows die .NET Library License. Am 02.01.2027 in den Fassungen für
+Windows und Linux nachgesehen: keine der Dateien mit eigenen Verträgen aus Issue
+#108905 ist enthalten. Im Repository liegt die Laufzeit nicht.
+
+**Nicht betroffen** sind `MkPFS` und `PS4FFPFSC`; beide bringen ihre eigenen
+Lizenztexte mit.
 
 Quellen, am 03.09.2026 geprüft:
 [license-information.md](https://github.com/dotnet/core/blob/main/license-information.md) ·

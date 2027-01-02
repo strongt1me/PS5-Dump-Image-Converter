@@ -12,7 +12,7 @@ Ordner wird nach ``PS5-PKG-Tool`` und ``Dump-Forge-CLI`` gesucht; ohne Angabe ge
 
 Der Test baut mit Dump Forge ein Paket (rund 70 MB: verdichtet, roh, Nullen, gleiche Bloecke an mehreren Stellen), entpackt
 es mit 1, 2 und 8 Faeden und vergleicht jede Datei per SHA-256; ein beschaedigtes Paket muss mit einem wie mit vielen Faeden
-gleich scheitern.
+gleich scheitern. Bei einem genannten Ordner muss auch die .NET-Laufzeit aus ihm kommen; eine installierte zaehlt nicht.
 
 Rueckgabe: 0 = alles bestanden und nichts uebersprungen, 1 = Fehlschlag oder uebersprungener Test, 2 = eine Voraussetzung
 fehlt (Dump Forge, das Entpackwerkzeug oder die .NET-Laufzeit dieser Plattform).
@@ -48,7 +48,8 @@ def main(argumente: "list[str]") -> int:
     stellen = {name: wurzel_mit(ordner, name) for name in (wz.ORDNER, "Dump-Forge-CLI")}
     werkzeug = wz.werkzeug_suchen([str(stellen[wz.ORDNER])]) if stellen[wz.ORDNER] else ""
     forge = fc.werkzeug_suchen([str(stellen["Dump-Forge-CLI"])]) if stellen["Dump-Forge-CLI"] else ""
-    dotnet = wz.dotnet_ordner()
+    # Zu einem gebauten Programm gehoert die Laufzeit seit v2.0.17 dazu: Eine installierte verdeckte sonst, dass sie fehlt.
+    dotnet = wz.mitgelieferte_laufzeit(werkzeug) if argumente else wz.dotnet_ordner(werkzeug)
     print("Plattform:       %s (%s)" % (sys.platform, wz.unterordner()))
     print("Entpackwerkzeug: %s" % (werkzeug or "FEHLT"))
     print("Dump Forge:      %s" % (forge or "FEHLT"))

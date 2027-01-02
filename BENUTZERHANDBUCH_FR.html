@@ -1255,7 +1255,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Paquets PS4 et PS5 (.pkg)</span>
     <p>Sous <strong>Fichiers image</strong>, vous pouvez aussi choisir des paquets, et un dossier rempli de paquets vaut pour les paquets qu'il contient, tout comme un dossier rempli de dumps. Ce qu'ils deviennent dépend du paquet lui-même :</p>
     <ul>
-      <li><strong>Paquet PS5 (FPKG) :</strong> dossier de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> ou <code>.ffpkg</code> – mais pas <code>.pkg</code> : un paquet ne devient pas un nouveau paquet. Sans intégration, <strong>Dump Forge</strong> écrit le paquet directement dans l'image, sans dossier intermédiaire ; le programme remplace ensuite l'ampr-emu-ng que Dump Forge y met par la version NG la plus récente du dépôt de versions. Pour un dossier de dump, une intégration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) ou la structure <em>PFS dans le conteneur</em>, il est d'abord extrait ; il faut pour cela le runtime .NET 10.</li>
+      <li><strong>Paquet PS5 (FPKG) :</strong> dossier de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> ou <code>.ffpkg</code> – mais pas <code>.pkg</code> : un paquet ne devient pas un nouveau paquet. Sans intégration, <strong>Dump Forge</strong> écrit le paquet directement dans l'image, sans dossier intermédiaire ; le programme remplace ensuite l'ampr-emu-ng que Dump Forge y met par la version NG la plus récente du dépôt de versions. Pour un dossier de dump, une intégration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) ou la structure <em>PFS dans le conteneur</em>, il est d'abord extrait ; le runtime .NET 10 nécessaire est inclus.</li>
       <li><strong>Paquet PS4 :</strong> dossier de dump (sous Windows uniquement), <code>.ffpfsc</code> ou <code>.exFAT</code> – avec les mêmes outils que la page PKG de la tâche 7 (OrbisPkgTool et PS4 FFPFSC). Le dossier de dump est extrait par OrbisPkgTool, fourni uniquement comme programme Windows ; sous Linux et macOS, il reste <code>.ffpfsc</code> et <code>.exFAT</code>. Choisissez ensemble <strong>la base et les mises à jour du même jeu</strong> : elles deviennent un seul jeu, et les mises à jour sont appliquées par-dessus dans l'ordre de leur version ; le journal indique l'association. Un jeu PS4 ne reçoit aucune intégration.</li>
       <li><strong>Ne sont pas des jeux</strong> les DLC, les mises à jour PS5 et une mise à jour PS4 sans son jeu de base. Ils sont ignorés avec leur motif et l'exécution continue ; la ligne finale les compte à part.</li>
     </ul>
@@ -2331,9 +2331,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       53&nbsp;s respectivement, avec tous les fichiers à la bonne taille (pour le second paquet, les 118 fichiers aussi avec la
       même somme de contrôle que l'extraction complète)&nbsp;; conversion du plus petit en <code>.ffpfsc</code> via la tâche 1
       en 52&nbsp;s (416,8&nbsp;Mo). Seul un essai sur la console montre si elle démarre le résultat.</li>
-      <li><strong>.NET 10</strong> doit être installé (le programme en a de toute façon besoin) ; sous Ubuntu avec <code>sudo apt install dotnet-runtime-10.0</code>, sinon depuis la <a href="https://dotnet.microsoft.com/download/dotnet/10.0">page de Microsoft</a>. L'outil
-      <code>ffpfsc-pkg-tool</code> se trouve dans le dossier <code>PS5-PKG-Tool</code>, construit pour chaque plateforme ; sous Windows
-      il est vérifié, sous Linux et macOS seulement construit.</li>
+      <li><strong>.NET 10</strong> est inclus dans le programme fini depuis la v2.0.17 ; il n'y a rien à installer. L'outil
+      <code>ffpfsc-pkg-tool</code> se trouve à côté, dans le dossier <code>PS5-PKG-Tool</code>, construit pour chaque plateforme et
+      vérifié sous Windows, Linux et macOS.</li>
       <li><strong>Espace :</strong> un jeu extrait est plus grand que le paquet (mesuré : 939&nbsp;Mo →
       1,55&nbsp;Go). <em>Convertir</em> demande l'espace pour le dossier de travail et l'image.</li>
       <li>Lors de la conversion, de l'extraction et de la vérification, rien n'est téléchargé depuis le réseau&nbsp;; seul <em>Mises à jour en ligne</em> (menu du journal) interroge le réseau.</li>

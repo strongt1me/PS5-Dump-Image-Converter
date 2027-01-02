@@ -8,7 +8,8 @@ This English changelog starts with v2.0.0 and describes in plain language what c
 
 ## v2.0.17 – in preparation
 
-- **Fixed:** If the .NET 10 runtime is missing, the program now says so when you open a PS5 package and tells you how to get it, on Ubuntu with the command. Before, it only showed a link.
+- **New:** The program now includes the .NET 10 runtime. You can open, check and unpack PS5 packages without installing anything, on Linux and macOS too. The download is about 36 MB larger because of it.
+- **Fixed:** If a PS5 package is damaged or incomplete, the program now says exactly that, in your language. Before, it only showed technical text.
 
 ---
 

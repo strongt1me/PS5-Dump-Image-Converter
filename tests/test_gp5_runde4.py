@@ -191,9 +191,17 @@ class WerkzeugOhneTextTests(unittest.TestCase):
 
     def test_kein_lauf_umgeht_den_helfer(self) -> None:
         baum = ast.parse((PROJEKT / "ps5_validator" / "utils" / "ps5_pkg_werkzeug.py").read_text(encoding="utf-8"))
-        stellen = [f.name for f in ast.walk(baum) if isinstance(f, ast.FunctionDef)
-                   for k in ast.walk(f) if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "Fehler"
-                   and k.args and isinstance(k.args[0], ast.Call) and getattr(k.args[0].func, "id", "") == "_fehlertext"]
+        def ist_text(knoten: ast.AST, namen: set) -> bool:
+            return (isinstance(knoten, ast.Name) and knoten.id in namen
+                    or isinstance(knoten, ast.Call) and getattr(knoten.func, "id", "") == "_fehlertext")
+
+        stellen = []
+        for f in (f for f in ast.walk(baum) if isinstance(f, ast.FunctionDef)):
+            # Auch der Umweg ueber eine Variable zaehlt: ``text = _fehlertext(aus)`` und spaeter ``Fehler(text)``.
+            namen = {z.id for k in ast.walk(f) if isinstance(k, ast.Assign) and ist_text(k.value, set())
+                     for z in k.targets if isinstance(z, ast.Name)}
+            stellen += [f.name for k in ast.walk(f) if isinstance(k, ast.Call) and getattr(k.func, "id", "") == "Fehler"
+                        and k.args and ist_text(k.args[0], namen)]
         self.assertEqual(["_lauf_fehler"], stellen)
 
 

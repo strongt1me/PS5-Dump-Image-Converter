@@ -38731,7 +38731,7 @@ class PS5ConverterGUI:
         if not werkzeug:
             self._append_to_log(self._t('log.auto.0088', v0=self._t("pkgquelle.kein_pkg_tool")))
             return False
-        if not ps5_pkg_werkzeug.dotnet_ordner():
+        if not ps5_pkg_werkzeug.dotnet_ordner(werkzeug):
             fehlt = konsole_ftp.fehler_text(ps5_pkg_werkzeug.dotnet_fehler(), self._t)
             self._append_to_log(self._t('log.auto.0088', v0=fehlt + " " + self._t("pkgquelle.kein_dotnet")))
             return False
@@ -63961,7 +63961,7 @@ class PS5ConverterGUI:
             return bd.werkzeuge_messen({
                 "ffpfsc-pkg-tool (PS5 PKG)": lambda: _wz.werkzeug_suchen(wurzeln),
                 "OrbisPkgTool (PS4 PKG)": _orb.werkzeug_finden,
-            }, dotnet=_wz.dotnet_ordner)
+            }, dotnet=lambda: _wz.dotnet_ordner(_wz.werkzeug_suchen(wurzeln)))
 
         def _abhaengigkeiten():
             # Nur im Quelltextbaum: Eine gebaute EXE traegt keine Paket-Metadaten, jedes Paket wuerde fehlen.

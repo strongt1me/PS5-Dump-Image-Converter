@@ -253,6 +253,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "      app_icon.ico synchronisiert." -ForegroundColor Green
 
+# Microsofts .NET-Laufzeit fuer das Paketwerkzeug (seit v2.0.17 im Programm). Liegt sie schon da, wird nichts geladen.
+& $PYTHON scripts\dotnet_laufzeit_holen.py win-x64
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "FEHLER: .NET-Laufzeit fehlt und laesst sich nicht holen." -ForegroundColor Red
+    exit 1
+}
+
 # --- Schritt 5: EXE erstellen ---
 Write-Host ""
 Write-Host "[5/5] Erstelle EXE (dauert 2-5 Minuten)..." -ForegroundColor Yellow

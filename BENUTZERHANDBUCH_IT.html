@@ -1254,7 +1254,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Pacchetti PS4 e PS5 (.pkg)</span>
     <p>Sotto <strong>File immagine</strong> si possono scegliere anche pacchetti, e una cartella piena di pacchetti vale per i pacchetti che contiene, proprio come una cartella piena di dump. Che cosa diventano lo decide il pacchetto stesso:</p>
     <ul>
-      <li><strong>Pacchetto PS5 (FPKG):</strong> cartella dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>, ma non <code>.pkg</code>: da un pacchetto non nasce un nuovo pacchetto. Senza integrazione <strong>Dump Forge</strong> scrive il pacchetto direttamente nell'immagine, senza cartella intermedia; il programma sostituisce poi la ampr-emu-ng inserita da Dump Forge con la versione NG più recente dell'archivio delle versioni. Per una cartella dump, un'integrazione (AMPR EMU, PlayGo, DLC EMU, BACKPORT) o la struttura <em>PFS dentro il contenitore</em> viene prima estratto; serve il runtime .NET 10.</li>
+      <li><strong>Pacchetto PS5 (FPKG):</strong> cartella dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>, ma non <code>.pkg</code>: da un pacchetto non nasce un nuovo pacchetto. Senza integrazione <strong>Dump Forge</strong> scrive il pacchetto direttamente nell'immagine, senza cartella intermedia; il programma sostituisce poi la ampr-emu-ng inserita da Dump Forge con la versione NG più recente dell'archivio delle versioni. Per una cartella dump, un'integrazione (AMPR EMU, PlayGo, DLC EMU, BACKPORT) o la struttura <em>PFS dentro il contenitore</em> viene prima estratto; il runtime .NET 10 necessario è incluso.</li>
       <li><strong>Pacchetto PS4:</strong> cartella dump (solo su Windows), <code>.ffpfsc</code> o <code>.exFAT</code>, con gli stessi strumenti della pagina PKG dell'attività 7 (OrbisPkgTool e PS4 FFPFSC). La cartella dump viene estratta da OrbisPkgTool, fornito solo come programma per Windows; su Linux e macOS restano <code>.ffpfsc</code> e <code>.exFAT</code>. Scegliere insieme <strong>base e aggiornamenti dello stesso gioco</strong>: diventano un unico gioco e gli aggiornamenti vengono applicati sopra nell'ordine della loro versione; il registro indica l'assegnazione. Un gioco PS4 non riceve integrazioni.</li>
       <li><strong>Non sono un gioco</strong> i DLC, gli aggiornamenti PS5 e un aggiornamento PS4 senza il suo gioco base. Vengono ignorati con il motivo e l'esecuzione prosegue; la riga finale li conta a parte.</li>
     </ul>
@@ -2337,9 +2337,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       53&nbsp;s rispettivamente, con tutti i file della dimensione giusta (nel secondo pacchetto tutti i 118 file anche con
       la stessa somma di controllo dell’estrazione completa); conversione del più piccolo in <code>.ffpfsc</code> tramite l’attività 1
       in 52&nbsp;s (416,8&nbsp;MB). Se la console avvia il risultato lo mostra solo una prova su di essa.</li>
-      <li><strong>.NET 10</strong> deve essere installato (il programma lo richiede anche altrimenti); su Ubuntu con <code>sudo apt install dotnet-runtime-10.0</code>, altrimenti dalla <a href="https://dotnet.microsoft.com/download/dotnet/10.0">pagina di Microsoft</a>. Lo strumento
-      <code>ffpfsc-pkg-tool</code> si trova nella cartella <code>PS5-PKG-Tool</code>, costruito per ciascuna piattaforma; su Windows
-      è verificato, su Linux e macOS solo costruito.</li>
+      <li><strong>.NET 10</strong> è incluso nel programma finito dalla v2.0.17; non occorre installare nulla. Lo strumento
+      <code>ffpfsc-pkg-tool</code> si trova accanto, nella cartella <code>PS5-PKG-Tool</code>, costruito per ciascuna piattaforma e
+      verificato su Windows, Linux e macOS.</li>
       <li><strong>Spazio:</strong> un gioco estratto è più grande del pacchetto (misurato: 939&nbsp;MB →
       1,55&nbsp;GB). <em>Convertire</em> richiede lo spazio per la cartella di lavoro e per l’immagine.</li>
       <li>Durante conversione, estrazione e verifica non viene scaricato nulla dalla rete; solo <em>Aggiornamenti Online</em> (menu del registro) interroga la rete.</li>

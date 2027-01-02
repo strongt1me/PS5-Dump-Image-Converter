@@ -203,6 +203,12 @@ else
     meldung "      Kein altes Programm im dist/-Ordner gefunden." "$grau"
 fi
 
+# Microsofts .NET-Laufzeit fuer das Paketwerkzeug (seit v2.0.17 im Programm). Liegt sie schon da, wird nichts geladen.
+if ! "$PYTHON" scripts/dotnet_laufzeit_holen.py; then
+    meldung "FEHLER: .NET-Laufzeit fehlt und laesst sich nicht holen." "$rot"
+    exit 1
+fi
+
 # --- Schritt 6: Programm erstellen ----------------------------------------
 echo
 meldung "[6/6] Erstelle Programmdatei (dauert 2-5 Minuten)..." "$gelb"

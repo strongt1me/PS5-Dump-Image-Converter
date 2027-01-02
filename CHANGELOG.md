@@ -8,7 +8,8 @@ Dieser Changelog beschreibt in einfacher Sprache, was sich in den einzelnen Vers
 
 ## v2.0.17 – in Vorbereitung
 
-- **Behoben:** Fehlt die .NET-Laufzeit 10, sagt das Programm beim Öffnen eines PS5-Pakets genau das und wie du sie bekommst, unter Ubuntu mit dem Befehl. Vorher stand dort nur ein Link.
+- **Neu:** Die .NET-Laufzeit 10 liegt dem Programm jetzt bei. PS5-Pakete lassen sich damit öffnen, prüfen und entpacken, ohne dass du etwas installierst, auch unter Linux und macOS. Der Download ist dadurch rund 36 MB größer.
+- **Behoben:** Ist ein PS5-Paket beschädigt oder unvollständig, sagt das Programm genau das, in deiner Sprache. Vorher stand dort nur englischer Techniktext.
 
 ---
 

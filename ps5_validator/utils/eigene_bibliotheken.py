@@ -365,7 +365,10 @@ def kopie_taugt(ordner: str, programm: str = "",
     pfad = os.path.join(ordner, programm)
     if not os.path.isfile(pfad):
         return False, "%s fehlt in der Arbeitskopie" % programm
-    anlauf: dict = {"capture_output": True, "text": True,
+    # Ohne .NET-Laufzeit meldet die Huelle nur "You must install .NET" - kein Ladefehler, und eine unpassende Bibliothek
+    # gaelte als tauglich. Deshalb dieselbe Umgebung wie beim spaeteren Lauf (mit der mitgelieferten Laufzeit).
+    from ps5_validator.utils import prosperopkg
+    anlauf: dict = {"capture_output": True, "text": True, "env": prosperopkg._umgebung(),
                     "encoding": "utf-8", "errors": "replace",
                     "cwd": ordner, "timeout": float(zeit)}
     if sys.platform == "win32":

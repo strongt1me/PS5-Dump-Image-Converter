@@ -2608,7 +2608,7 @@ class Ps5PkgFenster:
             if not werkzeug:
                 self._fehler(self.t("ps5pkg.err_no_tool"))
                 return
-            if not wz.dotnet_ordner():
+            if not wz.dotnet_ordner(werkzeug):
                 self._fehler(ftp.fehler_text(wz.dotnet_fehler(), self.t))
                 return
         if aktion == AKTION_PRUEFEN:

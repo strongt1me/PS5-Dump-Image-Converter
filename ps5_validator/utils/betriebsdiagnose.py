@@ -829,7 +829,7 @@ def pruefe_werkzeuge(lage: Werkzeuglage) -> list[Befund]:
     if lage.dotnet_da is False:
         befunde.append(Befund(
             WARNUNG, "dotnet_fehlt",
-            ".NET-Laufzeit nicht gefunden - PS5 PKG (ffpfsc-pkg-tool) und UFS2Tool starten nicht"))
+            ".NET-Laufzeit nicht gefunden - PS5 PKG (ffpfsc-pkg-tool) startet nicht"))
     return befunde
 
 

@@ -81,6 +81,12 @@ if os.path.isdir(os.path.join(_pkgtool, 'win-x64')):
     _datas.append((os.path.join(_pkgtool, 'win-x64'), 'PS5-PKG-Tool/win-x64'))
     _datas.append((os.path.join(_pkgtool, 'LICENSE'), 'PS5-PKG-Tool'))
     _datas.append((os.path.join(_pkgtool, 'NOTICE_Magick.NET.txt'), 'PS5-PKG-Tool'))
+    # Die .NET-Laufzeit dazu (seit v2.0.17), damit niemand sie selbst installieren muss. Sie steht nicht in git; das Bauskript holt
+    # sie. Ohne sie wird nicht gebaut - sonst fehlte sie still im fertigen Programm.
+    _dotnet = os.path.join(_pkgtool, 'dotnet', 'win-x64')
+    if not os.path.isdir(os.path.join(_dotnet, 'host', 'fxr')):
+        raise SystemExit('FEHLER: .NET-Laufzeit fehlt (%s) - erst: python scripts/dotnet_laufzeit_holen.py' % _dotnet)
+    _datas.append((_dotnet, 'PS5-PKG-Tool/dotnet/' + 'win-x64'))
 
 # Befehlszeile von Dump Forge (quer3q, GPL-3.0-or-later) fuer den Bau von Paketen aus Spielordnern und Abbildern
 # im Bereich „PKG / FPKG“ (seit 16.11.2026; Herkunft und Pruefsummen in Dump-Forge-CLI/README.md). Nur die

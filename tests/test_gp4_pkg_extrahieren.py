@@ -81,7 +81,7 @@ class ExtrahierenTests(unittest.TestCase):
     def _starten(self, paket: str) -> list:
         f, info = self._fenster(paket)
         gemeldet: list = []
-        with mock.patch.object(wz, "dotnet_ordner", lambda: "dotnet"), \
+        with mock.patch.object(wz, "dotnet_ordner", lambda *_a: "dotnet"), \
                 mock.patch.object(F.messagebox, "showerror", lambda *a, **k: gemeldet.append(a)), \
                 mock.patch.object(F.messagebox, "showinfo", lambda *a, **k: gemeldet.append(a)):
             try:
@@ -116,7 +116,7 @@ class ExtrahierenTests(unittest.TestCase):
         f, info = self._fenster(paket)
         f.ueberschreiben_var = _Var(False)
         gemeldet: list = []
-        with mock.patch.object(wz, "dotnet_ordner", lambda: "dotnet"), \
+        with mock.patch.object(wz, "dotnet_ordner", lambda *_a: "dotnet"), \
                 mock.patch.object(F.messagebox, "showinfo", lambda *a, **k: gemeldet.append(a)):
             f._starten()
         self.assertTrue(os.path.isfile(paket))

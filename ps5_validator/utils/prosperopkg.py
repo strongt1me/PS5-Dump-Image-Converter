@@ -155,6 +155,18 @@ def _satz(texte: "dict[str, str] | None", kennung: str, **werte) -> str:
     except (KeyError, IndexError, ValueError):
         return MELDUNGEN[kennung].format(**werte)
 
+def _umgebung() -> "dict[str, str] | None":
+    """Die Umgebung des Werkzeugs: mit der mitgelieferten .NET-Laufzeit (seit v2.0.17), sonst ``None`` (die eigene, unveraendert)."""
+    from ps5_validator.utils import ps5_pkg_werkzeug as wz
+
+    ordner = wz.mitgelieferte_laufzeit(wz.werkzeug_suchen(_suchwurzeln()))
+    if not ordner:
+        return None
+    env = dict(os.environ)
+    wz.laufzeit_eintragen(env, ordner)
+    return env
+
+
 def _laufen_lassen(argumente: list[str],
                    melden: Callable[[str], None] | None = None,
                    zeitgrenze: float = 7200.0,
@@ -187,6 +199,7 @@ def _laufen_lassen(argumente: list[str],
         "encoding": "utf-8",
         "errors": "replace",
         "bufsize": 1,
+        "env": _umgebung(),
     }
     if sys.platform == "win32":
         # Ohne das blitzt fuer jeden Aufruf ein Fenster auf.

@@ -1252,7 +1252,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">PS4 and PS5 packages (.pkg)</span>
     <p>Under <strong>image files</strong> you can also choose packages, and a folder full of packages stands for the packages in it, just like a folder full of dumps. What they become depends on the package itself:</p>
     <ul>
-      <li><strong>PS5 package (FPKG):</strong> dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> – just not <code>.pkg</code>; a package does not become a new package. Without integration, <strong>Dump Forge</strong> writes the package directly into the image, without an intermediate folder; the program then replaces the ampr-emu-ng that Dump Forge puts in with the newest NG version from the version store. For a dump folder, an integration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) or the layout <em>PFS inside the container</em> it is unpacked first; this needs the .NET 10 runtime.</li>
+      <li><strong>PS5 package (FPKG):</strong> dump folder, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> or <code>.ffpkg</code> – just not <code>.pkg</code>; a package does not become a new package. Without integration, <strong>Dump Forge</strong> writes the package directly into the image, without an intermediate folder; the program then replaces the ampr-emu-ng that Dump Forge puts in with the newest NG version from the version store. For a dump folder, an integration (AMPR EMU, PlayGo, DLC EMU, BACKPORT) or the layout <em>PFS inside the container</em> it is unpacked first; the .NET 10 runtime needed for this is included.</li>
       <li><strong>PS4 package:</strong> dump folder (Windows only), <code>.ffpfsc</code> or <code>.exFAT</code> – with the same tools as the PKG page of Task 7 (OrbisPkgTool and PS4 FFPFSC). The dump folder is unpacked by OrbisPkgTool, which is bundled only as a Windows program; on Linux and macOS, <code>.ffpfsc</code> and <code>.exFAT</code> remain. Choose <strong>base and updates of the same game</strong> together: they become one game, and the updates are applied on top in the order of their version; the log names the assignment. A PS4 game gets no integration.</li>
       <li><strong>Not a game</strong> are DLC, PS5 updates and a PS4 update without its base game. They are skipped with a reason and the run continues; the final line counts them separately.</li>
     </ul>
@@ -2326,9 +2326,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       53&nbsp;s respectively, with all files at the correct size (for the second package, all 118 files also with the
       same checksum as the full unpack); converting the smaller one to <code>.ffpfsc</code> via Task 1
       in 52&nbsp;s (416.8&nbsp;MB). Whether the console starts the result can only be shown by trying it there.</li>
-      <li><strong>.NET 10</strong> must be installed (the program needs it anyway); on Ubuntu with <code>sudo apt install dotnet-runtime-10.0</code>, otherwise from the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">Microsoft page</a>. The tool
-      <code>ffpfsc-pkg-tool</code> is located in the folder <code>PS5-PKG-Tool</code>, built per platform; on Windows
-      it is tested, on Linux and macOS only built.</li>
+      <li><strong>.NET 10</strong> has been included in the finished program since v2.0.17; you do not need to install anything. The tool
+      <code>ffpfsc-pkg-tool</code> is located next to it in the folder <code>PS5-PKG-Tool</code>, built per platform and
+      tested on Windows, Linux and macOS.</li>
       <li><strong>Space:</strong> An unpacked game is larger than the package (measured: 939&nbsp;MB →
       1.55&nbsp;GB). <em>Convert</em> needs the space for the work folder and the image.</li>
       <li>When converting, extracting and checking, nothing is downloaded from the internet; only <em>Updates Online</em> (menu of the log) queries the network.</li>

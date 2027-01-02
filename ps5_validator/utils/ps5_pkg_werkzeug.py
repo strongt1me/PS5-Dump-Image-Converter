@@ -69,6 +69,8 @@ SAETZE = {
     "pkgwz_param_form": "param.json hat nicht die erwartete Form",
     "pkgwz_ohne_text": "kein Text",
     "pkgwz_passcode": "der Passcode passt nicht",
+    "pkgwz_beschaedigt": "das Paket laesst sich nicht lesen, es ist wahrscheinlich beschaedigt oder unvollstaendig ({grund})",
+    "pkgwz_kein_paket": "das ist kein PS5-Paket, oder der Anfang der Datei ist beschaedigt",
     # Die .NET-Laufzeit 10 fehlt (Forenmeldung 02.01.2027): je System der Weg, sie zu holen (``dotnet_fehler``).
     "pkgwz_dotnet_linux": "die .NET-Laufzeit 10 fehlt; Ubuntu: sudo apt install dotnet-runtime-10.0, sonst {adresse}",
     "pkgwz_dotnet_windows": "die .NET-Laufzeit 10 fehlt; zu holen unter {adresse}",
@@ -117,8 +119,38 @@ def werkzeug_suchen(wurzeln: list[str] | None = None) -> str:
     return ""
 
 
-def dotnet_ordner() -> str:
-    """Der Ordner der installierten .NET-Laufzeit (fuer ``DOTNET_ROOT``), sonst ``""``."""
+def mitgelieferte_laufzeit(werkzeug: str) -> str:
+    """Die .NET-Laufzeit neben dem Werkzeug (``PS5-PKG-Tool/dotnet/<Plattform>``), sonst ``""``.
+
+    Seit v2.0.17 in den fertigen Programmen (``scripts/dotnet_laufzeit_holen.py``). Aus dem Quelltext gestartet fehlt sie meist -
+    dann gilt die installierte.
+    """
+    if not werkzeug:
+        return ""
+    plattform = os.path.dirname(os.path.abspath(werkzeug))
+    ordner = os.path.join(os.path.dirname(plattform), "dotnet", os.path.basename(plattform))
+    teile = (os.path.join(ordner, "host", "fxr"), os.path.join(ordner, "shared", "Microsoft.NETCore.App"))
+    return ordner if all(os.path.isdir(t) for t in teile) else ""
+
+
+def laufzeit_eintragen(env: dict[str, str], ordner: str) -> None:
+    """Traegt die mitgelieferte Laufzeit in die Umgebung eines Werkzeugs ein.
+
+    Jede andere Angabe faellt weg: Ein ``DOTNET_ROOT_X64`` des Anwenders ginge fuer den Starter dem ``DOTNET_ROOT`` vor.
+    """
+    for name in [n for n in env if n.upper().startswith("DOTNET_ROOT")]:
+        del env[name]
+    env["DOTNET_ROOT"] = ordner
+
+
+def dotnet_ordner(werkzeug: str = "") -> str:
+    """Der Ordner der .NET-Laufzeit (fuer ``DOTNET_ROOT``), sonst ``""``: die mitgelieferte neben ``werkzeug``, sonst die installierte.
+
+    Die mitgelieferte geht jeder anderen vor, auch einem gesetzten ``DOTNET_ROOT``: Sie passt sicher zum Werkzeug, eine aeltere nicht.
+    """
+    mitgeliefert = mitgelieferte_laufzeit(werkzeug)
+    if mitgeliefert:
+        return mitgeliefert
     umgebung = os.environ.get("DOTNET_ROOT", "")
     if umgebung and os.path.isdir(umgebung):
         return umgebung
@@ -156,16 +188,19 @@ def dotnet_fehler() -> Fehler:
     return Fehler.aus("pkgwz_dotnet_" + system, adresse=DOTNET_ADRESSE)
 
 
-def _umgebung(temp: str | None = None) -> dict[str, str]:
+def _umgebung(temp: str | None = None, werkzeug: str = "") -> dict[str, str]:
     env = dict(os.environ)
     if temp:
         # Wie ps5-fpkg-converter 0.0.3: Auch Zwischendateien, die nicht ueber ``--temp`` laufen (die .NET-Laufzeit
         # nimmt TMP/TEMP bzw. TMPDIR), bleiben so vom Systemlaufwerk fern.
         for name in ("TMP", "TEMP", "TMPDIR"):
             env[name] = str(temp)
-    ordner = dotnet_ordner()
+    ordner = dotnet_ordner(werkzeug)
     if ordner:
-        env["DOTNET_ROOT"] = ordner
+        if ordner == mitgelieferte_laufzeit(werkzeug):
+            laufzeit_eintragen(env, ordner)
+        else:
+            env["DOTNET_ROOT"] = ordner
     env.setdefault("DOTNET_NOLOGO", "1")
     env.setdefault("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
     env["DOTNET_gcServer"] = "0"
@@ -294,7 +329,7 @@ def laufen(werkzeug: str, argumente: list[str], *, zeile: _Zeile | None = None, 
         return -1, ""
     try:
         prozess = subprocess.Popen([werkzeug, *argumente], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   stdin=subprocess.DEVNULL, env=_umgebung(temp), bufsize=0, **extra)
+                                   stdin=subprocess.DEVNULL, env=_umgebung(temp, werkzeug), bufsize=0, **extra)
     except OSError as exc:
         raise Fehler.aus("pkgwz_startet_nicht", grund=exc) from exc
     if sys.platform != "win32" and nachrangig:
@@ -395,6 +430,16 @@ def passcode_passt_nicht(text: str) -> bool:
     return bool(_PASSCODE_FALSCH.search(str(text)))
 
 
+#: So meldet das Werkzeug ein Paket, dessen Aufbau nicht stimmt: die .NET-Ausnahme, dahinter der englische Grund. Gemessen am 02.01.2027
+#: an einem Paket, das gekuerzt, stellenweise verfaelscht oder zur Haelfte mit Nullen gefuellt war ("CNT lies outside the package.",
+#: "Embedded container has invalid CNT magic.", "No NAPS CblockInfo starts at logical offset 0x59a0.", bei ``validate`` auch
+#: "Arithmetic operation resulted in an overflow."). Bis dahin stand genau diese Zeile in der Meldung.
+_PAKET_SCHADEN = re.compile(r"^\[error\] (?:InvalidData|EndOfStream|Overflow)Exception: (?P<grund>.+)$")
+_KEIN_PAKET = "Not a recognisable PS5 PKG"
+#: Auch das sind ``InvalidDataException``, aber kein Schaden: eine Bauart, die das Werkzeug nicht liest, oder ein unsicherer Pfad im Paket.
+_KEIN_SCHADEN = re.compile(r"not a finalized image|unsupported outer PFS mode|unsafe package path|escapes output directory")
+
+
 def _lauf_fehler(ausgabe: str) -> Fehler:
     """Der Fehler eines gescheiterten Laufs; ohne jede Ausgabe mit uebersetzbarem Satz (gp5 R4S-3)."""
     if not ausgabe.strip():
@@ -403,7 +448,13 @@ def _lauf_fehler(ausgabe: str) -> Fehler:
         return Fehler.aus("pkgwz_passcode")
     if dotnet_fehlt(ausgabe):
         return dotnet_fehler()
-    return Fehler(_fehlertext(ausgabe))
+    text = _fehlertext(ausgabe)
+    schaden = _PAKET_SCHADEN.match(text)
+    if schaden is None or _KEIN_SCHADEN.search(text):
+        return Fehler(text)
+    if _KEIN_PAKET in text:
+        return Fehler.aus("pkgwz_kein_paket")
+    return Fehler.aus("pkgwz_beschaedigt", grund=schaden["grund"].strip().rstrip("."))
 
 
 #: Ein Debug-Passcode des Werkzeugs: genau 32 druckbare ASCII-Zeichen (0x20-0x7e). Leer heisst "der Standard des

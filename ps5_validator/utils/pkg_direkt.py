@@ -358,7 +358,7 @@ class _Uebertrag:
             passcode_args = ["--passcode", self.passcode] if self.passcode else []
             return subprocess.Popen([*self.kommando, "stream-inner", self.paket, "--plan", plan] + passcode_args,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                    env=wz._umgebung(), bufsize=_STROM_BLOCK,   # noqa: SLF001
+                                    env=wz._umgebung(werkzeug=werkzeug), bufsize=_STROM_BLOCK,   # noqa: SLF001
                                     **(self.popen_extra or {}))
         except OSError as fehler:
             raise _fehler(ftp.FtpFehler, "pkg_werkzeug_startet_nicht", grund=fehler) from fehler

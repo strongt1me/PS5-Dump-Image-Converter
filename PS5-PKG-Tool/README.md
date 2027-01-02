@@ -5,6 +5,10 @@
 Bibliothek **LibProsperoPkg 1.2.0** (GPL-3.0-or-later; als fertige Datei `src/ffpfsc-pkg-tool/lib/`, die Quelle
 dazu liegt nicht bei - siehe `src/ffpfsc-pkg-tool/lib/README.md`).
 
+Seit v2.0.17 liegt in den fertigen Programmen Microsofts .NET-Laufzeit 10 daneben (`dotnet/<Plattform>/`, unveraendert, nicht in git).
+Die Bauskripte holen sie mit `scripts/dotnet_laufzeit_holen.py`; `--pruefen` sagt, ob es eine neuere gibt. Dann dort `FASSUNG` und die
+vier SHA-512 aus Microsofts Freigabeliste anheben. Die Werkzeuge selbst bleiben framework-abhaengig gebaut.
+
 Seit 22.12.2026 entpacken `extract-inner --members` und `stream-inner` mit **mehreren Faeden** (eigene Aenderung an `InnerImage.cs`, dazu die
 Zaehler in der Zeile `PKG_TOOL_TRACE` in `Program.cs`; nicht aus dem Upstream, die Versionskonstante bleibt auf 2.5.1). Anlass war eine
 Forenmeldung: Das Entpacken eines grossen Pakets dauerte ewig. Bis dahin las, entpackte und schrieb das Werkzeug nacheinander auf einem Kern.

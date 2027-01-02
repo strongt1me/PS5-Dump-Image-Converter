@@ -1248,7 +1248,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">Paquetes PS4 y PS5 (.pkg)</span>
     <p>En <strong>Archivos de imagen</strong> también se pueden elegir paquetes, y una carpeta llena de paquetes representa los paquetes que contiene, igual que una carpeta llena de dumps. En qué se convierten lo decide el propio paquete:</p>
     <ul>
-      <li><strong>Paquete PS5 (FPKG):</strong> carpeta de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>, pero no <code>.pkg</code>: un paquete no se convierte en un paquete nuevo. Sin integración, <strong>Dump Forge</strong> escribe el paquete directamente en la imagen, sin carpeta intermedia; después el programa sustituye la ampr-emu-ng que pone Dump Forge por la versión NG más reciente del almacén de versiones. Para una carpeta de dump, una integración (AMPR EMU, PlayGo, DLC EMU, BACKPORT) o la estructura <em>PFS dentro del contenedor</em> primero se extrae; para ello hace falta el entorno .NET 10.</li>
+      <li><strong>Paquete PS5 (FPKG):</strong> carpeta de dump, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> o <code>.ffpkg</code>, pero no <code>.pkg</code>: un paquete no se convierte en un paquete nuevo. Sin integración, <strong>Dump Forge</strong> escribe el paquete directamente en la imagen, sin carpeta intermedia; después el programa sustituye la ampr-emu-ng que pone Dump Forge por la versión NG más reciente del almacén de versiones. Para una carpeta de dump, una integración (AMPR EMU, PlayGo, DLC EMU, BACKPORT) o la estructura <em>PFS dentro del contenedor</em> primero se extrae; el entorno .NET 10 necesario para ello está incluido.</li>
       <li><strong>Paquete PS4:</strong> carpeta de dump (solo en Windows), <code>.ffpfsc</code> o <code>.exFAT</code>, con las mismas herramientas que la página PKG de la tarea 7 (OrbisPkgTool y PS4 FFPFSC). La carpeta de dump la extrae OrbisPkgTool, que solo se incluye como programa de Windows; en Linux y macOS quedan <code>.ffpfsc</code> y <code>.exFAT</code>. Elija juntos <strong>la base y las actualizaciones del mismo juego</strong>: forman un solo juego y las actualizaciones se aplican encima por orden de versión; el registro indica la asignación. Un juego de PS4 no recibe integración.</li>
       <li><strong>No son un juego</strong> los DLC, las actualizaciones de PS5 y una actualización de PS4 sin su juego base. Se omiten indicando el motivo y la ejecución continúa; la línea final los cuenta aparte.</li>
     </ul>
@@ -2311,9 +2311,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       53&nbsp;s respectivamente, con todos los archivos del tamaño correcto (en el segundo paquete, los 118 archivos también con la
       misma suma de comprobación que el desempaquetado completo); conversión del más pequeño a <code>.ffpfsc</code> mediante la tarea 1
       en 52&nbsp;s (416,8&nbsp;MB). Solo una prueba en la consola muestra si esta arranca el resultado.</li>
-      <li>Debe estar instalado <strong>.NET 10</strong> (el programa lo necesita también para otras funciones); en Ubuntu con <code>sudo apt install dotnet-runtime-10.0</code>, en los demás sistemas desde la <a href="https://dotnet.microsoft.com/download/dotnet/10.0">página de Microsoft</a>. La herramienta
-      <code>ffpfsc-pkg-tool</code> está en la carpeta <code>PS5-PKG-Tool</code>, compilada para cada plataforma; en Windows
-      está comprobada; en Linux y macOS, solo compilada.</li>
+      <li><strong>.NET 10</strong> se incluye en el programa terminado desde la v2.0.17; no hace falta instalar nada. La herramienta
+      <code>ffpfsc-pkg-tool</code> está junto a él en la carpeta <code>PS5-PKG-Tool</code>, compilada para cada plataforma y
+      comprobada en Windows, Linux y macOS.</li>
       <li><strong>Espacio:</strong> un juego desempaquetado es mayor que el paquete (medido: 939&nbsp;MB →
       1,55&nbsp;GB). <em>Convertir</em> necesita espacio para la carpeta de trabajo y la imagen.</li>
       <li>Al convertir, extraer y comprobar no se descarga nada de la red; solo <em>Actualizaciones Online</em> (menú del registro) consulta la red.</li>

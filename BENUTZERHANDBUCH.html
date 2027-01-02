@@ -1268,7 +1268,7 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
     <span class="titel">PS4- und PS5-Pakete (.pkg)</span>
     <p>Unter <strong>Abbilddateien</strong> lassen sich auch Pakete wählen, und ein Ordner voller Pakete steht wie ein Ordner voller Dumps für die Pakete darin. Was daraus wird, entscheidet das Paket selbst:</p>
     <ul>
-      <li><strong>PS5-Paket (FPKG):</strong> Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> – nur kein <code>.pkg</code>, aus einem Paket wird kein neues Paket. Ohne Einbau schreibt <strong>Dump Forge</strong> das Paket direkt in das Abbild, ohne Zwischenordner; die ampr-emu-ng, die Dump Forge dabei einsetzt, tauscht das Programm danach gegen die neueste NG-Fassung aus dem Versionsspeicher. Für einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform <em>PFS im Container</em> wird es erst entpackt; dafür braucht es die .NET-10-Laufzeit.</li>
+      <li><strong>PS5-Paket (FPKG):</strong> Dump-Ordner, <code>.ffpfsc</code>, <code>.ffpfs</code>, <code>.exFAT</code> oder <code>.ffpkg</code> – nur kein <code>.pkg</code>, aus einem Paket wird kein neues Paket. Ohne Einbau schreibt <strong>Dump Forge</strong> das Paket direkt in das Abbild, ohne Zwischenordner; die ampr-emu-ng, die Dump Forge dabei einsetzt, tauscht das Programm danach gegen die neueste NG-Fassung aus dem Versionsspeicher. Für einen Dump-Ordner, einen Einbau (AMPR EMU, PlayGo, DLC EMU, BACKPORT) oder die Bauform <em>PFS im Container</em> wird es erst entpackt; die dafür nötige .NET-10-Laufzeit liegt bei.</li>
       <li><strong>PS4-Paket:</strong> Dump-Ordner (nur unter Windows), <code>.ffpfsc</code> oder <code>.exFAT</code> – mit demselben Werkzeug wie die Seite PKG von Aufgabe 7 (OrbisPkgTool und PS4 FFPFSC). Den Dump-Ordner entpackt OrbisPkgTool, das nur als Windows-Programm beiliegt; unter Linux und macOS bleiben <code>.ffpfsc</code> und <code>.exFAT</code>. <strong>Basis und Updates desselben Spiels</strong> wählen Sie zusammen: Sie werden ein Spiel, die Updates kommen in der Reihenfolge ihrer Fassung darüber; das Protokoll nennt die Zuordnung. Einen Einbau bekommt ein PS4-Spiel nicht.</li>
       <li><strong>Kein Spiel</strong> sind DLC, PS5-Updates und ein PS4-Update ohne sein Basisspiel. Sie werden mit Grund übersprungen, der Lauf geht weiter; die Schlusszeile zählt sie eigens.</li>
     </ul>
@@ -2350,9 +2350,9 @@ footer .zeile{display:flex; flex-wrap:wrap; gap:8px 22px; align-items:center}
       53&nbsp;s mit allen Dateien in der richtigen Größe (beim zweiten Paket alle 118 Dateien auch mit
       gleicher Prüfsumme wie der volle Entpack); Umwandeln des kleineren zu <code>.ffpfsc</code> über Aufgabe 1
       in 52&nbsp;s (416,8&nbsp;MB). Ob die Konsole das Ergebnis startet, zeigt nur ein Versuch dort.</li>
-      <li><strong>.NET 10</strong> muss installiert sein (das Programm braucht es auch sonst); unter Ubuntu mit <code>sudo apt install dotnet-runtime-10.0</code>, sonst von der <a href="https://dotnet.microsoft.com/download/dotnet/10.0">Seite von Microsoft</a>. Das Werkzeug
-      <code>ffpfsc-pkg-tool</code> liegt im Ordner <code>PS5-PKG-Tool</code>, je Plattform gebaut; unter Windows
-      ist es geprüft, unter Linux und macOS nur gebaut.</li>
+      <li><strong>.NET 10</strong> liegt dem fertigen Programm seit v2.0.17 bei, Sie müssen nichts installieren. Das Werkzeug
+      <code>ffpfsc-pkg-tool</code> liegt mit ihm im Ordner <code>PS5-PKG-Tool</code>, je Plattform gebaut und
+      unter Windows, Linux und macOS geprüft.</li>
       <li><strong>Platz:</strong> Ein entpacktes Spiel ist größer als das Paket (gemessen: 939&nbsp;MB →
       1,55&nbsp;GB). <em>Umwandeln</em> braucht den Platz für den Arbeitsordner und das Abbild.</li>
       <li>Beim Umwandeln, Extrahieren und Prüfen wird nichts aus dem Netz geladen; nur <em>Updates Online</em> (Menü des Protokolls) fragt im Netz nach.</li>
